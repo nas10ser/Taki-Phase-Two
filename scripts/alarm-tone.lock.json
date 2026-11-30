@@ -1,0 +1,11 @@
+{
+  "note": "يُحدَّث بتشغيل: node scripts/build-alarm-tone.js",
+  "sha256": "865b17a2c493d8aa0fba42081b9d432f150ec60198d225d2f997a476b60afe1b",
+  "bytes": 36276,
+  "f1": 880,
+  "f2": 1175,
+  "noteSeconds": 0.18,
+  "gapSeconds": 0.8,
+  "cycles": 5,
+  "peakDb": -6.1
+}
