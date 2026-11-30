@@ -1,0 +1,115 @@
+{
+ "cities": [
+  {
+   "city": "baha_city",
+   "name": "الباحة",
+   "units": 45,
+   "orders": 14,
+   "revenue": 2144
+  },
+  {
+   "city": "dammam",
+   "name": "الدمام",
+   "units": 44,
+   "orders": 27,
+   "revenue": 8979.12
+  },
+  {
+   "city": "khobar",
+   "name": "الخبر",
+   "units": 30,
+   "orders": 23,
+   "revenue": 4772
+  }
+ ],
+ "deal_cities": [
+  {
+   "city": "baha_city",
+   "deal": "1784887696710",
+   "name": "مويه",
+   "units": 33,
+   "orders": 7,
+   "cityName": "الباحة"
+  },
+  {
+   "city": "dammam",
+   "deal": "1778692511613",
+   "name": "Hbdd",
+   "units": 24,
+   "orders": 16,
+   "cityName": "الدمام"
+  },
+  {
+   "city": "khobar",
+   "deal": "1780072084641",
+   "name": "أوئن ",
+   "units": 11,
+   "orders": 9,
+   "cityName": "الخبر"
+  },
+  {
+   "city": "baha_city",
+   "deal": "1784633827847",
+   "name": "اعلام سعودية",
+   "units": 11,
+   "orders": 6,
+   "cityName": "الباحة"
+  },
+  {
+   "city": "dammam",
+   "deal": "1784666008157",
+   "name": "زعيم الكون ",
+   "units": 11,
+   "orders": 3,
+   "cityName": "الدمام"
+  },
+  {
+   "city": "dammam",
+   "deal": "1786045276470",
+   "name": "ثلاجة هيتاشي",
+   "units": 9,
+   "orders": 8,
+   "cityName": "الدمام"
+  },
+  {
+   "city": "khobar",
+   "deal": "1784885788008",
+   "name": "قهوة اليوم",
+   "units": 9,
+   "orders": 4,
+   "cityName": "الخبر"
+  },
+  {
+   "city": "khobar",
+   "deal": "1793442128481",
+   "name": "مويه",
+   "units": 4,
+   "orders": 4,
+   "cityName": "الخبر"
+  },
+  {
+   "city": "khobar",
+   "deal": "1786045276470",
+   "name": "ثلاجة هيتاشي",
+   "units": 4,
+   "orders": 4,
+   "cityName": "الخبر"
+  },
+  {
+   "city": "khobar",
+   "deal": "1785326951493",
+   "name": "كوووووووورة ",
+   "units": 2,
+   "orders": 2,
+   "cityName": "الخبر"
+  },
+  {
+   "city": "baha_city",
+   "deal": "1785061460755",
+   "name": "ألعاب مول الراشد ",
+   "units": 1,
+   "orders": 1,
+   "cityName": "الباحة"
+  }
+ ]
+}

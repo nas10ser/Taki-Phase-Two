@@ -2,9 +2,8 @@ import React from 'react';
 import { useHistory, useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 // v15.51 — صيغةُ المعدود من المحرّك الواحد: «طلبان» لا «2 طلب» (قاعدة v14.92).
-import { arCount } from '../utils/arPlural';
+import { arCount, ORDERS } from '../utils/arPlural';
 
-const ORDERS = { one: 'طلب واحد', two: 'طلبان', twoGen: 'طلبين', few: 'طلبات', many: 'طلباً' };
 
 const BottomNav: React.FC = () => {
     const history = useHistory();

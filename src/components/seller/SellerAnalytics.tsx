@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Deal, Booking, CATEGORIES, Category } from '../../data/mock';
-import { arCount, DAYS } from '../../utils/arPlural';
+import { arCount, DAYS, ORDERS, PIECES } from '../../utils/arPlural';
+import { toCityRows, toDealCityRows, cityTabsOf, isPickValid, filterByCity } from '../../utils/sellerCityStats';
 
 /**
  * SellerAnalytics (v12.00) — a modern, self-contained analytics suite for the
@@ -155,6 +156,21 @@ const SellerAnalytics: React.FC<Props> = ({ myDeals, myOrders, isRTL }) => {
         return bands;
     }, [stats]);
 
+    // ═══ v16.60 (أمرُ ناصر) — المدن: «كم باع من منتجٍ معيّن في مدينةٍ معيّنة» ═══
+    // 🪤 المقياسُ **وحداتٌ لا طلبات**: طلبٌ واحدٌ بعشر قطعٍ ليس كعشرة طلبات،
+    //    وتحليلُ السوق يسأل عن الكمّية المباعة. والطلباتُ تُعرض بجانبها.
+    // 🪤 التحويلُ في `utils/sellerCityStats` لا هنا: المكوّن يجلب في `useEffect`
+    //    و`renderToStaticMarkup` لا يُشغّل الآثار، فمنطقٌ داخلَه لا يُقاس
+    //    بالتنفيذ أصلاً (لا jsdom في المشروع). دالّةٌ خالصةٌ تُشغَّل على حمولةٍ
+    //    حقيقيّةٍ من القاعدة — ويحرسها `scripts/test-city-analytics.js`.
+    const cityRows = useMemo(() => toCityRows(stats), [stats]);
+    /** المدينةُ المختارة في جدول «المنتج × المدينة» — `null` = الكلّ. */
+    const [cityPick, setCityPick] = useState<string | null>(null);
+    const dealCities = useMemo(() => toDealCityRows(stats), [stats]);
+    const cityTabs = useMemo(() => cityTabsOf(dealCities), [dealCities]);
+    const pickValid = isPickValid(cityPick, cityTabs);
+    const shownDealCities = useMemo(() => filterByCity(dealCities, cityPick), [dealCities, cityPick]);
+
     const statusMix = useMemo(() => ([
         { k: 'completed',    label: t('مكتمل', 'Completed'),        color: C.green, value: Number(life.completed) || 0 },
         { k: 'acknowledged', label: t('مؤكَّد', 'Confirmed'),        color: C.blue,  value: Number(life.acknowledged) || 0 },
@@ -256,6 +272,65 @@ const SellerAnalytics: React.FC<Props> = ({ myDeals, myOrders, isRTL }) => {
             {catPerf.length > 0 && (
                 <Section title={t('🗂️ الأداء حسب التصنيف', '🗂️ Performance by category')}>
                     <HBars data={catPerf} color={C.teal} isRTL={isRTL} fmt={nf} />
+                </Section>
+            )}
+
+            {/* v16.60 — المدن: أين يبيع فعلاً */}
+            {cityRows.length > 0 && (
+                <Section title={t('🏙 المبيعات حسب المدينة', '🏙 Sales by city')}
+                    subtitle={t('الوحداتُ المباعة في كل مدينة (وبجانبها عدد الطلبات)', 'Units sold per city (orders beside each)')}>
+                    <HBars
+                        data={cityRows.map((c: any) => ({
+                            label: `${c.label} · ${t(arCount(c.orders, ORDERS), `${nf(c.orders)} order${c.orders === 1 ? '' : 's'}`)}`,
+                            value: c.value,
+                        }))}
+                        color={C.blue} isRTL={isRTL}
+                        fmt={(n) => t(arCount(n, PIECES), `${nf(n)} unit${n === 1 ? '' : 's'}`)} />
+                </Section>
+            )}
+
+            {/* v16.60 — وهذا هو سؤالُ ناصر نصّاً: منتجٌ معيّن في مدينةٍ معيّنة */}
+            {dealCities.length > 0 && (
+                <Section title={t('🧭 المنتج × المدينة', '🧭 Product × city')}
+                    subtitle={t('كم بِيع من كل منتج في كل مدينة — لتحليل السوق', 'Units of each product per city — for market analysis')}>
+                    {cityTabs.length > 1 && (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+                            {[{ id: null as string | null, name: t('الكل', 'All') }, ...cityTabs].map(c => {
+                                const on = (c.id === null && !pickValid) || (c.id !== null && pickValid && c.id === cityPick);
+                                return (
+                                    <button key={c.id ?? '__all'} type="button" onClick={() => setCityPick(c.id)}
+                                        style={{
+                                            border: '1px solid var(--border-color)', cursor: 'pointer',
+                                            background: on ? 'var(--primary)' : 'var(--card-bg)',
+                                            color: on ? '#fff' : 'var(--text-primary)',
+                                            borderRadius: 999, padding: '5px 12px', fontSize: '0.75rem', fontWeight: 800,
+                                        }}>{c.name}</button>
+                                );
+                            })}
+                        </div>
+                    )}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                        {shownDealCities.slice(0, 30).map((r: any, i: number) => (
+                            <div key={`${r.deal}-${r.city}-${i}`} style={{
+                                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
+                                padding: '8px 11px', borderRadius: 12, background: 'var(--body-bg)',
+                                border: '1px solid var(--border-color)',
+                            }}>
+                                <div style={{ minWidth: 0, flex: 1 }}>
+                                    <div style={{ fontSize: '0.82rem', fontWeight: 900, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.name}</div>
+                                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-secondary)' }}>📍 {r.cityName}</div>
+                                </div>
+                                <div style={{ textAlign: isRTL ? 'left' : 'right', flexShrink: 0 }}>
+                                    <div style={{ fontSize: '0.9rem', fontWeight: 900, color: C.blue }}>
+                                        {t(arCount(r.units, PIECES), `${nf(r.units)} unit${r.units === 1 ? '' : 's'}`)}
+                                    </div>
+                                    <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                                        {t(arCount(r.orders, ORDERS), `${nf(r.orders)} order${r.orders === 1 ? '' : 's'}`)}
+                                    </div>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
                 </Section>
             )}
 

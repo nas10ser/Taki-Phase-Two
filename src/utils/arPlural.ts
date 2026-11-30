@@ -125,6 +125,13 @@ export const TIMES: ArForms = {
     one: 'مرّة واحدة', two: 'مرّتان', twoGen: 'مرّتين', few: 'مرّات', many: 'مرّة',
 };
 
+// v16.60 — «طلبات»: كانت نسخةً محلّيّةً داخل `BottomNav.tsx` وحدها، فلمّا
+// احتاجتها شاشةُ التحليلات كتبتُ «${n} طلب» بيدي — وأمسكها `check-ar-plural`
+// فوراً («٢٧ طلب» والصوابُ «٢٧ طلباً»). فالصيغةُ موضعُها هنا، نسخةً واحدة.
+export const ORDERS: ArForms = {
+    one: 'طلب واحد', two: 'طلبان', twoGen: 'طلبين', few: 'طلبات', many: 'طلباً',
+};
+
 /** «٣ رسائل» / «رسالة واحدة» — يطابق `taki_ar_messages()` في القاعدة. */
 export const arMessages = (n: number): string => arCount(n, MESSAGES);
 
