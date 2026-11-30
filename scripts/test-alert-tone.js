@@ -105,6 +105,15 @@ const touch = async (ev = 'pointerdown') => {
     inGesture = false;
 };
 const K = (n) => Array.from({ length: n }, (_, i) => `order:${i + 1}`);
+/**
+ * v16.63 — تجاوزُ مُهلة النغمة المفردة قبل قياسِ عزفةٍ جديدة.
+ * 🪤 ولماذا: `playSound` صارت تكتم ما يقع داخل مهلةٍ قصيرة (بلاغُ ناصر
+ *    «تداخلٌ وتكرارٌ في أصوات النغمة» — ونفسُ النغمة كانت تُعزف مع الإنذار
+ *    الذي هو تكرارُها). فالفحوصُ أدناه تقيس **هل تُسمع أصلاً** و**هل تُسمع
+ *    والصفحةُ مخفيّة** — وكلاهما ما زال مطلوباً حرفاً بحرف. المتغيّرُ هو
+ *    شرطُ القياس لا الشرطُ المقيس: تُنتظر المهلةُ بينهما، ولا تُلمس العتبة.
+ */
+const pastToneGap = () => new Promise(r => setTimeout(r, 1600));
 /** عنصرُ الإنذار — يُعرَف بمصدره لا بترتيبه (الترتيبُ يتغيّر بتغيّر الكود). */
 const alarmOf = () => instances.find(a => a.src === '/order-alarm.mp3');
 
@@ -131,12 +140,14 @@ const S = require(path.join(out, 'notificationSound.js'));
         `أُنشئ ${created.length}: ${created.join(' · ')} — الإذنُ لكلّ عنصرٍ على حِدة، `
         + 'فعنصرُ إنذارٍ يُنشأ لاحقاً يبقى محجوباً');
 
+    await pastToneGap();
     const beforeTone = plays;
     S.playSound(); await Promise.resolve();
     check('ونغمةُ الحدث الواحد **تُسمع فعلاً**', plays === beforeTone + 1,
         'هذا جوهرُ إصلاح v16.57: عنصرٌ مفتوحُ القفل يُعاد استعماله');
 
     // ── ③ وتُشغَّل والصفحةُ مخفيّة (مقيسٌ على كروم: 0 ⇐ 0.243 في 1.2 ث) ────
+    await pastToneGap();
     const beforeHidden = plays;
     global.document.hidden = true;
     S.playSound(); await Promise.resolve();

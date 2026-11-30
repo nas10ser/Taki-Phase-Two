@@ -455,7 +455,7 @@ const merchantFAQ_AR: QA[] = [
     },
     {
         q: 'هل يمكنني نَشر منتجات محظورة؟',
-        a: <p>لا. نَشر أيّ منتج يخالف الأنظمة السعودية (مخدّرات، خمر، أدوية موصوفة، أسلحة، تَسويق شبكيّ، أوراق مالية، أجهزة تَجسّس، منتجات مقلَّدة، تَبغ، تَقسيط ومنتجات بنكية، إلخ.) يُؤدّي فوراً إلى حذف العرض، تعليق الحساب، وإحالة الواقعة للجهات الأمنية. القائمة الكاملة في <a href="/terms" className="text-emerald-600 font-bold underline">شروط الاستخدام (القسم 7)</a>.</p>,
+        a: <p>لا. نَشر أيّ منتج يخالف الأنظمة السعودية (مخدّرات، خمر، أدويةٌ ومستحضراتٌ صيدلانيّةٌ غيرُ مُسجَّلة أو تُتداول بلا تَرخيص، مكمّلاتٌ وأجهزةٌ طبّيّةٌ خارج رقابة الهيئة العامة للغذاء والدواء، خدماتٌ صحّيّةٌ أو علاجيّةٌ بلا تَرخيصِ وزارة الصحة ومزاولةِ المهنة، أسلحة، تَسويق شبكيّ، أوراق مالية، أجهزة تَجسّس، منتجات مقلَّدة، تَبغ، تَقسيط ومنتجات بنكية، وكلُّ ما يَشترط نظامٌ سعوديّ لتَداوله تَرخيصاً أو تَصريحاً حكومياً لا يَحوزه التاجر، إلخ.) يُؤدّي فوراً إلى حذف العرض، تعليق الحساب، وإحالة الواقعة للجهات الأمنية. القائمة الكاملة في <a href="/terms" className="text-emerald-600 font-bold underline">شروط الاستخدام (القسم 7)</a>.</p>,
     },
     {
         q: 'تَعرّضت لمُشتري احتياليّ، ماذا أفعل؟',
@@ -570,7 +570,7 @@ const merchantFAQ_EN: QA[] = [
     },
     {
         q: 'Can I publish prohibited products?',
-        a: <p>No. Publishing any product that contravenes Saudi laws (drugs, alcohol, prescription medication, weapons, network/pyramid marketing, securities, surveillance devices, counterfeit goods, tobacco, instalment or banking products, etc.) leads immediately to removal of the offer, suspension of the account, and referral of the matter to the security authorities. The full list is in the <a href="/terms" className="text-emerald-600 font-bold underline">Terms of Service (Section 7)</a>.</p>,
+        a: <p>No. Publishing any product that contravenes Saudi laws (drugs, alcohol, medicines and pharmaceutical preparations that are unregistered or traded without a licence, supplements and medical devices outside Saudi Food and Drug Authority supervision, health or therapeutic services without a Ministry of Health facility licence and a professional practice licence, weapons, network/pyramid marketing, securities, surveillance devices, counterfeit goods, tobacco, instalment or banking products, and anything a Saudi law conditions upon a government licence or permit the merchant does not hold, etc.) leads immediately to removal of the offer, suspension of the account, and referral of the matter to the security authorities. The full list is in the <a href="/terms" className="text-emerald-600 font-bold underline">Terms of Service (Section 7)</a>.</p>,
     },
     {
         q: 'I have been targeted by a fraudulent buyer — what do I do?',

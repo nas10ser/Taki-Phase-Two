@@ -1181,15 +1181,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setTopLocationState(loc);
     }, []);
 
-    // Sound helper — throttled so local addNotification + realtime INSERT
-    // don't double-ping for the same event.
-    const lastSoundAtRef = useRef(0);
-    const playNotificationSound = useCallback(() => {
-        const now = Date.now();
-        if (now - lastSoundAtRef.current < 1500) return;
-        lastSoundAtRef.current = now;
-        playSoundOnce();   // v16.57 — عنصرٌ واحدٌ مفتوحُ القفل، لا `new Audio()` يُحجب
-    }, []);
+    // v16.63 — المهلةُ انتقلت إلى `notificationSound.playSound` نفسِها: كانت
+    // هنا فتحرس الإشعاراتِ وحدها، ونداءُ الرسالة الواردة يتجاوزها فتتراكب
+    // النغمتان. ومختنقٌ واحدٌ يحرس كلَّ منادٍ — حاضراً وقادماً.
+    const playNotificationSound = playSoundOnce;
 
     // De-dupe للعرض المرئي: addNotification يعرض التنبيه محلياً ثم يحفظ الصف
     // بنفس الـid، والبث اللحظي يعيد نفس الصف بعد ~ثانية فكان يُعرض مرة ثانية
