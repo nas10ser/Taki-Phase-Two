@@ -25,6 +25,7 @@ import BranchContactRow from '../components/BranchContactRow';
 import { normalizeArabicNumerals, openExternalUrl, resolveDealLocation, isDealComingSoon, formatComingSoonRemaining, dealLifespanStart, getAuthenticityBadge, getDistance, storeAvatar, waLink } from '../utils/helpers';
 import { getShopStatus, statusPill, todayHoursLabel, weekHoursLines, fmtDuration, fmtClock, CLOSING_SOON_MIN } from '../utils/workingHours';
 import { thumbUrl, imgFallback, hideBrokenImg, heroUrl, heroSrcSet, HERO_SIZES } from '../utils/thumb';
+import { dealQuantityCeiling } from '../utils/dealQuantity';
 import ImageZoomViewer from '../components/ImageZoomViewer';
 import { holdLabel } from '../utils/bookingHold';
 import { arCount, MINUTES } from '../utils/arPlural';
@@ -1325,6 +1326,9 @@ const DealDetails: React.FC = () => {
     // A deal is "sold out" only when the seller actually capped the stock and
     // bookings have drained it. Time-based offers (no cap) ignore quantity.
     const hasStockCap = typeof deal.initialQuantity === 'number' && deal.initialQuantity > 0;
+    // v16.60 — سقفٌ واحدٌ للعدّادين. دالّةٌ خالصة لا خطّاف (الموضعُ بعد عودتين مبكّرتين) — `utils/dealQuantity`.
+    const quantityCeiling = dealQuantityCeiling(
+        { maxPerBooking: deal.maxPerBooking, quantity: deal.quantity, hasStockCap });
     const isSoldOut = isDealSoldOut(deal);   // v15.07 — تعريفٌ واحد، ويحترم مفتاح التاجر
     // v11.20 — Coming Soon: the deal is scheduled and not yet live. Buyer
     // can browse the full page (item info, ratings, store profile) but the
@@ -2617,13 +2621,8 @@ const DealDetails: React.FC = () => {
                                         <button onClick={() => setSelectedQuantity(Math.max(1, selectedQuantity - 1))} aria-label={isRTL ? 'تقليل الكمية' : 'Decrease quantity'} style={{ padding: '6px 16px', border: 'none', background: 'none', fontSize: '1.2rem', fontWeight: 800 }}>-</button>
                                         <span style={{ padding: '0 12px', fontWeight: 900 }}>{selectedQuantity}</span>
                                         <button onClick={() => {
-                                            // v12.28 — سقف التاجر للحجز الواحد يعلو أي زيادة
-                                            const capPer = (deal.maxPerBooking && deal.maxPerBooking > 0) ? deal.maxPerBooking : Infinity;
-                                            if (deal.quantity === 'unlimited' || !hasStockCap) {
-                                                setSelectedQuantity(Math.min(capPer, selectedQuantity + 1));
-                                            } else {
-                                                setSelectedQuantity(Math.min(capPer, Math.min(deal.quantity as number, selectedQuantity + 1)));
-                                            }
+                                            // v12.28/v16.60 — سقفُ التاجر والمتبقّي، مشترَكاً مع ورقة الإتمام.
+                                            setSelectedQuantity(q => Math.min(quantityCeiling, q + 1));
                                         }} aria-label={isRTL ? 'زيادة الكمية' : 'Increase quantity'} style={{ padding: '6px 16px', border: 'none', background: 'none', fontSize: '1.2rem', fontWeight: 800 }}>+</button>
                                     </div>
                                 </div>
@@ -2835,9 +2834,10 @@ const DealDetails: React.FC = () => {
                                         aria-label={isRTL ? 'تقليل' : 'Decrease'}
                                         style={{ width: 36, height: 36, borderRadius: '50%', border: '1.5px solid var(--border-color)', background: 'var(--card-bg)', color: 'var(--text-primary)', fontWeight: 900, fontSize: '1.15rem', lineHeight: 1, cursor: selectedQuantity <= 1 ? 'default' : 'pointer', opacity: selectedQuantity <= 1 ? 0.4 : 1 }}>−</button>
                                     <span style={{ fontWeight: 900, fontSize: '1.1rem', minWidth: 26, textAlign: 'center', color: 'var(--text-primary)' }}>{selectedQuantity}</span>
-                                    <button type="button" onClick={() => setSelectedQuantity(q => q + 1)}
-                                        aria-label={isRTL ? 'زيادة' : 'Increase'}
-                                        style={{ width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'var(--primary)', color: '#fff', fontWeight: 900, fontSize: '1.15rem', lineHeight: 1, cursor: 'pointer' }}>+</button>
+                                    {/* v16.60 — نفسُ سقف صفحة العرض: كان هذا العدّاد بلا قصٍّ إطلاقاً. */}
+                                    <button type="button" onClick={() => setSelectedQuantity(q => Math.min(quantityCeiling, q + 1))}
+                                        disabled={selectedQuantity >= quantityCeiling} aria-label={isRTL ? 'زيادة' : 'Increase'}
+                                        style={{ width: 36, height: 36, borderRadius: '50%', border: 'none', background: 'var(--primary)', color: '#fff', fontWeight: 900, fontSize: '1.15rem', lineHeight: 1, cursor: selectedQuantity >= quantityCeiling ? 'default' : 'pointer', opacity: selectedQuantity >= quantityCeiling ? 0.4 : 1 }}>+</button>
                                 </div>
                             </div>
                         )}

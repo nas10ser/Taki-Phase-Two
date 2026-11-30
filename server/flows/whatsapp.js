@@ -1792,7 +1792,7 @@ function create(deps) {
         const isEdit = s.temp.flow === 'edit';
         const rows = [row('wa:adrb:open', tr('sd906_rb_open'), ''),
             row('wa:adrb:c1', tr('sd906_rb_once'), ''), row('wa:adrb:c2', tr('sd906_rb_twice'), ''), row('wa:adrb:c3', tr('sd906_rb_3'), ''),
-            row('wa:adrb:m1440', tr('sd906_rb_24h'), ''), row('wa:adrb:m4320', tr('sd906_rb_3d'), ''), row('wa:adrb:m10080', tr('sd906_rb_1w'), '')];
+            row('wa:adrb:m1440', tr('sd906_rb_24h'), ''), row('wa:adrb:m4320', tr('sd906_rb_3d'), ''), row('wa:adrb:m10080', tr('sd906_rb_1w'), ''), row('wa:adrb:m43200', tr('sd906_rb_1mo'), '')]; // v16.60 «شهر» 🪤 على حدّ واتساب (٨+رجوع+إلغاء=١٠) و`sendList` يقتطع بصمت ⇒ لا تاسعَ
         if (isEdit) rows.push(row(`wa:ded:limits:${s.temp.editDealId}`, tr('wa_back'), ''));
         rows.push(row('wa:adcancel', tr('wa_cancel'), ''));
         await sendList(from, { header: isEdit ? tr('sd_edit_limits') : '11/12', body: tr('wa_add_rebook'), button: tr('wa_menu_btn'), sections: [{ rows }] });
@@ -2032,7 +2032,7 @@ function create(deps) {
         const limitBits = [];
         if (a.maxPer) limitBits.push(tr('sd908_review_per', a.maxPer));
         if (a.rebookMax) limitBits.push(tr('sd908_review_count', a.rebookMax));
-        if (a.rebookCooldown) limitBits.push(a.rebookCooldown === 1440 ? tr('sd906_rb_24h') : a.rebookCooldown === 4320 ? tr('sd906_rb_3d') : a.rebookCooldown === 10080 ? tr('sd906_rb_1w') : tr('sd908_review_wait_min', a.rebookCooldown));
+        if (a.rebookCooldown) limitBits.push(a.rebookCooldown === 1440 ? tr('sd906_rb_24h') : a.rebookCooldown === 4320 ? tr('sd906_rb_3d') : a.rebookCooldown === 10080 ? tr('sd906_rb_1w') : a.rebookCooldown === 43200 ? tr('sd906_rb_1mo') : tr('sd908_review_wait_min', a.rebookCooldown));
         const limits = limitBits.length ? `\n🛡 ${limitBits.join(' • ')}` : '';
         await sendButtons(from, { body: tr('wa_review_title', DIV, a.name, catLabel(a.category), genderLabel(a.gender), size, priceBlock(a.orig, a.disc, pct), expirySummary(s, a), qty, loc, a.images.length, desc) + limits, buttons: [
             { id: 'wa:adpub', title: tr('wa_publish') }, { id: 'wa:adcancel', title: tr('wa_cancel') },

@@ -153,6 +153,14 @@ export const compressImage = async (
     // JPEGs are passed through untouched — re-encoding a small JPEG only
     // adds generation-loss artefacts for no bandwidth win.
     if (!file.type.startsWith('image/')) return file;
+    // 🔴 v16.60 (أمرُ ناصر: بانراتٌ متحرّكة) — GIF يمرّ **كما هو**.
+    //    الضاغطُ يرسم على لوحةٍ ثمّ `toBlob(…,'image/jpeg')`، واللوحةُ تحمل
+    //    **إطاراً واحداً** — فكلُّ GIF متحرّكٍ كان يخرج صورةً ساكنة، بلا أيّ
+    //    خطأ ولا رسالة. والمستودعُ يقبل `image/gif` أصلاً (قِيس على جدّة:
+    //    `{image/jpeg,image/png,image/webp,image/gif}`)، وسقفُه ٤ م.ب يفرضه
+    //    `storageService` بعد هذا السطر — فالكبيرُ يُرفض برسالةٍ تقول السبب.
+    // 🪤 ولا يُقصّ GIF في أداة القصّ كذلك (نفسُ اللوحة، نفسُ الإطار الواحد).
+    if (file.type === 'image/gif') return file;
     if (
         skipUnderBytes > 0 &&
         (file.type === 'image/jpeg' || file.type === 'image/webp') &&

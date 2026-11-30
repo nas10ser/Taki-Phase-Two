@@ -672,7 +672,9 @@ async function askRebook(ctx) {
         [btn(tr('sd906_rb_open'), 'xr:open')],
         [btn(tr('sd906_rb_once'), 'xr:c1'), btn(tr('sd906_rb_twice'), 'xr:c2'), btn(tr('sd906_rb_3'), 'xr:c3')],
         [btn(tr('sd906_rb_24h'), 'xr:m1440'), btn(tr('sd906_rb_3d'), 'xr:m4320')],
-        [btn(tr('sd906_rb_1w'), 'xr:m10080')],
+        // v16.60 (أمرُ ناصر) — «شهر» مع الأسبوع. والقائمةُ توأمُ درج الموقع
+        // (`SellerDashboard` rebookCooldownMinutes) وقائمةِ واتساب.
+        [btn(tr('sd906_rb_1w'), 'xr:m10080'), btn(tr('sd906_rb_1mo'), 'xr:m43200')],
         nav,
     ]).reply_markup);
 }
@@ -684,7 +686,8 @@ async function pickedRebook(ctx, key) {
     return afterLimitsChosen(ctx);
 }
 function rbWaitLabel(m) {
-    return m === 1440 ? tr('sd906_rb_24h') : m === 4320 ? tr('sd906_rb_3d') : m === 10080 ? tr('sd906_rb_1w') : tr('sd908_review_wait_min', m);
+    return m === 1440 ? tr('sd906_rb_24h') : m === 4320 ? tr('sd906_rb_3d') : m === 10080 ? tr('sd906_rb_1w')
+        : m === 43200 ? tr('sd906_rb_1mo') : tr('sd908_review_wait_min', m);
 }
 async function afterLimitsChosen(ctx) {
     const s = getSession(tgId(ctx));

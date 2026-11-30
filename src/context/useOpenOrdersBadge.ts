@@ -51,7 +51,14 @@ export const useOpenOrdersBadge = (
         void bookingRepository.countOpenForStore(userId)
             .then(n => { if (alive) setStoreOpenServer(n); });
         return () => { alive = false; };
-    }, [userId, effectiveUserType, storeOpenLocal, bookingEventSeq]);
+        // 🔴 v16.60 (بلاغ ناصر «التحديث ليس سريع») — `storeOpenLocal` **أُسقطت
+        //    من قائمة الاعتماد**. كانت تُطلق سؤالَ الخادم عند كلّ كتابةٍ
+        //    تفاؤليّة، أي **قبل** أن تصل الكتابةُ إلى القاعدة ⇒ يردّ الخادمُ
+        //    القيمةَ القديمة، و`Math.max` تُثبّتها حتى يصل حدثُ الريل‑تايم.
+        //    وهي نفسُ عائلةِ سباق v16.14، وبقي منها هذا الفرع.
+        //    والقياسُ الآن مربوطٌ بـ`bookingEventSeq` وحده — ولا يزيد إلّا
+        //    بعد التزامٍ في القاعدة. (والعدُّ المحلّيُّ يبقى أرضيّةً.)
+    }, [userId, effectiveUserType, bookingEventSeq]);
 
     return Math.max(storeOpenServer, storeOpenLocal);
 };

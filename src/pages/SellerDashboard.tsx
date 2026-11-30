@@ -14,6 +14,7 @@ import { qtyGiven, qtyNum, planLocationDrop, dropAskText, dropKeepText, allZeroT
 import LocationQtyGroups from '../components/seller/LocationQtyGroups';
 // v14.45 — لافتة نواقص الإعداد: تظهر في كل تبويبات اللوحة ولا تُغلَق حتى يُكمل
 import SetupPath, { SetupAnchor, notifySetupGapsChanged, showsTopCards } from '../components/seller/SellerSetupStack';
+import PendingOrdersBanners from '../components/seller/PendingOrdersBanners';
 // v14.07 — تحكّم التاجر ببثّ موقعه للمشتري أثناء التوصيل (بدء · وصلت · تم التسليم)
 const DeliveryTrackerCard = lazyBoundary(() => import('../components/seller/DeliveryTrackerCard'));
 const SellerAnalytics = lazyBoundary(() => import('../components/seller/SellerAnalytics'));
@@ -3032,80 +3033,19 @@ const SellerDashboard: React.FC = () => {
                 </div>
             </div>
 
+            {/* v12.69/v16.60 — بانرا الطلبات المنتظِرة، فوق بطاقة الاشتراك (أمرُ ناصر). */}
+            {view !== 'orders' && (
+                <PendingOrdersBanners
+                    orders={myOrders}
+                    isRTL={isRTL}
+                    onGoToOrders={() => { setView('orders'); history.push('/seller?tab=orders'); window.scrollTo({ top: 0, behavior: 'auto' }); }}
+                />
+            )}
+
             {/* Subscription status strip (v11.38) — always visible: plan, days
                 left, and a tap-through to the manage page. Hidden in free mode
                 (the card returns null when there's no paid subscription). */}
             {isPaymentEnabled && showsTopCards(view) && <SubscriptionStatusCard compact />}
-
-            {/* v12.69 — بانران للطلبات (طلب ناصر): البرتقالي للطلبات الجديدة
-                بانتظار تأكيد الاستلام، والأزرق المخضرّ للطلبات المؤكدة بانتظار
-                «إتمام الحجز» بعد تسليمها للمشتري — يبقى ظاهراً حتى الإتمام
-                فلا ينسى التاجر إغلاق الطلب. كلاهما يقفز لتبويب الطلبات. */}
-            {(() => {
-                if (view === 'orders') return null;
-                const pendingCount = myOrders.filter(b => b.status === 'pending').length;
-                const ackCount = myOrders.filter(b => b.status === 'acknowledged').length;
-                if (pendingCount === 0 && ackCount === 0) return null;
-                const goOrders = () => { setView('orders'); history.push('/seller?tab=orders'); window.scrollTo({ top: 0, behavior: 'auto' }); };
-                const bannerStyle = (bg: string, shadow: string): React.CSSProperties => ({
-                    display: 'flex', alignItems: 'center', gap: 12,
-                    margin: '12px 16px 0',
-                    padding: '14px 16px',
-                    borderRadius: 16,
-                    background: bg,
-                    color: 'white',
-                    border: 'none',
-                    cursor: 'pointer',
-                    boxShadow: shadow,
-                    width: 'calc(100% - 32px)',
-                    textAlign: isRTL ? 'right' : 'left',
-                    fontFamily: 'inherit'
-                });
-                return (
-                    <>
-                        {pendingCount > 0 && (
-                            <button
-                                type="button"
-                                onClick={goOrders}
-                                style={bannerStyle('linear-gradient(135deg, #f59e0b, #ef4444)', '0 6px 18px rgba(239, 68, 68, 0.35)')}
-                            >
-                                <span style={{ fontSize: '1.6rem', flexShrink: 0 }}>🔔</span>
-                                <div style={{ flex: 1, minWidth: 0 }}>
-                                    <div style={{ fontWeight: 900, fontSize: '0.95rem' }}>
-                                        {isRTL
-                                            ? `لديك ${pendingCount} ${pendingCount === 1 ? 'طلب جديد' : pendingCount === 2 ? 'طلبان جديدان' : 'طلبات جديدة'} بانتظار تأكيدك`
-                                            : `${pendingCount} new ${pendingCount === 1 ? 'order' : 'orders'} waiting for your confirmation`}
-                                    </div>
-                                    <div style={{ fontSize: '0.78rem', opacity: 0.95, fontWeight: 600, marginTop: 2 }}>
-                                        {isRTL ? 'اضغط لفتح قائمة الطلبات وتأكيد الاستلام' : 'Tap to open the orders list and confirm receipt'}
-                                    </div>
-                                </div>
-                                <span style={{ fontSize: '1.4rem', fontWeight: 900, flexShrink: 0 }}>{isRTL ? '‹' : '›'}</span>
-                            </button>
-                        )}
-                        {ackCount > 0 && (
-                            <button
-                                type="button"
-                                onClick={goOrders}
-                                style={bannerStyle('linear-gradient(135deg, #0d9488, #0369a1)', '0 6px 18px rgba(13, 148, 136, 0.35)')}
-                            >
-                                <span style={{ fontSize: '1.6rem', flexShrink: 0 }}>📦</span>
-                                <div style={{ flex: 1, minWidth: 0 }}>
-                                    <div style={{ fontWeight: 900, fontSize: '0.95rem' }}>
-                                        {isRTL
-                                            ? `لديك ${ackCount} ${ackCount === 1 ? 'طلب مؤكد' : ackCount === 2 ? 'طلبان مؤكدان' : 'طلبات مؤكدة'} بانتظار الإتمام`
-                                            : `${ackCount} confirmed ${ackCount === 1 ? 'order' : 'orders'} awaiting completion`}
-                                    </div>
-                                    <div style={{ fontSize: '0.78rem', opacity: 0.95, fontWeight: 600, marginTop: 2 }}>
-                                        {isRTL ? 'بعد تسليم الطلب للمشتري اضغط «إتمام الحجز» حتى يُغلق الطلب' : 'After handing over, tap “Complete booking” to close the order'}
-                                    </div>
-                                </div>
-                                <span style={{ fontSize: '1.4rem', fontWeight: 900, flexShrink: 0 }}>{isRTL ? '‹' : '›'}</span>
-                            </button>
-                        )}
-                    </>
-                );
-            })()}
 
             {loading && (
                 <div
@@ -4382,7 +4322,11 @@ const SellerDashboard: React.FC = () => {
                             const limitsOn = (maxPerBooking !== '' && Number(maxPerBooking) > 0)
                                 || (maxBookingsPerBuyer !== '' && Number(maxBookingsPerBuyer) > 0)
                                 || (Number(rebookCooldownMinutes) > 0);
-                            const cdLabel = (m: number) => m >= 10080 ? (isRTL ? 'أسبوع' : '1w')
+                            // v16.60 (أمرُ ناصر) — «شهر» أعلى الدرج. والقائمةُ نفسُها في
+                            // البوتين (`sellerDeals.rbWaitLabel` · `whatsapp.askRebookStep`)
+                            // فتُحدَّث الثلاثةُ معاً، وإلّا رأى تاجرُ البوت قيمةً بلا اسم.
+                            const cdLabel = (m: number) => m >= 43200 ? (isRTL ? 'شهر' : '1mo')
+                                : m >= 10080 ? (isRTL ? 'أسبوع' : '1w')
                                 : m >= 4320 ? (isRTL ? '٣ أيام' : '3d')
                                 : m >= 1440 ? (isRTL ? '٢٤ ساعة' : '24h')
                                 : m >= 720 ? (isRTL ? '١٢ ساعة' : '12h')
@@ -4452,6 +4396,7 @@ const SellerDashboard: React.FC = () => {
                                         <option value={1440}>{isRTL ? '٢٤ ساعة' : '24 hours'}</option>
                                         <option value={4320}>{isRTL ? '٣ أيام' : '3 days'}</option>
                                         <option value={10080}>{isRTL ? 'أسبوع' : '1 week'}</option>
+                                        <option value={43200}>{isRTL ? 'شهر' : '1 month'}</option>
                                     </select>
                                 </div>
                             </div>
@@ -5068,9 +5013,21 @@ const SellerDashboard: React.FC = () => {
                                     </button>
                                     {order.status === 'pending' && (
                                         <button onClick={async () => {
-                                            const note = await customPrompt(isRTL ? 'اكتب ملاحظة للمشتري (اختياري):' : 'Write a note to the buyer (optional):');
-                                            await acknowledgeBooking(order.barcode, note || undefined);
+                                            // v16.60 (بلاغ ناصر) — 🔴 «إلغاء» كانت **تُكمل التأكيد**: `customPrompt`
+                                            // تُرجع `null` و`note || undefined` تُحوّلها إلى `undefined` فيمضي النداء.
+                                            // وأثرُها مضاعَف: التأكيدُ يُكتب تفاؤلاً فيخرج الطلب من `pending` فيصمت
+                                            // جرسُ الطلبات (`useOrderAlertTone` → `syncOrderAlarm([])`) — فضغطةُ
+                                            // تراجُعٍ واحدة كانت تُثبّت الطلبَ وتُسكت النغمة معاً.
+                                            // ⇒ `null` = تراجُع: لا نداءَ ولا تحديث. و`''` (إرسالٌ فارغ) تأكيدٌ.
+                                            const note = await customPrompt(
+                                                isRTL ? 'اكتب ملاحظة للمشتري (اختياري):' : 'Write a note to the buyer (optional):',
+                                                { confirmLabel: isRTL ? 'تأكيد' : 'Confirm' },
+                                            );
+                                            if (note === null) return;
+                                            // v16.60 — وقيمةُ العودة تُقرأ: ترجع `false` صامتةً إن لم يكن الطلبُ في النافذة المحمَّلة (٢٠٠ صفّ) ⇒ ضغطةٌ بلا أثرٍ وجرسٌ يرنّ بلا تفسير.
+                                            const ok = await acknowledgeBooking(order.barcode, note || undefined);
                                             await refreshOrderLists();
+                                            if (!ok) customAlert(isRTL ? '⚠️ تعذّر تأكيد الطلب — حدّث الصفحة وحاول مرّة أخرى.' : '⚠️ Could not confirm the order — refresh and try again.');
                                         }}
                                             style={{ width: '100%', padding: '12px', borderRadius: 16, background: 'linear-gradient(135deg, #059669, #047857)', color: 'white', fontWeight: 800, border: 'none', cursor: 'pointer', marginBottom: 8, boxShadow: '0 4px 12px rgba(5, 150, 105, 0.25)' }}>
                                             {isRTL ? 'تأكيد استلام الطلب 📦' : 'Confirm Receipt of Order 📦'}
@@ -5080,6 +5037,27 @@ const SellerDashboard: React.FC = () => {
                                         <div style={{ width: '100%', padding: '10px', borderRadius: 12, background: 'var(--gray-100)', color: 'var(--text-primary)', fontWeight: 800, textAlign: 'center', marginBottom: 8, fontSize: '0.85rem' }}>
                                             ✅ {isRTL ? 'تم تأكيد الاستلام - بانتظار الكود' : 'Receipt Confirmed - Awaiting Code'}
                                         </div>
+                                    )}
+                                    {/* v16.60 (أمرُ ناصر) — موضعُ «إلغاء الطلب» صار **تحت زرّ التأكيد**
+                                        مباشرةً: القراران يُتَّخذان معاً، وكان الإلغاء أسفلَ البطاقة
+                                        خلف التتبّع والاسترداد. ومحميٌّ بنافذة تأكيدٍ فلا يُضغط سهواً. */}
+                                    {(order.status === 'pending' || order.status === 'acknowledged') && !order.paidAt && (
+                                        <button onClick={async () => {
+                                            const ok = await customConfirm(isRTL
+                                                ? '⚠️ سيتم إلغاء الطلب نهائياً وإعادة الكمية للمخزون، وسيُبلَّغ المشتري. هل أنت متأكد؟'
+                                                : '⚠️ This will permanently cancel the order, restore the stock and notify the buyer. Are you sure?');
+                                            if (!ok) return;
+                                            // v16.60 — كان النداء بلا `await` والرسالة تُطبع دائماً، فطلبٌ
+                                            // رفضته القاعدة كان يقول «تم الإلغاء بنجاح». القيمةُ تُقرأ الآن.
+                                            const done = await cancelBooking(order.barcode);
+                                            customAlert(done
+                                                ? (isRTL ? 'تم إلغاء الطلب بنجاح' : 'Order Cancelled Successfully')
+                                                : (isRTL ? '⚠️ تعذّر إلغاء الطلب — حدّث الصفحة وحاول مرّة أخرى.' : '⚠️ Could not cancel the order — refresh and try again.'));
+                                            await refreshOrderLists();
+                                        }}
+                                            style={{ width: '100%', padding: '12px', borderRadius: 16, background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.35)', fontWeight: 800, color: 'var(--danger)', cursor: 'pointer', marginBottom: 8 }}>
+                                            {isRTL ? '❌ إلغاء الطلب' : '❌ Cancel Order'}
+                                        </button>
                                     )}
 
                                     {/* v14.07 — تتبّع التوصيل الحيّ: في «الطلبات النشطة» وحدها ولطلبات
@@ -5134,19 +5112,6 @@ const SellerDashboard: React.FC = () => {
                                     بضغطة (المال في حساب التاجر)، والبديل مسارٌ موثّق
                                     بمبلغ ومرجع وإشعار دائن. وغير المدفوع يبقى كما كان. */}
                                 <RefundPanel order={order} isRTL={isRTL} onChanged={refreshOrderLists} />
-                                {(order.status === 'pending' || order.status === 'acknowledged') && !order.paidAt && (
-                                    <button onClick={async () => {
-                                        const ok = await customConfirm(isRTL
-                                            ? '⚠️ سيتم إلغاء الطلب نهائياً وإعادة الكمية للمخزون، وسيُبلَّغ المشتري. هل أنت متأكد؟'
-                                            : '⚠️ This will permanently cancel the order, restore the stock and notify the buyer. Are you sure?');
-                                        if (!ok) return;
-                                        cancelBooking(order.barcode);
-                                        customAlert(isRTL ? 'تم إلغاء الطلب بنجاح' : 'Order Cancelled Successfully');
-                                    }}
-                                        style={{ width: '100%', padding: '12px', borderRadius: 16, background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.35)', fontWeight: 800, color: 'var(--danger)', cursor: 'pointer', marginTop: 10 }}>
-                                        {isRTL ? '❌ إلغاء الطلب' : '❌ Cancel Order'}
-                                    </button>
-                                )}
                                 <OrderChatPanel order={order} myRole="seller" />
                             </div>
                         )) : (

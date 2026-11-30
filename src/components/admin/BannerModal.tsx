@@ -105,6 +105,17 @@ export const BannerModal: React.FC<{
         e.target.value = ''; // allow re-picking the same file
         if (!file) return;
         if (!file.type.startsWith('image/')) { customAlert('⚠️ يرجى اختيار صورة'); return; }
+        // v16.60 — البانر المتحرّك (GIF) يُرفع كما هو **بلا أداة القصّ**: الأداةُ
+        // ترسم على لوحةٍ وتُخرج JPEG بإطارٍ واحد، فتموت الحركة بلا أيّ رسالة.
+        // ⇒ يُطلب من المعلن مقاسٌ جاهز، والسقفُ ٤ م.ب (سقفُ المستودع نفسُه).
+        if (file.type === 'image/gif') {
+            if (file.size > 4 * 1024 * 1024) {
+                customAlert('⚠️ البانر المتحرّك (GIF) يجب أن يكون أقل من 4 ميجابايت. قلّل عدد الإطارات أو الأبعاد.');
+                return;
+            }
+            void handleEditorApply(file);
+            return;
+        }
         if (file.size > 12 * 1024 * 1024) { customAlert('⚠️ حجم الصورة أكبر من 12MB'); return; }
         const reader = new FileReader();
         reader.onload = () => setEditorSrc(String(reader.result));

@@ -66,6 +66,30 @@ export const minutesLabelGen = (n: number, isRTL: boolean): string =>
     isRTL ? arMinutesGen(n) : enMinutes(n);
 
 /**
+ * مدّةٌ بالدقائق تُصاغ بأكبرِ وحدةٍ تنطبق تماماً (v16.60).
+ *
+ * 🔴 سببُها عيبٌ قائمٌ قِيس، لا ميزةٌ جديدة: مهلةُ «إعادة الحجز» تُخزَّن
+ *    بالدقائق، ورسالةُ الرفض للمشتري كانت `arCount(n, MINUTES)` حرفياً —
+ *    فمهلةُ أسبوعٍ (١٠٠٨٠) تقول له **«١٠٠٨٠ دقيقة»**، وثلاثةُ أيّام
+ *    «٤٣٢٠ دقيقة». رقمٌ صحيحٌ وصياغةٌ لا يقولها بشر. وإضافةُ «شهر»
+ *    (٤٣٢٠٠) كانت ستجعلها أفظع.
+ * 🪤 ولا صيغَ جمعٍ جديدة عمداً: `WEEKS`/`MONTHS` كانت تستلزم نسخةً في
+ *    `shared/arPlural.js` وثالثةً في `taki_ar_messages()` — ثلاثُ بيئاتٍ
+ *    تنحرف. والأيّامُ تكفي: ٤٣٢٠٠ دقيقة = «٣٠ يوماً».
+ * 🪤 والشرطُ `% == 0` لازم: ٩٠ دقيقة ليست «ساعة» — تبقى دقائق.
+ */
+export const minutesOrLongerGen = (n: number, isRTL: boolean): string => {
+    if (Number.isInteger(n) && n >= 1440 && n % 1440 === 0) {
+        const days = n / 1440;
+        return isRTL ? arCount(days, DAYS, true) : enCount(days, 'day', 'days');
+    }
+    if (Number.isInteger(n) && n >= 60 && n % 60 === 0) {
+        return holdLabelGen(n / 60, isRTL);
+    }
+    return minutesLabelGen(n, isRTL);
+};
+
+/**
  * حالةُ «الختم بلا كود» لطلبٍ (v15.44).
  * ═══════════════════════════════════════════════════════════════════════════
  * أمرُ ناصر: الساعةُ تبدأ من **تأكيد التاجر** لا من لحظة الحجز.

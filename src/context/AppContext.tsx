@@ -4,7 +4,7 @@ import { Deal, getLocation, CITIES, replaceLocations, Location as GeoLocation, f
 import { readRememberedFix, rememberFix, forgetFix, isFreshFix } from '../utils/geoMemory';
 import { PlatformSettings, defaultPlatformSettings, applyPlatformSetting, applySeasonSkin, fetchPlatformSettingRows, invalidatePlatformSettings } from './platformSettings';
 import { getDistance, normalizeArabicNumerals, generateBarcode, getCurrentPositionSafe, Sponsor } from '../utils/helpers';
-import { arCount, DAYS, PIECES, MINUTES } from '../utils/arPlural';
+import { arCount, DAYS, PIECES } from '../utils/arPlural'; import { minutesOrLongerGen } from '../utils/bookingHold';
 import { storageService } from '../services/storageService';
 import { dealRepository, DEALS_PAGE_SIZE, type DealCursor } from '../repositories/dealRepository';
 import { userRepository, mapUserRowToProfile } from '../repositories/userRepository';
@@ -134,7 +134,7 @@ interface AppContextType {
     sendBookingMessage: (barcode: string, body: string, attachmentPath?: string | null) => Promise<void>;
     fetchBookingMessages: (barcode: string) => Promise<void>;
     markBookingMessagesRead: (barcode: string) => Promise<void>;
-    customPrompt: (message: string) => Promise<string | null>;
+    customPrompt: (message: string, opts?: { confirmLabel?: string }) => Promise<string | null>; // `null` = «إلغاء» وليست `''` (عيبُ v16.60: «إلغاء» كانت تُكمل التأكيد)
     refreshBookings: () => Promise<void>;
     /**
      * v13.80 — آخر تغيير لحظي على طلبات هذا المستخدم (صفّ `bookings` الخام).
@@ -362,13 +362,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // v12.76 — طابور مثل نوافذ التأكيد: الخانة الواحدة كانت تُسقط وعد نافذة
     // مفتوحة إذا طُلبت ثانية فيعلق منتظرها للأبد.
-    const [promptQueue, setPromptQueue] = useState<Array<{message: string, resolve: (val: string | null) => void}>>([]);
+    const [promptQueue, setPromptQueue] = useState<Array<{message: string, confirmLabel?: string, resolve: (val: string | null) => void}>>([]);
     const promptConfig = promptQueue[0] || null;
     const closePrompt = useCallback(() => setPromptQueue(q => q.slice(1)), []);
 
-    const customPrompt = useCallback((message: string): Promise<string | null> => {
+    const customPrompt = useCallback((message: string, opts?: { confirmLabel?: string }): Promise<string | null> => {
         return new Promise(resolve => {
-            setPromptQueue(q => [...q, { message, resolve }]);
+            setPromptQueue(q => [...q, { message, confirmLabel: opts?.confirmLabel, resolve }]);
         });
     }, []);
 
@@ -2554,12 +2554,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     ? `⛔ الحد الأقصى ${arCount(Number(n), PIECES)} في الطلب الواحد لهذا العرض — قلّل الكمية وأعد المحاولة.`
                     : limitCode[1] === 'REBOOK_LIMIT'
                         ? `⛔ وصلت للحد المسموح (${n}) من الحجوزات على هذا العرض.`
-                        : `⏳ لا يمكنك إعادة الحجز على هذا العرض إلا بعد ${arCount(Number(n), MINUTES, true)}.`;
+                        : `⏳ لا يمكنك إعادة الحجز على هذا العرض إلا بعد ${minutesOrLongerGen(Number(n), true)}.`;
                 const en = limitCode[1] === 'MAX_QTY'
                     ? `⛔ Max ${n} per order for this deal — lower the quantity and try again.`
                     : limitCode[1] === 'REBOOK_LIMIT'
                         ? `⛔ You reached the limit (${n}) of bookings on this deal.`
-                        : `⏳ You can rebook this deal in ${n} minute(s).`;
+                        : `⏳ You can rebook this deal in ${minutesOrLongerGen(Number(n), false)}.`;
                 reject(language === 'ar' ? ar : en);
                 return;
             }
@@ -3918,7 +3918,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                                 promptConfig.resolve(val);
                                 closePrompt();
                             }} style={{ flex: 1, padding: '14px', borderRadius: 12, backgroundColor: 'var(--primary)', color: 'white', border: 'none', fontWeight: 900, fontSize: '0.95rem' }}>
-                                {language === 'ar' ? 'إرسال' : 'Send'}
+                                {promptConfig.confirmLabel ?? (language === 'ar' ? 'إرسال' : 'Send')}
                             </button>
                             <button onClick={() => {
                                 promptConfig.resolve(null);

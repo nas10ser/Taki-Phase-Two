@@ -7299,6 +7299,10 @@
     "ar": "مرة كل أسبوع",
     "en": "Once per week"
   },
+  "sd906_rb_1mo": {
+    "ar": "مرة كل شهر",
+    "en": "Once per month"
+  },
   "sd908_review_per": {
     "ar": "حد الحجز الواحد: {0}",
     "en": "Per booking: {0}"
