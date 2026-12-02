@@ -278,7 +278,7 @@ set -e
 SZ=$(wc -c < "$WORK/db.dump" | tr -d ' ')
 MAGIC=$(head -c 5 "$WORK/db.dump")
 [ "$MAGIC" = "PGDMP" ] || {
-  echo "❌ فُكّ التشفير لكن المخرَج ليس نسخةَ PostgreSQL (بدايتُه «$MAGIC»)."; exit 1; }
+  echo "❌ فُكّ التشفير لكن المخرَج ليس نسخةَ PostgreSQL (بدايتُه «${MAGIC}»)."; exit 1; }
 [ "$SZ" -ge "$MIN_DUMP_BYTES" ] || {
   echo "❌ النسخةُ المفكوكة $SZ بايت — أصغرُ من عقدِ المنتِج نفسه ($MIN_DUMP_BYTES)."; exit 1; }
 

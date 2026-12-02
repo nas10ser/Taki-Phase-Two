@@ -64,10 +64,10 @@ for pair in "${_pairs[@]:-}"; do
   [ -n "$pair" ] || continue
   name="${pair%%=*}"
   out="${pair#*=}"
-  [ "$name" != "$pair" ] || { say "زوجٌ مشوّهٌ في عقد الإصدار: «$pair»"; continue; }
+  [ "$name" != "$pair" ] || { say "زوجٌ مشوّهٌ في عقد الإصدار: «${pair}»"; continue; }
   n=$((n + 1))
   [ "$out" = "success" ] \
-    || say "الخطوةُ «$name» حالتُها «${out:-فارغة}» لا «success» — طُلب إصدارٌ ولم تُنفَّذ."
+    || say "الخطوةُ «${name}» حالتُها «${out:-فارغة}» لا «success» — طُلب إصدارٌ ولم تُنفَّذ."
 done
 # 🔴 صفرُ خطوةٍ ليس نجاحاً — هو عقدٌ لا يقرأ شيئاً.
 [ "$n" -gt 0 ] \
@@ -78,9 +78,9 @@ if [ -n "$CONTRACT_ARTIFACT" ] && [ -n "$CONTRACT_ARTIFACT_GLOB" ]; then
   # 🪤 ويُعدّ الملفُّ بـ`find` لا بتوسيعِ صَدَفةٍ: نمطٌ لا يطابق شيئاً يبقى
   #    نصّاً حرفياً في bash فيبدو «موجوداً».
   cnt=$(find "$CONTRACT_ARTIFACT" -maxdepth 3 -name "$CONTRACT_ARTIFACT_GLOB" 2>/dev/null | wc -l | tr -d ' ')
-  echo "حزمُ «$CONTRACT_ARTIFACT_GLOB» في $CONTRACT_ARTIFACT: ${cnt:-0}"
+  echo "حزمُ «${CONTRACT_ARTIFACT_GLOB}» في $CONTRACT_ARTIFACT: ${cnt:-0}"
   [ "${cnt:-0}" -ge 1 ] \
-    || say "طُلب إصدارٌ ولا ملفَّ «$CONTRACT_ARTIFACT_GLOB» على القرص — نجاحُ الخطوات لا يكفي، يُقاس المُخرَج."
+    || say "طُلب إصدارٌ ولا ملفَّ «${CONTRACT_ARTIFACT_GLOB}» على القرص — نجاحُ الخطوات لا يكفي، يُقاس المُخرَج."
 else
   say "عقدُ الإصدار بلا عقدِ مُخرَج (CONTRACT_ARTIFACT) — يُضبط في السير."
 fi
