@@ -58,8 +58,24 @@
 	<string>لحفظ فاتورة طلبك أو باركود الحجز في ألبومك.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>لعرض العروض القريبة منك، ولمتابعة موقع مندوب التوصيل أثناء توصيل طلبك. لا نتتبّع موقعك والتطبيق مغلق.</string>
-	<key>NSUserTrackingUsageDescription</key>
-	<string>لا تستخدم تاكي أي تتبّع عبر التطبيقات أو المواقع الأخرى.</string>
+	<!-- 🔴 `NSLocationAlwaysAndWhenInUse…` **تطلبها أبل ولو لم نستعملها**
+	     (أُضيف ٢ ديسمبر ٢٠٢٦): ردَّت على رفعةِ ١٦٦٥٠٠ بـ`ITMS-90683 Missing
+	     purpose string` لأن مكتبةَ الموقع في Capacitor **تشير** إلى واجهة
+	     «دائماً» وإن لم نَدْعُها — ونصُّهم: «While your app might not use
+	     these APIs, a purpose string is still required».
+	🪤 والنصُّ يصف ما يجري فعلاً ولا يَعِد بما لا نفعله: صفرُ موضعٍ ينادي
+	   `requestAlwaysAuthorization`، فالتطبيقُ لا يطلب إذنَ «دائماً» أصلاً. -->
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>لعرض العروض القريبة منك ولمتابعة موقع مندوب التوصيل أثناء توصيل طلبك. ويُقرأ موقعك أثناء استخدامك التطبيق فقط — لا نطلب إذن «دائماً» ولا نقرأ موقعك والتطبيق مغلق.</string>
+	<!-- 🔴 **ولا `NSUserTrackingUsageDescription` هنا** (أُزيل ٢ ديسمبر ٢٠٢٦):
+	     أبل تقرأ وجودَ المفتاح وحدَه على أنه **إعلانُ نيّةِ تتبّع**، فرفضت
+	     ضمَّ الإصدار إلى طلب المراجعة بـ
+	     `STATE_ERROR.BINARY_INDICATES_APP_TRACKS_USERS` — بينما تصنيفُ
+	     الخصوصيّة يقول «لا تتبّع» في كلّ نوعِ بيانات، و`PrivacyInfo.xcprivacy`
+	     يقول `NSPrivacyTracking = false`. أي أن الحزمةَ كانت تناقض نفسَها.
+	🪤 ونصُّه كان ينفي التتبّعَ حرفياً («لا تستخدم تاكي أيّ تتبّع») — ووصفُ
+	   إذنٍ لا يُطلب أبداً ليس شفافيّةً زائدة، بل **إقرارٌ بما لا نفعله**.
+	   وقِيس: صفرُ موضعٍ يستدعي `ATTrackingManager` في المشروع كلِّه. -->
 
 	<!-- ═══ الإشعاراتُ في الخلفية (تصل وأنت خارج التطبيق) ═══ -->
 	<key>UIBackgroundModes</key>
