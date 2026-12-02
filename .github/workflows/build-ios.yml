@@ -178,16 +178,23 @@ jobs:
           #    — فملفٌّ لبرنامجٍ آخر أو ملفُّ تطويرٍ كان يُقبل بصمت.
           printf '%s' "$PROF" | base64 -d > "$RUNNER_TEMP/taki.mobileprovision"
           security cms -D -i "$RUNNER_TEMP/taki.mobileprovision" > "$RUNNER_TEMP/prof.plist"
+          # 🔴 **وكلُّ `$VAR` يليه محرفٌ غيرُ ASCII يُكتب `${VAR}` إلزاماً.**
+          #    سقطت رفعةُ ٢ ديسمبر ٢٠٢٦ هنا بـ`PNAME»: unbound variable` رغم أن
+          #    الشهادةَ رُكّبت بنجاح («1 valid identities found»). والسببُ أن
+          #    `»` هو `0xC2 0xBB` في UTF-8، وفي محليّةِ المنصّة يَعُدّ bash
+          #    البايتَ `0xC2` حرفاً صالحاً في اسمِ متغيّر — فيبتلعه في الاسم
+          #    ويصير `$PNAME»` متغيّراً لا وجودَ له، و`set -u` يقتل الخطوة.
+          #    ⇒ العلاجُ قوسان، لا حذفُ العلامات العربيّة من الرسائل.
           PNAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' "$RUNNER_TEMP/prof.plist")
           PUUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/prof.plist")
           PAPPID=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$RUNNER_TEMP/prof.plist")
           PAPS=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:aps-environment' "$RUNNER_TEMP/prof.plist" 2>/dev/null || echo '')
           PEXP=$(/usr/libexec/PlistBuddy -c 'Print :ExpirationDate' "$RUNNER_TEMP/prof.plist")
           HAS_DEV=$(/usr/libexec/PlistBuddy -c 'Print :ProvisionedDevices' "$RUNNER_TEMP/prof.plist" >/dev/null 2>&1 && echo yes || echo no)
-          echo "ملفُّ التزويد: «$PNAME» · $PAPPID · aps=${PAPS:-(لا شيء)} · أجهزةٌ مُزوَّدة=$HAS_DEV · ينتهي $PEXP"
+          echo "ملفُّ التزويد: «${PNAME}» · $PAPPID · aps=${PAPS:-(لا شيء)} · أجهزةٌ مُزوَّدة=$HAS_DEV · ينتهي $PEXP"
 
           if [ "$PAPPID" != "${TEAM}.${BUNDLE_ID}" ]; then
-            echo "::error title=iOS::ملفُّ التزويد لـ«$PAPPID» لا لـ«${TEAM}.${BUNDLE_ID}» — معرّفُ التطبيق أو الفريقُ خاطئ."
+            echo "::error title=iOS::ملفُّ التزويد لـ«${PAPPID}» لا لـ«${TEAM}.${BUNDLE_ID}» — معرّفُ التطبيق أو الفريقُ خاطئ."
             exit 1
           fi
           # 🔴 ملفُّ المتجر **بلا** `ProvisionedDevices`؛ ووجودُها يعني تطويراً
