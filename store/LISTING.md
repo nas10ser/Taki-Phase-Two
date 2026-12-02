@@ -359,7 +359,7 @@ www.takisa.net
 
 | البند | القيمة |
 |---|---|
-| Team ID | `5Y9ZHPL2D3` |
+| Team ID | `5Y9ZHFL2D3` |
 | Bundle ID | `net.takisa.app` (Explicit · صلاحيّاتُه: Push Notifications + Associated Domains) |
 | **App Store ID** | `6842038424` |
 | SKU | `TAKI-IOS-001` |
