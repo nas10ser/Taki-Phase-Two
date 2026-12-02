@@ -22,6 +22,7 @@ import { adminService, LiveStats, ActivityRow } from '../../services/adminServic
 import { useApp } from '../../context/AppContext';
 import { useKpiSnapshot } from '../../hooks/useKpiSnapshot';
 import { AdmCard, AdmSection, AdmStat, AdmStatGrid, AdmPill, AdmEmpty, AdmSkeleton, AdmButton, admNum, admMoney } from '../../components/admin/ui';
+import VisitorOverviewCard from '../../components/admin/VisitorOverviewCard';
 import { admCount, SECONDS, MINUTES, HOURS, OPEN_REPORTS, OPEN_COMPLAINTS, SUBSCRIBERS } from '../../components/admin/ui';
 import SystemHealthCard from '../../components/admin/SystemHealthCard';
 import { AdminTabId } from '../../data/adminNav';
@@ -194,6 +195,10 @@ const AdminOverview: React.FC<{ onNavigate: (tab: AdminTabId) => void }> = ({ on
                     )}
                 </AdmCard>
             )}
+
+            {/* v16.71 — الزوّارُ والمسجَّلون بمدىً يختاره ناصر. وموضعُها فوق
+                الأرقام اللحظيّة عمداً: تلك «الآن»، وهذه «خلال مدّة». */}
+            <VisitorOverviewCard />
 
             {/* ── الأرقام اللحظية ─────────────────────────────────────────── */}
             <AdmSection
