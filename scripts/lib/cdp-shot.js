@@ -136,13 +136,33 @@ async function capture(cfg) {
 /* global window, Response */
 // 🪤 الجسمُ أدناه **كودُ متصفّحٍ** يُرسَل نصّاً، والمدقّقُ يقرأ الملفَّ كـNode
 //    فيصرخ «window is not defined». التصريحُ أعلاه يُسكته بلا تعطيلِ قاعدة.
-const DEMO_JS = function (deals) {
-    if (!deals || !deals.length) return;
+const DEMO_JS = function (deals, banners) {
+    if ((!deals || !deals.length) && (!banners || !banners.length)) return;
     let i = 0;
+    let bi = 0;
+    /**
+     * 🔴 البنرُ شكلٌ آخرُ تماماً، ولذلك مرّ بلا مساس في أوّل نسخة: لا
+     *    `item_name` فيه بل `image_url` + `title_ar` (نوعُ `Banner` في
+     *    `src/repositories/bannerRepository.ts`). فبقيت صورةُ تجربةٍ حقيقيّة
+     *    في أبرزِ موضعٍ على الشاشة — وهو ما رآه ناصر: «لم تُغيّر صورةَ البنر».
+     * 🪤 ويُعرَف بنيويّاً بحقلين معاً لا بواحد: `image_url` وحده يرد في أشكالٍ
+     *    أخرى، و`title_ar` وحده في المسابقات والإشعارات.
+     */
+    const paintBanner = (o) => {
+        if (!banners || !banners.length) return;
+        const b = banners[bi % banners.length]; bi++;
+        o.image_url = b.img;
+        o.title_ar = b.title_ar;
+        o.title_en = b.title_en;
+    };
     const paint = (o) => {
         const d = deals[i % deals.length]; i++;
         o.item_name = d.name;
         o.name = d.name;
+        // 🪤 والوصفُ معه: صفحةُ العرض تقرأ `description`، وكان الوصفُ الحيُّ
+        //    يصل مراجعَ أبل نصّاً لا يخصّ المنتج — قِيس على الآيباد: «تخفيضٌ
+        //    ٥٠٪ … على منتجات القهاوي» مكتوبةً تحت **نظّارةٍ شمسيّة**.
+        if (d.desc) o.description = d.desc;
         o.category = d.cat;
         o.original_price = d.was;
         o.discounted_price = d.now;
@@ -170,6 +190,8 @@ const DEMO_JS = function (deals) {
         if (Array.isArray(v)) { v.forEach((x) => walk(x, depth + 1)); return; }
         if (typeof v !== 'object') return;
         if (Object.prototype.hasOwnProperty.call(v, 'item_name')) paint(v);
+        else if (Object.prototype.hasOwnProperty.call(v, 'image_url')
+              && Object.prototype.hasOwnProperty.call(v, 'title_ar')) paintBanner(v);
         for (const k in v) walk(v[k], depth + 1);
     };
     const orig = window.fetch;
@@ -179,7 +201,7 @@ const DEMO_JS = function (deals) {
         if (ct.indexOf('json') < 0) return res;
         let body;
         try { body = await res.clone().json(); } catch { return res; }
-        try { i = 0; walk(body, 0); } catch { return res; }
+        try { i = 0; bi = 0; walk(body, 0); } catch { return res; }
         return new Response(JSON.stringify(body), {
             status: res.status, statusText: res.statusText, headers: res.headers,
         });
@@ -205,7 +227,8 @@ const DEMO_JS = function (deals) {
     //    `…/render/image/public/deals/demo-3.png?width=600&quality=70` في
     //    `srcset` و`…/demo-3_t.jpg` في التوأم المصغَّر. فمطابقةُ البادئة
     //    تُسقط ثلثَ الصور بصمت (قِيس: ثلاثٌ من ثمانٍ بقيت مكسورة).
-    const demoBytes = new Map((cfg.demo || []).filter((d) => d.bytes && d.img)
+    const demoBytes = new Map([...(cfg.demo || []), ...(cfg.banners || [])]
+        .filter((d) => d.bytes && d.img)
         .map((d) => [(d.img.split('?')[0].split('/').pop() || '').replace(/\.png$/, ''), d.bytes]));
     if (demoBytes.size) {
         page.on.set('Fetch.requestPaused', (ev, sid) => {
@@ -245,10 +268,12 @@ const DEMO_JS = function (deals) {
             //    `taki_home_payload` و`browse_deals` و`deals?select=…`، ومسارٌ
             //    مكتوبٌ بيدٍ ينكسر عند أوّل تعديل. أمّا «كلُّ كائنٍ فيه
             //    `item_name`» فيصيب الثلاثةَ ولا يعرف شيئاً عن أشكالها.
-            if (cfg.demo && cfg.demo.length) {
+            if ((cfg.demo && cfg.demo.length) || (cfg.banners && cfg.banners.length)) {
+                const strip0 = (a) => (a || []).map((d) => ({ ...d, bytes: undefined }));
                 await page.send('Page.addScriptToEvaluateOnNewDocument', {
-                    source: '(' + DEMO_JS + ')(' + JSON.stringify(cfg.demo.map(
-                        (d) => ({ ...d, bytes: undefined })) ) + ');',
+                    source: '(' + DEMO_JS + ')('
+                        + JSON.stringify(strip0(cfg.demo)) + ','
+                        + JSON.stringify(strip0(cfg.banners)) + ');',
                 }, 20000);
 
                 // النمطُ ضيّقٌ عمداً: كلُّ طلبٍ آخرَ يمرّ بلا اعتراضٍ ولا كلفة.
@@ -257,7 +282,8 @@ const DEMO_JS = function (deals) {
                         // 🪤 `*demo-*` لا `*demo-*.png*`: الواجهةُ قد تطلب التوأمَ المصغَّر
                     //    (`_t.jpg`) فلا يطابق نمطاً مقيّداً بالامتداد — وهو ما
                     //    وقع فعلاً وأنتج أيقوناتِ صورٍ مكسورة.
-                    patterns: [{ urlPattern: '*demo-*', requestStage: 'Request' }],
+                    patterns: [{ urlPattern: '*demo-*', requestStage: 'Request' },
+                               { urlPattern: '*banner-*', requestStage: 'Request' }],
                     }, 20000);
                 }
             }
@@ -281,10 +307,66 @@ const DEMO_JS = function (deals) {
             dbg('تجميد:', f && f.result && f.result.value);
             await sleep(1200);
 
-            const r = await page.send('Page.captureScreenshot', {
-                format: 'png', captureBeyondViewport: true,
-                clip: { x: 0, y: 0, width: size.w, height: size.h, scale: 1 },
-            }, 40000);
+            /**
+             * 🔴 **الإطارُ يُوضع على المحتوى لا على أعلى المستند** (بلاغُ ناصر،
+             *    ٢ ديسمبر ٢٠٢٦: «الصورُ جدّاً سيّئة»). وكان محقّاً: اللقطةُ
+             *    تبدأ من `y=0` دائماً، وأعلى كلِّ شاشةٍ في تاكي ترويسةٌ وبحثٌ
+             *    و**أربعةُ صفوفِ مرشِّحات** — فيُستهلك ثلثا الإطار في ضجيجِ
+             *    تصفية، وتُقصّ بطاقاتُ المنتجات في الأسفل من منتصفها. وهذا
+             *    **تأطيرٌ لا تصميم**: ولا بكسلَ واحدٌ من الواجهة تغيّر.
+             * 🪤 والمرساةُ عنصرٌ حقيقيٌّ يُسأل عن موضعه، لا رقمٌ مكتوبٌ بيد:
+             *    رقمٌ ثابتٌ ينزلق مع أوّل تعديلِ تخطيط. وإن لم يوجد العنصرُ
+             *    يبقى الإطارُ من الأعلى — فلا تسقط لقطةٌ بسبب مرساة.
+             * 🪤 ويُقصّ الإزاحةُ عند نهاية المستند: إطارٌ يتجاوزها يُخرج شريطاً
+             *    أبيضَ في الأسفل (أو شفافاً) — وأبل ترفض اللقطةَ الناقصة.
+             */
+            let clipY = 0;
+            if (p.anchor) {
+                // 🪤 ويُلَفُّ المستندُ فعلاً لا يُقصّ وحسب: ترويسةُ التطبيق
+                //    `.premium-bar` لاصقةٌ (`position: sticky; top: 0`)، فاللفُّ
+                //    يُبقيها أعلى الإطار — فتظهر اللقطةُ كما يراها المستخدم
+                //    **بهويّة التطبيق وفوقها المحتوى**، لا قصاصةً بلا رأس.
+                void 0;
+            }
+            if (p.anchor) {
+                const probe = await page.send('Runtime.evaluate', {
+                    returnByValue: true,
+                    expression: '(()=>{try{'
+                        + 'const el=document.querySelector(' + JSON.stringify(p.anchor) + ');'
+                        + 'if(!el)return {found:false};'
+                        + 'const top=el.getBoundingClientRect().top+window.scrollY;'
+                        + 'const doc=Math.max(document.body.scrollHeight,document.documentElement.scrollHeight);'
+                        + 'return {found:true,top:Math.round(top),doc:Math.round(doc)};'
+                        + '}catch(e){return {found:false,err:String(e)}}})()',
+                }, 20000);
+                const v = (probe && probe.result && probe.result.value) || {};
+                if (v.found) {
+                    const pad = Math.round((p.anchorPad === undefined ? 0.06 : p.anchorPad) * size.h);
+                    clipY = Math.max(0, Math.min(v.top - pad, Math.max(0, v.doc - size.h)));
+                    await page.send('Runtime.evaluate', {
+                        expression: 'window.scrollTo(0,' + clipY + ');',
+                    }, 15000);
+                    await sleep(900);   // الصورُ الكسولةُ والترويسةُ اللاصقة تستقرّ
+                }
+                dbg('مرساة', p.anchor, JSON.stringify(v), '⇒ y =', clipY);
+            }
+
+            /**
+             * 🔴 **وقِيس أن القصَّ من أعلى المستند لا يصلح للتأطير.** جُرّبت
+             *    `clip.y = 248` فخرجت اللقطةُ بلا ترويسةِ تطبيقٍ إطلاقاً،
+             *    و**شريطُ التنقّل السفليُّ مرسومٌ في منتصفها** — لأن اللاصقَ
+             *    (`.premium-bar`) والثابتَ (شريطُ الأسفل) يُرسمان بالنسبة إلى
+             *    منفذِ العرض لا إلى القَصّة. فالصحيحُ لفُّ المستند ثمّ التقاطُ
+             *    **منفذِ العرض نفسِه** — فتُثبَّت الترويسةُ أعلاه والشريطُ
+             *    أسفلَه، تماماً كما يرى المستخدم.
+             * 🪤 والمقاسُ يُقاس بعدها من ترويسة PNG لا يُفترض (الطبقةُ أعلى).
+             */
+            const r = await page.send('Page.captureScreenshot', clipY > 0
+                ? { format: 'png', captureBeyondViewport: false }
+                : {
+                    format: 'png', captureBeyondViewport: true,
+                    clip: { x: 0, y: 0, width: size.w, height: size.h, scale: 1 },
+                }, 40000);
             return r.data;
         } finally {
             page.sessionId = prev;

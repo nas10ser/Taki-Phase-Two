@@ -17,7 +17,7 @@
  *    تطابق ما يراه المستخدم سببُ رفضٍ عند المتجرين معاً.
  */
 const { capture } = require('./lib/cdp-shot');
-const { DEMO_DEALS, imageHtml } = require('./lib/store-demo');
+const { DEMO_DEALS, imageHtml, DEMO_BANNERS, bannerHtml } = require('./lib/store-demo');
 const { execFileSync } = require('child_process');
 const os = require('os');
 const fs = require('fs');
@@ -35,6 +35,34 @@ const SITE = process.env.TAKI_SCREENSHOT_SITE || 'https://www.takisa.net';
  */
 /** مضيفٌ يسمح به `img-src` — والطلبُ لا يخرج إليه أصلاً (يُعترض). */
 const DEMO_ORIGIN = 'https://api.takisa.net/storage/v1/object/public/deals/';
+
+/** يُصوّر صفحةَ HTML واحدةً ويُعيد بايتاتِها base64. */
+const shotHtml = (CH, dir, tag, html, w, h) => {
+    const htmlPath = path.join(dir, tag + '.html');
+    const png = path.join(dir, tag + '.png');
+    fs.writeFileSync(htmlPath, html);
+    execFileSync(CH, ['--headless=new', '--disable-gpu', '--hide-scrollbars',
+        '--force-device-scale-factor=1', `--window-size=${w},${h}`,
+        '--virtual-time-budget=3000', '--screenshot=' + png, 'file://' + htmlPath], { stdio: 'pipe' });
+    return fs.readFileSync(png).toString('base64');
+};
+
+/**
+ * 🔴 البنراتُ تُولَّد مع البطاقات — بلاغُ ناصر «لم تُغيّر صورةَ البنر».
+ *    نسبتُها **٢٫٥:١** (`.banner-slider-card` في `src/styles.css`)، فـ١٥٠٠×٦٠٠.
+ */
+const buildDemoBanners = () => {
+    const CH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+    if (!fs.existsSync(CH)) return [];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'taki-ban-'));
+    try {
+        return DEMO_BANNERS.map((b, i) => ({
+            title_ar: b.ar, title_en: b.en,
+            img: DEMO_ORIGIN + 'banner-' + i + '.png?t=1',
+            bytes: shotHtml(CH, dir, 'b' + i, bannerHtml(b, 1500, 600), 1500, 600),
+        }));
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+};
 
 const buildDemoImages = () => {
     const CH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -71,10 +99,27 @@ const buildDemoImages = () => {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 };
 
+/**
+ * 🔴 **المرساةُ تُؤطّر اللقطةَ على المحتوى** (بلاغُ ناصر: «الصورُ جدّاً
+ *    سيّئة»). وكان محقّاً: أعلى كلِّ شاشةٍ ترويسةٌ وبحثٌ و**أربعةُ صفوفِ
+ *    مرشِّحات**، فكانت اللقطةُ تُنفق ثلثَي إطارها في ضجيجِ تصفية وتقصّ
+ *    بطاقاتِ المنتجات من منتصفها. والمرساةُ تلفُّ المستندَ فتُثبَّت
+ *    الترويسةُ اللاصقةُ أعلاه (`.premium-bar`) والشريطُ أسفلَه — أي **نفسُ
+ *    الشكل، ومحتوىً أفضل**، وهو بالضبط ما طلبه.
+ * 🪤 و`anchorPad` كسرٌ من ارتفاع الشاشة يُترك **فوق** المرساة: الترويسةُ
+ *    اللاصقةُ تغطّي أعلى الإطار، فبلا فسحةٍ يختفي أوّلُ ما نريد إظهاره
+ *    خلفها (قِيس: بفسحةِ ٠٫٠٢ اختفى البنرُ كلُّه إلّا شريطاً).
+ */
 const PAGES = [
-    { slug: 'home',   url: '/',       wait: 7000 },
-    { slug: 'deals',  url: '/deals',  wait: 8000 },
-    { slug: 'nearby', url: '/nearby', wait: 7500 },
+    { slug: 'home',   url: '/',       wait: 7000, anchor: '.home-banner-wrap',        anchorPad: 0.185 },
+    { slug: 'deals',  url: '/deals',  wait: 8000, anchor: '.taki-deals-list-grid',    anchorPad: 0.215 },
+    // 🔴 **الخريطةُ خرجت من طقم الهاتف** (قِيس ٢ ديسمبر): لقطةُ «حولي» تُظهر
+    //    «النتائجُ القريبة (٠)» و«لا توجد عروضٌ في هذا النطاق» — لأن المتصفّحَ
+    //    بلا رأسٍ لا موقعَ له، فالاستعلامُ يعود فارغاً مهما كان المحتوى
+    //    التمثيليّ. ولقطةٌ تقول «لا نتائج» على صفحة المتجر تقرأ «تطبيقٌ فارغ».
+    //    وصفحةُ العرض أقوى أصلاً: تُظهر المنتجَ والسعرَ قبل الخصم وبعده
+    //    و«وفّر كذا» وزرَّ الحجز — أي **ما يفعله التطبيق** لا أين يقع.
+    { slug: 'deal',   url: '/deal/1780072084641', wait: 8000, anchor: '.deal-hero-img', anchorPad: 0.215 },
 ];
 
 // 🔴 الآيباد لا يُصوَّر على الخريطة: قِيس أنها **تتعثّر دائماً** عند
@@ -82,9 +127,9 @@ const PAGES = [
 //    خطأٌ يُعالَج. وصفحةُ العرض أنسبُ للمتجر أصلاً: تُظهر المنتجَ والسعرَ
 //    وزرَّ الحجز، أي **ما يفعله التطبيق** لا أين يقع.
 const PAGES_IPAD = [
-    { slug: 'home',  url: '/',       wait: 7000 },
-    { slug: 'deals', url: '/deals',  wait: 8000 },
-    { slug: 'deal',  url: '/deal/1780072084641', wait: 8000 },
+    { slug: 'home',  url: '/',       wait: 7000, anchor: '.home-banner-wrap',     anchorPad: 0.16 },
+    { slug: 'deals', url: '/deals',  wait: 8000, anchor: '.taki-deals-list-grid', anchorPad: 0.16 },
+    { slug: 'deal',  url: '/deal/1780072084641', wait: 8000, anchor: '.deal-hero-img', anchorPad: 0.16 },
 ];
 
 /**
@@ -121,12 +166,13 @@ const SEED = {
     //    والكلفةُ أربعُ عمليّاتِ متصفّحٍ بدل واحدة — دقائقُ معدودة.
     const shots = [];
 const DEMO = buildDemoImages();
-console.log(`   · محتوىً تمثيليّ: ${DEMO.length} عرضاً · صورٌ مُولَّدة: ${DEMO.filter(d => d.img).length}`);
+const BANNERS = buildDemoBanners();
+console.log(`   · محتوىً تمثيليّ: ${DEMO.length} عرضاً · صورٌ مُولَّدة: ${DEMO.filter(d => d.img).length} · بنراتٌ مُصمَّمة: ${BANNERS.length}`);
 
     for (const size of SIZES) {
         try {
             const pages = size.name.includes('ipad') ? PAGES_IPAD : PAGES;
-            shots.push(...await capture({ site: SITE, pages, sizes: [size], seed: SEED, outDir: OUT, demo: DEMO }));
+            shots.push(...await capture({ site: SITE, pages, sizes: [size], seed: SEED, outDir: OUT, demo: DEMO, banners: BANNERS }));
         } catch (e) {
             console.error(`   ❌ المقاس ${size.name}: ${e.message}`);
             for (const p of (size.name.includes('ipad') ? PAGES_IPAD : PAGES)) shots.push({ name: `${size.name}/${p.slug}`, w: 0, h: 0, want: size.px, bytes: 0 });
