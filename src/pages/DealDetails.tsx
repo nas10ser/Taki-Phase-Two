@@ -10,6 +10,7 @@ import { useFocusTrap } from '../hooks/useFocusTrap'; import { lazyBoundary } fr
 //    يُضاف إلى حدٍّ مشترك يُخفيها عند تحميله فتُعاد تهيئتُها وتنفجر.
 const BuyerAddressCardLazy = lazyBoundary(() => import('../components/BuyerAddressCard'),
     <div style={{ textAlign: 'center', padding: '40px 0', fontWeight: 800, color: 'var(--text-secondary)' }}>…</div>);
+import { reverseGeocode } from '../utils/reverseGeocode';
 import { useLocation, useParams, useHistory } from 'react-router-dom';
 import { useApp } from '../context/AppContext';   import { confirmBookingLocation } from '../utils/bookingLocationPrompt';   // v16.47 — سؤالُ الموقع قبل الحجز (مدموجٌ: السقّافة تمنع نموَّ هذا الملفّ)
 import { realtimeService } from '../services/realtimeService';
@@ -931,13 +932,14 @@ const DealDetails: React.FC = () => {
     /** يُلغى الترميز العكسي السابق عند بدء آخر. */
     const revGeoAbortRef = useRef<AbortController | null>(null);
     /**
-     * حارسا سياسة Nominatim (**طلب واحد في الثانية، وتجاوزها = حظر مؤقّت للنطاق
-     * كلّه لا لهذا المستخدم وحده**): ذاكرةٌ للنقاط التي حُلَّت سلفاً — فالتردّد
-     * بين «موقعي» و«عنوان محفوظ» لا يُعيد سؤال الخدمة عن نفس النقطة — ثم مباعدةٌ
-     * زمنية لا تقلّ عن ١٢٠٠ ملّي ثانية بين طلبين مهما تسارعت الضغطات.
+     * 🔴 v16.65 — المباعدةُ والسقفُ انتقلا إلى الخادم. سقفُ المزوّد **للمنصّة
+     * كلّها** لا لكلّ جهاز («the sum of traffic by all your users») — فمباعدةُ
+     * ١٢٠٠ م.ث في كلّ متصفّحٍ لم تكن تحرُس شيئاً: عشرةُ مشترين = عشرةُ
+     * طلبات/ثانية. والسقفُ الآن `taki_rate_check('geo_rev_1s', 1, 1)`.
+     * وتبقى ذاكرةٌ محلّيّةٌ صغيرة: التردّدُ بين «موقعي» و«عنوان محفوظ» لا
+     * يستحقّ ولا نداءً واحداً **إلى خادمنا** أيضاً.
      */
     const revGeoCacheRef = useRef<Record<string, string>>({});
-    const revGeoAtRef = useRef(0);
     /**
      * إقرار «التوصيل إلى موقعي الآن» — **فعلٌ صريح** بضغطة، فهو الموضع الوحيد
      * الذي نستدعي فيه الترميز العكسي: التاجر يحتاج وصفاً يقرؤه لا زوج إحداثيات.
@@ -959,27 +961,18 @@ const DealDetails: React.FC = () => {
         setLiveDetails('');
         const ac = new AbortController();
         revGeoAbortRef.current = ac;
-        const wait = Math.max(0, 1200 - (Date.now() - revGeoAtRef.current));
         (async () => {
-            try {
-                if (wait > 0) await new Promise(r => setTimeout(r, wait));
-                // قد يكون أغلق الورقة أو عاد لعنوانٍ محفوظ أثناء الانتظار.
-                if (ac.signal.aborted) return;
-                revGeoAtRef.current = Date.now();
-                const res = await fetch(
-                    `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=${isRTL ? 'ar' : 'en'}`,
-                    { signal: ac.signal });
-                if (!res.ok) return;
-                const j = await res.json();
-                const a = j?.address || {};
-                const parts = [a.house_number, a.road, a.neighbourhood || a.suburb || a.quarter, a.city || a.town || a.village]
-                    .filter((p: any) => typeof p === 'string' && p.trim());
-                const text = parts.join(isRTL ? '، ' : ', ');
-                // نحفظ حتى النتيجة الفارغة: نقطةٌ في البرّ لا وصف لها، وإعادة
-                // السؤال عنها لن تغيّر الجواب وإنما تستهلك حصّة الخدمة.
-                revGeoCacheRef.current[cacheKey] = text;
-                if (text && !ac.signal.aborted) setLiveDetails(text);
-            } catch { /* لا شبكة أو رفض الخدمة ⇒ نمضي بالإحداثيات وحدها */ }
+            // 🪤 والمحلّلُ لم يبقَ نسختين: كانت هذه تقرأ أربعةَ حقولٍ بينما
+            //    `BuyerAddressCard` تقرأ أربعةَ عشر وترتدّ إلى `display_name`،
+            //    فنفسُ الدبّوس يُوصَف وصفين. المحلّلُ الآن في الدالّة الحافّة.
+            const got = await reverseGeocode(lat, lng, isRTL, ac.signal);
+            if (ac.signal.aborted) return;
+            // فشلٌ عابر (شبكة · سقف · مزوّد) لا يُخزَّن: نمضي بالإحداثيات
+            // وحدها، ويُعاد السؤالُ في المرّة القادمة.
+            if (got === null) return;
+            // ويُخزَّن حتى الفراغ: نقطةٌ في البرّ لا وصف لها.
+            revGeoCacheRef.current[cacheKey] = got.details;
+            if (got.details) setLiveDetails(got.details);
         })();
     };
 

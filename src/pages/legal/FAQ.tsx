@@ -237,6 +237,10 @@ const buyerFAQ_AR: QA[] = [
         </>,
     },
     {
+        q: 'هل تُرسلون لي إعلاناتٍ على جوّالي؟',
+        a: <p>لا — إلّا إذا فعّلتَ ذلك بنفسك. مفتاحُ <strong>«عروض وإعلانات تاكي على جوّالك»</strong> في «حسابي ← الإشعارات» <strong>مُطفأٌ افتراضاً</strong>، فلا يصل جوّالَك إعلانٌ ولا حملةٌ ترويجيّة حتى تُفعّله، وتستطيع إطفاءه في أيّ لحظة. وإشعاراتُ طلبك والتنبيهاتُ التي تُنشئها بنفسك <strong>لا تتأثّر</strong> بهذا المفتاح. وتظهر الحملاتُ داخل صندوق الإشعارات في التطبيق على كلّ حال.</p>,
+    },
+    {
         q: 'كيف أحصل على تنبيهات للعروض المهمّة؟',
         a: <p>من صفحة «حسابي» يمكنك ضبط <strong>التنبيهات الذكية</strong>: حدّد فئات تهمّك، تجاراً تَتبَعهم، أو كلمات مفتاحية، وستصلك إشعارات فور نزول عرض يطابق تفضيلاتك. وتابع صفحة <strong>«العروض الموسمية»</strong> لعروض المواسم والحملات (رمضان، العيد، التخفيضات الموسمية…) مع تذكيرات قبل انطلاقها. الكلّ اختياري ويمكنك تعطيله متى تشاء.</p>,
     },
@@ -364,6 +368,10 @@ const buyerFAQ_EN: QA[] = [
                 <li>If harm has been done, lodge a complaint with the security authorities, or with the Human Rights Commission (<a href="https://www.hrc.gov.sa" target="_blank" rel="noopener noreferrer" className="text-emerald-600 font-bold underline">hrc.gov.sa</a>) where needed.</li>
             </ul>
         </>,
+    },
+    {
+        q: 'Do you send ads to my phone?',
+        a: <p>No — not unless you switch it on yourself. The <strong>«TAKI offers and announcements on your phone»</strong> switch in Profile → Notifications is <strong>off by default</strong>, so no ad or promotional campaign reaches your phone until you turn it on, and you can turn it off at any moment. Your order alerts and the alerts you create yourself are <strong>unaffected</strong> by this switch. Campaigns still appear in the in-app notification inbox either way.</p>,
     },
     {
         q: 'How do I get alerts for offers that matter to me?',

@@ -17,6 +17,9 @@
  *    تطابق ما يراه المستخدم سببُ رفضٍ عند المتجرين معاً.
  */
 const { capture } = require('./lib/cdp-shot');
+const { DEMO_DEALS, imageHtml } = require('./lib/store-demo');
+const { execFileSync } = require('child_process');
+const os = require('os');
 const fs = require('fs');
 const path = require('path');
 
@@ -25,6 +28,49 @@ const OUT = path.join(ROOT, 'store', 'screenshots');
 const SITE = process.env.TAKI_SCREENSHOT_SITE || 'https://www.takisa.net';
 
 // الوجهاتُ: شاشاتٌ عامّةٌ لا تحتاج تسجيلَ دخول، وتُظهر ما يفعله التطبيق.
+/**
+ * v16.65 — صورُ العروض التمثيليّة، تُولَّد مرّةً وتُمرَّر كـdata URI.
+ * 🪤 ولا تُحفظ في المستودع: هي **للقطة وحدها**، ووجودُها ملفّاتٍ يُغري
+ *    باستعمالها في التطبيق — وهي ليست منتجاتِ تاجرٍ حقيقيّ.
+ */
+/** مضيفٌ يسمح به `img-src` — والطلبُ لا يخرج إليه أصلاً (يُعترض). */
+const DEMO_ORIGIN = 'https://api.takisa.net/storage/v1/object/public/deals/';
+
+const buildDemoImages = () => {
+    const CH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+    if (!fs.existsSync(CH)) return DEMO_DEALS.map(d => ({ ...d, img: null }));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'taki-demo-'));
+    try {
+        return DEMO_DEALS.map((d, i) => {
+            const html = path.join(dir, 'i' + i + '.html');
+            const png = path.join(dir, 'i' + i + '.png');
+            // 🪤 ٤٢٠ لا ٨٠٠: شريطُ «الأكثر تداولاً» يحمّل صورَه **دفعةً واحدة**
+            //    (eager منذ v12.74)، وثماني صورٍ بـ٨٠٠×٨٠٠ مضمّنةً تكسر الترميزَ
+            //    في المتصفّح بلا رأس فتظهر أيقونةُ صورةٍ مكسورة — قِيس. والبطاقةُ
+            //    تُعرض بعرض ~١٨٠ نقطة، فـ٤٢٠ أوضحُ ممّا تُظهره الشاشة أصلاً.
+            fs.writeFileSync(html, imageHtml(d, 420, 420));
+            execFileSync(CH, ['--headless=new', '--disable-gpu', '--hide-scrollbars',
+                '--force-device-scale-factor=1', '--window-size=420,420',
+                '--virtual-time-budget=3000', '--screenshot=' + png, 'file://' + html], { stdio: 'pipe' });
+            // 🔴 **رابطٌ على مضيفٍ مسموحٍ به، والبايتاتُ تُقدَّم بالاعتراض.**
+            //    قِيس بمتغيّرٍ واحد: data URI يعمل في `/deals` و**ينكسر في شريط
+            //    «الأكثر تداولاً»** على الرئيسيّة، ورابطٌ حقيقيٌّ يعمل في الاثنين.
+            //    فلا يُستعمل `data:`؛ ويُعطى رابطٌ تحت `api.takisa.net` (يسمح به
+            //    `img-src`) ثمّ يُعترض في المتصفّح فتُردّ هذه البايتات — فلا
+            //    يُكتب شيءٌ على الإنتاج ولا يُطلب منه شيء.
+            // 🔴 **وبلا العلامة `?t=1`.** قِيس بسردِ كلّ صورةٍ عرضُها
+            //    الطبيعيُّ صفر: الواجهةُ تطلب `demo-N_t.jpg?t=1` لا
+            //    `demo-N.png` — لأن `?t=1` تعني «لهذه الصورة توأمٌ مصغَّر»
+            //    (`thumb.ts:THUMB_MARK`) فيبدّل `thumbUrl` الامتدادَ إلى
+            //    `_t.jpg`. فالصورُ كلُّها كانت تُطلب باسمٍ لا يُعترض ولا
+            //    يوجد ⇒ أيقونةُ صورةٍ مكسورةٍ في بطاقات المتجر. وبإسقاط
+            //    العلامة يُرجع `thumbUrl` العنوانَ كما هو.
+            return { ...d, img: DEMO_ORIGIN + 'demo-' + i + '.png',
+                     bytes: fs.readFileSync(png).toString('base64') };
+        });
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+};
+
 const PAGES = [
     { slug: 'home',   url: '/',       wait: 7000 },
     { slug: 'deals',  url: '/deals',  wait: 8000 },
@@ -74,10 +120,13 @@ const SEED = {
     //    يصير أسوأُ ما يحدث: مقاسٌ واحدٌ يسقط والباقي سليم.
     //    والكلفةُ أربعُ عمليّاتِ متصفّحٍ بدل واحدة — دقائقُ معدودة.
     const shots = [];
+const DEMO = buildDemoImages();
+console.log(`   · محتوىً تمثيليّ: ${DEMO.length} عرضاً · صورٌ مُولَّدة: ${DEMO.filter(d => d.img).length}`);
+
     for (const size of SIZES) {
         try {
             const pages = size.name.includes('ipad') ? PAGES_IPAD : PAGES;
-            shots.push(...await capture({ site: SITE, pages, sizes: [size], seed: SEED, outDir: OUT }));
+            shots.push(...await capture({ site: SITE, pages, sizes: [size], seed: SEED, outDir: OUT, demo: DEMO }));
         } catch (e) {
             console.error(`   ❌ المقاس ${size.name}: ${e.message}`);
             for (const p of (size.name.includes('ipad') ? PAGES_IPAD : PAGES)) shots.push({ name: `${size.name}/${p.slug}`, w: 0, h: 0, want: size.px, bytes: 0 });

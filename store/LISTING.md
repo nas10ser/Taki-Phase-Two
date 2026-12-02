@@ -14,63 +14,88 @@
 
 **الاسم** — `App Name` · حدُّه ٣٠ حرفاً
 ```
-تاكي — عروض وتخفيضات
+تاكي — عروض وتخفيضات اليوم
 ```
 
 **العنوانُ الفرعيّ** — `Subtitle` · حدُّه ٣٠ حرفاً
 ```
-احجز عروض المحلات القريبة
+احجز خصومات المحلات القريبة
 ```
 
 **الكلماتُ المفتاحيّة** — `Keywords` · حدُّه **١٠٠ بايت**
 🔴 **والحرفُ العربيُّ بايتان** — فالمتاح نحو **٥٠ حرفاً** لا ١٠٠.
 ولا تُكرَّر كلماتُ الاسم والعنوان الفرعيّ (مفهرسةٌ أصلاً)، ولا مسافاتٌ بعد الفواصل.
 ```
-خصومات,كوبون,صفقات,مطاعم,كافيهات,تسوق,توفير
+كوبون,مطاعم,كافيهات,تسوق,توصيل,توفير,ملابس,صفقات,عطور
 ```
 
 **النصُّ الترويجيّ** — `Promotional Text` · حدُّه ١٧٠ حرفاً (يُعدَّل بلا مراجعة)
 ```
-عروضٌ جديدةٌ كلَّ يوم من محلاتٍ حولك. احجز بضغطة، وادفع في المحل عند الاستلام — بلا أي سحبٍ من بطاقتك.
+عروضٌ وتخفيضاتٌ جديدةٌ كلَّ يوم من محلاتٍ حولك: مطاعم ومقاهي وملابس وعطور وإلكترونيات. احجز بضغطة، ثمّ استلم وادفع في المحل — بلا أيّ سحبٍ من بطاقتك وبلا عمولة.
 ```
 
 **الوصف** — `Description` · حدُّه ٤٠٠٠ حرف
 ```
-تاكي منصّة سعودية لحجز عروض وتخفيضات المحلات القريبة منك.
+تاكي منصّةٌ سعوديّة لحجز عروض وتخفيضات المحلات القريبة منك.
+تتصفّح الخصومات، تحجز ما يعجبك بضغطةٍ واحدة، ثمّ تستلم من المحل وتدفع هناك.
+بلا حجزٍ لمبلغٍ على بطاقتك، وبلا رسومٍ عليك — التصفّح والحجز مجّانيّان.
 
-تتصفّح العروض، تحجز ما يعجبك بضغطة واحدة، ثمّ تذهب إلى المحل وتستلم وتدفع هناك. بلا حجزٍ لمبلغٍ على بطاقتك، وبلا رسومٍ من المنصّة.
+• كيف يعمل تاكي
+١) تصفّح العروض حسب القسم والمدينة، أو على خريطة «حولي».
+٢) اختر العرض — والمقاس أو الإضافات إن وُجدت — واحجز.
+٣) يصلك رمزُ طلبٍ، ويصل المحل إشعارٌ به. أرِه عند الاستلام وادفع.
 
-• احجز بضغطة
-اختر العرض، حدّد المقاس أو الإضافات إن وُجدت، واحجز. يصلك إشعارُ تأكيد، ويصل المحل إشعارٌ بطلبك.
-
-• ادفع في المحل
-الأصل أن تستلم من المحل وتدفع هناك بعد أن ترى البضاعة بنفسك. وبعض التجار يتيح الدفع الإلكتروني أو التوصيل — وتظهر لك رسومه قبل أن تؤكّد.
+• ادفع في المحل عند الاستلام
+الأصل أن تستلم من المحل وتدفع هناك بعد أن ترى البضاعة بنفسك. وبعض التجار يتيح الدفع الإلكتروني أو التوصيل — وتظهر لك رسومه قبل أن تؤكّد. ولا تأخذ تاكي عمولةً من قيمة طلبك.
 
 • عروضٌ حولك
-شاهد المحلات القريبة على الخريطة، أو تصفّح حسب المدينة والقسم. ويظهر لك إن كان المحل مفتوحاً الآن.
+شاهد المحلات القريبة على الخريطة، أو تصفّح حسب المدينة والحيّ والقسم. ويظهر لك إن كان المحل مفتوحاً الآن، وفروعُه وأرقامُها، وساعاتُ عمله.
 
-• «عرض حقيقي» أم «عرض شكلي»؟
-بعد استلام طلبك تصوّت على مصداقية التخفيض، ويظهر مجموع الأصوات للمشترين على صفحة العرض. والتصويت متاحٌ لمن أتمّ حجزاً فعلياً وحده.
+• «عرضٌ حقيقي» أم «عرضٌ شكلي»؟
+بعد استلام طلبك تصوّت على مصداقية التخفيض، ويظهر مجموعُ الأصوات لبقيّة المشترين على صفحة العرض. والتصويت متاحٌ لمن أتمّ حجزاً فعلياً وحده — فلا يُتلاعب به.
 
 • قيّم تجربتك
-نجومٌ وتعليق لكلّ محل، وللتاجر حقّ الردّ. تقييمٌ واحدٌ لكلّ محل، ويمكنك تعديله أو حذفه.
+نجومٌ وتعليقٌ لكلّ محل، وللتاجر حقُّ الردّ. تقييمٌ واحدٌ لكلّ محل، ويمكنك تعديله أو حذفه. وتظهر خانةُ توثيقٍ على صفحة المتجر للتجّار الذين وثّقوا سجلّهم التجاري.
 
 • احفظ ما يعجبك
-زرّ حفظٍ على كلّ عرض، وصفحةٌ تجمع مفضّلاتك.
+زرُّ حفظٍ على كلّ عرض، وصفحةٌ تجمع مفضّلاتك. وما تحفظه قبل التسجيل ينتقل إلى حسابك عند الدخول.
 
 • تنبيهاتٌ تهمّك
-اختر كلماتٍ أو محلاتٍ تتابعها، فيصلك إشعارٌ حين ينزل عرضٌ يطابقها.
+اختر كلماتٍ تهمّك أو محلاتٍ تتابعها، فيصلك إشعارٌ حين ينزل عرضٌ يطابقها.
+
+• محادثةٌ لكلّ طلب
+اسأل المحل عن مقاسٍ أو موعدٍ أو عنوان داخل الطلب نفسه، وأرسل صورةً إن لزم. وإن اخترت التوصيل تتابع موقع المندوب على الخريطة أثناء الطريق.
+
+• فاتورةٌ وسجلٌّ واضح
+لكلّ طلبٍ فاتورةٌ ضريبيّةٌ برقم التاجر الضريبي ورمزٍ مقروء، وسجلُّ طلباتك كلُّه في «حجوزاتي» — تبحث فيه برقم الطلب أو الفاتورة أو اسم المنتج. وإن اختلف شيءٌ عمّا وُعدت به، تفتح شكوى أو تطلب استرداداً من داخل الطلب.
+
+• الكمّيةُ أمامك والحجزُ لحظيّ
+كلُّ عرضٍ يُظهر نسبةَ خصمه، وسعرَه قبل الخصم وبعده، والكمّيةَ المتاحة — وهي تتناقص أمامك لحظةً بلحظة. فإن نفدت لم يُقبل حجزٌ بعدها، ولا تُحجَز القطعةُ مرّتين. وللعرض مهلةُ استلامٍ معروضةٌ أمامك قبل أن تؤكّد.
+
+• رتّب وفلتر كما يناسبك
+رتّب العروض بأعلى خصمٍ، أو بأقلّ سعر، أو بالأحدث، أو بالأكثر موثوقيّة. وفلتر بالقسم والمدينة والفئة، وابحث باسم المنتج أو المحل. وللعرض الواحد قد تكون مقاساتٌ وإضافاتٌ وفروعٌ مختلفة — تختار منها قبل الحجز.
 
 • مسابقاتٌ وسحوبات
-مشاركةٌ مجّانية، والنتائج تُعرض بهوية مموّهة حفاظاً على الخصوصية.
+مشاركةٌ مجّانية، والنتائج تُعرض بهويّةٍ مموّهة حفاظاً على خصوصية الفائزين. وفي المواسم تُفتح صفحةٌ خاصّة بعروض الموسم.
 
-— للتجار —
-انشر عروضك، وأدر فروعك ومخزونك وساعات عملك، وتابع حجوزاتك ومحادثات عملائك من لوحة التاجر. وتُصدَر فاتورةٌ ضريبيّة لكلّ طلبٍ برقمك الضريبي.
+• إشعاراتٌ على جوّالك
+فعّل الإشعارات فيصلك تأكيدُ الحجز، وتغيُّرُ حالة طلبك، وردُّ المحل عليك، والعروضُ التي تطابق كلماتك. والإذنُ لا يُطلب منك عند الفتح — تفعّله بزرٍّ صريح حين تريد.
 
-— الخصوصية —
-تاكي وسيطٌ بين المشتري والتاجر ولا تبيع بنفسها. لا نحفظ بيانات بطاقتك إطلاقاً: الدفع الإلكتروني — إن اخترته — يتمّ على صفحة بوابة الدفع المرخّصة الخاصّة بالتاجر. ويمكنك حذف حسابك وبياناتك من داخل التطبيق في أي وقت.
+• الأقسام
+مطاعم · مقاهي · سوبرماركت · ملحمة · فساتين ونساء · ملابس رجالية · ملابس أطفال · رضع وملابس حمل · عطور وتجميل · إلكترونيات · نظارات · صالون رجالي · صالون نسائي · خياطة رجالية · مشغل نسائي · رياضة · نادٍ رياضي · منزل وديكور · أدوات صحية · مغسلة ملابس · مغسلة سيارات · مستلزمات وورش السيارات · تأجير سيارات · فنادق · ملاهي ألعاب · مكتبة · مشاتل زراعية · صيدلية · عيادات · أونلاين
 
+• للتجار
+انشر عروضك بأقسامها ومقاساتها وإضافاتها، وأدِر فروعك ومخزونك وساعات عملك، وتابع حجوزاتك ومحادثات عملائك وتحليلات متجرك من لوحة التاجر. وتُصدَر فاتورةٌ ضريبيّة لكلّ طلبٍ برقمك الضريبي. والدفع الإلكتروني — إن فعّلته — ينتقل من عميلك إلى حساب بوابتك مباشرةً بلا عمولةٍ من تاكي.
+
+• لماذا تاكي
+لأنّ الخصمَ عندنا يُقاس لا يُقال: السعرُ قبله وبعده مكتوبان، والكمّيةُ ظاهرة، والمشترون الذين استلموا فعلاً هم مَن يشهد على مصداقيّته. ولأنّ مالك يبقى معك حتى تستلم.
+
+• الخصوصية والأمان
+تاكي وسيطٌ بين المشتري والتاجر ولا تبيع بنفسها. لا نحفظ بيانات بطاقتك إطلاقاً: الدفع الإلكتروني — إن اخترته — يتمّ على صفحة بوابة الدفع المرخّصة الخاصّة بالتاجر. وتتبُّعُ التوصيل يُحذف بعد إغلاق الطلب. ويمكنك حذف حسابك وبياناتك من داخل التطبيق في أي وقت.
+
+التطبيق بالعربيّة والإنجليزيّة، وفيه وضعٌ ليليّ.
 التصفّح والحجز مجّانيّان.
+www.takisa.net
 ```
 
 ---
@@ -79,61 +104,77 @@
 
 **App Name** · 30 max
 ```
-TAKI — Deals & Discounts
+TAKI — Daily Deals & Offers
 ```
 
 **Subtitle** · 30 max
 ```
-Book deals at shops near you
+Book discounts at nearby shops
 ```
 
 **Keywords** · 100 bytes (ASCII = 100 chars) · no spaces after commas
 ```
-discount,coupon,offers,sale,restaurants,cafes,shopping,saudi,local,booking,reserve,savings
+coupon,sale,promo,save,restaurant,cafe,food,delivery,pickup,shopping,store,saudi,riyadh,jeddah,mall
 ```
 
 **Promotional Text** · 170 max
 ```
-New deals every day from shops around you. Book in one tap and pay at the shop on pickup — nothing is ever charged to your card.
+New deals and discounts every day from shops around you: restaurants, cafes, fashion, beauty, electronics. Book in a tap, collect and pay at the shop. No card charge.
 ```
 
 **Description** · 4000 max
 ```
 TAKI is a Saudi platform for booking deals and discounts at shops near you.
+Browse the discounts, book what you like in one tap, then collect at the shop and pay there.
+Nothing is held on your card and you pay no platform fee — browsing and booking are free.
 
-Browse the offers, book what you like in one tap, then go to the shop, collect and pay there. Nothing is held on your card, and the platform charges you no fees.
+• How TAKI works
+1) Browse offers by category and city, or on the "Nearby" map.
+2) Pick an offer — with a size or add-ons if any — and book it.
+3) You get an order code and the shop is notified. Show it on pickup and pay.
 
-• Book in one tap
-Pick an offer, choose a size or add-ons if any, and book. You get a confirmation, and the shop is notified of your order.
-
-• Pay at the shop
-By default you collect at the shop and pay once you have seen the goods. Some merchants also offer online payment or delivery — any fee is shown before you confirm.
+• Pay at the shop on pickup
+By default you collect at the shop and pay once you have seen the goods. Some merchants also offer online payment or delivery — any fee is shown before you confirm. TAKI takes no commission out of your order.
 
 • Deals around you
-See nearby shops on the map, or browse by city and category. You can tell whether a shop is open right now.
+See nearby shops on the map, or browse by city, district and category. You can tell whether a shop is open right now, and see its branches, their phone numbers and working hours.
 
-• Real deal, or just for show?
-After you collect your order you vote on whether the discount was genuine, and the tally is shown to other buyers on the offer page. Only buyers who completed a real booking can vote.
+• A real deal, or just for show?
+After you collect your order you vote on whether the discount was genuine, and the tally is shown to other buyers on the offer page. Only buyers who completed a real booking can vote, so it cannot be gamed.
 
 • Rate your experience
-Stars and a comment per shop, with the merchant's right of reply. One rating per shop, editable or removable any time.
+Stars and a comment per shop, with the merchant's right of reply. One rating per shop, editable or removable any time. A verification mark appears on the store page once a merchant verifies their commercial registration.
 
 • Save what you like
-A save button on every offer, and a page that gathers your favourites.
+A save button on every offer, and a page that gathers your favourites. Anything you save before signing up moves into your account when you sign in.
 
 • Alerts that matter
-Follow keywords or shops, and get notified when a matching offer appears.
+Choose keywords you care about or shops you follow, and get notified when a matching offer appears.
+
+• A chat for every order
+Ask the shop about a size, a time or an address inside the order itself, and send a photo if needed. If you chose delivery, follow the courier on the map on the way.
+
+• Clear invoices and history
+Every order gets a tax invoice under the merchant's own VAT number with a scannable code, and your history lives in "My Bookings", searchable by order, invoice or product name. If something differs from what you were promised, open a complaint or request a refund inside the order.
+
+• Live stock and an instant hold
+Every offer shows its discount, the price before and after, and how many are left, counting down as you watch. Once they run out, no booking is taken. Sort by biggest discount, lowest price, newest or most reliable, and filter by category and city.
 
 • Contests and draws
-Free to enter, and results are shown with masked identities to protect privacy.
+Free to enter, and results are shown with masked identities to protect the winners' privacy. During seasons, a dedicated page for that season's offers opens up.
 
-— For merchants —
-Publish your offers, manage branches, stock and working hours, and follow your bookings and customer chats from the merchant dashboard. A tax invoice is issued for every order under your own VAT number.
+• Categories
+Restaurants · Cafes · Supermarket · Butcher · Women & Dresses · Men Fashion · Kids · Infants & Maternity · Beauty & Perfume · Electronics · Eyewear · Barbershop · Women's Salon · Men's Tailor · Women's Tailor · Sports · Gym · Home & Decor · Sanitary · Laundromats · Car Wash · Car Parts & Workshops · Car Rentals · Hotels · Amusements · Library · Nurseries · Pharmacy · Clinics · Online
 
-— Privacy —
-TAKI is an intermediary between buyer and merchant and does not sell anything itself. We never store your card details: online payment — if you choose it — happens on the licensed payment gateway page belonging to the merchant. You can delete your account and data from inside the app at any time.
+• For merchants
+Publish offers with categories, sizes and add-ons; manage branches, stock and working hours; follow your bookings, customer chats and store analytics from the merchant dashboard. A tax invoice is issued for every order under your own VAT number. Online payment — if you enable it — moves from your customer straight into your own gateway account, with no TAKI commission.
 
+• Privacy and security
+TAKI is an intermediary between buyer and merchant and sells nothing itself. We never store your card details: online payment — if you choose it — happens on the merchant's own licensed payment gateway page. Delivery tracking is erased once the order is closed. You can delete your account and your data from inside the app at any time.
+
+The app is in Arabic and English, with a dark mode.
 Browsing and booking are free.
+www.takisa.net
 ```
 
 ---
@@ -147,102 +188,143 @@ Browsing and booking are free.
 
 **العنوان** — `App name` · حدُّه ٣٠ حرفاً
 ```
-تاكي — عروض وتخفيضات
+تاكي — عروض وتخفيضات اليوم
 ```
 
 **الوصفُ المختصر** — `Short description` · حدُّه ٨٠ حرفاً (يظهر تحت الاسم)
 ```
-احجز عروض وخصومات المحلات القريبة، وادفع في المحل عند الاستلام.
+عروض وتخفيضات وخصومات محلات حيّك — احجز، واستلم وادفع في المحل بلا رسوم.
 ```
 
 **الوصفُ الكامل** — `Full description` · حدُّه ٤٠٠٠ حرف
 ```
-تاكي منصّة سعودية لحجز عروض وتخفيضات المحلات القريبة منك.
+تاكي منصّةٌ سعوديّة لحجز عروض وخصومات وتخفيضات المحلات القريبة منك.
+تتصفّح عروض اليوم، تحجز ما يعجبك بضغطةٍ واحدة، ثمّ تستلم من المحل وتدفع هناك.
+بلا حجزٍ لمبلغٍ على بطاقتك، وبلا رسومٍ عليك — التصفّح والحجز مجّانيّان. عروضُ مطاعم ومقاهي وملابس وعطور وإلكترونيات وخدمات، في مدينتك وحيّك.
 
-تتصفّح العروض والخصومات، تحجز ما يعجبك بضغطة واحدة، ثمّ تذهب إلى المحل وتستلم وتدفع هناك. بلا حجزٍ لمبلغٍ على بطاقتك، وبلا رسومٍ من المنصّة.
-
-★ احجز بضغطة
-اختر العرض، حدّد المقاس أو الإضافات إن وُجدت، واحجز. يصلك إشعارُ تأكيد، ويصل المحل إشعارٌ بطلبك.
+★ كيف يعمل تاكي
+١) تصفّح العروض حسب القسم والمدينة، أو على خريطة «حولي».
+٢) اختر العرض — والمقاس أو الإضافات إن وُجدت — واحجز.
+٣) يصلك رمزُ طلبٍ، ويصل المحل إشعارٌ به. أرِه عند الاستلام وادفع.
 
 ★ ادفع في المحل عند الاستلام
-الأصل أن تستلم من المحل وتدفع هناك بعد أن ترى البضاعة. وبعض التجار يتيح الدفع الإلكتروني أو التوصيل — وتظهر لك الرسوم قبل أن تؤكّد.
+الأصل أن تستلم من المحل وتدفع هناك بعد أن ترى البضاعة بنفسك. وبعض التجار يتيح الدفع الإلكتروني أو التوصيل — وتظهر لك رسومه قبل أن تؤكّد. ولا تأخذ تاكي عمولةً من قيمة طلبك.
 
-★ عروضٌ وخصوماتٌ حولك
-شاهد المحلات القريبة على الخريطة، أو تصفّح حسب المدينة والقسم: مطاعم وكافيهات ومتاجر وخدمات. ويظهر لك إن كان المحل مفتوحاً الآن.
+★ عروضٌ وتخفيضاتٌ حولك
+شاهد المحلات القريبة على الخريطة، أو تصفّح حسب المدينة والحيّ والقسم. ويظهر لك إن كان المحل مفتوحاً الآن، وفروعُه وأرقامُها، وساعاتُ عمله.
 
-★ «عرض حقيقي» أم «عرض شكلي»؟
-بعد استلام طلبك تصوّت على مصداقية التخفيض، ويظهر مجموع الأصوات للمشترين على صفحة العرض. والتصويت متاحٌ لمن أتمّ حجزاً فعلياً وحده — فلا يستطيع أحد التلاعب به.
+★ «عرضٌ حقيقي» أم «عرضٌ شكلي»؟
+بعد استلام طلبك تصوّت على مصداقية التخفيض، ويظهر مجموعُ الأصوات لبقيّة المشترين على صفحة العرض. والتصويت متاحٌ لمن أتمّ حجزاً فعلياً وحده — فلا يُتلاعب به.
 
-★ قيّم تجربتك مع المحل
-نجومٌ وتعليق لكلّ محل، وللتاجر حقّ الردّ. تقييمٌ واحدٌ لكلّ محل، ويمكنك تعديله أو حذفه في أي وقت.
+★ قيّم تجربتك
+نجومٌ وتعليقٌ لكلّ محل، وللتاجر حقُّ الردّ. تقييمٌ واحدٌ لكلّ محل، ويمكنك تعديله أو حذفه. وتظهر خانةُ توثيقٍ على صفحة المتجر للتجّار الذين وثّقوا سجلّهم التجاري.
 
 ★ احفظ ما يعجبك
-زرّ حفظٍ على كلّ عرض، وصفحةٌ تجمع مفضّلاتك.
+زرُّ حفظٍ على كلّ عرض، وصفحةٌ تجمع مفضّلاتك. وما تحفظه قبل التسجيل ينتقل إلى حسابك عند الدخول.
 
 ★ تنبيهاتٌ تهمّك
-اختر كلماتٍ أو محلاتٍ تتابعها، فيصلك إشعارٌ حين ينزل عرضٌ يطابقها.
+اختر كلماتٍ تهمّك أو محلاتٍ تتابعها، فيصلك إشعارٌ حين ينزل عرضٌ يطابقها.
+
+★ محادثةٌ لكلّ طلب
+اسأل المحل عن مقاسٍ أو موعدٍ أو عنوان داخل الطلب نفسه، وأرسل صورةً إن لزم. وإن اخترت التوصيل تتابع موقع المندوب على الخريطة أثناء الطريق.
+
+★ فاتورةٌ وسجلٌّ واضح
+لكلّ طلبٍ فاتورةٌ ضريبيّةٌ برقم التاجر الضريبي ورمزٍ مقروء، وسجلُّ طلباتك كلُّه في «حجوزاتي» — تبحث فيه برقم الطلب أو الفاتورة أو اسم المنتج. وإن اختلف شيءٌ عمّا وُعدت به، تفتح شكوى أو تطلب استرداداً من داخل الطلب.
+
+★ الكمّيةُ أمامك والحجزُ لحظيّ
+كلُّ عرضٍ يُظهر نسبةَ خصمه، وسعرَه قبل الخصم وبعده، والكمّيةَ المتاحة — وهي تتناقص أمامك لحظةً بلحظة. فإن نفدت لم يُقبل حجزٌ بعدها، ولا تُحجَز القطعةُ مرّتين. وللعرض مهلةُ استلامٍ معروضةٌ أمامك قبل أن تؤكّد.
+
+★ رتّب وفلتر كما يناسبك
+رتّب العروض بأعلى خصمٍ، أو بأقلّ سعر، أو بالأحدث، أو بالأكثر موثوقيّة. وفلتر بالقسم والمدينة والفئة، وابحث باسم المنتج أو المحل. وللعرض الواحد قد تكون مقاساتٌ وإضافاتٌ وفروعٌ مختلفة — تختار منها قبل الحجز.
 
 ★ مسابقاتٌ وسحوبات
-مشاركةٌ مجّانية، والنتائج تُعرض بهوية مموّهة حفاظاً على الخصوصية.
+مشاركةٌ مجّانية، والنتائج تُعرض بهويّةٍ مموّهة حفاظاً على خصوصية الفائزين. وفي المواسم تُفتح صفحةٌ خاصّة بعروض الموسم.
 
-— للتجار —
-انشر عروضك، وأدر فروعك ومخزونك وساعات عملك، وتابع حجوزاتك ومحادثات عملائك من لوحة التاجر. وتُصدَر فاتورةٌ ضريبيّة لكلّ طلبٍ برقمك الضريبي.
+★ إشعاراتٌ على جوّالك
+فعّل الإشعارات فيصلك تأكيدُ الحجز، وتغيُّرُ حالة طلبك، وردُّ المحل عليك، والعروضُ التي تطابق كلماتك. والإذنُ لا يُطلب منك عند الفتح — تفعّله بزرٍّ صريح حين تريد.
 
-— الخصوصية والأمان —
-تاكي وسيطٌ بين المشتري والتاجر ولا تبيع بنفسها. لا نحفظ بيانات بطاقتك إطلاقاً: الدفع الإلكتروني — إن اخترته — يتمّ على صفحة بوابة الدفع المرخّصة الخاصّة بالتاجر. ويمكنك حذف حسابك وبياناتك من داخل التطبيق في أي وقت.
+★ الأقسام
+مطاعم · مقاهي · سوبرماركت · ملحمة · فساتين ونساء · ملابس رجالية · ملابس أطفال · رضع وملابس حمل · عطور وتجميل · إلكترونيات · نظارات · صالون رجالي · صالون نسائي · خياطة رجالية · مشغل نسائي · رياضة · نادٍ رياضي · منزل وديكور · أدوات صحية · مغسلة ملابس · مغسلة سيارات · مستلزمات وورش السيارات · تأجير سيارات · فنادق · ملاهي ألعاب · مكتبة · مشاتل زراعية · صيدلية · عيادات · أونلاين
 
+★ للتجار
+انشر عروضك بأقسامها ومقاساتها وإضافاتها، وأدِر فروعك ومخزونك وساعات عملك، وتابع حجوزاتك ومحادثات عملائك وتحليلات متجرك من لوحة التاجر. وتُصدَر فاتورةٌ ضريبيّة لكلّ طلبٍ برقمك الضريبي. والدفع الإلكتروني — إن فعّلته — ينتقل من عميلك إلى حساب بوابتك مباشرةً بلا عمولةٍ من تاكي.
+
+★ لماذا تاكي لتوفير مصاريفك
+لأنّ الخصمَ عندنا يُقاس لا يُقال: السعرُ قبله وبعده مكتوبان، والكمّيةُ ظاهرة، والمشترون الذين استلموا فعلاً هم مَن يشهد على مصداقيّته. ولأنّ مالك يبقى معك حتى تستلم.
+
+★ الخصوصية والأمان
+تاكي وسيطٌ بين المشتري والتاجر ولا تبيع بنفسها. لا نحفظ بيانات بطاقتك إطلاقاً: الدفع الإلكتروني — إن اخترته — يتمّ على صفحة بوابة الدفع المرخّصة الخاصّة بالتاجر. وتتبُّعُ التوصيل يُحذف بعد إغلاق الطلب. ويمكنك حذف حسابك وبياناتك من داخل التطبيق في أي وقت.
+
+التطبيق بالعربيّة والإنجليزيّة، وفيه وضعٌ ليليّ.
 التصفّح والحجز مجّانيّان.
+www.takisa.net
 ```
 
 ### English
 
 **App name** · 30 max
 ```
-TAKI — Deals & Discounts
+TAKI — Daily Deals & Offers
 ```
 
 **Short description** · 80 max
 ```
-Book deals at nearby shops and pay at the shop when you collect.
+Book deals and discounts at nearby shops — collect and pay in store, no fees.
 ```
 
 **Full description** · 4000 max
 ```
-TAKI is a Saudi platform for booking deals and discounts at shops near you.
+TAKI is a Saudi platform for booking deals, discounts and sales at shops near you.
+Browse today's offers, book what you like in one tap, then collect at the shop and pay there.
+Nothing is held on your card and you pay no platform fee — browsing and booking are free. Discounts on restaurants, cafes, fashion, beauty and electronics in your city.
 
-Browse the offers, book what you like in one tap, then go to the shop, collect and pay there. Nothing is held on your card, and the platform charges you no fees.
-
-★ Book in one tap
-Pick an offer, choose a size or add-ons if any, and book. You get a confirmation, and the shop is notified of your order.
+★ How TAKI works
+1) Browse offers by category and city, or on the "Nearby" map.
+2) Pick an offer — with a size or add-ons if any — and book it.
+3) You get an order code and the shop is notified. Show it on pickup and pay.
 
 ★ Pay at the shop on pickup
-By default you collect at the shop and pay once you have seen the goods. Some merchants also offer online payment or delivery — any fee is shown before you confirm.
+By default you collect at the shop and pay once you have seen the goods. Some merchants also offer online payment or delivery — any fee is shown before you confirm. TAKI takes no commission out of your order.
 
 ★ Deals and discounts around you
-See nearby shops on the map, or browse by city and category: restaurants, cafes, stores and services. You can tell whether a shop is open right now.
+See nearby shops on the map, or browse by city, district and category. You can tell whether a shop is open right now, and see its branches, phone numbers and working hours.
 
-★ Real deal, or just for show?
-After you collect your order you vote on whether the discount was genuine, and the tally is shown to other buyers on the offer page. Only buyers who completed a real booking can vote — so it cannot be gamed.
+★ A real deal, or just for show?
+After you collect your order you vote on whether the discount was genuine, and the tally is shown to other buyers on the offer page. Only buyers who completed a real booking can vote, so it cannot be gamed.
 
 ★ Rate your experience
-Stars and a comment per shop, with the merchant's right of reply. One rating per shop, editable or removable any time.
+Stars and a comment per shop, with the merchant's right of reply. One rating per shop, editable or removable any time. A verification mark appears on the store page once a merchant verifies their commercial registration.
 
 ★ Save what you like
-A save button on every offer, and a page that gathers your favourites.
+A save button on every offer, and a page that gathers your favourites. Whatever you save before signing up moves into your account when you sign in.
 
 ★ Alerts that matter
-Follow keywords or shops, and get notified when a matching offer appears.
+Choose keywords you care about or shops you follow, and get notified when a matching offer appears.
+
+★ A chat for every order
+Ask the shop about a size, a time or an address inside the order itself, and send a photo if needed. If you chose delivery, follow the courier on the map on the way.
+
+★ Clear invoices and history
+Every order gets a tax invoice under the merchant's own VAT number with a scannable code, and your history lives in "My Bookings", searchable by order, invoice or product name. If something differs from what you were promised, open a complaint or request a refund inside the order.
+
+★ Live stock and an instant hold
+Every offer shows its discount, the price before and after, and how many are left, counting down as you watch. Once they run out, no booking is taken. Sort by biggest discount, lowest price, newest or most reliable, and filter by category and city.
 
 ★ Contests and draws
-Free to enter, and results are shown with masked identities to protect privacy.
+Free to enter, with results shown under masked identities to protect winners' privacy. In seasons, a page dedicated to that season's offers opens.
 
-— For merchants —
-Publish your offers, manage branches, stock and working hours, and follow your bookings and customer chats from the merchant dashboard. A tax invoice is issued for every order under your own VAT number.
+★ Categories
+Restaurants · Cafes · Supermarket · Butcher · Women & Dresses · Men Fashion · Kids · Infants & Maternity · Beauty & Perfume · Electronics · Eyewear · Barbershop · Women's Salon · Men's Tailor · Women's Tailor · Sports · Gym · Home & Decor · Sanitary · Laundromats · Car Wash · Car Parts & Workshops · Car Rentals · Hotels · Amusements · Library · Nurseries · Pharmacy · Clinics · Online
 
-— Privacy and security —
-TAKI is an intermediary between buyer and merchant and does not sell anything itself. We never store your card details: online payment — if you choose it — happens on the licensed payment gateway page belonging to the merchant. You can delete your account and data from inside the app at any time.
+★ For merchants
+Publish offers with categories, sizes and add-ons; manage branches, stock and working hours; follow bookings, customer chats and store analytics from the merchant dashboard. A tax invoice is issued for every order under your own VAT number. Online payment — if you enable it — moves from your customer straight into your own gateway account, with no TAKI commission.
 
+★ Privacy and security
+TAKI is an intermediary between buyer and merchant and sells nothing. We never store your card details: online payment — if you choose it — happens on the merchant's own licensed payment gateway page. Delivery tracking is erased once the order is closed. You can delete your account and your data from inside the app at any time.
+
+In Arabic and English, with a dark mode.
 Browsing and booking are free.
+www.takisa.net
 ```
 
 ---

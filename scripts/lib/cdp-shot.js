@@ -63,19 +63,28 @@ const DISMISS_JS = [
 class Cdp {
     constructor(ws) {
         this.ws = ws; this.id = 0; this.waiting = new Map(); this.sessionId = null;
+        this.on = new Map();                 // method ⇒ fn(params, sessionId)
         ws.addEventListener('message', (ev) => {
             const m = JSON.parse(ev.data);
             if (m.id && this.waiting.has(m.id)) {
                 const { ok, fail } = this.waiting.get(m.id); this.waiting.delete(m.id);
                 if (m.error) fail(new Error(m.error.message)); else ok(m.result);
+                return;
             }
+            // 🪤 الأحداثُ بلا `id`. وتحمل `sessionId` حين تكون الجلسةُ مُسطَّحة
+            //    (`flatten: true`) — فالردُّ عليها يجب أن يذهب إلى **جلستها هي**،
+            //    لا إلى `this.sessionId` الذي قد يكون انتقل إلى لقطةٍ أخرى.
+            const h = m.method && this.on.get(m.method);
+            if (h) { try { h(m.params || {}, m.sessionId || null); } catch { /* حدثٌ لا يُسقط اللقطة */ } }
         });
     }
-    send(method, params = {}, ms = 45000) {
+    /** `sid === undefined` ⇒ الجلسةُ الحاليّة؛ و`null` ⇒ المتصفّحُ نفسُه. */
+    send(method, params = {}, ms = 45000, sid) {
         const id = ++this.id;
+        const sessionId = sid === undefined ? this.sessionId : sid;
         return new Promise((ok, fail) => {
             this.waiting.set(id, { ok, fail });
-            this.ws.send(JSON.stringify({ id, method, params, ...(this.sessionId ? { sessionId: this.sessionId } : {}) }));
+            this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
             setTimeout(() => { if (this.waiting.delete(id)) fail(new Error('مهلةُ ' + method)); }, ms);
         });
     }
@@ -118,8 +127,103 @@ async function capture(cfg) {
     //    كلُّها بسبب واحدةٍ. وهدفُ الصفحةِ المستقلّة أن يكون العطلُ **محصوراً**:
     //    تُغلق الصفحةُ المتعثّرة ويبدأ التالي على محرّكٍ نظيف.
     //    والكلفةُ تحميلٌ إضافيّ لكلّ لقطة — مقبولةٌ تماماً لاثنتي عشرة لقطة.
+
+/**
+ * يُحقن في الصفحة قبل سكربتاتها: يغلّف `fetch` فيُعيد كتابةَ العروض.
+ * 🪤 ويُكتب نصّاً لا دالّةً مُصدَّرة: ما يُرسَل إلى المتصفّح نصٌّ، وأيُّ
+ *    إغلاقٍ على متغيّرٍ خارجيّ هنا يصل الصفحةَ `undefined`.
+ */
+/* global window, Response */
+// 🪤 الجسمُ أدناه **كودُ متصفّحٍ** يُرسَل نصّاً، والمدقّقُ يقرأ الملفَّ كـNode
+//    فيصرخ «window is not defined». التصريحُ أعلاه يُسكته بلا تعطيلِ قاعدة.
+const DEMO_JS = function (deals) {
+    if (!deals || !deals.length) return;
+    let i = 0;
+    const paint = (o) => {
+        const d = deals[i % deals.length]; i++;
+        o.item_name = d.name;
+        o.name = d.name;
+        o.category = d.cat;
+        o.original_price = d.was;
+        o.discounted_price = d.now;
+        o.discount_percentage = Math.round((1 - d.now / d.was) * 100);
+        if (d.img) { o.images = [d.img]; o.image = d.img; }
+        if (typeof o.quantity === 'number') o.quantity = d.qty;
+        if (typeof o.initial_quantity === 'number') o.initial_quantity = d.qty;
+        // 🪤 والأنواعُ تُزاح معه: البطاقةُ تعرض «يبدأ من أقلِّ سعرِ نوع»
+        //    (`DealCard` v12.61)، فتركُها يُظهر «يبدأ من ١٣» تحت شارةِ خصمٍ
+        //    محسوبةٍ على ١٢ — رقمان متناقضان في بطاقةٍ واحدة. تُزاح الأسعارُ
+        //    إزاحةً واحدةً فيبقى الفارقُ بين الأنواع كما هو ويصير أدناها
+        //    هو السعرَ المعروض.
+        if (Array.isArray(o.variants) && o.variants.length) {
+            const ps = o.variants.map((v) => Number(v && v.price)).filter((x) => x > 0);
+            if (ps.length) {
+                const lo = Math.min.apply(null, ps);
+                o.variants.forEach((v) => {
+                    if (v && Number(v.price) > 0) v.price = Number(v.price) - lo + d.now;
+                });
+            }
+        }
+    };
+    const walk = (v, depth) => {
+        if (!v || depth > 8) return;
+        if (Array.isArray(v)) { v.forEach((x) => walk(x, depth + 1)); return; }
+        if (typeof v !== 'object') return;
+        if (Object.prototype.hasOwnProperty.call(v, 'item_name')) paint(v);
+        for (const k in v) walk(v[k], depth + 1);
+    };
+    const orig = window.fetch;
+    window.fetch = async function (...a) {
+        const res = await orig.apply(this, a);
+        const ct = res.headers.get('content-type') || '';
+        if (ct.indexOf('json') < 0) return res;
+        let body;
+        try { body = await res.clone().json(); } catch { return res; }
+        try { i = 0; walk(body, 0); } catch { return res; }
+        return new Response(JSON.stringify(body), {
+            status: res.status, statusText: res.statusText, headers: res.headers,
+        });
+    };
+}.toString();
+
     const results = [];
     fs.mkdirSync(cfg.outDir, { recursive: true });
+
+    /**
+     * 🔴 **بايتاتُ صور العرض تُقدَّم بالاعتراض لا بـ`data:`.**
+     *    قِيس بمتغيّرٍ واحد: `data:` يعمل في `/deals` و**ينكسر في شريط «الأكثر
+     *    تداولاً»** على الرئيسيّة، ورابطٌ حقيقيٌّ يعمل في الاثنين. فيُعطى رابطٌ
+     *    تحت مضيفٍ يسمح به `img-src`، ويُردّ **هنا** بلا أن يخرج الطلبُ إلى
+     *    الشبكة — فلا يُكتب شيءٌ على الإنتاج ولا يُطلب منه شيء.
+     * 🪤 ويُسجَّل المعالجُ **مرّةً واحدة** لا داخل كلّ لقطة: معالجٌ لكلّ لقطةٍ
+     *    يتراكم اثنتي عشرة مرّةً فيردّ أحدُهم على طلبٍ ليس لجلسته.
+     * 🪤 و`Fetch.fulfillRequest` تُرسل إلى **جلسةِ الحدث** لا إلى الجلسة
+     *    الحاليّة: اللقطاتُ متتابعة، و`page.sessionId` قد انتقل أصلاً.
+     */
+    // 🪤 والمفتاحُ **اسمُ الملفّ وحده** لا العنوانُ الكامل: الواجهةُ تُعيد
+    //    كتابةَ المسار — `…/object/public/deals/demo-3.png` تصير
+    //    `…/render/image/public/deals/demo-3.png?width=600&quality=70` في
+    //    `srcset` و`…/demo-3_t.jpg` في التوأم المصغَّر. فمطابقةُ البادئة
+    //    تُسقط ثلثَ الصور بصمت (قِيس: ثلاثٌ من ثمانٍ بقيت مكسورة).
+    const demoBytes = new Map((cfg.demo || []).filter((d) => d.bytes && d.img)
+        .map((d) => [(d.img.split('?')[0].split('/').pop() || '').replace(/\.png$/, ''), d.bytes]));
+    if (demoBytes.size) {
+        page.on.set('Fetch.requestPaused', (ev, sid) => {
+            const url = (ev.request && ev.request.url) || '';
+            const hit = [...demoBytes.entries()].find(([k]) => url.includes('/' + k + '.')
+                || url.includes('/' + k + '_t.'));
+            if (hit) {
+                page.send('Fetch.fulfillRequest', {
+                    requestId: ev.requestId, responseCode: 200,
+                    responseHeaders: [{ name: 'content-type', value: 'image/png' }],
+                    body: hit[1],
+                }, 15000, sid).catch(() => { /* أُغلقت الصفحة */ });
+            } else {
+                page.send('Fetch.continueRequest', { requestId: ev.requestId }, 15000, sid)
+                    .catch(() => { /* أُغلقت الصفحة */ });
+            }
+        });
+    }
 
     const shoot = async (size, p) => {
         const { targetId } = await page.send('Target.createTarget', { url: 'about:blank' }, 20000);
@@ -133,6 +237,30 @@ async function capture(cfg) {
                 width: size.w, height: size.h, deviceScaleFactor: size.dpr,
                 mobile: size.mobile !== false,
             }, 20000);
+
+            // v16.65 — حَقنُ محتوىً تمثيليٍّ **للقطة وحدها**، بلا أيّ كتابةٍ على
+            // الإنتاج. يُغلَّف `fetch` قبل أيّ سكربتٍ للصفحة، ويُعاد كتابةُ أيّ
+            // كائنٍ يحمل `item_name` في الجسم المُعاد.
+            // 🪤 والبحثُ **بنيويٌّ لا بالمسار**: شكلُ ردّ PostgREST يختلف بين
+            //    `taki_home_payload` و`browse_deals` و`deals?select=…`، ومسارٌ
+            //    مكتوبٌ بيدٍ ينكسر عند أوّل تعديل. أمّا «كلُّ كائنٍ فيه
+            //    `item_name`» فيصيب الثلاثةَ ولا يعرف شيئاً عن أشكالها.
+            if (cfg.demo && cfg.demo.length) {
+                await page.send('Page.addScriptToEvaluateOnNewDocument', {
+                    source: '(' + DEMO_JS + ')(' + JSON.stringify(cfg.demo.map(
+                        (d) => ({ ...d, bytes: undefined })) ) + ');',
+                }, 20000);
+
+                // النمطُ ضيّقٌ عمداً: كلُّ طلبٍ آخرَ يمرّ بلا اعتراضٍ ولا كلفة.
+                if (demoBytes.size) {
+                    await page.send('Fetch.enable', {
+                        // 🪤 `*demo-*` لا `*demo-*.png*`: الواجهةُ قد تطلب التوأمَ المصغَّر
+                    //    (`_t.jpg`) فلا يطابق نمطاً مقيّداً بالامتداد — وهو ما
+                    //    وقع فعلاً وأنتج أيقوناتِ صورٍ مكسورة.
+                    patterns: [{ urlPattern: '*demo-*', requestStage: 'Request' }],
+                    }, 20000);
+                }
+            }
 
             if (cfg.seed) {
                 // الكتابةُ في التخزين المحلّيّ تلزمها زيارةُ **نفس الأصل** أوّلاً.

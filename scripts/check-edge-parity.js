@@ -151,8 +151,8 @@ check('ومسارٌ خارج القائمة يوقف العودة',
 //    والأسرار هنا، لا في `src`.
 const ALLOWED = [
     'admin-impersonate', 'bot-chat-attachment', 'bot-upload-image',
-    'iap-notify', 'iap-verify', 'merchant-pay', 'phone-login', 'send-push',
-    'stock-oauth', 'stock-webhook', 'telegram-auth',
+    'geo-reverse', 'iap-notify', 'iap-verify', 'merchant-pay', 'phone-login',
+    'send-push', 'stock-oauth', 'stock-webhook', 'telegram-auth',
 ];
 const FN_DIR = path.join(ROOT, 'supabase/functions');
 const dirs = fs.readdirSync(FN_DIR, { withFileTypes: true })

@@ -441,11 +441,16 @@ const AdminTools: React.FC = () => {
         const ok = await customConfirm(`سيصل إشعار لجميع التجار لإضافة منتجاتهم لعروض ${s.ar}. متابعة؟`);
         if (!ok) return;
         setSavingCamp(true);
+        // 🔴 v16.65 — دعوةُ الموسم **ترويجٌ** وإن كان نوعُها `system`: فتُعلن
+        //    نفسَها بعلامةٍ صريحة (`promo`) فيحجبها حارسُ الدفع عمّن لم يوافق
+        //    (بندُ أبل ٤.٥.٤). والنوعُ يبقى `system` كي لا تتغيّر أيقونةُ
+        //    الصندوق ولا توجيهُه. وتظهر داخل التطبيق كما كانت.
         const { data, error } = await supabase.rpc('admin_broadcast_notification', {
             p_title_ar: `${s.emoji} فُتح باب عروض ${s.ar} لمتجرك!`,
             p_body_ar: `أضف منتجاتك لصفحة عروض ${s.ar} الحصرية: من لوحة التاجر عند إضافة أو تعديل أي منتج فعّل «شارك في عروض ${s.ar}». باب الإضافة مفتوح من ${camp.seller_from} حتى ${camp.seller_to} فقط.`,
             p_audience: 'sellers',
             p_type: 'system',
+            p_meta: { promo: true },
         });
         setSavingCamp(false);
         if (error) { await customAlert('❌ ' + error.message); return; }

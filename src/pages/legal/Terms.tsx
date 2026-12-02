@@ -675,7 +675,7 @@ const Terms: React.FC = () => {
                     'الأفعال الجنائية أو المُخالفة التي يَرتكبها مُستخدمون آخرون.',
                     'البلاغات المُقدَّمة: تُراجَع وَفق سلطة الإدارة التَقديرية، ولا تَلتزم TAKI بصحّتها ولا بنتائجها.',
                     'الاختراق والسرقة الإلكترونية: نطبّق معايير حماية مَعقولة تجارياً، لكن لا يُمكن ضمان حماية مطلقة.',
-                    'محتوى الأطراف الثالثة: الروابط، خرائط OpenStreetMap، خدمات الدفع، خدمات تَسجيل الدخول.',
+                    'محتوى الأطراف الثالثة: الروابط، بلاطات الخرائط (Esri)، بيانات العناوين من OpenStreetMap، خدمات الدفع، خدمات تَسجيل الدخول.',
                     'تَلف أجهزة المُستخدم أو فقد بياناته الشخصية على جهازه بسبب استخدام المنصّة.',
                     'الفترة التي تَظهر فيها قوائم التاجر، أو ترتيبها في نتائج البحث، أو تَغيير الخوارزميّات.',
                 ] : [
@@ -686,7 +686,7 @@ const Terms: React.FC = () => {
                     'Criminal or unlawful acts committed by other users.',
                     'Reports made: reviewed at the administration\'s discretion; TAKI is not bound by their accuracy nor by their outcomes.',
                     'Hacking and cyber-theft: we apply commercially reasonable protection standards, but absolute security cannot be guaranteed.',
-                    'Third-party content: links, OpenStreetMap maps, payment services, sign-in services.',
+                    'Third-party content: links, map tiles (Esri), address data from OpenStreetMap, payment services, sign-in services.',
                     'Damage to the user\'s devices or loss of the user\'s personal data on their device caused by use of the platform.',
                     'The period for which a merchant\'s listings appear, their ranking in search results, or changes in the algorithms.',
                 ]} />

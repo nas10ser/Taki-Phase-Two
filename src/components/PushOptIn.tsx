@@ -38,8 +38,8 @@ export const PushOptIn: React.FC<{ compact?: boolean }> = ({ compact = false }) 
         setState(next);
         if (next === 'on') {
             await customAlert(isRTL
-                ? '✅ تم تفعيل الإشعارات على هذا الجهاز. سيصلك تنبيه عند قبول طلبك وعند انطلاق المندوب وعند اقتراب انتهاء المهلة.'
-                : '✅ Notifications are on for this device. You will be alerted when your order is accepted, when the courier departs, and before the window ends.');
+                ? '✅ تم تفعيل الإشعارات على هذا الجهاز. سيصلك تنبيه عند قبول طلبك وعند انطلاق المندوب وعند اقتراب انتهاء المهلة، ومع التنبيهات التي تُنشئها بنفسك. ولا تُرسل إعلاناتٌ ولا عروضٌ ترويجيّة على هذا المفتاح — لها مفتاحٌ مستقلّ في «حسابي ← الإشعارات»، مطفأٌ حتى تُفعّله بنفسك.'
+                : '✅ Notifications are on for this device. You will be alerted when your order is accepted, when the courier departs, before the window ends, and for the alerts you create yourself. No ads or promotional offers are sent on this switch — they have a separate switch in Profile → Notifications, off until you turn it on yourself.');
         } else if (next === 'denied') {
             await customAlert(isRTL
                 ? '🔕 الإشعارات محظورة لهذا الموقع في متصفّحك. افتح إعدادات الموقع في المتصفّح واسمح بالإشعارات، ثم أعد المحاولة.'
@@ -89,8 +89,8 @@ export const PushOptIn: React.FC<{ compact?: boolean }> = ({ compact = false }) 
                                 ? 'لا يستطيع الموقع إعادة السؤال بعد الحظر. من شريط العنوان: أيقونة القفل 🔒 ← إعدادات الموقع ← الإشعارات ← السماح.'
                                 : 'A site cannot ask again after being blocked. From the address bar: lock icon 🔒 → Site settings → Notifications → Allow.')
                             : (isRTL
-                                ? 'يصلك تنبيه عند قبول التاجر لطلبك، وعند انطلاق المندوب، وقبل انتهاء مهلة الحجز — حتى والتطبيق مغلق.'
-                                : 'You are alerted when the merchant accepts your order, when the courier departs, and before the booking window ends — even with the app closed.')}
+                                ? 'يصلك تنبيه عند قبول التاجر لطلبك، وعند انطلاق المندوب، وقبل انتهاء مهلة الحجز — حتى والتطبيق مغلق — ومع التنبيهات التي تُنشئها بنفسك. ولا تُرسل إعلاناتٌ ولا عروضٌ ترويجيّة على هذا المفتاح: لها مفتاحٌ مستقلّ مطفأ.'
+                                : 'You are alerted when the merchant accepts your order, when the courier departs, and before the booking window ends — even with the app closed — plus the alerts you create yourself. No ads or promotional offers are sent on this switch: they have a separate switch, off by default.')}
                 </div>
                 {!ios && !denied && (
                     <button
@@ -148,8 +148,10 @@ export const PushToggleRow: React.FC = () => {
             : state === 'unsupported'
                 ? (isRTL ? 'هذا المتصفّح لا يدعم إشعارات الجوّال.' : 'This browser does not support push notifications.')
                 : on
-                    ? (isRTL ? 'مفعّلة على هذا الجهاز.' : 'On for this device.')
-                    : (isRTL ? 'تصلك تنبيهات طلبك حتى والتطبيق مغلق.' : 'Order alerts reach you even with the app closed.');
+                    ? (isRTL ? 'مفعّلة على هذا الجهاز — تنبيهاتُ طلبك والتنبيهاتُ التي تُنشئها بنفسك. والعروضُ الترويجيّة مفتاحٌ مستقلّ أدناه.'
+                             : 'On for this device — your order alerts and the alerts you create yourself. Promotional offers have a separate switch below.')
+                    : (isRTL ? 'تصلك تنبيهاتُ طلبك والتنبيهاتُ التي تُنشئها بنفسك حتى والتطبيق مغلق. والعروضُ الترويجيّة لا تُرسل على هذا المفتاح — مفتاحها مستقلّ أدناه.'
+                             : 'Your order alerts and the alerts you create yourself reach you even with the app closed. Promotional offers are not sent on this switch — they have a separate switch below.');
 
     const toggle = async () => {
         setBusy(true);

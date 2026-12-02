@@ -43,6 +43,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Circle, useMap } from 'react-leaflet';
+import { reverseGeocode } from '../utils/reverseGeocode';
 import L from 'leaflet';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../services/supabaseClient';
@@ -95,49 +96,9 @@ const REV_TIMEOUT_MS = 9000;
  */
 type RevOutcome = 'ok' | 'empty' | 'fail' | 'abort';
 
-/**
- * اشتقاق سطر التفاصيل من ردّ Nominatim.
- * الترتيب مقصود: **الحيّ أولاً ثم الشارع** لأن هذا ترتيب السؤال في السعودية
- * («وين؟ حي الندى، شارع…») — والعكس يربك السائق.
- * ونستبعد الدولة والمنطقة والرمز البريدي: لا تُضيف شيئاً لمن يقف أمام الباب.
- */
-const deriveAddress = (json: any, isRTL: boolean): { details: string; city: string } => {
-    const a = (json && json.address) || {};
-    const first = (...keys: string[]): string => {
-        for (const k of keys) {
-            const v = String(a[k] ?? '').trim();
-            if (v) return v;
-        }
-        return '';
-    };
-
-    const district = first('neighbourhood', 'suburb', 'quarter', 'city_district', 'residential', 'hamlet');
-    const road = first('road', 'pedestrian', 'footway', 'street');
-    const house = first('house_number');
-    const city = first('city', 'town', 'village', 'municipality', 'county');
-
-    const parts: string[] = [];
-    if (district) parts.push(district);
-    if (road && road !== district) parts.push(road);
-    if (house) parts.push(isRTL ? `مبنى ${house}` : `Bldg ${house}`);
-
-    // احتياطي: نقطة في البرّ قد تعود بلا حيّ ولا شارع، لكنّ `display_name` يحمل
-    // اسم المَعلم أو الطريق السريع — أنفع للسائق من حقلٍ فارغ.
-    if (parts.length === 0) {
-        const drop = new Set(
-            [city, a.state, a.province, a.region, a.country, a.postcode, a.country_code]
-                .map(v => String(v ?? '').trim()).filter(Boolean)
-        );
-        String(json?.display_name || '')
-            .split(',')
-            .map((s: string) => s.trim())
-            .filter((s: string) => s && !drop.has(s) && !/^\d{4,6}$/.test(s))
-            .slice(0, 2)
-            .forEach((s: string) => parts.push(s));
-    }
-
-    return { details: parts.join(isRTL ? '، ' : ', ').slice(0, 300), city: city.slice(0, 60) };
-};
+// 🔴 v16.65 — المحلّلُ انتقل إلى `supabase/functions/geo-reverse/index.ts`:
+//    كان هنا نسخةٌ تقرأ أربعةَ عشر حقلاً وفي `DealDetails` نسخةٌ تقرأ أربعةً،
+//    فنفسُ الدبّوس يُوصَف وصفين مختلفين. مكانٌ واحدٌ الآن — على الخادم.
 
 const pinIcon = L.divIcon({
     className: '',
@@ -400,18 +361,15 @@ const BuyerAddressCard: React.FC<Props> = ({ focusSignal = 0, onChanged, autoOpe
         setRevLoading(true);
 
         try {
-            const url = 'https://nominatim.openstreetmap.org/reverse'
-                + `?format=jsonv2&lat=${lat.toFixed(6)}&lon=${lng.toFixed(6)}`
-                + `&zoom=18&addressdetails=1&accept-language=${isRTL ? 'ar' : 'en'}`;
-            const res = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
-            if (ctrl.signal.aborted || revAbortRef.current !== ctrl) return 'abort';
-            if (!res.ok) return 'fail';
-            const json = await res.json();
+            // 🔴 v16.65 — إحداثيّاتُ المشتري لا تخرج إلى طرفٍ ثالث من جهازه.
+            //    خادمُنا هو من يكلّم المزوّد، ولا يُمرّر إليه إلّا خليّةً
+            //    مقرَّبةً (~١١ متراً) بلا أيّ هويّة. وهذا المسارُ أخطرُ ما كان:
+            //    فرعُ «عنوانٌ جديد على تثبيتٍ حيّ» **تلقائيٌّ** بلا ضغطةٍ.
+            const got = await reverseGeocode(lat, lng, isRTL, ctrl.signal);
             // حارس الردّ المتأخّر: بين الإرسال والوصول قد يكون الدبّوس تحرّك أو
             // أُغلق المحرّر — فردٌّ لنقطةٍ لم تعد معروضة يجب ألّا يكتب حرفاً.
             if (ctrl.signal.aborted || revAbortRef.current !== ctrl) return 'abort';
-
-            const got = deriveAddress(json, isRTL);
+            if (got === null) return 'fail';
             if (!got.details && !got.city) return 'empty';
 
             // القاعدة: نكتب في حقلٍ فارغ، أو في نصٍّ نحن ملأناه ولم يُعدَّل.
@@ -924,10 +882,16 @@ const BuyerAddressCard: React.FC<Props> = ({ focusSignal = 0, onChanged, autoOpe
                     <div style={{ height: 260, borderRadius: 14, overflow: 'hidden', border: '1px solid var(--border-color)', position: 'relative' }}>
                         <MapContainer center={center} zoom={point ? 16 : 13}  style={{ height: '100%', width: '100%' }}>
                             <MapAutoResize />
+                            {/* 🪤 الإسنادُ هنا إسنادان: بلاطاتُ Esri **ووصفُ
+                                العنوان** الذي يُقرأ على هذه الخريطة بالذات من
+                                بيانات OpenStreetMap (ODbL) — والسياسةُ تشترط
+                                «Clearly display attribution as suitable for
+                                your medium». ولم يكن في المنصّة إسنادُ OSM
+                                إطلاقاً مع أننا نستعمل بياناتها. */}
                             <TileLayer
                                 url={TAKI_TILE_URL}
                                 maxZoom={TAKI_TILE_MAX_ZOOM}
-                                attribution={TAKI_TILE_ATTRIBUTION}
+                                attribution={`${TAKI_TILE_ATTRIBUTION} · ${isRTL ? 'وصفُ العنوان من' : 'Address text from'} <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>`}
                             />
                             <PinController point={point} focusSeq={focusSeq} focusZoom={focusZoom} onPick={pick} />
                             {/* دائرة الدقّة: تُظهر للمستخدم كم هامش خطأ جهازه فعلاً،

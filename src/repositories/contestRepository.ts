@@ -234,7 +234,9 @@ export const contestRepository = {
             p_body_ar: body,
             p_audience: c.audience === 'sellers' ? 'sellers' : c.audience === 'buyers' ? 'buyers' : 'all',
             p_type: 'contest',
-            p_meta: { contestId: c.id, actionUrl: '/contests' },
+            // v16.65 — إعلانُ المسابقة ترويجٌ: يُعلن نفسَه فيحجبه حارسُ الدفع
+            // عمّن لم يوافق (بندُ أبل ٤.٥.٤)، ويبقى في صندوق الإشعارات.
+            p_meta: { contestId: c.id, actionUrl: '/contests', promo: true },
             p_inapp: true,
             p_email: false,
         });
