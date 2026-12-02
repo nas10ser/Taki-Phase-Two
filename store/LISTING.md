@@ -369,6 +369,20 @@ www.takisa.net
    وفي ملفّ `apple-app-site-association` المنشور. والمفاتيحُ الخاصّة
    (`APPLE_*`) تبقى في أسرار GitHub وحدها.
 
+### حسابُ مراجعةِ أبل (Sign-In Information)
+
+| الحقل | القيمة |
+|---|---|
+| User name | `appreview@takisa.net` |
+| Password | في `محلّي/مفاتيح/TAKI-مفاتيح-الخدمات.txt` تحت `APPLE_REVIEW_PASSWORD` |
+
+🔴 **ولا تُكتب الكلمةُ هنا ولا في أيّ ملفٍّ داخل المستودع** — المستودعُ عام.
+🪤 والحسابُ **مشترٍ عاديٌّ تماماً** بلا أيّ امتياز (قِيس: `user_type=buyer`).
+🪤 وقِيس أن تجزئتَه `$2a$` تطابق الكلمة، وأن البريدَ مؤكَّدٌ والحسابَ غيرُ
+   محظور — أي أن ما يفحصه GoTrue يمرّ. **ولا يصحّ اختبارُه بـ`curl`**:
+   كابتشا GoTrue تحرس `/token` فيردّ `captcha protection: request disallowed`
+   لأيّ طلبٍ بلا رمزِ Turnstile — والتطبيقُ يُرسله، فالدخولُ منه يعمل.
+
 🔴 **وملفّا الروابط العميقة ما زالا غائبين عمداً**: `apple-app-site-association`
    يحتاج Team ID (صار معنا) و`assetlinks.json` يحتاج بصمةَ توقيع قوقل (لا
    تُولَد قبل حساب Play). و`scripts/check-applinks.js` يرفض **نصفَ ربط**،
