@@ -33,6 +33,30 @@ def emit(rel, arr, drop_alpha=False):
         ct = f.read(26)[25]
     made.append((rel, arr.shape[1], arr.shape[0], ct, os.path.getsize(p)))
 
+def unsharp(arr, amount=0.6):
+    """قناعُ حِدّةٍ خفيف — يُعيد للرسمة حِدّةَ حوافِّها بعد التصغير.
+
+    🔴 أمرُ ناصر (٢ ديسمبر ٢٠٢٦): «أريد اللوقو واضحاً جدّاً وفائقَ الدقّة».
+       و**١٠٢٤×١٠٢٤ هو سقفُ أبل** — لا دقّةَ أعلى يقبلها المتجر. فما يبقى
+       هو حِدّةُ الحوافّ بعد تصغيرِ الأصل (٢٥٤٤ عرضاً ⇐ ٨٤٠)، وكلُّ تصغيرٍ
+       يُطرّي الحوافَّ بطبيعته.
+    🪤 والشدّةُ قِيست لا قُدِّرت: ٠٫٣ ⇒ حِدّة ٢٧٫٩٧ · **٠٫٦ ⇒ ٣٠٫٠٧** ·
+       ١٫٠ ⇒ ٣٢٫٥٥، والقصُّ عند الطرفين ١٫٨٦٪ و٢٫٧٢٪ و٣٫٧٢٪. واختير ٠٫٦:
+       ‎+١٧٪ حِدّةً، وفُحصت حافّةٌ بتكبير ٢× فلا هالةَ ولا رنين. (والرسمةُ
+       خطّيّةٌ على أبيض، فالقصُّ يقع حيث اللونُ أبيضُ أو أسودُ أصلاً.)
+    🪤 ويُطبَّق على الأيقونات وحدها لا على شاشة البدء: تلك ٢٧٣٢ والرسمةُ
+       فيها ٠٫٣٨ فقط، فلا تصغيرَ يُطرّيها.
+    """
+    rgb = arr[:, :, :3].astype(np.float32)
+    k = np.array([1., 2., 1.]); k /= k.sum()
+    blur = rgb
+    for ax in (0, 1):
+        blur = np.apply_along_axis(lambda m: np.convolve(m, k, mode='same'), ax, blur)
+    out = arr.copy()
+    out[:, :, :3] = np.clip(rgb + amount * (rgb - blur), 0, 255).astype(np.uint8)
+    return out
+
+
 def main():
     if not os.path.exists(SRC):
         print('❌ أصلُ الشعار المقصوص غير موجود — شغّل `node scripts/build-logo.js`:', SRC)
@@ -47,10 +71,10 @@ def main():
     #    تعمل على جهاز ناصر منذ v16.19، فهي **مقيسةٌ على آيفون حيّاً** لا
     #    مقدَّرة. وقِيست هنا أيضاً بالنظر تحت قصّ آبل (superellipse): ٠٫٨٢
     #    لا يُقتطع منها شيء، و٠٫٧٤ تترك هامشاً أبيضَ يُصغّر الرسمة بلا داعٍ.
-    emit('icon.png', place(1024, 1024, art, 0.82, BRAND_BG), drop_alpha=True)
+    emit('icon.png', unsharp(place(1024, 1024, art, 0.82, BRAND_BG)), drop_alpha=True)
 
     # ── أندرويد التكيّفيّة: طبقتان ─────────────────────────────────────────
-    emit('icon-foreground.png', place(1024, 1024, art, 0.55, None))     # شفّافة
+    emit('icon-foreground.png', unsharp(place(1024, 1024, art, 0.55, None)))  # شفّافة
     bg = np.zeros((1024, 1024, 4), np.uint8)
     bg[:, :, 0], bg[:, :, 1], bg[:, :, 2], bg[:, :, 3] = BRAND_BG[0], BRAND_BG[1], BRAND_BG[2], 255
     emit('icon-background.png', bg, drop_alpha=True)
