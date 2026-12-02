@@ -24,10 +24,10 @@ CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
 made = []
 
-def emit(rel, arr):
+def emit(rel, arr, keep_alpha=False):
     p = os.path.join(OUT, rel)
     os.makedirs(os.path.dirname(p), exist_ok=True)
-    img.write_png(p, arr)
+    img.write_png(p, arr, keep_alpha=keep_alpha)
     made.append((rel, arr.shape[1], arr.shape[0], arr.shape[2], os.path.getsize(p)))
 
 def main():
@@ -47,7 +47,9 @@ def main():
 
     # ── أيقونةُ قوقل بلاي: ٥١٢×٥١٢ · ٣٢ بت (الشفافيةُ مسموحة) ─────────────
     # 🪤 وبلاي يقصّ خارج دائرةٍ كما المُشغّل، فتبقى نسبةُ ٠٫٦٨ المقيسة.
-    emit('play-icon-512.png', place(512, 512, art, 0.68, BRAND_BG))
+    # 🔴 `keep_alpha=True` إلزاميّ: بلاي يشترط «32-bit PNG (with alpha)».
+    #    وبدونه يُسقط `write_png` ألفا المُصمتة فيخرج color_type=2 — قِيس.
+    emit('play-icon-512.png', place(512, 512, art, 0.68, BRAND_BG), keep_alpha=True)
 
     # ── الصورةُ المميَّزة في بلاي: ١٠٢٤×٥٠٠ · إلزاميّةٌ لنشر أي تطبيق ───────
     # 🪤 وتُبنى بمتصفّحٍ بلا رأس لأن فيها نصّاً عربياً — رسمُ الخطّ العربيّ
@@ -82,6 +84,14 @@ def main():
         ct = color_type(rel)
         if rel.startswith('appstore') and ct == 6:
             print(f'❌ {rel} خرجت بقناة ألفا (color_type=6) — App Store يرفضها صراحةً.')
+            sys.exit(1)
+        # 🔴 والعكسُ لبلاي: وثيقتُه تشترط «32-bit PNG (with alpha)» أي color_type=6.
+        if rel == 'play-icon-512.png' and ct != 6:
+            print(f'❌ {rel} خرجت بلا قناة ألفا (color_type={ct}) — Google Play يشترط 32-bit PNG with alpha.')
+            sys.exit(1)
+        # 🪤 والصورةُ المميَّزة عكسُها: «JPEG or 24-bit PNG (no alpha)».
+        if rel.startswith('play-feature') and ct == 6:
+            print(f'❌ {rel} خرجت بقناة ألفا — Google Play يشترط 24-bit PNG بلا ألفا.')
             sys.exit(1)
         print(f'   ✓ {rel:38} {w}×{h}  color_type={ct}  {sz/1024:.1f} KB')
     print(f'✅ أصولُ المتاجر: {len(made)} ملفّاً في store/assets/')

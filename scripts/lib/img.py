@@ -22,7 +22,7 @@ def read_png(path):
         a = np.dstack([a, np.full(a.shape[:2], 255, np.uint8)])
     return a
 
-def write_png(path, arr, level=9):
+def write_png(path, arr, level=9, keep_alpha=False):
     """ndarray RGBA/RGB → PNG.
 
     🪤 بمرشّحٍ **تكيّفيّ** لا صفريّ: أوّلُ صياغةٍ كتبتُها استعملت المرشّحَ صفر
@@ -31,9 +31,12 @@ def write_png(path, arr, level=9):
        أفضلَ خمسة.
     🪤 وتُسقَط قناةُ الشفافية إن كانت مُصمتةً بالكامل: ربعُ البايتات بلا فائدة،
        وهي تُفسد ضغطَ البقيّة.
+    🔴 و`keep_alpha=True` يمنع ذلك الإسقاط — لأن **قوقل بلاي يشترط الأيقونة
+       «32-bit PNG (with alpha)»** أي `color_type=6`، فإسقاطُ ألفا المُصمتة
+       يُخرج ملفّاً من نوع ٢ يخالف العقد. (وأبل العكس: ترفض ألفا صراحةً.)
     """
     arr = np.ascontiguousarray(arr)
-    if arr.shape[2] == 4 and bool((arr[:, :, 3] == 255).all()):
+    if not keep_alpha and arr.shape[2] == 4 and bool((arr[:, :, 3] == 255).all()):
         arr = np.ascontiguousarray(arr[:, :, :3])
     h, w = arr.shape[:2]
     ch = arr.shape[2]
