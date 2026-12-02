@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<!--
+  store-card.html — قالبُ بطاقة المتجر: عنوانٌ تسويقيّ فوق لقطةِ التطبيق.
+  ═══════════════════════════════════════════════════════════════════════════
+  🪤 ويُرسم بمتصفّحٍ بلا رأس لأن فيه **نصّاً عربياً**: وصلُ الحروف واتجاهُها
+     ليس شيئاً يُصنع بتركيب بكسلات (نفسُ سبب `og-card.html`).
+
+  🔴 والمقاسُ يُحقن من السكربت ولا يُكتب هنا: App Store Connect يرفض الرفعَ
+     إن اختلف بكسلٌ واحد، وأربعةُ مقاساتٍ مختلفة تتشارك هذا القالب.
+
+  🪤 والعنوانُ **فوق** اللقطة لا مطبوعٌ عليها: أعلى كلِّ شاشةٍ في تاكي ترويسةٌ
+     داكنةٌ مزدحمة (بحثٌ وموقعٌ وقوائم)، فنصٌّ فوقها يختفي أو يُغطّي ما يُفترض
+     أن يُظهره. وشريطٌ مستقلٌّ يُبقي الشاشةَ كاملةً مقروءة.
+-->
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: var(--W); height: var(--H);
+    overflow: hidden;
+    background: var(--bg);
+    font-family: -apple-system, "SF Arabic", "Geeza Pro", "Noto Naskh Arabic", system-ui, sans-serif;
+  }
+  .wrap {
+    width: var(--W); height: var(--H);
+    display: flex; flex-direction: column; align-items: center;
+    background: var(--bg);
+  }
+  .cap {
+    width: 100%;
+    padding: calc(var(--H) * 0.045) calc(var(--W) * 0.07) calc(var(--H) * 0.018);
+    text-align: center;
+    flex-shrink: 0;
+  }
+  h1 {
+    font-size: calc(var(--W) * 0.072);
+    line-height: 1.28;
+    font-weight: 800;
+    color: #fff;
+    letter-spacing: 0;           /* 🪤 العربيّ موصول: أيُّ تباعدٍ يفكّ الحروف */
+  }
+  p {
+    margin-top: calc(var(--H) * 0.009);
+    font-size: calc(var(--W) * 0.038);
+    line-height: 1.5;
+    font-weight: 600;
+    color: rgba(255,255,255,0.78);
+  }
+  /* اللقطةُ نفسُها — بحوافَّ مستديرةٍ وظلٍّ خفيف، بلا إطارِ جهازٍ مرسوم:
+     إطارٌ مرسومٌ يُصغّر المحتوى ويُشتّت، وأبل لا تشترطه. */
+  .shot {
+    width: calc(var(--W) * 0.84);
+    border-radius: calc(var(--W) * 0.055);
+    box-shadow: 0 calc(var(--H)*0.012) calc(var(--H)*0.03) rgba(0,0,0,0.45);
+    display: block;
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="cap">
+      <h1 id="h"></h1>
+      <p id="s"></p>
+    </div>
+    <img class="shot" id="img" alt="">
+  </div>
+<script id="card-data">window.__CARD__ = /*DATA*/null;</script>
+<script>
+  // 🪤 القيمُ تُحقن **داخل الملفّ** لا في العنوان: اللقطةُ مضمّنةٌ كـdata URI
+  //    وحجمُها ملايينُ المحارف، وعنوانٌ بهذا الطول يرفضه المتصفّحُ قبل أن يفتحه
+  //    (قِيس: ٣٫٢ مليون محرف ⇒ `spawnSync` يسقط). ولا `fetch` من `file://`.
+  (function () {
+    try {
+      const d = window.__CARD__;
+      const r = document.documentElement.style;
+      r.setProperty('--W', d.w + 'px');
+      r.setProperty('--H', d.h + 'px');
+      r.setProperty('--bg', d.bg || '#0b1220');
+      document.getElementById('h').textContent = d.title || '';
+      const sub = document.getElementById('s');
+      if (d.sub) { sub.textContent = d.sub; } else { sub.remove(); }
+      document.getElementById('img').src = d.img;
+      document.documentElement.dir = d.rtl === false ? 'ltr' : 'rtl';
+      document.documentElement.lang = d.rtl === false ? 'en' : 'ar';
+    } catch (e) {
+      document.body.innerHTML = '<pre style="color:#f00;font-size:40px">' + e + '</pre>';
+    }
+  })();
+</script>
+</body>
+</html>
