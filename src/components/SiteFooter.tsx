@@ -94,14 +94,19 @@ const SiteFooter: React.FC = () => {
                     <Link key={to} to={to} style={itemStyle}>{t(ar, en)}</Link>
                 ))}
                 {isAuthReady && user && (
-                    <>
+                    /* 🪤 وحدةٌ واحدةٌ لا عنصران: قِيس الالتفافُ على عرض جوّالٍ ٣٩٠px
+                       فخرج **٣ / ٤ / ١** — و«شكواي» وحدها في سطرٍ تبدو خطأً لا
+                       تصميماً. وبوضعهما في غلافٍ واحد يضعهما المتصفّحُ معاً حيث
+                       يتّسعان ⇒ **٣ / ٣ / ٢**. والفجوةُ داخل الغلاف هي الفجوةُ
+                       نفسُها (18px) فلا يُرى الغلافُ إطلاقاً. */
+                    <span style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px' }}>
                         <button type="button" onClick={() => setShowComplaint(true)}
                             style={{ ...itemStyle, background: 'none', border: 'none', padding: 0,
                                      cursor: 'pointer', fontFamily: 'inherit', lineHeight: 'inherit' }}>
                             {t('أرسل شكوى للإدارة', 'Send a complaint')}
                         </button>
                         <Link to="/complaints" style={itemStyle}>{t('شكواي', 'My complaints')}</Link>
-                    </>
+                    </span>
                 )}
             </nav>
 
