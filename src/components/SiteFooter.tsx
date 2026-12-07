@@ -2,6 +2,7 @@ import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import OperatorIdentityBlock from './OperatorIdentityBlock';
+import ComplaintDialog from './ComplaintDialog';
 
 /**
  * SiteFooter — تذييلُ الموقع (v15.74)
@@ -21,10 +22,21 @@ import OperatorIdentityBlock from './OperatorIdentityBlock';
  *    (`position: fixed`)، فتذييلٌ بلا فسحةٍ يختفي نصفُه تحته.
  * 🪤 ولا يُعرض بريدٌ لم يُؤكَّد صندوقُه: `contactEmails.info` فارغٌ افتراضاً
  *    فتُخفى الخانة. عنوانٌ بلا صندوقٍ أسوأُ من غيابه.
+ *
+ * 🔴 v16.74 (أمرُ ناصر): **مدخلا الشكاوى انتقلا إلى هنا من القائمة الجانبيّة**
+ *    — «لأن هذا يجعل الشكوى كثيرة، وأيُّ أحدٍ يفتحها ويراها سيشتكي بسبب أو
+ *    بدون سبب». والقائمةُ تُفتح في كلّ جلسةٍ تقريباً فيصير البندُ دعوةً؛
+ *    والتذييلُ خلف تمريرِ الصفحة كلِّها فيصله من يبحث عنه وحده.
+ * 🪤 **ولا يظهران لزائرٍ بلا حساب**: الشكوى تحتاج هويّةً لتُردَّ، و«شكواي»
+ *    شاشةٌ محميّة — فرابطٌ يقود إلى جدار دخولٍ إحباطٌ لا خدمة.
+ * 🪤 ولا يتعارضُ هذا مع أمرِه السابق «ضع فقط info في الفوتر، والشكوى خلّها
+ *    لما يرفع شكوى»: ذاك كان عن **عنوان بريدٍ** يحوّل الشكوى إلى رسالةٍ بلا
+ *    سجلٍّ ولا مهلةِ ردّ. وهذان **مدخلان إلى القناة المتتبَّعة نفسِها**.
  */
 const SiteFooter: React.FC = () => {
-    const { language, platformSettings } = useApp();
+    const { language, platformSettings, user, isAuthReady } = useApp();
     const location = useLocation();
+    const [showComplaint, setShowComplaint] = React.useState(false);
     const isRTL = language === 'ar';
     const t = (ar: string, en: string) => (isRTL ? ar : en);
 
@@ -74,6 +86,28 @@ const SiteFooter: React.FC = () => {
                     </Link>
                 ))}
             </nav>
+
+            {isAuthReady && user && (
+                <nav aria-label={t('الشكاوى', 'Complaints')}
+                    style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px',
+                             justifyContent: 'center', marginTop: 10 }}>
+                    <button type="button" onClick={() => setShowComplaint(true)}
+                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+                                 color: 'var(--text-secondary)', fontSize: '0.8rem',
+                                 fontWeight: 700, fontFamily: 'inherit' }}>
+                        📣 {t('أرسل شكوى للإدارة', 'Send a complaint')}
+                    </button>
+                    <Link to="/complaints"
+                        style={{ color: 'var(--text-secondary)', fontSize: '0.8rem',
+                                 fontWeight: 700, textDecoration: 'none' }}>
+                        🗂 {t('شكواي', 'My complaints')}
+                    </Link>
+                </nav>
+            )}
+
+            {showComplaint && (
+                <ComplaintDialog isRTL={isRTL} onClose={() => setShowComplaint(false)} />
+            )}
 
             {info && (
                 <p style={{ textAlign: 'center', marginTop: 14, fontSize: '0.8rem',

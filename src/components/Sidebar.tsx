@@ -3,7 +3,6 @@ import { goRegister } from '../utils/returnTo';
 import { createPortal } from 'react-dom';
 import { useHistory } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import ComplaintDialog from './ComplaintDialog';
 import { getSeasonById, campaignPublicLive, campaignSellerOpen, seasonHeroTexts } from '../data/seasons';
 
 interface SidebarProps {
@@ -20,7 +19,6 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     // and `isAuthReady` so the sidebar never flashes admin controls based on
     // a stale optimistic profile (e.g. legacy JWT user_metadata mismatch).
     const isRealAdmin = isAuthReady && user?.userType === 'admin';
-    const [showComplaint, setShowComplaint] = useState(false);
 
     // Lock body scroll while open so the page underneath doesn't move when
     // the user scrolls inside the panel on iOS Safari.
@@ -79,13 +77,17 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     if (isRealAdmin) {
         menuItems.push({ id: 'admin', icon: '🛠️', ar: 'مركز الإدارة', en: 'Admin Center', path: '/admin' });
     }
-    // Complaints / contact admin — any signed-in user (#3 entry point).
-    if (isAuthReady && user) {
-        menuItems.push({ id: 'complaint', icon: '📣', ar: 'أرسل شكوى للإدارة', en: 'Send a complaint', path: '__complaint__' });
-        // v14.92 — ومدخلٌ لمتابعتها: كان المستخدم يرسل شكواه ثم لا يعرف عنها
-        // شيئاً — لا حالة ولا ردّ ولا حتى تأكيد أنها وصلت.
-        menuItems.push({ id: 'my-complaints', icon: '🗂', ar: 'شكواي', en: 'My complaints', path: '/complaints' });
-    }
+    /**
+     * 🔴 v16.74 (أمرُ ناصر): «أرسل شكوى للإدارة» و«شكواي» **خرجتا من هنا إلى
+     *    التذييل** — «لأن هذا يجعل الشكوى كثيرة، وأيُّ أحدٍ يفتحها ويراها
+     *    سيشتكي بسبب أو بدون سبب».
+     *    والمنطقُ سليم: القائمةُ الجانبيّة تُفتح في كلّ جلسةٍ تقريباً وبندُها
+     *    أمام العين، فتصير الشكوى **دعوةً** لا مخرجاً عند الحاجة. والتذييلُ
+     *    خلف تمريرِ الصفحة كلِّها — يصله من يبحث عنه، لا من يتصفّح.
+     * 🪤 والقناةُ لم تُمسّ: نفسُ النافذة ونفسُ `/complaints`، والنصوصُ
+     *    القانونيّة تقول «عبر 📣 الشكاوى داخل التطبيق» بلا تحديدِ موضعٍ —
+     *    فُحصت الستّةُ فلم يَنكسر وعد.
+     */
 
     const handleNav = (path: string) => {
         history.push(path);
@@ -198,8 +200,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                         <button
                             key={item.id}
                             onClick={() => {
-                                if (item.path === '__complaint__') { setShowComplaint(true); onClose(); }
-                                else handleNav(item.path);
+                                handleNav(item.path);
                             }}
                             style={{
                                 width: '100%',
@@ -225,10 +226,6 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                         </button>
                     ))}
                 </nav>
-
-                {showComplaint && (
-                    <ComplaintDialog isRTL={isRTL} onClose={() => setShowComplaint(false)} />
-                )}
 
                 {/* Footer: settings + auth — pinned (never scrolls) */}
                 <div style={{ borderTop: '1px solid var(--border-color, #e2e8f0)', paddingTop: 16, marginTop: 16, flexShrink: 0 }}>
