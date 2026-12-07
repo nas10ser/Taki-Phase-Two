@@ -67,6 +67,12 @@ const SiteFooter: React.FC = () => {
         //    بها الأسئلةُ الشائعة نصّاً، فلم يَنكسر وعد.
     ];
 
+    /** نمطٌ واحدٌ لكلّ عناصر القائمة — رابطاً كان أو زرّاً. */
+    const itemStyle: React.CSSProperties = {
+        color: 'var(--text-secondary)', fontSize: '0.8rem',
+        fontWeight: 700, textDecoration: 'none',
+    };
+
     return (
         <footer dir={isRTL ? 'rtl' : 'ltr'}
             style={{
@@ -76,34 +82,28 @@ const SiteFooter: React.FC = () => {
                 borderTop: '1px solid var(--border-color)',
                 fontFamily: 'inherit',
             }}>
-            <nav aria-label={t('روابط قانونية', 'Legal links')}
+            {/* 🔴 v16.75 (بلاغُ ناصر: «شكلها غير متناسق») — مدخلا الشكاوى كانا
+                صفّاً ثانياً برموزٍ تعبيريّة بين روابطَ نصّيّةٍ خالصة: خطٌّ مختلفٌ
+                وفجوةٌ زائدة ووزنٌ بصريٌّ أعلى من جيرانه. صارا **عنصرين في نفس
+                القائمة بنفس النمط** — آخرَ الثمانية، فلا يبرزان ولا ينشزان.
+                🪤 والنمطُ ثابتٌ واحدٌ (`itemStyle`) لا منسوخٌ ثلاثاً: نسخةٌ ثالثة
+                   تنحرف عن أختيها عند أوّل تعديل، وهذا بعينه ما وقع. */}
+            <nav aria-label={t('روابط الموقع', 'Site links')}
                 style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px', justifyContent: 'center' }}>
                 {links.map(([to, ar, en]) => (
-                    <Link key={to} to={to}
-                        style={{ color: 'var(--text-secondary)', fontSize: '0.8rem',
-                                 fontWeight: 700, textDecoration: 'none' }}>
-                        {t(ar, en)}
-                    </Link>
+                    <Link key={to} to={to} style={itemStyle}>{t(ar, en)}</Link>
                 ))}
+                {isAuthReady && user && (
+                    <>
+                        <button type="button" onClick={() => setShowComplaint(true)}
+                            style={{ ...itemStyle, background: 'none', border: 'none', padding: 0,
+                                     cursor: 'pointer', fontFamily: 'inherit', lineHeight: 'inherit' }}>
+                            {t('أرسل شكوى للإدارة', 'Send a complaint')}
+                        </button>
+                        <Link to="/complaints" style={itemStyle}>{t('شكواي', 'My complaints')}</Link>
+                    </>
+                )}
             </nav>
-
-            {isAuthReady && user && (
-                <nav aria-label={t('الشكاوى', 'Complaints')}
-                    style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px',
-                             justifyContent: 'center', marginTop: 10 }}>
-                    <button type="button" onClick={() => setShowComplaint(true)}
-                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer',
-                                 color: 'var(--text-secondary)', fontSize: '0.8rem',
-                                 fontWeight: 700, fontFamily: 'inherit' }}>
-                        📣 {t('أرسل شكوى للإدارة', 'Send a complaint')}
-                    </button>
-                    <Link to="/complaints"
-                        style={{ color: 'var(--text-secondary)', fontSize: '0.8rem',
-                                 fontWeight: 700, textDecoration: 'none' }}>
-                        🗂 {t('شكواي', 'My complaints')}
-                    </Link>
-                </nav>
-            )}
 
             {showComplaint && (
                 <ComplaintDialog isRTL={isRTL} onClose={() => setShowComplaint(false)} />
