@@ -56,7 +56,13 @@ const checks = [
     ['<head> أُضيف', out.includes('<head>')],
     ['</head> أُضيف', out.includes('</head>')],
     ['charset داخل head', out.indexOf('charset') < h && out.indexOf('charset') !== -1],
-    ['canonical داخل head', out.indexOf('canonical') < h && out.indexOf('canonical') !== -1],
+    // 🔴 كان هنا ['canonical داخل head', …] — وهو **فحصٌ لا يستطيع أن يفشل**
+    //    بالمعنى المفيد: يثبت وجودَ الكلمة لا صحّةَ قيمتها، وقد مرّ أخضرَ
+    //    طوال الوقت الذي كان Parcel يكتب فيه `href=4f17003bd82aa371`.
+    //    ولم يعد للوسم وجودٌ أصلاً (v16.72) — بديلُه `og:url` يثبت نفسَ
+    //    الشيء المقصود هنا (حدودُ <head> صحيحة)، والقيمةُ يحرسها
+    //    `scripts/check-canonical.js` وحده.
+    ['og:url داخل head', out.indexOf('og:url') < h && out.indexOf('og:url') !== -1],
     ['root خارج head', out.indexOf('id=root') > h],
 ];
 const gv = out.indexOf('google-site-verification');

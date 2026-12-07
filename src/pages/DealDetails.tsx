@@ -33,6 +33,7 @@ import { arCount, MINUTES } from '../utils/arPlural';
 import { useStoreHold } from '../hooks/useStoreHold';
 import StorePolicies from '../components/StorePolicies';
 import { applyPageSeo, applyJsonLd, dealJsonLd, breadcrumbJsonLd } from '../utils/seo';
+import { useNoIndex } from '../hooks/useNoIndex';
 import { isDealSoldOut } from '../utils/dealAvailability';
 
 const StatusTracker = ({ status, isRTL }: { status: string, isRTL: boolean }) => {
@@ -277,6 +278,8 @@ const DealDetails: React.FC = () => {
             category: deal.category as unknown as string,
             quantity: deal.quantity,
             expiryDate: deal.expiryDate,
+            // تقييماتُ هذا العرض وحده — لا تقييماتِ المتجر (تلك كذبٌ هنا).
+            ratings: deal.ratings,
         }));
         const cleanupCrumbs = applyJsonLd('deal-crumbs', breadcrumbJsonLd([
             { name: isRTL ? 'الرئيسية' : 'Home', path: '/' },
@@ -295,6 +298,8 @@ const DealDetails: React.FC = () => {
     // تنقلب. من فتح رابطاً من واتساب على شبكة بطيئة رأى النفي أولاً وخرج.
     // صفحة المتجر في نفس المشروع تفعلها صحيحاً (`loadingStore`)، فهذا هو نظيرها.
     const [dealFetchDone, setDealFetchDone] = useState(false);
+
+    useNoIndex(!deal, dealFetchDone);   // عرضٌ غير موجود لا يدخل فهرسَ قوقل (v16.72)
     useEffect(() => {
         if (!id || deal || fetchedMissingRef.current === id) return;
         fetchedMissingRef.current = id;

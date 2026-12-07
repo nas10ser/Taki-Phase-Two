@@ -4,6 +4,7 @@ import { isPasswordRecovery } from './utils/passwordRecovery';
 import { returnTo } from './utils/returnTo';
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Switch, Route, Redirect, useHistory, useLocation } from 'react-router-dom';
+import { applyRouteSeo } from './utils/seo';
 import { trackVisit } from './services/siteVisit';
 import { useApp } from './context/AppContext';
 import { validationService } from './services/validationService';
@@ -333,6 +334,19 @@ const VisitTracker: React.FC = () => {
     return null;
 };
 
+/**
+ * RouteSeo — العنوانُ والوصفُ و`canonical` لكلّ مسار (v16.72).
+ *
+ * مكوّنٌ مستقلٌّ بجوار `VisitTracker` لا حشوٌ فيه: ذاك يقيس وهذا يصف.
+ * 🪤 ويقع **قبل** صفحات العرض والمتجر في ترتيب تشغيل الخطّافات، فـ
+ *    `applyPageSeo` فيهما يكتب فوقه عنوانَه الأخصّ — وهو المقصود.
+ */
+const RouteSeo: React.FC = () => {
+    const location = useLocation();
+    useEffect(() => { applyRouteSeo(location.pathname); }, [location.pathname]);
+    return null;
+};
+
 const ScrollManager: React.FC = () => {
     const location = useLocation();
     const history = useHistory();
@@ -380,6 +394,7 @@ const App = () => {
         <Router>
             <ScrollManager />
             <VisitTracker />
+            <RouteSeo />
             <AuthRedirector />
             {/* v15.80 — طبقةٌ فوق الجميع لا مسارٌ باسم `/consent`: مسارٌ
                 يُتجاوَز بكتابة عنوانٍ آخر، ويُسابق تحويلَ `AuthRedirector`.
