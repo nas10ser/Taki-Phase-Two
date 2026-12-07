@@ -47,6 +47,18 @@ try {
 // ── متصفّحٌ وهميّ ────────────────────────────────────────────────────────────
 let created = [], instances = [], plays = 0, rejected = 0, pauses = 0;
 let inGesture = false;
+/**
+ * 🔴 v16.73 — **عدّادُ ما يُسمع فعلاً**، لا ما يُشغَّل. العيبُ الذي أبلغ عنه
+ *    ناصر («نغمةٌ ٥ مرّاتٍ عند فتح التطبيق ولا أحدَ اشترى شيئاً») مرّ من هنا
+ *    لأن المحاكاةَ كانت تعدّ `play()` ولا تسأل **هل كان مكتوماً**.
+ * 🔴 و`iosVolumeLock` يُحاكي قيدَ أبل الحقيقيّ: «The volume property is not
+ *    settable in JavaScript. Reading the volume property always returns 1.»
+ *    فمحاكاةٌ تسمح بـ`volume = 0` تُبرّئ كوداً يصرخ في أذن مستخدم آيفون.
+ */
+let audible = 0;
+// 🔴 **مُفعَّلٌ دائماً**: مستخدمو تاكي على آيفون، والمحاكاةُ المتساهلةُ هي
+// التي برّأت العيبَ شهراً. وما يمرّ تحت هذا القيد يمرّ على الويب من باب أولى.
+let iosVolumeLock = true;
 
 /**
  * 🪤 والمدّةُ حقيقيّةٌ مقيسةٌ من الملفّين (`afinfo`): ٠٫٣٩ ث و٦٫٠١ ث. وبلا
@@ -57,17 +69,23 @@ const DUR = { '/notify.mp3': 0.392, '/order-alarm.mp3': 6.008 };
 
 class FakeAudio {
     constructor(src) {
-        created.push(src); instances.push(this); this.src = src; this.volume = 1; this.currentTime = 0;
+        created.push(src); instances.push(this); this.src = src; this._vol = 1; this.currentTime = 0;
         this.loop = false; this.paused = true; this.dataset = {}; this._blessed = false; this._ls = {};
+        this.muted = false;
         this.duration = DUR[src] || 1;
     }
     addEventListener(ev, fn, opts) { (this._ls[ev] = this._ls[ev] || []).push({ fn, once: !!(opts && opts.once) }); }
     fire(ev) { for (const l of (this._ls[ev] || [])) l.fn(); this._ls[ev] = (this._ls[ev] || []).filter(l => !l.once); }
+    /** قيدُ آيفون: الكتابةُ تُهمَل والقراءةُ تعود ١ دائماً. */
+    get volume() { return iosVolumeLock ? 1 : this._vol; }
+    set volume(v) { if (!iosVolumeLock) this._vol = v; }
     play() {
         // 🔴 السياسةُ الحقيقيّة: الإذنُ يُمنح للعنصر الذي شُغّل أثناء التفاعل.
         if (inGesture) this._blessed = true;
         if (!this._blessed) { rejected++; return Promise.reject(new Error('NotAllowedError')); }
-        plays++; this.paused = false; return Promise.resolve();
+        plays++;
+        if (!this.muted && this.volume > 0) audible++;   // ← ما يصل أذنَ المستخدم
+        this.paused = false; return Promise.resolve();
     }
     pause() { pauses++; this.paused = true; }
 }
@@ -135,6 +153,8 @@ const S = require(path.join(out, 'notificationSound.js'));
     await touch();
     check('واللمسةُ تفتح القفلَ صامتةً ثمّ تُوقف', pauses >= 2,
         'إن سُمع صوتٌ عند اللمسة فهو إزعاجٌ لا فتحُ قفل');
+    check('🔴 وصفرُ صوتٍ **مسموع** أثناء فتح القفل', audible === 0,
+        `سُمع ${audible} — فتحُ القفل يجب أن يكون مكتوماً، لا «بصوتٍ منخفض»`);
     check('🔴 ولمسةٌ واحدةٌ تفتح قفلَ **النغمة والإنذار معاً**',
         created.length === 2 && created.includes('/notify.mp3') && created.includes('/order-alarm.mp3'),
         `أُنشئ ${created.length}: ${created.join(' · ')} — الإذنُ لكلّ عنصرٍ على حِدة، `

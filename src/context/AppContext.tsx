@@ -20,6 +20,7 @@ import { SmartAlertRule } from '../services/authService';
 import { pushService } from '../services/pushService';
 import { realtimeService } from '../services/realtimeService';
 import { playSound as playSoundOnce } from '../services/notificationSound';
+import { readImpersonation, type ImpersonationState } from '../utils/impersonationSession';
 import { useOrderAlertTone } from '../hooks/useOrderAlertTone';
 import { supabase } from '../services/supabaseClient';
 import { clearAsyncMemo } from '../utils/memoAsync';
@@ -183,12 +184,7 @@ interface AppContextType {
      *  the Supabase session IS the target's: every read/write/delete is
      *  authorized as the target. Admin's tokens are saved to localStorage
      *  so stopImpersonating restores them. Non-null = active. */
-    impersonating: {
-        adminId: string;
-        adminName: string;
-        targetId: string;
-        startedAt: string;
-    } | null;
+    impersonating: ImpersonationState | null;
     startImpersonating: (targetUserId: string) => Promise<void>;
     stopImpersonating: () => Promise<void>;
     /** v11.19 — granular admin permissions. `isSuperAdmin` (Nasser) bypasses
@@ -284,24 +280,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // this browser is authorized as the target — they can post, delete,
     // message, edit DB rows just as the target would. `impersonating` holds
     // the admin's identity for the exit banner.
-    const [impersonating, setImpersonating] = useState<{
-        adminId: string; adminName: string; targetId: string; startedAt: string;
-    } | null>(() => {
-        try {
-            // Clear leftover v11.15 keys (deprecated by v11.16 real-swap).
-            localStorage.removeItem('TAKI_IMPERSONATE_TARGET');
-            localStorage.removeItem('TAKI_IMPERSONATE_ADMIN');
-            const raw = localStorage.getItem('TAKI_IMPERSONATION_SESSION');
-            if (!raw) return null;
-            const parsed = JSON.parse(raw);
-            return {
-                adminId: parsed.adminId,
-                adminName: parsed.adminName,
-                targetId: parsed.targetId,
-                startedAt: parsed.startedAt,
-            };
-        } catch { return null; }
-    });
+    const [impersonating, setImpersonating] = useState<ImpersonationState | null>(readImpersonation);
     // v11.17: drives the banner exit-button spinner + double-tap guard.
     const [stoppingImp, setStoppingImp] = useState(false);
     const stoppingImpRef = useRef(false);
@@ -3627,6 +3606,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                                                 if (hasVote && myVote !== isReal) {
                                                     customAlert(language === 'ar' ? '✅ تم تغيير تصويتك بنجاح' : '✅ Your vote was changed');
                                                 }
+                                                // 🔴 v16.73 (أمرُ ناصر): «إذا قيّم المنتج — سواء مصداقية
+                                                //    العرض أو التاجر — فلا تظهر له مجدّداً؛ مرّةً واحدةً لكلّ
+                                                //    منتج». وكان الوسمُ يُكتب عند **النجوم** وعند **الإغلاق**
+                                                //    فقط، فمن صوّت ثمّ أغلق التطبيق قبل النجوم يبقى طلبُه
+                                                //    بلا وسمٍ ⇒ تعود النافذةُ كلَّ جلسة. والتصويتُ مشاركةٌ
+                                                //    مكتملة: يُوسم فور نجاحه، ويبقى تعديلُ التقييم متاحاً
+                                                //    من زرّ «⭐ قيّم المتجر» الدائم على الطلب ومن صفحة العرض.
+                                                promptedRatingRef.current.add(ratingPrompt.barcode);
+                                                void bookingRepository.markRatingPromptSeen(ratingPrompt.barcode);
                                                 proceed();
                                             }}
                                             style={{

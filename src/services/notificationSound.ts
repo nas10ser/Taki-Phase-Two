@@ -62,6 +62,9 @@ const make = (src: string, loop: boolean): HTMLAudioElement | null => {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
     try {
         const a = new Audio(src);
+        // 🪤 لا أثرَ لهذا السطر على آيفون (`volume` غيرُ قابلٍ للضبط هناك
+        //    بنصّ أبل) — فالصوتُ على الجوّال بكامل مستوى الجهاز. يبقى لأنه
+        //    يعمل على الويب وعلى أندرويد، ولا بديلَ له بلا Web Audio كامل.
         a.volume = 0.5;
         a.preload = 'auto';
         a.loop = loop;
@@ -110,18 +113,36 @@ export const unlockSound = (): void => {
     const open = () => {
         for (const a of [toneEl(), alarmEl()]) {
             if (!a) { unlocked = true; continue; }
-            const v = a.volume;
+            /**
+             * 🔴 v16.73 — **`muted` لا `volume`.** كان هنا `a.volume = 0` ظنّاً
+             *    أن التشغيلَ التجريبيَّ صامت، و**هذا السطرُ لا يفعل شيئاً على
+             *    آيفون**. وثيقةُ أبل بنصّها: «On iOS devices, the audio level is
+             *    always under the user's physical control. **The volume property
+             *    is not settable in JavaScript.** Reading the volume property
+             *    always returns 1.»
+             *
+             *    فكان فتحُ القفل يعزف **النغمةَ والإنذارَ بكامل الصوت** عند أوّل
+             *    لمسةٍ بعد فتح التطبيق. والإنذارُ `loop = true` وملفُّه نغمةُ
+             *    الإشعار مكرَّرة ⇒ عدّةُ رنّاتٍ ثمّ صمتٌ حين يصل أمرُ الإيقاف.
+             *    وهذا حرفياً بلاغُ ناصر: «نغمة كأنّ مشترياً اشترى… ٥ مرّات ثمّ
+             *    تتوقّف، في حساب التاجر والمشتري معاً، ولا أحدَ اشترى شيئاً».
+             *    وقِيس في القاعدة: **صفرُ طلبٍ معلّق** — فلم يكن إنذاراً حقيقياً.
+             *
+             * 🪤 و`muted` **قابلٌ للضبط على آيفون** (وهو ما توصي به أبل لهذه
+             *    الحالة بعينها)، ويُرفع بعد الإيقاف فلا يُكتم صوتٌ حقيقيّ بعده.
+             */
+            const wasMuted = a.muted;
+            const settle = () => {
+                try { a.pause(); a.currentTime = 0; } catch { /* ignore */ }
+                a.muted = wasMuted;
+            };
             try {
-                a.volume = 0;
+                a.muted = true;
                 const p = a.play();
                 if (p && typeof p.then === 'function') {
-                    p.then(() => {
-                        try { a.pause(); a.currentTime = 0; } catch { /* ignore */ }
-                        a.volume = v;
-                        unlocked = true;
-                    }).catch(() => { a.volume = v; });
-                } else { unlocked = true; a.volume = v; }
-            } catch { a.volume = v; }
+                    p.then(() => { settle(); unlocked = true; }).catch(() => { settle(); });
+                } else { settle(); unlocked = true; }
+            } catch { a.muted = wasMuted; }
         }
     };
     for (const ev of ['pointerdown', 'touchstart', 'keydown']) {
