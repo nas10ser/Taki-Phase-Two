@@ -415,6 +415,81 @@ const Terms: React.FC = () => {
                         </>
                     )}
                 </Paragraph>
+
+                {/* 🔴 v16.77 — ترخيصُ التخفيضات من وزارة التجارة. كان غائباً عن
+                    الوثائق كلِّها (قِيس: صفرُ ذكرٍ في الصفحات الستّ)، وهو التزامٌ
+                    نظاميٌّ على **التاجر** يسري على المتاجر الإلكترونيّة صراحةً
+                    بنصّ الوزارة. ولا تُكتب هنا نِسَبُ الترخيص ولا مُدَدُه: تضبطها
+                    الوزارةُ وتُعدّلها، ورقمٌ في وثيقةٍ قانونيّةٍ يصير كذباً عند
+                    أوّل تعديل — فيُحال إلى منصّتها وهي المرجع. */}
+                <Paragraph>
+                    {isRTL ? (
+                        <>
+                            <strong>ترخيص التخفيضات — التزامٌ على التاجر وحده:</strong>{' '}
+                            لا يجوز للتاجر إجراءُ تخفيضٍ على الأسعار ولا الإعلانُ عنه ولا
+                            وسمُ عرضه بكلمة «تخفيض» أو «خصم» أو ما في معناهما على المنصّة،
+                            إلّا بعد حصوله <strong>مسبقاً</strong> على ترخيصٍ ساري المفعول
+                            من <strong>وزارة التجارة</strong> عبر منصّتها{' '}
+                            <a href="https://sales.mc.gov.sa" target="_blank" rel="noopener noreferrer"
+                               className="text-emerald-600 font-bold underline">sales.mc.gov.sa</a>،
+                            والتزامِه بكامل ضوابط ذلك الترخيص ومدّته ونسبته وشروطه كما
+                            تُحدّدها الوزارة وقتَ الإصدار. ويشمل هذا الالتزامُ المتاجرَ
+                            الإلكترونيّة كما يشمل المحلّات، بنصّ الوزارة.
+                            {' '}ويُقرّ التاجر بأن نشرَ عرضٍ بلا ترخيصٍ مخالفةٌ تقع عليه
+                            هو — بصفته صاحبَ النشاط والمنتج والسعر — ولا يُعفيه منها نشرُه
+                            عبر وسيطٍ إلكترونيّ.
+                        </>
+                    ) : (
+                        <>
+                            <strong>Discount licence — an obligation on the merchant alone:</strong>{' '}
+                            A merchant may not apply a price discount, advertise one, or label an
+                            offer as a “discount”, “sale” or anything of like meaning on the
+                            platform unless they have <strong>first</strong> obtained a valid
+                            licence from the <strong>Ministry of Commerce</strong> through its
+                            platform{' '}
+                            <a href="https://sales.mc.gov.sa" target="_blank" rel="noopener noreferrer"
+                               className="text-emerald-600 font-bold underline">sales.mc.gov.sa</a>,
+                            and complied in full with that licence’s conditions, duration and
+                            percentage as set by the Ministry at the time of issue. This duty
+                            covers e-commerce stores as it covers physical shops, by the
+                            Ministry’s own text. The merchant acknowledges that publishing an
+                            unlicensed discount is a violation attributable to them — as the
+                            owner of the activity, the product and the price — and that
+                            publishing through an electronic intermediary does not exempt them.
+                        </>
+                    )}
+                </Paragraph>
+
+                <Paragraph>
+                    {isRTL ? (
+                        <>
+                            <strong>إدخالُ بيانات الترخيص ليس اعتماداً من المنصّة:</strong>{' '}
+                            إتاحةُ TAKI حقولاً لإدخال بيانات العرض أو رقم الترخيص — أو عرضُها
+                            لتلك البيانات — <strong>لا يُعدّ</strong> فحصاً قانونياً ولا
+                            تحقّقاً ولا اعتماداً ولا إجازةً لصحّة الترخيص أو نظاميّة العرض،
+                            وتبقى المسؤوليّةُ كاملةً على التاجر وحده. وTAKI لا تقترح نسبةَ
+                            خصمٍ ولا تفرضها ولا تدفع فرقَ سعرٍ ولا تُسوّقه خصماً من عندها.
+                            {' '}ويحقّ للمنصّة — فورَ ورود بلاغٍ أو شكوى أو طلبٍ من جهةٍ
+                            رقابيّة، أو عند اشتباهها هي — أن تُعلّق العرضَ أو تُزيله أو
+                            توقف حسابَ التاجر دون إشعارٍ مسبق، ودون أن تترتّب عليها بذلك
+                            أيُّ مسؤوليّةٍ تجاهه.
+                        </>
+                    ) : (
+                        <>
+                            <strong>Entering licence data is not platform approval:</strong>{' '}
+                            TAKI providing fields for offer data or a licence number — or
+                            displaying that data — <strong>does not constitute</strong> legal
+                            review, verification, approval or endorsement of the licence’s
+                            validity or the offer’s lawfulness; full responsibility remains with
+                            the merchant alone. TAKI neither proposes nor imposes a discount
+                            rate, does not fund a price difference, and does not market one as a
+                            discount of its own. The platform may — upon any report, complaint
+                            or request from a regulator, or upon its own suspicion — suspend or
+                            remove the offer or suspend the merchant’s account without prior
+                            notice, and incurs no liability towards the merchant for doing so.
+                        </>
+                    )}
+                </Paragraph>
             </Section>
 
             <Section n={7} title={isRTL ? '🚫 المحتوى والعروض المحظورة قطعياً' : '🚫 Strictly prohibited content and offers'}>

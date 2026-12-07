@@ -118,6 +118,15 @@ const howItWorksEN: QA[] = [
 // ============================================================
 const buyerFAQ_AR: QA[] = [
     {
+        q: 'هل يحقّ لي إلغاء الطلب خلال سبعة أيام واسترداد مالي؟',
+        a: <>
+            <p>تنصّ <strong>المادة الثالثة عشرة من نظام التجارة الإلكترونية السعودي</strong> على حقّك في فسخ العقد خلال <strong>الأيام السبعة</strong> التالية لتسلّمك المنتج أو للتعاقد على الخدمة — <strong>ما دمتَ لم تستخدم المنتج ولم تستفد من الخدمة</strong>.</p>
+            <p className="mt-2">وللنظام استثناءاتٌ لا يسري فيها هذا الحقّ، أهمُّها هنا: <strong>خدماتُ الإيواء والنقل والإطعام</strong> (أي عروضُ المطاعم والمقاهي ودورِ الضيافة)، والمنتجاتُ المصنوعةُ حسب طلبك، والصحفُ والكتب، والبرامجُ المستعملة أو المحمّلة، والعيبُ الناتج عن سوء حيازتك للمنتج. وفي هذه الحالات تحكمُ <strong>سياسةُ التاجر المعلَنة</strong> وحدها — تقرؤها في صفحة العرض قبل أن تحجز.</p>
+            <p className="mt-2">وسياسةُ التاجر قد تكون <strong>أكرمَ</strong> من هذا الحدّ فتُعمل، ولا يجوز أن تكون أضيقَ منه. <strong>وإن أخلّ التاجر بموعده</strong> أو لم يأتِ العرضُ بالوصف المعلن، استحققتَ كاملَ المبلغ بلا رسوم مهما قالت سياستُه.</p>
+            <p className="mt-2">والتنفيذُ على التاجر: تاكي لا تحتفظ بمالك في أيّ لحظة، والردُّ يأمر به التاجر بوّابتَه. وإن لم يتجاوب، ارفع شكوى من <a href="/complaints" className="text-emerald-600 font-bold underline">«شكواي»</a> وتتابعها الإدارة.</p>
+        </>,
+    },
+    {
         q: 'هل التسجيل والاستخدام مجاني للمشتري؟',
         a: <p>نعم — التصفّح والحجز مجانيان. لا اشتراك، ولا عمولة، ولا رسوم خفية من المنصّة. المبلغ الوحيد الذي قد تدفعه فوق ثمن البضاعة هو <strong>رسوم التوصيل</strong> إن اخترته، ويحدّدها التاجر لا المنصّة وتظهر لك كاملةً قبل تأكيد الطلب.</p>,
     },
@@ -251,6 +260,15 @@ const buyerFAQ_AR: QA[] = [
 ];
 
 const buyerFAQ_EN: QA[] = [
+    {
+        q: 'Can I cancel within seven days and get my money back?',
+        a: <>
+            <p><strong>Article 13 of the Saudi E-Commerce Law</strong> gives you the right to rescind the contract within the <strong>seven days</strong> following receipt of the product or the date of contracting for the service — <strong>so long as you have not used the product or benefited from the service</strong>.</p>
+            <p className="mt-2">The law sets out exceptions where this right does not apply; the ones that matter here are <strong>accommodation, transport and catering services</strong> (restaurant, café and hospitality offers), products made to your specification, newspapers and books, used or downloaded software, and a defect caused by your own mishandling. In those cases the <strong>merchant’s published policy</strong> alone governs — read it on the offer page before you book.</p>
+            <p className="mt-2">A merchant’s policy may be <strong>more</strong> generous than this floor and will then apply; it may not be less. <strong>If the merchant fails to perform</strong> on time, or the offer does not match what was published, you are owed the full amount with no fee, whatever their policy says.</p>
+            <p className="mt-2">Execution is on the merchant: TAKI never holds your money, and the refund is ordered by the merchant through their own gateway. If they do not respond, raise a complaint from <a href="/complaints" className="text-emerald-600 font-bold underline">“My complaints”</a> and the admin team will follow it up.</p>
+        </>,
+    },
     {
         q: 'Is registration and use free for buyers?',
         a: <p>Yes — browsing and booking are free. No subscription, no commission and no hidden platform fees. The only amount you may pay beyond the goods is a delivery fee, set by the merchant and shown before you confirm. All you need is a quick account using your mobile number or email, and you can browse every offer around you.</p>,
@@ -388,6 +406,14 @@ const buyerFAQ_EN: QA[] = [
 // ============================================================
 const merchantFAQ_AR: QA[] = [
     {
+        q: 'هل أحتاج ترخيص تخفيضات من وزارة التجارة قبل أن أنشر خصماً؟',
+        a: <>
+            <p><strong>نعم — قبل النشر لا بعده.</strong> لا يجوز إجراء تخفيضٍ على الأسعار ولا الإعلانُ عنه ولا وسمُ عرضك بكلمة «تخفيض» أو «خصم» إلا بعد حصولك مسبقاً على ترخيصٍ ساري المفعول من وزارة التجارة عبر منصّتها <a href="https://sales.mc.gov.sa" target="_blank" rel="noopener noreferrer" className="text-emerald-600 font-bold underline">sales.mc.gov.sa</a>. والالتزامُ يشمل المتاجر الإلكترونيّة كما يشمل المحلّات، بنصّ الوزارة.</p>
+            <p className="mt-2">ونشرُك عبر منصّةٍ وسيطةٍ <strong>لا يُعفيك</strong>: المخالفةُ تقع على صاحب النشاط والمنتج والسعر — وهو أنت. وTAKI لا تقترح نسبةَ خصمٍ ولا تفرضها ولا تدفع فرقَ سعر.</p>
+            <p className="mt-2">وإن كان ما تقدّمه ميزةً أو باقةً أو كوبوناً <strong>دون مساسٍ بالسعر الأصلي</strong>، فالأدقّ أن تسمّيه «عرضاً» أو «باقة» لا «تخفيضاً»، ومراجعةُ الوزارة هي المرجع عند الشكّ.</p>
+        </>,
+    },
+    {
         q: 'كيف أُسجِّل كتاجر؟',
         a: <ol className="list-decimal ps-5 space-y-1">
             <li>ادخل صفحة التسجيل واختر «تاجر».</li>
@@ -501,6 +527,14 @@ const merchantFAQ_AR: QA[] = [
 ];
 
 const merchantFAQ_EN: QA[] = [
+    {
+        q: 'Do I need a Ministry of Commerce discount licence before publishing a discount?',
+        a: <>
+            <p><strong>Yes — before publishing, not after.</strong> You may not apply a price discount, advertise one, or label your offer “discount” or “sale” unless you have first obtained a valid licence from the Ministry of Commerce through <a href="https://sales.mc.gov.sa" target="_blank" rel="noopener noreferrer" className="text-emerald-600 font-bold underline">sales.mc.gov.sa</a>. By the Ministry’s own text this duty covers e-commerce stores as it covers physical shops.</p>
+            <p className="mt-2">Publishing through an intermediary platform <strong>does not exempt you</strong>: the violation attaches to the owner of the activity, the product and the price — you. TAKI neither proposes nor imposes a discount rate and does not fund a price difference.</p>
+            <p className="mt-2">If what you offer is a perk, bundle or coupon that <strong>does not touch the original price</strong>, it is more accurate to call it an “offer” or “bundle” rather than a “discount”; when in doubt, the Ministry is the reference.</p>
+        </>,
+    },
     {
         q: 'How do I register as a merchant?',
         a: <ol className="list-decimal ps-5 space-y-1">

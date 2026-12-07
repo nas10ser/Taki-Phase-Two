@@ -208,6 +208,54 @@ const Refund: React.FC = () => {
                         )}
                     </p>
                 </div>
+
+                {/* 🔴 v16.77 — الأرضيّةُ النظاميّة لحقّ العدول. كانت الوثيقةُ تقول
+                    «سياسةُ التاجر هي الحاكمة» بلا ذكرِ الحدّ الذي لا تنزل تحته —
+                    والمادةُ ١٣ من نظام التجارة الإلكترونيّة تضعه.
+                    🪤 والاستثناءاتُ **بنصّ النظام لا بتلخيصه**: النظامُ يستثني
+                       «خدماتِ إيواءٍ أو نقلٍ أو إطعام»، ولا يستثني «الحجوزات
+                       المؤرّخة» ولا «الفعاليات» ولا «التذاكر» — وهي صياغاتٌ
+                       شائعةٌ في المواقع تُوسّع الاستثناءَ على حساب المستهلك.
+                    🪤 ولا يُكتب الرقمُ «سبعة» إلا لأن **نظاماً سعودياً يُسمّى في
+                       نفس الجملة** يحدّده — وهو الاستثناءُ الوحيد من قاعدة
+                       «لا تُكتب مدّةٌ برقم». */}
+                <Paragraph>
+                    {isRTL ? (
+                        <>
+                            <strong>والحدُّ الأدنى النظاميّ لا تنزل تحته سياسةُ أيّ تاجر:</strong>{' '}
+                            تنصّ <strong>المادة الثالثة عشرة من نظام التجارة الإلكترونية
+                            السعودي</strong> على أنّ «للمستهلك — في غير الحالات المنصوص
+                            عليها في الفقرة (٢) من هذه المادة — فسخَ العقد خلال الأيام
+                            السبعة التالية لتاريخ تسلّمه المنتج أو لتاريخ التعاقد على تقديم
+                            الخدمة، ما دام أنه لم يستخدم منتجَ موفّر الخدمة أو لم يستفد من
+                            خدمته». وسياسةُ التاجر المعلَنة قد تكون <strong>أكرمَ</strong> من
+                            هذا الحدّ فتُعمل، ولا يجوز أن تكون <strong>أضيقَ</strong> منه.
+                        </>
+                    ) : (
+                        <>
+                            <strong>A statutory floor that no merchant policy may fall below:</strong>{' '}
+                            <strong>Article 13 of the Saudi E-Commerce Law</strong> provides that
+                            a consumer may — other than in the cases set out in paragraph (2) of
+                            that Article — rescind the contract within the seven days following
+                            the date they receive the product or the date of contracting for the
+                            service, so long as they have not used the provider’s product or
+                            benefited from its service. A merchant’s published policy may be
+                            <strong> more</strong> generous than this floor and will then apply;
+                            it may not be <strong>less</strong>.
+                        </>
+                    )}
+                </Paragraph>
+                <Bullets items={isRTL ? [
+                    <><strong>والحالاتُ التي لا يسري فيها هذا الحقّ</strong> — بنصّ الفقرة (٢) من المادة نفسِها: منتجاتٌ مُصنَّعةٌ بناءً على طلب المستهلك أو وفقاً لمواصفاته · أشرطةُ فيديو أو أسطوانات أو أقراصٌ مدمجة أو برامجُ معلوماتيّة <strong>جرى استخدامها</strong> · شراءُ صحفٍ أو مجلّاتٍ أو منشوراتٍ أو كتب · عيبٌ ظهر في المنتج <strong>بسبب سوء حيازة المستهلك</strong> · خدماتُ <strong>إيواءٍ أو نقلٍ أو إطعام</strong> · منتجاتُ تحميل البرامج عبر الإنترنت.</>,
+                    <><strong>وما يعني هذا عملياً على TAKI:</strong> عروضُ المطاعم والمقاهي ودورِ الضيافة والنقل تقع في الاستثناء النظاميّ، فالحكمُ فيها لسياسة التاجر المعلَنة وحدها. وما عداها — كالسلع والمنتجات — يبقى محكوماً بالحدّ الأعلاه ما لم تكن أكرمَ منه سياسةُ التاجر.</>,
+                    <><strong>وإخلالُ التاجر يُسقط كلَّ قيد:</strong> إن لم يُنفّذ التاجرُ في الموعد المتّفق عليه، أو تعذّر تقديمُ الخدمة أو العرض بالوصف والشروط المعلنة على المنصّة، استحقّ المشتري كاملَ المبلغ دون رسومٍ ولا خصم — مهما قالت سياسةُ ذلك التاجر.</>,
+                    <><strong>والتنفيذُ على التاجر لا على المنصّة:</strong> TAKI لا تحتفظ بمالك في أيّ لحظة، فالردُّ يأمر به التاجرُ بوّابتَه. ودورُ المنصّة أن تُسجّل وتُبلّغ وتُتابع، وأن تتّخذ بحقّ المتقاعس ما في «صلاحيّات الإدارة» من تعليقٍ وإيقاف.</>,
+                ] : [
+                    <><strong>The cases in which this right does not apply</strong> — by the text of paragraph (2) of the same Article: products manufactured at the consumer’s request or to their specifications · video tapes, discs, CDs or software <strong>that have been used</strong> · the purchase of newspapers, magazines, publications or books · a defect that appeared <strong>through the consumer’s mishandling</strong> · services of <strong>accommodation, transport or catering</strong> · products downloaded online.</>,
+                    <><strong>What that means in practice on TAKI:</strong> restaurant, café, hospitality and transport offers fall within the statutory exception, so the merchant’s published policy alone governs them. Everything else — goods and products — remains governed by the floor above unless the merchant’s policy is more generous.</>,
+                    <><strong>A merchant’s breach removes every restriction:</strong> if the merchant fails to perform on the agreed date, or the service or offer cannot be provided with the description and conditions published on the platform, the buyer is entitled to the full amount with no fee or deduction — whatever that merchant’s policy says.</>,
+                    <><strong>And execution is on the merchant, not the platform:</strong> TAKI never holds your money, so the refund is ordered by the merchant through their own gateway. The platform’s role is to record, notify and follow up, and to apply the suspension powers in “Platform powers” against a merchant who fails to act.</>,
+                ]} />
             </Section>
 
             <Section n={3} title={isRTL ? '📅 إلغاء الحجز (للمشتري)' : '📅 Cancelling a booking (buyers)'}>
