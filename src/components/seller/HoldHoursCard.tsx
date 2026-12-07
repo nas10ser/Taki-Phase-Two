@@ -14,6 +14,15 @@
  * 🔴 والحجوزاتُ القائمة تبقى على مهلتها المَوعودة: مشغّلُ القاعدة
  *    `BEFORE INSERT` وحده، فلا يُعاد حسابُ حجزٍ قائم. وهذا مكتوبٌ للتاجر
  *    في البطاقة نفسها — وعدٌ لا يُقال في كودٍ وحده.
+ *
+ * 🔴 v16.73 (أمرُ ناصر): «انقل ساعات التوصيل من لوحتي إلى إدارة التوصيل».
+ *    والبطاقةُ صارت تقبل `only`: الاستلامُ يبقى في سياسات المتجر، والتوصيلُ
+ *    ينتقل إلى بطاقة التوصيل حيث يرسم التاجرُ نطاقَه ويحدّد رسومه — فالقرارُ
+ *    بجوار ما يحكمه.
+ * 🪤 و**الحفظُ يُرسل الحقلين دائماً** (`saveBookingHolds(p, d)` تأخذهما معاً):
+ *    النسخةُ المعروضة تُرسل قيمتَها، والأخرى تُرسل **آخرَ قيمةٍ محفوظة**.
+ *    ولولا ذلك لمحا حفظُ أحدِ النصفين اختيارَ النصف الآخر بصمت — وهو درسُ
+ *    v14.71 بعينه («حقلٌ يُهيَّأ بافتراضٍ يدهس بيانات المستخدم»).
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
@@ -28,7 +37,9 @@ const parseHours = (raw: string): number | null | undefined => {
     return Number.isFinite(n) ? n : undefined;
 };
 
-export const HoldHoursCard: React.FC = () => {
+export const HoldHoursCard: React.FC<{ only?: 'pickup' | 'delivery' }> = ({ only }) => {
+    const showP = only !== 'delivery';
+    const showD = only !== 'pickup';
     const { user, language, platformSettings, customAlert } = useApp();
     const isRTL = language === 'ar';
     const [pickup, setPickup] = useState('');
@@ -63,13 +74,16 @@ export const HoldHoursCard: React.FC = () => {
     useEffect(() => { load(); }, [load]);
 
     if (!user?.id) return null;
-    const dirty = pickup !== saved.p || delivery !== saved.d;
+    // 🪤 يُقاس على **المعروض** وحده: نسخةٌ تعرض الاستلامَ لا تُفعّل زرَّها
+    //    لأن نسخةً أخرى غيّرت التوصيل.
+    const dirty = (showP && pickup !== saved.p) || (showD && delivery !== saved.d);
     const platP = platformSettings.bookingHolds.pickupHours;
     const platD = platformSettings.bookingHolds.deliveryHours;
 
     const save = async () => {
-        const p = parseHours(pickup);
-        const d = parseHours(delivery);
+        // المخفيُّ يُرسل **آخرَ محفوظ** لا قيمةَ الحقل: فلا يمحو نصفٌ نصفاً.
+        const p = parseHours(showP ? pickup : saved.p);
+        const d = parseHours(showD ? delivery : saved.d);
         if (p === undefined || d === undefined) {
             await customAlert(isRTL ? 'اكتب رقم ساعات صحيحاً، أو اترك الحقل فارغاً لتتبع افتراضي تاكي.'
                                    : 'Enter a valid number of hours, or leave it empty to follow the TAKI default.');
@@ -91,7 +105,7 @@ export const HoldHoursCard: React.FC = () => {
                         : (isRTL ? 'تعذّر الحفظ — حاول مرة أخرى.' : 'Could not save — please try again.'));
                 return;
             }
-            setSaved({ p: pickup, d: delivery });
+            setSaved({ p: showP ? pickup : saved.p, d: showD ? delivery : saved.d });
             await customAlert(isRTL
                 ? `✅ حُفظت. تسري على الحجوزات الجديدة، والحجوزات القائمة تبقى على مهلتها التي وُعد بها المشتري.`
                 : '✅ Saved. It applies to new bookings; existing ones keep the window the buyer was promised.');
@@ -116,11 +130,17 @@ export const HoldHoursCard: React.FC = () => {
         marginTop: 4, lineHeight: 1.7,
     };
 
+    const title = only === 'delivery'
+        ? (isRTL ? '⏳ كم تنتظر مشتري التوصيل؟' : '⏳ How long do you wait for a delivery buyer?')
+        : only === 'pickup'
+            ? (isRTL ? '⏳ كم تنتظر مشتري الاستلام؟' : '⏳ How long do you wait for a pickup buyer?')
+            : (isRTL ? '⏳ كم تنتظر المشتري؟' : '⏳ How long do you wait for the buyer?');
+
     if (failed) {
         return (
             <div style={box}>
                 <div style={{ fontWeight: 900, fontSize: '0.9rem', marginBottom: 6 }}>
-                    ⏳ {isRTL ? 'كم تنتظر المشتري؟' : 'How long do you wait for the buyer?'}
+                    {title}
                 </div>
                 <div style={hint}>
                     {isRTL
@@ -142,7 +162,7 @@ export const HoldHoursCard: React.FC = () => {
     return (
         <div style={box}>
             <div style={{ fontWeight: 900, fontSize: '0.9rem', marginBottom: 4 }}>
-                ⏳ {isRTL ? 'كم تنتظر المشتري؟' : 'How long do you wait for the buyer?'}
+                {title}
             </div>
             {/* شرحٌ لتاجرٍ يسجّل أوّل مرّة (أمرُ ناصر): ماذا يفعل الرقمُ في يومه،
                 ومثالٌ يعرفه، وماذا يخسر إن قصّر أو أطال، ومعنى الفراغ.
@@ -176,24 +196,30 @@ export const HoldHoursCard: React.FC = () => {
                    التطبيق لم يكن محمّلاً والاحتياطيُّ أضيقُ ٢١٪. أيُّ إعادة قياسٍ
                    لهذه البطاقة تشترط `document.fonts.check(...)` قبل تصديق أيّ عرض. */}
             <div style={{ display: 'flex', gap: 10, marginTop: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-                <div style={{ flex: 1, minWidth: 140 }}>
+                {showP && <div style={{ flex: 1, minWidth: 140 }}>
                     <span style={label}>{isRTL ? 'الاستلام (ساعات)' : 'Pickup (hours)'}</span>
                     <input style={input} value={pickup} inputMode="decimal"
                         onChange={e => setPickup(e.target.value)}
                         placeholder={isRTL ? `فارغ = ${holdLabel(platP, true)}` : `empty = ${holdLabel(platP, false)}`} />
-                </div>
-                <div style={{ flex: 1, minWidth: 140 }}>
+                </div>}
+                {showD && <div style={{ flex: 1, minWidth: 140 }}>
                     <span style={label}>{isRTL ? 'التوصيل (ساعات)' : 'Delivery (hours)'}</span>
                     <input style={input} value={delivery} inputMode="decimal"
                         onChange={e => setDelivery(e.target.value)}
                         placeholder={isRTL ? `فارغ = ${holdLabel(platD, true)}` : `empty = ${holdLabel(platD, false)}`} />
-                </div>
+                </div>}
             </div>
 
             <div style={hint}>
                 {isRTL
-                    ? `بين ${holdLabel(min, true)} و${holdLabel(max, true)}. والمعمول به الآن: الاستلام ${holdLabel(saved.p ? Number(saved.p) : platP, true)} والتوصيل ${holdLabel(saved.d ? Number(saved.d) : platD, true)}.`
-                    : `Between ${holdLabel(min, false)} and ${holdLabel(max, false)}. In effect now: pickup ${holdLabel(saved.p ? Number(saved.p) : platP, false)}, delivery ${holdLabel(saved.d ? Number(saved.d) : platD, false)}.`}
+                    ? `بين ${holdLabel(min, true)} و${holdLabel(max, true)}. والمعمول به الآن: ${[
+                        showP ? `الاستلام ${holdLabel(saved.p ? Number(saved.p) : platP, true)}` : '',
+                        showD ? `التوصيل ${holdLabel(saved.d ? Number(saved.d) : platD, true)}` : '',
+                      ].filter(Boolean).join(' و')}.`
+                    : `Between ${holdLabel(min, false)} and ${holdLabel(max, false)}. In effect now: ${[
+                        showP ? `pickup ${holdLabel(saved.p ? Number(saved.p) : platP, false)}` : '',
+                        showD ? `delivery ${holdLabel(saved.d ? Number(saved.d) : platD, false)}` : '',
+                      ].filter(Boolean).join(', ')}.`}
             </div>
             <div style={hint}>
                 {isRTL

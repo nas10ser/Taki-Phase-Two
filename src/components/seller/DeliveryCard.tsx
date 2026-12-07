@@ -56,6 +56,7 @@ import { arCount, POINTS } from '../../utils/arPlural';
 import { TAKI_TILE_URL, TAKI_TILE_ATTRIBUTION, TAKI_TILE_MAX_ZOOM } from '../../utils/leafletSetup';   // v14.63 — تنسيق ليفلت وصور الدبّوس والبلاطات: مصدر واحد
 import MapAutoResize from '../MapAutoResize';   // v14.63 — إعادة قياس الخريطة عند تغيّر حجم حاويتها
 import { errMsg } from './deliveryErrors';
+import { HoldHoursCard } from './HoldHoursCard';
 
 type ZoneKind = 'circle' | 'rect' | 'polygon';
 
@@ -1178,6 +1179,7 @@ const DeliveryCard: React.FC<Props> = ({ userId, isRTL, onAlert }) => {
 
             {open && loaded && (
                 <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
+                    <HoldHoursCard only="delivery" />{/* v16.73 — أمرُ ناصر: مهلةُ التوصيل تنتقل إلى هنا. السببُ والفخُّ في ترويسة HoldHoursCard */}
                     {/* ── التشغيل ── */}
                     <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', background: 'var(--body-bg)', border: '1.5px solid var(--border-color)', borderRadius: 14, padding: '12px 14px' }}>
                         <input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} style={{ width: 20, height: 20, accentColor: 'var(--primary)' }} />

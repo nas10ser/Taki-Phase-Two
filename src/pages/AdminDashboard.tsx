@@ -34,6 +34,7 @@ const AdminOverview   = lazy(() => import('./admin/AdminOverview'));
 const AdminBuyers     = lazy(() => import('./admin/AdminBuyers'));
 const AdminSellers    = lazy(() => import('./admin/AdminSellers'));
 const AdminAnalytics  = lazy(() => import('./admin/AdminAnalytics'));
+const AdminSellerAnalytics = lazy(() => import('./admin/AdminSellerAnalytics'));
 const AdminTools      = lazy(() => import('./admin/AdminTools'));
 const AdminLocations  = lazy(() => import('./admin/AdminLocations'));
 const AdminContests   = lazy(() => import('./admin/AdminContests'));
@@ -75,6 +76,7 @@ const TAB_VIEWS: Record<Exclude<AdminTabId, 'overview'>, React.ComponentType> = 
     credits: AdminOutageCredits,
     tax: AdminTax,
     analytics: AdminAnalytics,
+    'seller-analytics': AdminSellerAnalytics,
     analyst: AdminAnalyst,
     audience: AdminAudience,
     contests: AdminContests,

@@ -21,7 +21,7 @@ export type AdminTabId =
     | 'buyers' | 'sellers' | 'admins'
     | 'reports' | 'verification' | 'moderation' | 'messages' | 'delivery' | 'operations'
     | 'invoices' | 'tax' | 'credits'
-    | 'analytics' | 'analyst' | 'audience' | 'contests'
+    | 'analytics' | 'seller-analytics' | 'analyst' | 'audience' | 'contests'
     | 'tools' | 'locations' | 'messaging' | 'launch';
 
 export type AdminGroupId = 'home' | 'people' | 'ops' | 'money' | 'growth' | 'setup';
@@ -153,6 +153,17 @@ export const ADMIN_TABS: AdminTabDef[] = [
         hint: 'أرقام المنصّة على فترةٍ تختارها: الحجوزات والمستخدمون وأعلى القوائم.',
         permission: 'tab_analytics',
         keywords: 'analytics stats charts إحصائيات تقارير تحليلات أرقام',
+    },
+    {
+        // 🔴 v16.73 (أمرُ ناصر): «أبحث باسم التاجر فتظهر لي **نفسُ** تحليلاته
+        //    فلا أحتاج أن أدخل صفحته». ونفسُ المكوّن يُغذّى ببياناته — لا نسخةٌ
+        //    ثانيةٌ من حساباته تنحرف عنه عند أوّل تعديل.
+        // 🪤 وصلاحيّتُها `tab_analytics` لا مفتاحٌ جديد: نفسُ صنف البيانات
+        //    ونفسُ من يحقّ له رؤيتها (قاعدةُ v14.92 — لا تخترع مفتاحاً لسطح).
+        id: 'seller-analytics', label: 'تحليلات تاجر', icon: '🏪', group: 'growth',
+        hint: 'ابحث باسم التاجر فترى لوحة تحليلاته كما يراها هو تماماً.',
+        permission: 'tab_analytics',
+        keywords: 'seller merchant analytics تحليلات تاجر متجر بحث أداء التاجر',
     },
     {
         id: 'analyst', label: 'المحلل الذكي', icon: '🧠', group: 'growth',
