@@ -166,6 +166,36 @@ GET /v1/appStoreVersionLocalizations/{id}/appScreenshotSets?include=appScreensho
 
 ---
 
+## ٦ب) 🔴 إعادةُ الإرسال بعد رفضٍ **لا تتمّ بالواجهة البرمجيّة** — قِيس
+
+بعد رفضٍ، الإصدارُ يبقى **مربوطاً بطلب المراجعة المرفوض**، وثلاثةُ مساراتٍ
+برمجيّةٍ تُسَدّ كلُّها (جُرِّبت ٨ ديسمبر ٢٠٢٦ على `6842038424`):
+
+| المحاولة | الردّ |
+|---|---|
+| `PATCH /v1/reviewSubmissions/{القديم}` بـ`submitted: true` | `409` — «Version is not ready to be submitted yet, please try again later» (١٢ محاولةً على نصف ساعة) |
+| `POST /v1/reviewSubmissionItems` لطلبٍ جديد | `409 STATE_ERROR.ITEM_PART_OF_ANOTHER_SUBMISSION` |
+| `DELETE` عنصرَ الإصدار من الطلب المرفوض | `409` — «Item was already submitted» |
+| `POST /v1/appStoreVersionSubmissions` (المسارُ القديم) | `403` — «does not allow CREATE. Allowed operation is: DELETE» |
+
+**والطريقُ الوحيد** زرٌّ في الويب: صفحةُ الإصدار ← **Update Review** (وهو
+**انتقالٌ** لا إرسال) ← صفحةُ تفاصيل الطلب ← **Resubmit to App Review**.
+وبعدها مباشرةً: `appStoreState = WAITING_FOR_REVIEW` و`reviewSubmissions.state
+= WAITING_FOR_REVIEW` بتاريخ إرسالٍ جديد — أُثبت من الواجهة البرمجيّة
+**مستقلّاً عن المتصفّح**.
+
+🪤 **ولا يُلغى الطلبُ المرفوض هرباً من ذلك**: عناصرُه الواحدةُ والعشرون هي
+**لقطاتُ الشاشة** (`Asset Library`, كلُّها `Ready for Review`) — إلغاؤه يرميها
+من المراجعة. ولم يتبيّن ذلك إلّا من الواجهة الرسوميّة: الواجهةُ البرمجيّة
+تُعيد تلك العناصر **بلا نوعٍ ولا علاقة**، و`GET` على العنصر الواحد ممنوع
+(`403 GET_INSTANCE`). ⇒ **عنصرٌ مجهولُ النوع لا يُلغى بالتخمين.**
+
+🪤 و`POST /v1/reviewSubmissions` يُنشئ طلباً فارغاً **لا يمكن حذفُه برمجياً**
+(`403`) — يُحذف من الويب وحده (Draft Submissions ← Delete Submission).
+فلا يُنشأ طلبٌ جديدٌ إلّا بعد التأكّد من تحرّر الإصدار.
+
+---
+
 ## ٧) غوغل بلاي — ما قِيس (٨ ديسمبر ٢٠٢٦)
 
 - الحسابُ **فرديّ** (وثيقةُ عملٍ حرّ لا سجلٌّ تجاريّ) — ولذلك **لا يُطلب
