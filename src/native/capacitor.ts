@@ -54,23 +54,40 @@ export async function initNative(opts: {
 }): Promise<void> {
     if (!isNative()) return;
 
+    /**
+     * ── شاشةُ البدء — **أوّلُ سطرٍ، ولا `await` قبله إطلاقاً** ──────────────
+     * 🔴 v16.78 — هنا كان سببُ رفضِ أبل (البند 2.1(a)، ٧ ديسمبر ٢٠٢٦):
+     *    «your app launched into a non-interactive splash screen».
+     *    كان إخفاءُ الشاشة **بعد** `await StatusBar.setStyle(...)`. وذاك داخل
+     *    `try/catch` — لكنّ `try/catch` يمسك **الخطأ** لا **التعلّق**: نداءٌ
+     *    لا يُرجع جواباً يوقف الدالّةَ عند `await` فلا يُبلَغ الإخفاءُ أبداً،
+     *    ومع `launchAutoHide: false` تبقى الشاشةُ إلى الأبد.
+     * 🪤 والتعليقُ القديم كان يقول إنه «في `finally`» — **ولم يكن**. وصفُ
+     *    النيّة في تعليقٍ لا ينفّذها الكود.
+     * 🪤 ولا تُنتظر الاستيرادةُ بـ`await` في المسار الرئيسيّ: تُفصل في وعدٍ
+     *    مستقلّ، فلو تعلّقت لم تمنع ما بعدها.
+     */
+    void (async () => {
+        try {
+            const { SplashScreen } = await import('@capacitor/splash-screen');
+            await SplashScreen.hide({ fadeOutDuration: 220 });
+        } catch { /* الإعدادُ يُخفيها تلقائياً على أيّ حال */ }
+    })();
+
     // ── شريطُ الحالة ──────────────────────────────────────────────────────
+    // 🪤 ولا `await` عارٍ بعد اليوم: نداءُ إضافةٍ يتعلّق كان يوقف كلَّ ما بعده.
+    //    يُسابَق بمهلةٍ قصيرة، فأسوأُ حالاته تأخيرٌ لا شلل.
+    const withTimeout = <T,>(p: Promise<T>, ms = 3000): Promise<T | null> =>
+        Promise.race([p.then(v => v as T | null), new Promise<null>(r => setTimeout(() => r(null), ms))]);
     try {
-        const { StatusBar, Style } = await import('@capacitor/status-bar');
-        await StatusBar.setStyle({ style: Style.Dark });   // أيقوناتٌ فاتحة
-        if (nativePlatform() === 'android') {
-            await StatusBar.setBackgroundColor({ color: '#0f172a' });
+        const { StatusBar, Style } = await withTimeout(import('@capacitor/status-bar')) as any || {};
+        if (StatusBar) {
+            await withTimeout(StatusBar.setStyle({ style: Style.Dark }));
+            if (nativePlatform() === 'android') {
+                await withTimeout(StatusBar.setBackgroundColor({ color: '#0f172a' }));
+            }
         }
     } catch { /* شريطُ حالةٍ غيرُ مضبوط لا يمنع التطبيق */ }
-
-    // ── شاشةُ البدء: تُخفى بعد أوّل رسمٍ حقيقيّ لا بمؤقّت ──────────────────
-    // 🪤 `launchAutoHide: false` في الإعداد، فلو لم يُنفَّذ هذا السطرُ بقيت
-    //    الشاشةُ إلى الأبد. ولذلك هو **أوّلُ** ما يُستدعى بعد الرسم، وفي
-    //    `finally` كي يُنفَّذ حتى لو سقط ما قبله.
-    try {
-        const { SplashScreen } = await import('@capacitor/splash-screen');
-        requestAnimationFrame(() => { void SplashScreen.hide({ fadeOutDuration: 220 }); });
-    } catch { /* لا شيء */ }
 
     // ── زرُّ الرجوع في أندرويد ─────────────────────────────────────────────
     // 🔴 بلا هذا المعالج يُغلق زرُّ الرجوع **التطبيقَ كلَّه** من أيّ شاشة —

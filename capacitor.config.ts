@@ -45,9 +45,28 @@ const config: CapacitorConfig = {
 
     plugins: {
         SplashScreen: {
-            // 🪤 شاشةُ البدء تُخفى **من الكود** بعد أوّل رسمٍ حقيقيّ، لا بمؤقّت:
-            //    مؤقّتٌ ثابت إمّا يومض (أقصر من التحميل) أو يُبطئ بلا سبب.
-            launchAutoHide: false,
+            /**
+             * 🔴 **v16.78 — سببُ رفضِ أبل، وهذا السطرُ بعينه.**
+             *    رفضُ ٧ ديسمبر ٢٠٢٦، البند 2.1(a): «We were unable to access the
+             *    app because your app **launched into a non-interactive splash
+             *    screen**» — على iPad Air 11″ (M3) وiPhone 17 Pro Max،
+             *    iPadOS 27.2.1 وiOS 27.3.
+             *
+             *    كان `launchAutoHide: false` والإخفاءُ موكولاً إلى الكود وحده.
+             *    وفي `initNative` يسبق الإخفاءَ `await StatusBar.setStyle(...)`
+             *    داخل `try/catch` — و`try/catch` يمسك **الخطأ** لا **التعلّق**:
+             *    نداءُ إضافةٍ لا يُرجع جواباً على نظامٍ جديد يوقف السطرَ إلى
+             *    الأبد، فلا يُنفَّذ الإخفاءُ ولا يرى المراجعُ إلا شاشةَ بدء.
+             *
+             * 🔴 **والقاعدةُ المستخلَصة: شاشةُ البدء تفشل مفتوحةً لا مغلقة.**
+             *    `true` مع مدّةٍ قصيرة ⇒ تختفي **ولو لم يعمل سطرُ جافاسكربت
+             *    واحد**. والإخفاءُ من الكود يبقى مساراً سريعاً يسبقها عادةً،
+             *    لا شرطاً لظهور التطبيق. و`hide()` على شاشةٍ مخفيّةٍ لا أثرَ له.
+             * 🪤 و`scripts/check-splash-failopen.js` يرفض عودةَ `false`.
+             */
+            launchAutoHide: true,
+            launchShowDuration: 2000,
+            launchFadeOutDuration: 220,
             // 🔴 v16.51 — خلفيةُ البدء بيضاءُ كلون الهويّة الجديد. والصورةُ
             //    نفسُها لها فرعان: `splash.png` أبيض و`splash-dark.png` داكن
             //    (أندرويد يختار `drawable-night-*`، وآيفون `appearances` في

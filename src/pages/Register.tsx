@@ -1105,7 +1105,7 @@ const Register: React.FC = () => {
                         <div style={{ width: 56, height: 56, borderRadius: 16, background: 'linear-gradient(135deg, rgba(245,158,11,0.15), rgba(239,68,68,0.1))', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.8rem', flexShrink: 0 }}>🏪</div>
                         <div style={{ textAlign: isRTL ? 'right' : 'left' }}>
                             <div style={{ fontSize: '1.15rem', fontWeight: 800, marginBottom: 4 }}>{t('بائع / متجر', 'Seller / Store')}</div>
-                            <div style={{ fontSize: '0.82rem', opacity: 0.5, lineHeight: 1.5 }}>{t('اعرض تخفيضاتك وانمو أعمالك', 'Showcase discounts & grow your business')}</div>
+                            <div style={{ fontSize: '0.82rem', opacity: 0.5, lineHeight: 1.5 }}>{t('اعرض عروضك وانمُ بأعمالك', 'Showcase discounts & grow your business')}</div>
                         </div>
                     </button>
                 </div>

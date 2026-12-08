@@ -155,6 +155,26 @@ if (!new RegExp(`IPHONEOS_DEPLOYMENT_TARGET = ${IOS_MIN};`).test(s)) {
     changes.push(`هدفُ النشر ⇐ iOS ${IOS_MIN}`);
 }
 
+// ── ٥ب) عائلةُ الأجهزة: جوّال **ولوحيّ** ──────────────────────────────────
+// 🔴 **ترويسةُ هذا السكربت كانت تَعِد بهذا والكودُ لا يفعله ولا يفحصه** —
+//    نجا العقدُ بالحظّ لأن `TARGETED_DEVICE_FAMILY = "1,2"` مكتوبٌ في
+//    `project.pbxproj` المُودَع و`cap sync` لا يلمس إعداداتَ البناء. لكنّ
+//    `npx cap add ios` يُعيد توليدَ المشروع، وحينها يسقط الإعدادُ إلى
+//    افتراضِ القالب — فيُرفع تطبيقٌ **للجوّال وحده**. وأبل راجعت الإصدارَ
+//    المرفوض على **iPad Air 11-inch (M3)** فعلاً، أي أن اللوحيَّ في المدى.
+// 🪤 والقيمةُ مُقتبَسة في الملفّ (`"1,2"`) — فنمطٌ بلا اقتباسين لا يطابق.
+const DEVICE_FAMILY = '"1,2"';
+if (!s.includes(`TARGETED_DEVICE_FAMILY = ${DEVICE_FAMILY};`)) {
+    if (/TARGETED_DEVICE_FAMILY = [^;]+;/.test(s)) {
+        s = s.replace(/TARGETED_DEVICE_FAMILY = [^;]+;/g, `TARGETED_DEVICE_FAMILY = ${DEVICE_FAMILY};`);
+    } else {
+        // غائبٌ تماماً (مشروعٌ مولَّدٌ من جديد): يُحقن بجانب هدف النشر.
+        s = s.replace(/(\n\t{4}IPHONEOS_DEPLOYMENT_TARGET = [^;]+;)/g,
+                      `$1\n\t\t\t\tTARGETED_DEVICE_FAMILY = ${DEVICE_FAMILY};`);
+    }
+    changes.push('عائلةُ الأجهزة ⇐ جوّال + لوحيّ');
+}
+
 // و`Package.swift` الذي يولّده Capacitor (ويقول عن نفسه «لا تعدّله») —
 // يُعدَّل هنا بعد كلّ مزامنةٍ لأنها تُعيد كتابتَه بـ.v14.
 {
@@ -189,6 +209,7 @@ const must = [
     [`MARKETING_VERSION = ${ver};`, 'الإصدارُ التسويقيّ'],
     ['isa = PBXVariantGroup', 'مجموعةُ التنويع'],
     ['IPHONEOS_DEPLOYMENT_TARGET = 15.0;', 'الحدُّ الأدنى iOS 15'],
+    ['TARGETED_DEVICE_FAMILY = "1,2";', 'عائلةُ الأجهزة (جوّال + لوحيّ)'],
 ];
 let bad = 0;
 for (const [needle, label] of must) {

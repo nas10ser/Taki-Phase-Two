@@ -2981,7 +2981,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     const mapped: any = {
                         barcode: n.barcode,
                         backupCode: n.backup_code,
-                        deal: dealsRef.current.find(d => d.id === n.deal_id) || { id: n.deal_id, storeId: n.store_id, itemName: 'تخفيض' },
+                        deal: dealsRef.current.find(d => d.id === n.deal_id) || { id: n.deal_id, storeId: n.store_id, itemName: 'عرض' },
                         userId: n.user_id,
                         userName: n.user_name || undefined,
                         userPhone: n.user_phone || undefined,
@@ -3580,7 +3580,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                                     {/* Tiny, plain-language explainer so the buyer knows what they're voting on. */}
                                     <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', lineHeight: 1.7, background: 'var(--gray-100)', borderRadius: 12, padding: '10px 12px', textAlign: language === 'ar' ? 'right' : 'left' }}>
                                         {language === 'ar'
-                                            ? <>🔵 <b>عرض حقيقي</b>: خصم فعلي على السعر.<br />🟡 <b>عرض شكلي</b>: التخفيض غير فعلي (نفس السعر، أو السعر الأصلي مرفوع).<br /><span style={{ opacity: 0.8 }}>هذا تقييم لمصداقية العرض فقط — وليس اتهاماً للمتجر بالنصب.</span></>
+                                            ? <>🔵 <b>عرض حقيقي</b>: خصم فعلي على السعر.<br />🟡 <b>عرض شكلي</b>: الخصم غير فعلي (نفس السعر، أو السعر الأصلي مرفوع).<br /><span style={{ opacity: 0.8 }}>هذا تقييم لمصداقية العرض فقط — وليس اتهاماً للمتجر بالنصب.</span></>
                                             : <>🔵 <b>Real offer</b>: a genuine price cut.<br />🟡 <b>Cosmetic offer</b>: no real cut (same price, or an inflated original price).<br /><span style={{ opacity: 0.8 }}>This rates the offer's credibility only — it is not a fraud accusation.</span></>}
                                     </div>
                                     {hasVote && (

@@ -158,7 +158,7 @@ const ReferralCard: React.FC<{ isRTL: boolean; onAlert: (msg: string) => void }>
             if ((navigator as any).share) {
                 await (navigator as any).share({
                     title: 'TAKI',
-                    text: isRTL ? 'سجّل في تاكي عبر رابط متجرنا واحصل على أقوى التخفيضات:' : 'Join TAKI via our store link for the best deals:',
+                    text: isRTL ? 'سجّل في تاكي عبر رابط متجرنا واحصل على أقوى العروض:' : 'Join TAKI via our store link for the best deals:',
                     url: link,
                 });
                 return;

@@ -55,8 +55,8 @@ const setCanonical = (href: string) => {
 
 /** القيم الأصلية من index.html — نعود إليها عند مغادرة الصفحة. */
 const DEFAULTS = {
-    title: 'TAKI — حجز التخفيضات الذكية في السعودية',
-    description: 'TAKI - منصة حجوزات التخفيضات الذكية في المملكة العربية السعودية. احجز أفضل العروض في المولات والأسواق قبل الجميع.',
+    title: 'TAKI — عروض اليوم في السعودية',
+    description: 'TAKI - منصة حجز عروض اليوم في المملكة العربية السعودية. احجز أفضل العروض في المولات والأسواق قبل الجميع.',
     canonical: `${SITE}/`,
     image: `${SITE}/og-image.png`,
 };
@@ -80,8 +80,8 @@ export interface PageSeo {
 const ROUTE_SEO: Record<string, { title: string; description: string }> = {
     '/': { title: DEFAULTS.title, description: DEFAULTS.description },
     '/deals': {
-        title: 'كل العروض والتخفيضات — تاكي',
-        description: 'تصفّح كل عروض وتخفيضات المحلات في السعودية: رتّب بأعلى خصم أو أقلّ سعر، وفلتر بالقسم والمدينة.',
+        title: 'كل عروض اليوم — تاكي',
+        description: 'تصفّح كل عروض المحلات في السعودية: رتّب بأعلى خصم أو أقلّ سعر، وفلتر بالقسم والمدينة.',
     },
     '/nearby': {
         title: 'عروض قريبة منك على الخريطة — تاكي',
@@ -89,7 +89,7 @@ const ROUTE_SEO: Record<string, { title: string; description: string }> = {
     },
     '/seasonal': {
         title: 'عروض الموسم — تاكي',
-        description: 'عروض وتخفيضات المواسم في السعودية مجمّعةً في صفحة واحدة.',
+        description: 'عروض المواسم في السعودية مجمّعةً في صفحة واحدة.',
     },
     '/contests': {
         title: 'المسابقات والسحوبات — تاكي',
@@ -101,7 +101,7 @@ const ROUTE_SEO: Record<string, { title: string; description: string }> = {
     },
     '/about': {
         title: 'من نحن — تاكي',
-        description: 'تاكي منصّة سعودية لحجز عروض وتخفيضات المحلات: تحجز من التطبيق وتستلم وتدفع في المحل.',
+        description: 'تاكي منصّة سعودية لحجز عروض المحلات: تحجز من التطبيق وتستلم وتدفع في المحل.',
     },
     '/faq': {
         title: 'الأسئلة الشائعة — تاكي',

@@ -95,7 +95,7 @@ export const SEASONS: Season[] = [
         emoji: '🛍️',
         ar: 'الجمعة البيضاء',
         en: 'White Friday',
-        taglineAr: 'ذروة التخفيضات… خصومات تتجاوز ٥٠٪ لفترة محدودة.',
+        taglineAr: 'ذروة العروض… عروضُ الموسم لفترة محدودة.',
         taglineEn: 'Peak sale season — 50%+ discounts for a limited time.',
         hintAr: 'نهاية نوفمبر',
         swatch: 'linear-gradient(130deg, #0b0f1a, #331122 50%, #b91c1c)',

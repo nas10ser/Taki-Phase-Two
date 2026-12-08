@@ -73,9 +73,9 @@ const StoreDetails: React.FC = () => {
         if (!id || !name) return;
         const city = (profile as any)?.city;
         const cleanupSeo = applyPageSeo({
-            title: `${name} — العروض والتخفيضات | TAKI`,
+            title: `${name} — العروض | TAKI`,
             description: ((profile as any)?.bio
-                || `تصفّح عروض وتخفيضات ${name}${city ? ` في ${city}` : ''} واحجزها عبر تاكي. احجز الآن واستلم من المتجر وادفع عند الاستلام.`).slice(0, 300),
+                || `تصفّح عروض ${name}${city ? ` في ${city}` : ''} واحجزها عبر تاكي. احجز الآن واستلم من المتجر وادفع عند الاستلام.`).slice(0, 300),
             path: `/store/${id}`,
             image: (profile as any)?.avatarUrl,
         });

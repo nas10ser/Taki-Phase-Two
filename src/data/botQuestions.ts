@@ -256,7 +256,7 @@ export const BUYER_EXPLORE_FLOW: BotQuestion[] = [
 // ============================================================
 export const BOT_MESSAGES = {
     welcome: {
-        ar: '👋 مرحباً بك في *تاكي*!\nمنصة حجز التخفيضات الأولى في السعودية 🇸🇦\n\nاختر عملية:',
+        ar: '👋 مرحباً بك في *تاكي*!\nمنصة حجز العروض الأولى في السعودية 🇸🇦\n\nاختر عملية:',
         en: '👋 Welcome to *TAKI*!\nSaudi\'s #1 discount booking platform 🇸🇦\n\nChoose an action:'
     },
     mainMenu: {

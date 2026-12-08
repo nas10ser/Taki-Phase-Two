@@ -22,7 +22,7 @@ const About: React.FC = () => {
             <Paragraph>
                 {isRTL ? (
                     <>
-                        <strong>TAKI</strong> منصّة سعودية رقمية لحجز التخفيضات والعروض من
+                        <strong>TAKI</strong> منصّة سعودية رقمية لحجز عروض اليوم من
                         التجار، صُمِّمت لتربط بين أصحاب المتاجر الذين يقدّمون عروضاً مميّزة
                         وبين المشترين الباحثين عن أفضل صفقات مدينتهم — بضغطة واحدة، بسرعة،
                         وبشفافية.
@@ -30,7 +30,7 @@ const About: React.FC = () => {
                 ) : (
                     <>
                         <strong>TAKI</strong> is a Saudi digital platform for booking
-                        merchant discounts and offers. It is built to connect merchants
+                        daily offers from merchants. It is built to connect merchants
                         who run distinctive promotions with shoppers searching for the
                         best deals in their city — in a single tap, fast and transparent.
                     </>

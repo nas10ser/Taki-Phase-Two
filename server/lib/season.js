@@ -27,7 +27,7 @@ const SEASONS = {
         en: '🎒✏️ Back to School — get the kids ready for less',
     },
     white_friday: {
-        ar: '🛍️🔥 الجمعة البيضاء — ذروة تخفيضات السنة',
+        ar: '🛍️🔥 الجمعة البيضاء — ذروة عروض السنة',
         en: '🛍️🔥 White Friday — the year’s biggest sale',
     },
     summer: {

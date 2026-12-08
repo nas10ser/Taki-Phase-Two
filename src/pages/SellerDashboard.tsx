@@ -3730,8 +3730,8 @@ const SellerDashboard: React.FC = () => {
                                 }}
                             >
                                 ⚠️ {isRTL
-                                    ? 'سعر الخصم يجب أن يكون أقل من السعر الأصلي. تاكي للتخفيضات فقط.'
-                                    : 'Discount price must be lower than the original price. TAKI is a discounts-only platform.'}
+                                    ? 'سعر الخصم يجب أن يكون أقل من السعر الأصلي. تاكي لعروض اليوم فقط.'
+                                    : 'Discount price must be lower than the original price. TAKI is for real offers only.'}
                             </div>
                         )}
 

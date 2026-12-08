@@ -137,7 +137,7 @@ const moreAdvanced = (a: Booking['status'], b: Booking['status']) =>
 export const mapBookingRow = (b: any, deal?: any): Booking => ({
     barcode: b.barcode,
     backupCode: b.backup_code,
-    deal: deal || { id: b.deal_id, storeId: b.store_id, itemName: 'تخفيض' },
+    deal: deal || { id: b.deal_id, storeId: b.store_id, itemName: 'عرض' },
     userId: b.user_id,
     userName: b.user_name || undefined,
     userPhone: b.user_phone || undefined,
@@ -249,7 +249,7 @@ export const bookingRepository = {
                 const remoteBookings: Booking[] = data.map(b => ({
                     barcode: b.barcode,
                     backupCode: b.backup_code,
-                    deal: deals.find(d => d.id === b.deal_id) || { id: b.deal_id, storeId: b.store_id, itemName: 'تخفيض' },
+                    deal: deals.find(d => d.id === b.deal_id) || { id: b.deal_id, storeId: b.store_id, itemName: 'عرض' },
                     userId: b.user_id,
                     userName: b.user_name || undefined,
                     userPhone: b.user_phone || undefined,
@@ -301,7 +301,7 @@ export const bookingRepository = {
                 return {
                     barcode: data.barcode,
                     backupCode: data.backup_code,
-                    deal: deal || { id: data.deal_id, storeId: data.store_id, itemName: 'تخفيض' },
+                    deal: deal || { id: data.deal_id, storeId: data.store_id, itemName: 'عرض' },
                     userId: data.user_id,
                     userName: data.user_name || undefined,
                     userPhone: data.user_phone || undefined,

@@ -207,8 +207,8 @@ const SellerAnalytics: React.FC<Props> = ({ myDeals, myOrders, isRTL }) => {
             </div>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, lineHeight: 1.8, background: 'var(--card-bg)', border: '1px dashed var(--border-color)', borderRadius: 14, padding: '10px 14px' }}>
                 💡 {t(
-                    '«المبيعات» = قيمة كل الحجوزات غير الملغاة بسعرك المخفَّض (تشمل ما لم يُستلم بعد). «وفّرته للعملاء» = فرق التخفيض الذي قدّمته — رقم تسويقي قوي يبيّن قيمة متجرك للمتسوقين.',
-                    '"Revenue" = value of all non-cancelled bookings at your discounted price (includes not-yet-picked-up). "Savings given" = the discount value you handed customers — a strong marketing number.'
+                    '«المبيعات» = قيمة كل الحجوزات غير الملغاة بسعرك المخفَّض (تشمل ما لم يُستلم بعد). «وفّرته للعملاء» = فرق السعر الذي قدّمته — رقم تسويقي قوي يبيّن قيمة متجرك للمتسوقين.',
+                    '"Revenue" = value of all non-cancelled bookings at your discounted price (includes not-yet-picked-up). "Savings given" = the savings you handed customers — a strong marketing number.'
                 )}
             </div>
 

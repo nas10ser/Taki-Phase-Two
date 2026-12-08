@@ -132,7 +132,7 @@ const SiteFooter: React.FC = () => {
 
             <p style={{ textAlign: 'center', marginTop: 12, fontSize: '0.72rem',
                         color: 'var(--text-secondary)', opacity: 0.8 }}>
-                {t(`تاكي — منصّة حجز التخفيضات في السعودية · ${year}`,
+                {t(`تاكي — منصّة حجز العروض في السعودية · ${year}`,
                    `TAKI — deal booking platform in Saudi Arabia · ${year}`)}
             </p>
         </footer>
