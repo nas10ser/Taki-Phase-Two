@@ -183,6 +183,12 @@ export interface Deal {
     discountPercentage: number;
     images: string[];
     description: string;
+    /** v16.79 — «ماذا يشمل العرض»: سطرٌ لكلّ صنفٍ يأتي مع العرض.
+     *  🪤 يختلف عن الاثنين اللذين يشبهانه: **لا سعرَ له ولا مخزون ولا
+     *     يختاره المشتري** — كلُّه يأتيه. و`variants` منتجٌ بسعرٍ وكمّيةٍ
+     *     مستقلّة يُختار منه واحد، و`options` إضافاتٌ فوقه قد ترفع المبلغ.
+     *  وعددُه بلا حدٍّ عند التاجر؛ البطاقةُ تعرض ما تسعه وحده. */
+    bundleItems?: string[];
     locationId: string;
     /** City/region keys denormalized onto the deal so filtering doesn't
      *  rely on locationId being a known LOCATIONS entry. Custom locations
@@ -251,7 +257,7 @@ export interface Deal {
     /** Aggregated click-throughs — incremented by RPC `increment_deal_click`. */
     clicks?: number;
     /** v11.97 — buyer authenticity votes for THIS offer (deal_authenticity_votes).
-     *  Buyers who completed a purchase vote «عرض حقيقي / شكلي»; the green/red badge
+     *  Buyers who completed a purchase vote «مطابق للوصف / غير مطابق»; the badge
      *  + percentage on the card and details page derives from these counts. */
     authReal?: number;
     authFake?: number;

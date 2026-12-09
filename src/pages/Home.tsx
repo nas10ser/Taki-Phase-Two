@@ -53,7 +53,7 @@ const Home: React.FC = () => {
     const explicitLocationFilter = !!(topLocation.region || topLocation.city || topLocation.mall);
     const [activeCategory, setActiveCategory] = useState<Category | 'all'>('all');
     const [activeGender, setActiveGender] = useState<GenderTarget>('all');
-    const [sortBy, setSortBy] = useState<'reliability' | 'discount' | 'price' | 'new'>('reliability');
+    const [sortBy, setSortBy] = useState<'demand' | 'ending' | 'price' | 'new' | 'reliability'>('demand');
     const [matchingStores, setMatchingStores] = useState<UserProfile[]>([]);
     // Advances every ~15s while visible so time-expired deals drop out of the
     // live lists on their own — no data change or refetch needed. v12.06
@@ -150,16 +150,16 @@ const Home: React.FC = () => {
         return [...contestSlides, ...liveBanners];
     }, [home.contests, liveBanners, user?.userType]);
     const trendingBase = home.trending;
-    const discountBase = home.discount;
+    const freshBase = home.fresh;
 
     const trendingDeals = useMemo(
         // v11.25 — sponsors lead this carousel too (gold first, then every 5).
         () => interleaveSponsored(trendingBase.filter(d => !isDealExpiredByTime(d)), sponsors, platformSettings.sponsorLayout).slice(0, 8),
         [trendingBase, sponsors, platformSettings.sponsorLayout, nowTick]);
 
-    const bestDiscounts = useMemo(
-        () => interleaveSponsored(discountBase.filter(d => !isDealExpiredByTime(d)), sponsors, platformSettings.sponsorLayout).slice(0, 8),
-        [discountBase, sponsors, platformSettings.sponsorLayout, nowTick]);
+    const freshDeals = useMemo(
+        () => interleaveSponsored(freshBase.filter(d => !isDealExpiredByTime(d)), sponsors, platformSettings.sponsorLayout).slice(0, 8),
+        [freshBase, sponsors, platformSettings.sponsorLayout, nowTick]);
 
     // v12.86 (طلب ناصر) — شريط «عروض الموسم» على الرئيسية بنفس شكل «الأكثر
     // تداولاً / أقوى الخصومات». يظهر فقط أثناء النافذة العامة للحملة النشطة،
@@ -436,19 +436,19 @@ const Home: React.FC = () => {
                 </div>
             </div>
 
-            {/* High Discount Section */}
+            {/* v16.79 — «وصل حديثاً»: created_at موجودٌ دائماً فلا يفرغ الشريط. */}
             <div style={{ padding: '10px 0 20px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 16px 12px' }}>
-                    <h2 style={{ fontSize: '1.1rem', fontWeight: 900, color: 'var(--text-primary)' }}>{isRTL ? 'أقوى الخصومات 💸' : 'Highest Discount 💸'}</h2>
+                    <h2 style={{ fontSize: '1.1rem', fontWeight: 900, color: 'var(--text-primary)' }}>{isRTL ? 'وصل حديثاً ✨' : 'Just Arrived ✨'}</h2>
                     <button
-                        onClick={() => history.push('/deals?type=discount')}
-                        aria-label={isRTL ? 'عرض كل أقوى الخصومات' : 'View all top discounts'}
+                        onClick={() => history.push('/deals?type=bundles')}
+                        aria-label={isRTL ? 'عرض كل الباقات الحصريّة' : 'View all exclusive bundles'}
                         style={{ background: 'transparent', border: 'none', color: 'var(--primary)', fontSize: '0.85rem', fontWeight: 800, padding: '6px 8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
                         {isRTL ? 'عرض المزيد' : 'View more'} <span style={{ fontSize: '0.95rem' }}>{isRTL ? '‹' : '›'}</span>
                     </button>
                 </div>
                 <div style={{ display: 'flex', gap: 12, padding: '0 16px 10px', overflowX: 'auto' }} className="hide-scrollbar">
-                    {bestDiscounts.map(({ deal, sponsored, sponsorLabel }) => (
+                    {freshDeals.map(({ deal, sponsored, sponsorLabel }) => (
                         <div key={deal.id} style={{ width: 175, flexShrink: 0 }}>
                             <DealCard deal={deal} onClick={(id) => history.push(`/deal/${id}`)} isSponsored={sponsored} sponsorLabel={sponsorLabel} />
                         </div>

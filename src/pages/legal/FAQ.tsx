@@ -198,8 +198,8 @@ const buyerFAQ_AR: QA[] = [
         a: <p>بعد إتمام الحجز، يظهر لك خيار تقييم المتجر بنجوم وإضافة تعليق. لك <strong>تقييم واحد لكلّ متجر</strong>، ويمكنك <strong>تعديله أو حذفه</strong> في أيّ وقت، وللتاجر حقّ الردّ عليه. التقييم الصادق يُساعد المشترين الآخرين ويُحفّز التجار على تحسين خدماتهم. تجنّب التقييمات الكيدية أو غير الصادقة لأنّها قد تتعرّض للحذف.</p>,
     },
     {
-        q: 'ما تصويت «عرض حقيقي / عرض شكلي»؟',
-        a: <p>بعد استلام طلبك فعلياً، يمكنك التصويت على <strong>مصداقية العرض نفسه</strong>: 🔵 <strong>عرض حقيقي</strong> = خصم فعلي على السعر، و🟡 <strong>عرض شكلي</strong> = الخصم غير فعلي (نفس السعر، أو السعر الأصلي مرفوع). وهو تقييم لمصداقية العرض وحده — <strong>وليس اتهاماً للمتجر</strong>. التصويت متاح <strong>فقط لمن أتمّ حجزاً حقيقياً</strong> — فلا يستطيع أحد التلاعب به — ويظهر مجموعه للمشترين في صفحة العرض، ويمكنك تعديل تصويتك لاحقاً.</p>,
+        q: 'ما تصويت «مطابق للوصف / غير مطابق»؟',
+        a: <p>بعد استلام طلبك فعلياً، يمكنك التصويت على <strong>مصداقية العرض نفسه</strong>: 🔵 <strong>مطابق للوصف</strong> = وجدتَ ما قيل لك تماماً، و🟡 <strong>غير مطابق</strong> = اختلف عمّا وُصف في العرض. وهو تقييم لمصداقية العرض وحده — <strong>وليس اتهاماً للمتجر</strong>. التصويت متاح <strong>فقط لمن أتمّ حجزاً حقيقياً</strong> — فلا يستطيع أحد التلاعب به — ويظهر مجموعه للمشترين في صفحة العرض، ويمكنك تعديل تصويتك لاحقاً.</p>,
     },
     {
         q: 'ما المسابقات والسحوبات في TAKI؟',
@@ -340,8 +340,8 @@ const buyerFAQ_EN: QA[] = [
         a: <p>After completing a booking, you will see an option to rate the store in stars and add a comment. You have <strong>one rating per store</strong>, which you can <strong>edit or delete</strong> at any time, and the merchant may reply to it. An honest review helps other buyers and motivates merchants to improve. Avoid malicious or untruthful ratings — they may be removed.</p>,
     },
     {
-        q: 'What is the «real / cosmetic offer» vote?',
-        a: <p>After actually collecting your order, you can vote on <strong>the credibility of the offer itself</strong>: 🔵 <strong>Real offer</strong> = a genuine price cut, 🟡 <strong>Cosmetic offer</strong> = no real cut (same price, or an inflated original price). It rates the offer's credibility only — <strong>it is not an accusation against the store</strong>. The vote is available <strong>only to buyers who completed a real booking</strong> — so it cannot be gamed — its tally is shown to buyers on the offer page, and you can change your vote later.</p>,
+        q: 'What is the «as described / not as described» vote?',
+        a: <p>After actually collecting your order, you can vote on <strong>the credibility of the offer itself</strong>: 🔵 <strong>As described</strong> = you got exactly what was listed, 🟡 <strong>Not as described</strong> = it differed from the listing. It rates the offer's credibility only — <strong>it is not an accusation against the store</strong>. The vote is available <strong>only to buyers who completed a real booking</strong> — so it cannot be gamed — its tally is shown to buyers on the offer page, and you can change your vote later.</p>,
     },
     {
         q: 'What are TAKI contests and draws?',

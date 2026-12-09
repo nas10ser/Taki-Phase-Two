@@ -38,7 +38,10 @@ export const DEALS_PAGE_SIZE = 30;
 // بحث + عدّ + مؤشّر keyset) — فما تراه الواجهة هو ما في القاعدة حرفياً.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type BrowseSort = 'new' | 'price' | 'discount' | 'reliability' | 'best' | 'soon';
+// v16.79 — `demand` (الأكثر طلباً · bookings_count) و`ending` (ينتهي قريباً ·
+// مفتاحٌ يجمع الوقتَ والكمّيةَ دون عشرة). و`discount` يبقى في النوع لأن
+// القاعدةَ ما زالت تقبله وتُعامله كـ«الأحدث» — فعميلٌ قديمٌ لا ينكسر.
+export type BrowseSort = 'new' | 'price' | 'demand' | 'ending' | 'discount' | 'reliability' | 'best' | 'soon';
 
 /** مؤشّر keyset مُعمَّم: قيمة مفتاح الترتيب + مُعرّف الفاصل الحاسم. */
 export interface BrowseCursor { key: number; id: string; }
@@ -90,6 +93,7 @@ const EMPTY_BROWSE: BrowseResult = { deals: [], total: 0, totalCapped: false, ha
 export const DEAL_SELECT = [
     'id', 'store_id', 'shop_name', 'item_name', 'category', 'gender', 'size',
     'original_price', 'discounted_price', 'discount_percentage', 'images', 'description',
+    'bundle_items',
     'location_id', 'custom_location_name', 'google_maps_link', 'map_lat', 'map_lng',
     'reliability_score', 'expires_in_minutes', 'quantity', 'is_unlimited', 'initial_quantity',
     'on_hand', 'sold_out',
@@ -459,6 +463,7 @@ export const dealRepository = {
             discount_percentage: deal.discountPercentage,
             images: deal.images || [],
             description: deal.description || '',
+            bundle_items: deal.bundleItems ?? null,
             location_id: deal.locationId || null,
             google_maps_link: deal.googleMapsLink || null,
             map_lat: deal.mapLocation?.lat ?? null,
@@ -603,6 +608,7 @@ export const dealRepository = {
                 discount_percentage: deal.discountPercentage,
                 images: deal.images,
                 description: deal.description,
+                bundle_items: deal.bundleItems ?? null,
                 location_id: deal.locationId || null,
                 google_maps_link: deal.googleMapsLink || null,
                 map_lat: deal.mapLocation?.lat || null,
@@ -673,6 +679,7 @@ export const dealRepository = {
             discountPercentage: Number(d.discount_percentage) || 0,
             images: Array.isArray(d.images) ? d.images : [],
             description: d.description || '',
+            bundleItems: Array.isArray(d.bundle_items) ? d.bundle_items.filter(Boolean) : undefined,
             locationId: d.location_id || '',
             reliabilityScore: Number(d.reliability_score) || 100,
             expiresInMinutes: Number(d.expires_in_minutes) || 525600,

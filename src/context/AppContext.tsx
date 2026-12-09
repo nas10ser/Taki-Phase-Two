@@ -2152,7 +2152,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return true;
     }, []);
 
-    // Buyer authenticity vote («عرض حقيقي / شكلي») — ONE per deal, and since
+    // Buyer authenticity vote («مطابق للوصف / غير مطابق») — ONE per deal, and since
     // v12.30 it is EDITABLE: re-voting flips the previous vote (the DB upserts).
     // Rationale (Nasser): a merchant could swap the whole product in the same
     // slot and keep an old favourable vote frozen — the buyer must be able to
@@ -3041,10 +3041,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                                 const priceDropped = before?.discounted_price != null && updated.discounted_price != null && updated.discounted_price < before.discounted_price;
                                 const restocked = before?.quantity === 0 && updated.quantity && updated.quantity > 0;
                                 if (priceDropped) {
+                                    // 🔴 v16.79 — كان النصُّ «انخفض سعر… (كان ٩٩ ر.س)»: مقارنةٌ
+                                    //    سعريّةٌ تصدر من تاكي نفسها لا من التاجر. وهي بعينها ما
+                                    //    حُذف من كلّ شاشة. والخبرُ يبقى — فالمشتري هو من اختار
+                                    //    متابعة هذا المنتج — بلا «انخفض» وبلا السعر القديم.
                                     addNotificationRef.current(
                                         user.id,
-                                        { ar: '💸 انخفض سعر منتج في مفضلتك!', en: '💸 Price drop on a favorite!' },
-                                        { ar: `${updated.item_name}: ${updated.discounted_price} ر.س (كان ${before.discounted_price} ر.س)`, en: `${updated.item_name}: ${updated.discounted_price} SAR (was ${before.discounted_price} SAR)` },
+                                        { ar: '🔖 منتج في مفضلتك', en: '🔖 A saved item' },
+                                        { ar: `${updated.item_name} — السعر الآن ${updated.discounted_price} ر.س`, en: `${updated.item_name} — now ${updated.discounted_price} SAR` },
                                         'deal',
                                         { dealId: updated.id }
                                     );
@@ -3541,7 +3545,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                             </div>
                             <div style={{ fontSize: '1.12rem', fontWeight: 900 }}>
                                 {ratingStep === 'auth'
-                                    ? (language === 'ar' ? 'هل هذا العرض حقيقي أم شكلي؟' : 'Is this offer real or cosmetic?')
+                                    ? (language === 'ar' ? 'هل كان العرض مطابقاً لما وُصف؟' : 'Was the offer as described?')
                                     : ratingStep === 'done'
                                         ? (language === 'ar' ? 'شكراً لك 🙏' : 'Thank you 🙏')
                                         : prevReview
@@ -3580,14 +3584,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                                     {/* Tiny, plain-language explainer so the buyer knows what they're voting on. */}
                                     <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', lineHeight: 1.7, background: 'var(--gray-100)', borderRadius: 12, padding: '10px 12px', textAlign: language === 'ar' ? 'right' : 'left' }}>
                                         {language === 'ar'
-                                            ? <>🔵 <b>عرض حقيقي</b>: خصم فعلي على السعر.<br />🟡 <b>عرض شكلي</b>: الخصم غير فعلي (نفس السعر، أو السعر الأصلي مرفوع).<br /><span style={{ opacity: 0.8 }}>هذا تقييم لمصداقية العرض فقط — وليس اتهاماً للمتجر بالنصب.</span></>
-                                            : <>🔵 <b>Real offer</b>: a genuine price cut.<br />🟡 <b>Cosmetic offer</b>: no real cut (same price, or an inflated original price).<br /><span style={{ opacity: 0.8 }}>This rates the offer's credibility only — it is not a fraud accusation.</span></>}
+                                            ? <>🔵 <b>مطابق للوصف</b>: وجدتَ ما قيل لك تماماً.<br />🟡 <b>غير مطابق</b>: يختلف عمّا وُصف في العرض.<br /><span style={{ opacity: 0.8 }}>هذا تقييم لمصداقية العرض فقط — وليس اتهاماً للمتجر بالنصب.</span></>
+                                            : <>🔵 <b>As described</b>: you got exactly what was listed.<br />🟡 <b>Not as described</b>: it differed from the listing.<br /><span style={{ opacity: 0.8 }}>This rates the offer's credibility only — it is not a fraud accusation.</span></>}
                                     </div>
                                     {hasVote && (
                                         <div style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1.7, background: myVote ? 'rgba(29,78,216,0.10)' : 'rgba(234,179,8,0.14)', border: `1.5px solid ${myVote ? 'rgba(29,78,216,0.35)' : 'rgba(202,138,4,0.4)'}`, borderRadius: 12, padding: '10px 12px', textAlign: 'center' }}>
                                             {language === 'ar'
-                                                ? <>تصويتك السابق: <b>{myVote ? '🔵 عرض حقيقي' : '🟡 عرض شكلي'}</b><br /><span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>يمكنك تغييره الآن أو الإبقاء عليه.</span></>
-                                                : <>Your previous vote: <b>{myVote ? '🔵 Real offer' : '🟡 Cosmetic offer'}</b><br /><span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>You can change it now or keep it.</span></>}
+                                                ? <>تصويتك السابق: <b>{myVote ? '🔵 مطابق للوصف' : '🟡 غير مطابق'}</b><br /><span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>يمكنك تغييره الآن أو الإبقاء عليه.</span></>
+                                                : <>Your previous vote: <b>{myVote ? '🔵 As described' : '🟡 Not as described'}</b><br /><span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>You can change it now or keep it.</span></>}
                                         </div>
                                     )}
                                     {([true, false] as const).map(isReal => (
@@ -3630,8 +3634,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                                             }}
                                         >
                                             {isReal
-                                                ? (language === 'ar' ? '🔵 عرض حقيقي' : '🔵 Real offer')
-                                                : (language === 'ar' ? '🟡 عرض شكلي' : '🟡 Cosmetic offer')}
+                                                ? (language === 'ar' ? '🔵 مطابق للوصف' : '🔵 As described')
+                                                : (language === 'ar' ? '🟡 غير مطابق' : '🟡 Not as described')}
                                             {myVote === isReal ? (language === 'ar' ? ' ✓ (تصويتك الحالي)' : ' ✓ (current)') : ''}
                                         </button>
                                     ))}

@@ -736,10 +736,11 @@ export const geoErrorMessage = (e: unknown, isRTL: boolean): string => {
 
 /**
  * Authenticity badge derived from buyer «real vs fake» votes on an offer.
- * v12.33 wording (Nasser #18): buyer-facing labels are «عرض حقيقي» / «عرض
- * شكلي» EVERYWHERE — «شكلي» (for-show) replaced both the harsh «وهمي» and the
- * v12.32 «خصم مبالغ فيه» experiment. The vote judges whether the offer's
- * discount is genuine (same price or inflated original = شكلي). `show` is
+ * 🔴 v16.79 — تغيّر **معنى** التصويت لا شكلُه. كان يسأل «هل التخفيض فعليّ؟»
+ * وهو سؤالٌ بلا معنى بعد سقوط السعر السابق؛ فصار يسأل ما هو أهمُّ في سوق
+ * باقات: «هل وجدتَ ما قيل لك؟» — «🔵 مطابق للوصف» / «🟡 غير مطابق».
+ * والعمودُ والدالّةُ كما هما (`cast_authenticity_vote` تُرجع قيمةً منطقيّة)،
+ * والمتغيّرُ النصوصُ وحدها. `show` is
  * false until at least one vote exists so brand-new deals don't carry a
  * misleading badge. v11.97
  */
@@ -748,7 +749,7 @@ export interface AuthenticityBadge {
     real: boolean;   // true → green (real), false → red (fake)
     pct: number;     // dominant side percentage (0-100)
     total: number;   // total votes
-    label: string;   // localized "عرض حقيقي 85%" / "Real 85%"
+    label: string;   // localized "مطابق للوصف 85%" / "As described 85%"
     color: string;   // text/icon color
     bg: string;      // pill background
 }
@@ -764,8 +765,8 @@ export const getAuthenticityBadge = (real = 0, fake = 0, isRTL = true): Authenti
     const isReal = r >= f;                 // ties resolve to "real"
     const pct = isReal ? realPct : 100 - realPct;
     const label = isReal
-        ? `${isRTL ? '🔵 عرض حقيقي' : '🔵 Real offer'} ${pct}%`
-        : `${isRTL ? '🟡 عرض شكلي' : '🟡 Cosmetic offer'} ${pct}%`;
+        ? `${isRTL ? '🔵 مطابق للوصف' : '🔵 As described'} ${pct}%`
+        : `${isRTL ? '🟡 غير مطابق' : '🟡 Not as described'} ${pct}%`;
     // BLUE (real) / YELLOW (fake) — NOT green/red, which are reserved for shop
     // open/closed status (owner's rule, v11.98). Yellow needs DARK text for AA
     // contrast; blue keeps white. Solid pill → readable on light + dark cards.

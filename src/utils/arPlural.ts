@@ -95,6 +95,14 @@ export const PIECES: ArForms = {
     one: 'قطعة واحدة', two: 'قطعتان', twoGen: 'قطعتين', few: 'قطع', many: 'قطعة',
 };
 
+export const ITEMS: ArForms = {
+    one: 'صنف واحد', two: 'صنفان', twoGen: 'صنفين', few: 'أصناف', many: 'صنفاً',
+};
+
+export const COMPLAINTS: ArForms = {
+    one: 'شكوى واحدة', two: 'شكويان', twoGen: 'شكويين', few: 'شكاوى', many: 'شكوى',
+};
+
 export const DEALS: ArForms = {
     one: 'عرض واحد', two: 'عرضان', twoGen: 'عرضين', few: 'عروض', many: 'عرضاً',
 };

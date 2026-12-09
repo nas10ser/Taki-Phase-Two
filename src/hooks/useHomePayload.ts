@@ -31,14 +31,15 @@ import { Contest, sanitizeContestRow } from '../repositories/contestRepository';
 
 export interface HomePayload {
     trending: Deal[];
-    discount: Deal[];
+    /** v16.79 — «وصل حديثاً» بدل «أقوى الخصومات». */
+    fresh: Deal[];
     season: Deal[];
     coming: Deal[];
     banners: Banner[];
     contests: Contest[];
 }
 
-const EMPTY: HomePayload = { trending: [], discount: [], season: [], coming: [], banners: [], contests: [] };
+const EMPTY: HomePayload = { trending: [], fresh: [], season: [], coming: [], banners: [], contests: [] };
 
 /** كاشُ الوحدة — يُبقي الرئيسيةَ مرسومةً عند العودة إليها (v13.04). */
 let _cache: HomePayload = EMPTY;
@@ -100,7 +101,7 @@ export const useHomePayload = (p: HomePayloadParams): {
         if (error || !data) { setLoading(false); return; }
         const next: HomePayload = {
             trending: toDeals((data as any).trending),
-            discount: toDeals((data as any).discount),
+            fresh: toDeals((data as any).fresh ?? (data as any).discount),
             season:   toDeals((data as any).season),
             coming:   toDeals((data as any).coming),
             banners:  Array.isArray((data as any).banners) ? (data as any).banners : [],

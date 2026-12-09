@@ -14,6 +14,7 @@ import { isDealComingSoon, sponsorLabelText, SponsorLabel, getAuthenticityBadge 
 import { getShopStatus } from '../utils/workingHours';
 import { thumbUrl, thumbSrcSet, CARD_SIZES, imgFallback } from '../utils/thumb';
 import DealCountdown from './DealCountdown';
+import { bundleBadge, bundleLines, lowStockLabel } from '../utils/dealBadges';
 
 interface Props {
     deal: Deal;
@@ -61,6 +62,10 @@ const DealCard: React.FC<Props> = ({ deal, onClick, isSponsored, sponsorLabel, p
 
     const imageUrl = Array.isArray(deal.images) ? deal.images[0] : (deal as unknown as { image?: string }).image || '';
     const isRTL = language === 'ar';
+    // v16.79 — ما حلّ محلّ النسبة: شارةٌ مشتقّة، وندرةٌ صادقة، ونقاطُ المحتوى.
+    const bundleTag = bundleBadge(deal, isRTL);
+    const lowStock  = lowStockLabel(deal, isRTL);
+    const incl      = bundleLines(deal);
     // 🪤 بعد `isRTL` لا قبله: أي قراءةٍ لمتغيّر `const` قبل تعريفه = TDZ
     // وسقوطٌ إلى ErrorBoundary عند أول رسم (فخّ موثَّق في CLAUDE.md).
     // الشريط الذهبي يحتلّ أعلى الصورة عند الإعلان (v11.27)، فيهبط الزرّان معاً.
@@ -312,20 +317,24 @@ const DealCard: React.FC<Props> = ({ deal, onClick, isSponsored, sponsorLabel, p
                         }}
                     >⭐</div>
                 )}
-                <div style={{
-                    position: 'absolute',
-                    bottom: 10,
-                    [isRTL ? 'right' : 'left']: 10,
-                    background: 'linear-gradient(135deg, #ef4444, #dc2626)',
-                    color: 'white',
-                    padding: '4px 10px',
-                    borderRadius: 8,
-                    fontSize: '0.75rem',
-                    fontWeight: 900,
-                    boxShadow: '0 2px 8px rgba(239,68,68,0.3)'
-                }}>
-                    -{deal.discountPercentage}%
-                </div>
+                {/* v16.79 — شارةُ الباقة بدل النسبة: تُشتقّ من عدد نقاط المحتوى
+                    ولا يدّعيها التاجر، فتغيب عن المنتج المفرد بدل أن تكذب عليه. */}
+                {bundleTag && (
+                    <div style={{
+                        position: 'absolute',
+                        bottom: 10,
+                        [isRTL ? 'right' : 'left']: 10,
+                        background: 'linear-gradient(135deg, #0f766e, #0d9488)',
+                        color: 'white',
+                        padding: '4px 10px',
+                        borderRadius: 8,
+                        fontSize: '0.75rem',
+                        fontWeight: 900,
+                        boxShadow: '0 2px 8px rgba(13,148,136,0.35)'
+                    }}>
+                        🧺 {bundleTag}
+                    </div>
+                )}
                 {/* Live countdown — pulses red in the final hour so urgency reads
                     at a glance. v11.20: for Coming Soon deals the countdown
                     counts DOWN to the launch (startsAt) and goes solid red
@@ -392,7 +401,14 @@ const DealCard: React.FC<Props> = ({ deal, onClick, isSponsored, sponsorLabel, p
                             <span style={{ fontSize: '1.2rem', fontWeight: 950, color: 'var(--danger)' }}>
                                 {vs.length ? (isRTL ? `يبدأ من ${fromPrice} ر.س` : `From ${fromPrice} SAR`) : `${deal.discountedPrice} ر.س`}
                             </span>
-                            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', textDecoration: 'line-through', fontWeight: 700 }}>{deal.originalPrice}</span>
+                            {lowStock && (
+                                <span style={{
+                                    fontSize: '0.75rem', fontWeight: 900, color: '#b45309',
+                                    background: 'rgba(245,158,11,0.16)', borderRadius: 999, padding: '3px 8px',
+                                }}>
+                                    🔥 {lowStock}
+                                </span>
+                            )}
                             {vs.length > 0 && (
                                 <span style={{
                                     fontSize: '0.75rem', fontWeight: 900, color: 'var(--primary)',
@@ -414,7 +430,25 @@ const DealCard: React.FC<Props> = ({ deal, onClick, isSponsored, sponsorLabel, p
                     );
                 })()}
 
-                {/* Authenticity badge — green «عرض حقيقي N%» / yellow «عرض شكلي N%»
+                {/* v16.79 — «ماذا يشمل العرض»: هذا ما يصنع الإحساس بالقيمة بعد
+                    سقوط النسبة. والمشتري هو من يقارن الباقةَ بما كان سيدفعه
+                    منفرداً — ونحن لا نذكر تلك المقارنة أبداً.
+                    🪤 التاجرُ يكتب ما شاء، والبطاقةُ تعرض ما تسعه المساحةُ وحده
+                       (سطران) وصفحةُ العرض تعرضها كلَّها. وقصُّ النصّ بـ
+                       `-webkit-line-clamp` لا بعددٍ ثابت: «قهوتان مختصّتان»
+                       أطولُ من «عصير»، فالقصُّ بالعدد يُفرغ سطراً أو يقصّ كلمة. */}
+                {incl.length > 0 && (
+                    <div style={{
+                        marginTop: 6, fontSize: '0.78rem', fontWeight: 700,
+                        color: 'var(--text-secondary)', lineHeight: 1.6,
+                        display: '-webkit-box', WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical' as const, overflow: 'hidden',
+                    }}>
+                        {incl.join(' · ')}
+                    </div>
+                )}
+
+                {/* Authenticity badge — «🔵 مطابق للوصف N%» / «🟡 غير مطابق N%»
                     from buyer votes. Hidden until at least one buyer voted. v11.97 */}
                 {authBadge.show && (
                     <div style={{

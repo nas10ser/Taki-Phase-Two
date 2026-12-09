@@ -812,7 +812,7 @@ const StoreDetails: React.FC = () => {
                                             <div style={{ ...value, color: storeAuth.real ? '#60a5fa' : '#facc15' }}>
                                                 {storeAuth.real ? '🔵' : '🟡'} {storeAuth.pct}%
                                             </div>
-                                            <div style={label}>{storeAuth.real ? (isRTL ? 'عروض حقيقية' : 'Real offers') : (isRTL ? 'عروض شكلية' : 'Cosmetic offers')}</div>
+                                            <div style={label}>{storeAuth.real ? (isRTL ? 'مطابقة للوصف' : 'As described') : (isRTL ? 'غير مطابقة' : 'Not as described')}</div>
                                         </div>
                                     </>
                                 )}

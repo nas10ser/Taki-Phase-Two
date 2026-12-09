@@ -13,10 +13,21 @@ import { useDealBrowse } from '../hooks/useDealBrowse';
 import type { BrowseSort } from '../repositories/dealRepository';
 import SearchInput from '../components/SearchInput';
 
-type DealsType = 'trending' | 'discount' | 'all' | 'coming_soon';
+type DealsType = 'trending' | 'bundles' | 'all' | 'coming_soon';
 
-/** ترتيب الواجهة → ترتيب المحرك. `best` يُختار تلقائياً أثناء البحث. */
-type UiSort = 'reliability' | 'discount' | 'price' | 'new';
+/** ترتيب الواجهة → ترتيب المحرك. `best` يُختار تلقائياً أثناء البحث.
+ *  v16.79 — «الأقوى خصماً» سقط، ومحلَّه الطلبُ الفعليُّ وقربُ الانتهاء.
+ *  🪤 و«الأقرب لك» ليس من هذه القائمة: `browse_deals` بلا إحداثيات،
+ *     والقربُ له صفحتُه «حولي» بمحرّكها الجغرافيّ المستقلّ. */
+type UiSort = 'demand' | 'ending' | 'price' | 'new' | 'reliability';
+
+const SORTS: { key: UiSort; ar: string; en: string; emoji: string }[] = [
+    { key: 'demand',      ar: 'الأكثر طلباً', en: 'Most ordered', emoji: '🔥' },
+    { key: 'ending',      ar: 'ينتهي قريباً', en: 'Ending soon',  emoji: '⏳' },
+    { key: 'price',       ar: 'الأرخص',       en: 'Cheapest',     emoji: '💵' },
+    { key: 'new',         ar: 'الأحدث',       en: 'Newest',       emoji: '✨' },
+    { key: 'reliability', ar: 'الأوثق',       en: 'Most trusted', emoji: '🛡️' },
+];
 
 const useQuery = () => {
     const { search } = useLocation();
@@ -25,7 +36,7 @@ const useQuery = () => {
 
 const TITLES: Record<DealsType, { ar: string; en: string; emoji: string }> = {
     trending: { ar: 'الأكثر تداولاً', en: 'Most Trending', emoji: '🔥' },
-    discount: { ar: 'أقوى الخصومات', en: 'Top Discounts', emoji: '💸' },
+    bundles: { ar: 'الباقات الحصريّة', en: 'Exclusive Bundles', emoji: '🧺' },
     all: { ar: 'كل العروض', en: 'All Deals', emoji: '🛍️' },
     coming_soon: { ar: 'العروض القادمة', en: 'Coming Soon', emoji: '⏳' },
 };
@@ -51,7 +62,8 @@ const DealsList: React.FC = () => {
 
     const [activeCategory, setActiveCategory] = useState<Category | 'all'>(initialCat);
     const [activeGender, setActiveGender] = useState<GenderTarget>(initialGender);
-    const [sortBy, setSortBy] = useState<UiSort>(type === 'discount' ? 'discount' : 'reliability');
+    // الافتراضُ الطلبُ الفعليُّ في كلّ التبويبات (قرارُ ناصر ٩ ديسمبر).
+    const [sortBy, setSortBy] = useState<UiSort>('demand');
     const [searchQuery, setSearchQuery] = useState('');
     // «مفتوح الآن» (العروض الحيّة) هو الافتراضي. v11.77
     const [openNow, setOpenNow] = useState(true);
@@ -167,7 +179,8 @@ const DealsList: React.FC = () => {
 
                 <button
                     onClick={() => {
-                        const next: typeof sortBy = sortBy === 'discount' ? 'price' : sortBy === 'price' ? 'new' : sortBy === 'new' ? 'reliability' : 'discount';
+                        const i = SORTS.findIndex(x => x.key === sortBy);
+                        const next = SORTS[(i + 1) % SORTS.length].key;
                         setSortBy(next);
                     }}
                     aria-label={isRTL ? 'تغيير الترتيب' : 'Change sort'}
@@ -178,7 +191,11 @@ const DealsList: React.FC = () => {
                         color: 'var(--text-primary)', cursor: 'pointer',
                         display: 'flex', alignItems: 'center', justifyContent: 'center'
                     }}
-                    title={isRTL ? `الترتيب: ${sortBy}` : `Sort: ${sortBy}`}
+                    title={(() => {
+                        const s = SORTS.find(x => x.key === sortBy);
+                        const name = s ? (isRTL ? s.ar : s.en) : sortBy;
+                        return isRTL ? `الترتيب: ${name}` : `Sort: ${name}`;
+                    })()}
                 >
                     ⇅
                 </button>
