@@ -39,13 +39,12 @@ const STATUS = { pending: '⏳ قيد الانتظار', acknowledged: '✅ مؤ
 const statusLabel = s => STATUS[s] ? tr('status_' + s) : md(s);   // ar/en via tr; unknown → escaped raw
 const DIV = '━━━━━━━━━━━━━━━━━━';
 
-// كتلة السعر الواضحة (قبل/بعد/التوفير) — تُرجع نصاً MarkdownV2.
-function priceBlock(orig, disc, pct) {
-    const save = Math.max(0, Number(orig) - Number(disc));
-    const p = pct || (orig > 0 ? Math.round((save / orig) * 100) : 0);
-    return tr('price_before', money(orig)) + '\n' +
-           tr('price_after', money(disc)) + '\n' +
-           tr('price_savings', money(save), p);
+// v16.79 — سطرُ السعر. كان ثلاثةَ أسطر (قبل · بعد · توفيرك N٪) وهو بعينه
+// ما حُذف من كلّ شاشة. والمعاملان الباقيان يُحفظان في الواجهة حتى لا ينكسر
+// كلُّ منادٍ، ويُقرأ منهما السعرُ الفعليُّ (`disc`) وحده.
+function priceBlock(orig, disc) {
+    const price = Number(disc) > 0 ? disc : orig;
+    return tr('price_before', money(price));
 }
 
 // سطر مصداقية العرض (تصويت المشترين حقيقي/وهمي) — نصّ عادي، لغة المستخدم.

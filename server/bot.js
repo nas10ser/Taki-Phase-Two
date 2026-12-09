@@ -94,7 +94,7 @@ const APP_URL                  = (() => {
 })();
 const BOT_MODE                 = (process.env.BOT_MODE || 'webhook').toLowerCase();
 const PORT                     = process.env.PORT || 3000;
-const BOT_VERSION              = '16.61.0';
+const BOT_VERSION              = '16.62.0';
 
 // ── Clients ───────────────────────────────────────────────────────────────────
 // Attach the shared bot gateway secret to EVERY PostgREST/RPC request. The DB
@@ -738,13 +738,11 @@ function browseExpiryLine(d){
 // One self-contained browse CARD (its own message + a tap button) — like the
 // deals page. Tappable location, before/after price, expiry date/type. v11.72
 function browseCard(d, n, geo){
-    const save = Math.max(0, Number(d.original_price) - Number(d.discounted_price));
     const dist = (geo && d.distance_km!=null) ? tr('q494_distance_km', numEsc(d.distance_km)) : '';
     const pl = placeLink(d);
     const loc = pl ? `[📍 ${md(d.city||d.region||tr('q496_location'))}](${pl})` : `📍 ${md(d.city||d.region||'—')}`;
-    const price = save > 0
-        ? tr('q498_price_with_save', money(d.discounted_price), money(d.original_price), numEsc(d.discount_percentage))
-        : tr('q499_price_only', money(d.discounted_price));
+    // v16.79 — سعرٌ واحدٌ دائماً. كان الفرعُ الأوّل يطبع «قبل ~X~ • خصم N٪».
+    const price = tr('q499_price_only', money(d.discounted_price));
     const head = d.is_sponsored
         ? tr('q501_head_sponsored', sponsorWord(d), numEsc(n), md(d.item_name))
         : tr('q502_head_plain', numEsc(n), md(d.item_name));
@@ -1016,12 +1014,10 @@ async function renderList(ctx, sortLetter, cat, offset){
 // ── العروض القادمة (Coming Soon) — عروض مجدولة تبدأ خلال ٧ أيام، بعدّاد بدل الحجز.
 //    تُجلب بوضع p_upcoming:true (يطابق نافذة الموقع 7 أيام). v11.98 ────────────────
 function soonCard(d, n){
-    const save = Math.max(0, Number(d.original_price) - Number(d.discounted_price));
     const pl = placeLink(d);
     const loc = pl ? `[📍 ${md(d.city||d.region||tr('q496_location'))}](${pl})` : `📍 ${md(d.city||d.region||'—')}`;
-    const price = save > 0
-        ? tr('q498_price_with_save', money(d.discounted_price), money(d.original_price), numEsc(d.discount_percentage))
-        : tr('q499_price_only', money(d.discounted_price));
+    // v16.79 — سعرٌ واحدٌ دائماً. كان الفرعُ الأوّل يطبع «قبل ~X~ • خصم N٪».
+    const price = tr('q499_price_only', money(d.discounted_price));
     const startsMs = d.starts_at ? Number(d.starts_at) : 0;
     const soon = startsMs>Date.now() ? `\n⏳ ${md(tr('soon_starts_in', fmtSoonCountdown(startsMs-Date.now())))}` : '';
     return `${tr('q502_head_plain', numEsc(n), md(d.item_name))}\n🏪 ${md(d.shop_name)}   ${loc}\n${price}${soon}`;
@@ -1228,7 +1224,7 @@ bot.action(/^deal:([a-zA-Z0-9_-]+)$/, async ctx => {
     const locBlock = locsArr.length > 1 ? tr('bk_branches_line', locsArr.length) : '';
     const caption =
         `${tag?tag+'\n':''}🏷 *${md(d.item_name)}*\n${DIV}\n🏪 ${md(d.shop_name)}   📍 ${md(d.city||d.region||'—')}${cat}${rating}${authBlock}\n\n` +
-        priceBlock(d.original_price, d.discounted_price, d.discount_percentage) +
+        priceBlock(d.original_price, d.discounted_price) +
         `\n\n${dealTypeBlock(d)}${prep}${geoBlock}${hoursBlock}${soonBlock}${locBlock}${desc}`;
     const btns = [];
     if (s.userId && s.userType !== 'seller') {

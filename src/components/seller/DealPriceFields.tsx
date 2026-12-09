@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { normalizeArabicNumerals, sanitizeDecimalInput } from '../../utils/helpers';
 import { splitInclusive, fmtSAR } from '../../utils/vat';
 
@@ -28,12 +28,9 @@ import { splitInclusive, fmtSAR } from '../../utils/vat';
 
 interface Props {
     isRTL: boolean;
-    originalPrice: string;
     discountedPrice: string;
     setOriginalPrice: (v: string) => void;
     setDiscountedPrice: (v: string) => void;
-    /** النسبةُ المشتقّة من السعرين — يحسبها الأب ويعرضها شارةً أيضاً. */
-    discount: number;
     /** توجد نسخٌ للمنتج ⇒ السعران يُداران من مصفوفة النسخ لا من هنا. */
     variantsDriving: boolean;
     priceInvalid: boolean;
@@ -64,35 +61,24 @@ export const priceFromPct = (original: number, pct: number): number | null => {
 };
 
 export const DealPriceFields: React.FC<Props> = ({
-    isRTL, originalPrice, discountedPrice, setOriginalPrice, setDiscountedPrice,
-    discount, variantsDriving, priceInvalid, vatRegistered, vatRate,
+    isRTL, discountedPrice, setOriginalPrice, setDiscountedPrice,
+    variantsDriving, priceInvalid, vatRegistered, vatRate,
     inputGroupStyle, labelStyle, fieldInputStyle,
 }) => {
-    /** `null` = اعرض النسبةَ المشتقّة · نصٌّ = التاجرُ يكتب فيها الآن. */
-    const [draft, setDraft] = useState<string | null>(null);
-
     const normalizedDiscountedPrice = normalizeArabicNumerals(discountedPrice);
-    const orig = Number(normalizeArabicNumerals(originalPrice)) || 0;
-
-    const shownPct = draft !== null ? draft : (discount > 0 ? String(discount) : '');
-
-    /** يكتب التاجرُ نسبةً ⇒ يُحسب السعرُ بعد الخصم من الأصليّ. */
-    const onPct = (raw: string) => {
-        const txt = normalizeArabicNumerals(raw).replace(/[^\d]/g, '').slice(0, 2);
-        setDraft(txt);
-        const next = txt ? priceFromPct(orig, Number(txt)) : null;
-        if (next !== null) setDiscountedPrice(String(next));
-    };
-
-    const pctHelp = isRTL
-        ? 'اكتب النسبة ويُحسب السعر بعد الخصم تلقائياً — أو اكتب السعرين وتظهر النسبة وحدها.'
-        : 'Type the percentage and the final price is computed — or type both prices and the percentage follows.';
 
     return (
         <>
+            {/* 🔴 v16.79 — حقلٌ واحد. كان ثلاثةً (الأصليُّ · بعد الخصم · النسبة)،
+                وسقطت الثلاثةُ إلى واحد: تاكي لا تعرض سعراً مشطوباً ولا نسبة.
+                🪤 والسعرُ «الأصليّ» يتبع النهائيَّ حرفاً بحرف بدل أن يُحذف:
+                   عمودُ `original_price` ما زال في القاعدة وفي الفواتير
+                   المجمّدة، وتفريغُه يكسر ما صدر. يبقى مساوياً فلا يُنتج فرقاً. */}
             <div style={inputGroupStyle}>
                 <div style={{ flex: 1 }}>
-                    <label style={labelStyle}>{isRTL ? 'السعر الأصلي (شامل الضريبة)' : 'Original Price (VAT incl.)'}</label>
+                    <label style={labelStyle}>
+                        {isRTL ? 'السعر النهائي (شامل الضريبة)' : 'Final price (VAT incl.)'}
+                    </label>
                     <input
                         type="text"
                         inputMode="decimal"
@@ -103,64 +89,22 @@ export const DealPriceFields: React.FC<Props> = ({
                             borderColor: priceInvalid ? 'var(--danger)' : (fieldInputStyle as any).borderColor,
                             boxShadow: priceInvalid ? '0 0 0 1px var(--danger) inset' : (fieldInputStyle as any).boxShadow,
                         }}
-                        placeholder={isRTL ? 'مثال: 16.50' : 'e.g. 16.50'}
-                        value={originalPrice}
-                        onChange={e => setOriginalPrice(sanitizeDecimalInput(normalizeArabicNumerals(e.target.value)))}
-                    />
-                </div>
-                <div style={{ flex: 1 }}>
-                    <label style={labelStyle}>{isRTL ? 'السعر بعد الخصم (شامل الضريبة)' : 'Final Price (VAT incl.)'}</label>
-                    <input
-                        type="text"
-                        inputMode="decimal"
-                        disabled={variantsDriving}
-                        style={{
-                            ...fieldInputStyle,
-                            opacity: variantsDriving ? 0.55 : 1,
-                            borderColor: priceInvalid ? 'var(--danger)' : (fieldInputStyle as any).borderColor,
-                            boxShadow: priceInvalid ? '0 0 0 1px var(--danger) inset' : (fieldInputStyle as any).boxShadow,
-                        }}
-                        placeholder={isRTL ? 'مثال: 12.34' : 'e.g. 12.34'}
+                        placeholder={isRTL ? 'مثال: 29' : 'e.g. 29'}
                         value={discountedPrice}
-                        onChange={e => setDiscountedPrice(sanitizeDecimalInput(normalizeArabicNumerals(e.target.value)))}
-                    />
-                </div>
-            </div>
-
-            {/* ── نسبةُ الخصم: تُكتب فتُحسب، أو تُشتقّ فتُعرض ───────────────── */}
-            <div style={{ margin: '-8px 0 16px' }}>
-                <label style={labelStyle} htmlFor="deal-pct">
-                    {isRTL ? '🔥 نسبة الخصم (اختياري)' : '🔥 Discount percentage (optional)'}
-                </label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <input
-                        id="deal-pct"
-                        type="text"
-                        inputMode="numeric"
-                        disabled={variantsDriving}
-                        aria-label={isRTL ? 'نسبة الخصم بالمئة' : 'Discount percentage'}
-                        style={{
-                            ...fieldInputStyle,
-                            width: 96, flex: 'none', textAlign: 'center',
-                            opacity: variantsDriving ? 0.55 : 1,
+                        onChange={e => {
+                            const v = sanitizeDecimalInput(normalizeArabicNumerals(e.target.value));
+                            setDiscountedPrice(v);
+                            setOriginalPrice(v);
                         }}
-                        placeholder={isRTL ? 'مثال: 25' : 'e.g. 25'}
-                        value={shownPct}
-                        onChange={e => onPct(e.target.value)}
-                        onBlur={() => setDraft(null)}
                     />
-                    <span style={{ fontSize: '1rem', fontWeight: 900, color: 'var(--text-primary)' }}>٪</span>
-                    <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', lineHeight: 1.6 }}>
+                    <div style={{ marginTop: 6, fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', lineHeight: 1.6 }}>
                         {variantsDriving
-                            ? (isRTL ? 'تُدار من «أنواع المنتج» بالأسفل.' : 'Managed by the product versions below.')
-                            : pctHelp}
-                    </span>
-                </div>
-                {!variantsDriving && !(orig > 0) && draft && (
-                    <div style={{ marginTop: 6, fontSize: '0.72rem', fontWeight: 800, color: 'var(--danger)' }}>
-                        {isRTL ? '⚠️ اكتب السعر الأصلي أولاً حتى نحسب لك السعر بعد الخصم.' : '⚠️ Enter the original price first.'}
+                            ? (isRTL ? 'يُدار من «أنواع المنتج» بالأسفل.' : 'Managed by the product versions below.')
+                            : (isRTL
+                                ? 'سعرٌ واحدٌ واضح يراه المشتري. ولا تُكتب نسبةُ خصمٍ ولا سعرٌ سابق في أيّ حقل.'
+                                : 'One clear price the buyer sees. No percentage and no previous price anywhere.')}
                     </div>
-                )}
+                </div>
             </div>
 
             {/* v13.30 — حاسبة ضريبة القيمة المضافة (طلب ناصر): السعر يُدخل

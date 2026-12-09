@@ -384,16 +384,8 @@
     "en": "{0} min"
   },
   "price_before": {
-    "ar": "💵 السعر قبل: *{0}* ر\\.س",
-    "en": "💵 Price before: *{0}* SAR"
-  },
-  "price_after": {
-    "ar": "🟢 بعد الخصم: *{0}* ر\\.س",
-    "en": "🟢 After discount: *{0}* SAR"
-  },
-  "price_savings": {
-    "ar": "🔻 توفيرك: *{0}* ر\\.س \\({1}%\\)",
-    "en": "🔻 You save: *{0}* SAR \\({1}%\\)"
+    "ar": "💵 السعر: *{0}* ر\\.س",
+    "en": "💵 Price: *{0}* SAR"
   },
   "day_0": {
     "ar": "الأحد",
@@ -2800,8 +2792,8 @@
     "en": "⏭ No description"
   },
   "sd109_newprice": {
-    "ar": "✏️ اكتب السعر الأصلي الجديد \\(ريال\\):",
-    "en": "✏️ Type the new original price \\(SAR\\):"
+    "ar": "✏️ اكتب السعر الجديد \\(ريال\\):",
+    "en": "✏️ Type the new price \\(SAR\\):"
   },
   "sd126_confirmpause": {
     "ar": "⏸ *تأكيد إيقاف العرض*\nسينتقل إلى «العروض المنتهية» ولن يراه المشترون.\nهل تريد إيقافه؟",
@@ -3216,8 +3208,8 @@
     "en": "❌ Cancel"
   },
   "sd374_step6_price_current": {
-    "ar": "*الخطوة ٦ — السعر*\n{0}\n💵 قبل: *{1}* ← 🟢 بعد: *{2}* ر\\.س \\({3}%\\)",
-    "en": "*Step 6 — Price*\n{0}\n💵 Before: *{1}* ← 🟢 After: *{2}* SAR \\({3}%\\)"
+    "ar": "*الخطوة ٦ — السعر*\n{0}\n💵 السعر: *{2}* ر\\.س",
+    "en": "*Step 6 — Price*\n{0}\n💵 Price: *{2}* SAR"
   },
   "sd375_edit_price": {
     "ar": "✏️ تعديل السعر",
@@ -3672,8 +3664,8 @@
     "en": "🏷 *Current name:* {0}\n{1}\nSend the new name:"
   },
   "sd804_edit_price_prompt": {
-    "ar": "💰 *الحالي:* {0} ← 🟢 {1} ر.س\n{2}\nأرسل *السعر الأصلي* الجديد:",
-    "en": "💰 *Current:* {0} ← 🟢 {1} SAR\n{2}\nSend the new *original price*:"
+    "ar": "💰 *الحالي:* {1} ر.س\n{2}\nأرسل *السعر* الجديد:",
+    "en": "💰 *Current:* {1} SAR\n{2}\nSend the new *price*:"
   },
   "sd805_edit_desc_prompt": {
     "ar": "📝 *الوصف الحالي:*\n_{0}_\n{1}\nأرسل الوصف الجديد:",
@@ -3831,13 +3823,9 @@
     "ar": "❗ أرسل رقماً صحيحاً، مثل: `150`",
     "en": "❗ Send a valid number, e\\.g\\.: `150`"
   },
-  "sd927_step7_discounted": {
-    "ar": "*الخطوة ٧* — السعر بعد الخصم \\(ريال\\):",
-    "en": "*Step 7* — the discounted price \\(SAR\\):"
-  },
   "sd928_must_be_less_than": {
-    "ar": "❗ يجب أن يكون أقل من {0} ر\\.س",
-    "en": "❗ It must be less than {0} SAR"
+    "ar": "❗ اكتب سعراً أكبر من صفر",
+    "en": "❗ Enter a price greater than zero"
   },
   "sd929_valid_hours": {
     "ar": "❗ أرسل عدد ساعات صحيح \\(1 إلى 8760\\):",
@@ -3883,13 +3871,9 @@
     "ar": "❗ أرسل رقماً صحيحاً، مثل: `150`",
     "en": "❗ Send a valid number, e\\.g\\.: `150`"
   },
-  "sd950_now_send_discounted": {
-    "ar": "💰 الآن أرسل *السعر بعد الخصم* \\(ريال\\):",
-    "en": "💰 Now send the *discounted price* \\(SAR\\):"
-  },
   "sd951_must_be_less_than": {
-    "ar": "❗ يجب أن يكون أقل من {0} ر\\.س",
-    "en": "❗ It must be less than {0} SAR"
+    "ar": "❗ اكتب سعراً أكبر من صفر",
+    "en": "❗ Enter a price greater than zero"
   },
   "sd961_max_images": {
     "ar": "📸 وصلت الحد الأقصى \\({0} صور\\) — اضغط «تم»\\.",
@@ -4743,10 +4727,6 @@
     "ar": "الموقع",
     "en": "Location"
   },
-  "q498_price_with_save": {
-    "ar": "🟢 *{0} ر\\.س*  \\(قبل ~{1}~ • خصم {2}%\\)",
-    "en": "🟢 *{0} SAR*  \\(was ~{1}~ • {2}% off\\)"
-  },
   "q499_price_only": {
     "ar": "🟢 *{0} ر\\.س*",
     "en": "🟢 *{0} SAR*"
@@ -5108,8 +5088,8 @@
     "en": "🏪 {0}  •  📍 {1}"
   },
   "q2524_wa_price": {
-    "ar": "🟢 {0} ر.س  (بدل {1}) — خصم {2}%",
-    "en": "🟢 {0} SAR  (was {1}) — {2}% off"
+    "ar": "🟢 {0} ر.س",
+    "en": "🟢 {0} SAR"
   },
   "q2525_wa_available": {
     "ar": "📦 متوفّر",
@@ -5304,8 +5284,8 @@
     "en": "\n🚀 Scheduled: {0}"
   },
   "w781_edit_current": {
-    "ar": "{0}\n🏷 *{1}*  •  {2}\n💵 {3} ← 🟢 {4} ر\\.س \\({5}%\\)\n📦 {6}  •  🗂 {7}  •  {8}\n📏 المقاس: {9}  •  🖼 الصور: {10}\n⏳ {11}{12}",
-    "en": "{0}\n🏷 *{1}*  •  {2}\n💵 {3} ← 🟢 {4} SAR \\({5}%\\)\n📦 {6}  •  🗂 {7}  •  {8}\n📏 Size: {9}  •  🖼 Photos: {10}\n⏳ {11}{12}"
+    "ar": "{0}\n🏷 *{1}*  •  {2}\n💵 {4} ر\\.س\n📦 {6}  •  🗂 {7}  •  {8}\n📏 المقاس: {9}  •  🖼 الصور: {10}\n⏳ {11}{12}",
+    "en": "{0}\n🏷 *{1}*  •  {2}\n💵 {4} SAR\n📦 {6}  •  🗂 {7}  •  {8}\n📏 Size: {9}  •  🖼 Photos: {10}\n⏳ {11}{12}"
   },
   "sd861_unlimited": {
     "ar": "غير محدود",
@@ -6404,8 +6384,8 @@
     "en": "Current name: {0}\nSend the new name:"
   },
   "wa_ed_orig_prompt": {
-    "ar": "السعر الحالي: {0} ← {1}\nأرسل السعر الأصلي الجديد:",
-    "en": "Current: {0} ← {1}\nSend the new original price:"
+    "ar": "السعر الحالي: {1}\nأرسل السعر الجديد:",
+    "en": "Current: {1}\nSend the new price:"
   },
   "wa_ed_disc_prompt": {
     "ar": "أرسل السعر بعد الخصم:",
@@ -6888,12 +6868,12 @@
     "en": "Eyewear"
   },
   "auth_real": {
-    "ar": "عرض حقيقي",
-    "en": "Real offer"
+    "ar": "مطابق للوصف",
+    "en": "As described"
   },
   "auth_fake": {
-    "ar": "عرض شكلي",
-    "en": "Cosmetic offer"
+    "ar": "غير مطابق",
+    "en": "Not as described"
   },
   "auth_votes": {
     "ar": "{0} صوت",

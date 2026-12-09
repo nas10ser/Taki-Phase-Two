@@ -19,7 +19,9 @@ import PendingOrdersBanners from '../components/seller/PendingOrdersBanners';
 const DeliveryTrackerCard = lazyBoundary(() => import('../components/seller/DeliveryTrackerCard'));
 const SellerAnalytics = lazyBoundary(() => import('../components/seller/SellerAnalytics'));
 import { REGIONS, CITIES, LOCATIONS, Category, GenderTarget, Deal, DealOptionGroup, DealVariant, DealLocation, findNearestCity, findNearestLocation, CATEGORIES, GENDERS , geoName } from '../data/mock';
-import { isDealSoldOut } from '../utils/dealAvailability'; import { SoldOutButton } from '../components/seller/SoldOutButton';   // v15.07 — سطرٌ واحد: الملفّ عند سقف السقّافة تماماً
+import { isDealSoldOut } from '../utils/dealAvailability'; import { SoldOutButton } from '../components/seller/SoldOutButton';
+import BundleItemsField from '../components/seller/BundleItemsField';
+import { priceClaimGuard } from '../utils/priceClaim';   // v15.07 — سطرٌ واحد: الملفّ عند سقف السقّافة تماماً
 import { getSeasonById, campaignSellerOpen } from '../data/seasons';
 import { reasonText } from '../data/refundReasons';
 import { useApp } from '../context/AppContext';
@@ -898,6 +900,7 @@ const SellerDashboard: React.FC = () => {
     const [gender, setGender] = useState<GenderTarget>('all');
     const [size, setSize] = useState('');
     const [description, setDescription] = useState('');
+    const [bundleItems, setBundleItems] = useState<string[]>([]);   // v16.79 — «ماذا يشمل العرض»، بلا حدّ
     const [images, setImages] = useState<string[]>([]);
     
     // Cascading Location State
@@ -1292,9 +1295,6 @@ const SellerDashboard: React.FC = () => {
     const normalizedOriginalPrice = normalizeArabicNumerals(originalPrice);
     const normalizedDiscountedPrice = normalizeArabicNumerals(discountedPrice);
 
-    const discount = normalizedOriginalPrice && normalizedDiscountedPrice
-        ? Math.round(((Number(normalizedOriginalPrice) - Number(normalizedDiscountedPrice)) / Number(normalizedOriginalPrice)) * 100)
-        : 0;
 
     // Inline price-sanity check. Computed every render so the form gives
     // instant red-border feedback the moment the seller mistypes — the
@@ -1302,11 +1302,12 @@ const SellerDashboard: React.FC = () => {
     // they'd already filled out the location/expiry sections for nothing.
     // Save buttons read this to stay disabled until the discount is
     // genuinely lower than the original price.
+    // 🔴 v16.79 — كان يشترط «النهائيُّ أقلُّ من الأصليّ»، والسعرُ صار واحداً
+    //    (الأصليُّ يتبعه) ⇒ الشرطُ القديم كان سيرفض **كلّ** حفظٍ بصمت.
+    //    وما بقي له معنى: سعرٌ موجبٌ فعلاً. والصفرُ عرضٌ مجّانيٌّ بلا قصد.
     const priceInvalid = (() => {
-        if (!originalPrice || !discountedPrice) return false;
-        const o = Number(normalizedOriginalPrice) || 0;
-        const d = Number(normalizedDiscountedPrice) || 0;
-        return o > 0 && d > 0 && d >= o;
+        if (!discountedPrice) return false;
+        return !(Number(normalizedDiscountedPrice) > 0);
     })();
 
     // === Location-limit accounting (package-driven, admin-controlled) ===
@@ -1894,6 +1895,7 @@ const SellerDashboard: React.FC = () => {
         setCustomLocationName('');
         setCategory('');
         setDescription('');
+        setBundleItems([]);
         setExpiryDate('');
         setExpiryGregorian('');
         setExpiryHijriDisplay('');
@@ -2046,6 +2048,7 @@ const SellerDashboard: React.FC = () => {
         setGender(deal.gender);
         setSize(deal.size || '');
         setDescription(deal.description);
+        setBundleItems(deal.bundleItems || []);
         setImages(deal.images);
         setGoogleMapsLink(deal.googleMapsLink || '');
         setLastResolvedLink(deal.googleMapsLink || '');
@@ -2190,14 +2193,15 @@ const SellerDashboard: React.FC = () => {
             }
         }
 
-        // v12.62 — نسخ المنتج: لكل نسخة سعر أصلي أعلى من سعرها بعد الخصم،
-        // والكميات إما لكل النسخ (المجموع = الإجمالي تلقائياً) أو لا شيء.
+        // 🔴 v16.79 — كان يشترط لكلّ نوعٍ «سعراً أصلياً أعلى»، وقد سقط السعرُ
+        // الأصليُّ ⇒ الشرطُ القديم كان سيرفض **كلّ** عرضٍ له أنواع. وما بقي
+        // له معنى: سعرٌ موجبٌ لكلّ نوع.
         if (completeVariants.length) {
-            const badPrice = completeVariants.find(v => !(Number(v.originalPrice) > 0) || Number(v.originalPrice) <= Number(v.price));
+            const badPrice = completeVariants.find(v => !(Number(v.price) > 0));
             if (badPrice) {
                 await customAlert(isRTL
-                    ? `⛔ نسخة «${badPrice.label}»: حدد سعراً أصلياً أعلى من سعرها بعد الخصم (${badPrice.price} ر.س) حتى يظهر خصمها صحيحاً.`
-                    : `⛔ Version "${badPrice.label}": set an original price higher than its discounted price (${badPrice.price}).`);
+                    ? `⛔ النوع «${badPrice.label}»: اكتب سعراً أكبر من صفر.`
+                    : `⛔ Version "${badPrice.label}": enter a price greater than zero.`);
                 return;
             }
             const withQty = completeVariants.filter(v => qtyGiven(v.qty));
@@ -2313,11 +2317,18 @@ const SellerDashboard: React.FC = () => {
             return;
         }
 
-        // Price validation: discount must be less than original. The inline
-        // priceInvalid flag also disables the save buttons, so this branch
-        // is the belt-and-braces fallback for keyboard submits.
-        if (Number(normalizeArabicNumerals(discountedPrice)) >= Number(normalizeArabicNumerals(originalPrice))) {
-            await customAlert(isRTL ? '⚠️ سعر الخصم يجب أن يكون أقل من السعر الأصلي!' : '⚠️ Discount price must be less than original price!');
+        // v16.79 — تجربةُ مستخدمٍ لا حماية (المانعُ مشغّلُ القاعدة): يُسمّي الحقل.
+        const claim = priceClaimGuard([
+            { label: isRTL ? 'اسم العرض' : 'the offer name', value: itemName },
+            { label: isRTL ? 'وصف العرض' : 'the description', value: description },
+            { label: isRTL ? 'ما يشمله العرض' : "what's included", value: bundleItems.join(' · ') },
+        ], isRTL);
+        if (claim) { await customAlert(claim); return; }
+
+        // v16.79 — سعرٌ واحدٌ موجب. (الشرطُ القديم «أقلُّ من الأصليّ» صار
+        // يرفض كلَّ عرضٍ بعد توحيد السعرين.)
+        if (!(Number(normalizeArabicNumerals(discountedPrice)) > 0)) {
+            await customAlert(isRTL ? '⚠️ اكتب سعراً صحيحاً أكبر من صفر.' : '⚠️ Enter a valid price greater than zero.');
             return;
         }
 
@@ -2581,6 +2592,7 @@ const SellerDashboard: React.FC = () => {
             discountPercentage: Math.max(0, Math.min(100, discountPerc)),
             images,
             description: validationService.sanitizeText(description, 1000),
+            bundleItems: bundleItems.map(x => (x || '').trim()).filter(Boolean),
             locationId: locationId === 'other' ? `custom_${Date.now()}` : locationId,
             // v12.26 — denormalized region/city follow the STRONGEST location
             // signal, not the dropdowns:
@@ -2647,7 +2659,8 @@ const SellerDashboard: React.FC = () => {
                         ...v,
                         label: v.label.trim(),
                         price: Number(v.price) || 0,
-                        originalPrice: Number(v.originalPrice) > 0 ? Number(v.originalPrice) : undefined,
+                        // السعرُ الأصليُّ يساوي السعرَ: العمودُ قائمٌ والفواتيرُ المجمّدة تقرؤه.
+                        originalPrice: Number(v.price) || undefined,
                         // v12.94/97 — عند «كمية لكل موقع»: بلا مصفوفة تُلغى كمية النوع
                         // العامة (المخزون لكل فرع). مع مصفوفة نوع×فرع نضبط كمية النوع
                         // العامة = مجموع خلاياه عبر الفروع — لكن فقط إن كانت كل خلاياه
@@ -3708,9 +3721,9 @@ const SellerDashboard: React.FC = () => {
 
                         <DealPriceFields
                             isRTL={isRTL}
-                            originalPrice={originalPrice} setOriginalPrice={setOriginalPrice}
+                            setOriginalPrice={setOriginalPrice}
                             discountedPrice={discountedPrice} setDiscountedPrice={setDiscountedPrice}
-                            discount={discount} variantsDriving={variantsDriving} priceInvalid={priceInvalid}
+                            variantsDriving={variantsDriving} priceInvalid={priceInvalid}
                             vatRegistered={vatRegistered} vatRate={platformSettings.merchantVatRate}
                             inputGroupStyle={inputGroupStyle} labelStyle={labelStyle} fieldInputStyle={fieldInputStyle}
                         />
@@ -3735,7 +3748,6 @@ const SellerDashboard: React.FC = () => {
                             </div>
                         )}
 
-                        {discount > 0 && <div style={{ background: 'rgba(239, 68, 68, 0.15)', color: '#b91c1c', padding: '10px', borderRadius: 12, textAlign: 'center', fontWeight: 900, marginBottom: 20 }}>{isRTL ? `خصم ${discount}% 🔥` : `Discount ${discount}% 🔥`}</div>}
 
                         {/* v12.55 — «موعد بدء العرض» فوق نظام الانتهاء (البدء قبل
                             الانتهاء منطقياً — طلب ناصر) وبمنتقيات موحدة: نفس منتقي
@@ -4064,19 +4076,12 @@ const SellerDashboard: React.FC = () => {
                                             aria-label={isRTL ? 'حذف النوع' : 'Delete variant'}
                                             style={{ background: 'var(--danger-light)', color: 'var(--danger)', border: 'none', borderRadius: 10, padding: '6px 10px', fontWeight: 900, cursor: 'pointer' }}>✕</button>
                                     </div>
-                                    {/* v12.62 — لكل نسخة سعرها الأصلي وخصمها وكميتها */}
-                                    <div style={{ display: 'grid', gridTemplateColumns: multiLocPerLocActive ? '1fr 1fr' : '1fr 1fr 1fr', gap: 6, marginBottom: 8 }}>
+                                    {/* v16.79 — لكلّ نوعٍ سعرٌ واحدٌ وكمّية. كان له سعران ونسبةٌ خاصّة
+                                        به منذ v12.62 — وهو سطحُ هجرةٍ كاد يفوتني: لولاه لبقي السعرُ
+                                        المشطوب ظاهراً على كلّ عرضٍ له أحجام. */}
+                                    <div style={{ display: 'grid', gridTemplateColumns: multiLocPerLocActive ? '1fr' : '1fr 1fr', gap: 6, marginBottom: 8 }}>
                                         <div>
-                                            <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-secondary)', marginBottom: 3 }}>{isRTL ? 'السعر الأصلي' : 'Original'}</div>
-                                            <NumericField
-                                                value={v.originalPrice}
-                                                onChange={n => setVariants(prev => prev.map((x, i) => i === vi ? { ...x, originalPrice: n } : x))}
-                                                placeholder={isRTL ? 'مثال: 20' : 'e.g. 20'}
-                                                style={{ width: '100%', padding: '9px 8px', borderRadius: 10, border: `1px solid ${Number(v.originalPrice) > 0 && Number(v.price) > 0 && Number(v.originalPrice) <= Number(v.price) ? 'var(--danger)' : 'var(--border-color)'}`, background: 'var(--card-bg)', color: 'var(--text-primary)', fontSize: '0.82rem', fontWeight: 700, textAlign: 'center' }}
-                                            />
-                                        </div>
-                                        <div>
-                                            <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-secondary)', marginBottom: 3 }}>{isRTL ? 'بعد الخصم' : 'Discounted'}</div>
+                                            <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-secondary)', marginBottom: 3 }}>{isRTL ? 'السعر' : 'Price'}</div>
                                             <NumericField
                                                 value={v.price || undefined}
                                                 onChange={n => setVariants(prev => prev.map((x, i) => i === vi ? { ...x, price: n ?? 0 } : x))}
@@ -4112,13 +4117,6 @@ const SellerDashboard: React.FC = () => {
                                             usedElsewhere={gi => branchesUsedElsewhere(v.id, gi)}
                                             onQty={(gi, n) => setVarGroupQty(v.id, gi, n)} onToggle={(gi, k) => toggleVarGroupLoc(v.id, gi, k)}
                                             onRemove={gi => removeVarGroup(v.id, gi)} onAdd={() => addVarGroup(v.id)} />
-                                    )}
-                                    {Number(v.originalPrice) > 0 && Number(v.price) > 0 && Number(v.originalPrice) > Number(v.price) && (
-                                        <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--primary)', marginBottom: 8 }}>
-                                            {isRTL
-                                                ? `🔥 خصم ${Math.round(((Number(v.originalPrice) - Number(v.price)) / Number(v.originalPrice)) * 100)}٪ على «${v.label || `النسخة ${vi + 1}`}»`
-                                                : `🔥 ${Math.round(((Number(v.originalPrice) - Number(v.price)) / Number(v.originalPrice)) * 100)}% off "${v.label || `Version ${vi + 1}`}"`}
-                                        </div>
                                     )}
                                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                                         <select
@@ -4589,6 +4587,8 @@ const SellerDashboard: React.FC = () => {
                             </div>
                         </div>
 
+                        <BundleItemsField isRTL={isRTL} items={bundleItems} setItems={setBundleItems}
+                            labelStyle={labelStyle} fieldInputStyle={fieldInputStyle} />
                         <div style={{ marginBottom: 15 }}>
                             <label style={labelStyle}>{isRTL ? 'شرح تفصيلي للمنتج' : 'Description'}</label>
                             <textarea style={{ ...fieldInputStyle, minHeight: 120 }} value={description}

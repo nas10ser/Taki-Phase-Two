@@ -1,19 +1,18 @@
 #!/usr/bin/env node
 /**
- * نسبةُ خصم العرض — اختبارٌ **تنفيذيّ**: يُترجَم المكوّنُ الحقيقيُّ ويُشغَّل.
+ * حقلُ سعر العرض — اختبارٌ **تنفيذيّ**: يُترجَم المكوّنُ الحقيقيُّ ويُشغَّل.
  * ═══════════════════════════════════════════════════════════════════════════
- * 🔴 الطلب (ناصر ١٧ نوفمبر): «لا يوجد خيار يحدد السعر على نسبة الخصم اللي انا
- *    احدده». وقبل v16.33 كانت النسبةُ مخرَجاً في اتجاهٍ واحد: تُحسب من
- *    السعرين وتُعرض شارةً للقراءة، ولا سبيلَ للكتابة فيها.
+ * 🔴 v16.79 — غيّر هذا الحارسُ وجهتَه ولم يُحذف. كان يحرس «نسبةَ الخصم تُكتب
+ *    فيُحسب السعر» (v16.33)، وقد **سقطت النسبةُ والسعرُ الأصليُّ معاً** حين
+ *    صارت تاكي سعراً واحداً. وحارسٌ يحرس ميزةً مُزالة يسقط كلَّ بناء؛ وحذفُه
+ *    بلا بديلٍ يترك العقدَ الجديد بلا حارس. فصار يحرس العقدَ الجديد:
  *
- * وما يحرسه هذا الملفّ ثلاثةُ أشياءَ يسهل أن تنكسر بصمت:
- *   ① **الرحلةُ ذهاباً وإياباً**: نسبةٌ تُكتب ⇒ سعرٌ يُحسب ⇒ نسبةٌ تُشتقّ من
- *      السعرين **يجب أن تساوي ما كُتب**. وبالقصّ بدل التقريب تختلف — فيكتب
- *      التاجر ٢٥٪ فيرى ٢٤٪.
- *   ② **الحقلُ ليس ميّتاً**: يُصيَّر فعلاً، ويُعطَّل مع السعرين حين تُدار
- *      الأسعارُ من «أنواع المنتج» (فخُّ «الحقل الميّت»، v16.30).
- *   ③ **لا عرضَ مجّانيّ بالخطأ**: ١٠٠٪ وما فوقها وما دون ١٪ تُرفض، ولا
- *      تُرجع صفراً — الصفرُ سعرٌ صالحٌ في الحساب فيمرّ.
+ *   ① **حقلٌ واحدٌ لا ثلاثة**: يُصيَّر حقلُ السعر النهائيّ، و**لا يُصيَّر**
+ *      حقلُ النسبة (`id="deal-pct"`) ولا حقلُ السعر الأصليّ.
+ *   ② **السعرُ الأصليُّ يتبع النهائيّ**: الكتابةُ في الحقل تنادي
+ *      `setOriginalPrice` بنفس القيمة — فعمودُ القاعدة لا يبقى صفراً،
+ *      والفواتيرُ المجمّدة تبقى مقروءة.
+ *   ③ **الحقلُ ليس ميّتاً**: يُعطَّل حين تُدار الأسعار من «أنواع المنتج».
  *
  * 🪤 والقياسُ بالتصيير لا بـ`grep`: أسماءُ الدوالّ تذوب بالتصغير، وحقلٌ مكتوبٌ
  *    في المصدر قد لا يُصيَّر إطلاقاً لفرعٍ شرطيّ.
@@ -29,7 +28,7 @@ const check = (n, ok, d) => {
     ok ? pass++ : fail++;
 };
 
-console.log('\nنسبةُ خصم العرض — تُكتب فيُحسب السعر');
+console.log('\nحقلُ سعر العرض — سعرٌ واحدٌ لا ثلاثة');
 
 // 🪤 المخرَجُ **داخل المشروع**: المكوّن ينادي `require('react')`، وحلُّ
 //    الوحدات يصعد من موضع الملفّ — فمجلّدٌ في /tmp لا يرى `node_modules`.
@@ -64,37 +63,6 @@ Module._resolveFilename = function (req, ...rest) {
 };
 
 const C = require(built);
-const { priceFromPct, PCT_MIN, PCT_MAX } = C;
-
-// ── ① الرحلةُ ذهاباً وإياباً ──────────────────────────────────────────────
-// النسبةُ الراجعة تُحسب بنفس تعبير `SellerDashboard.tsx` حرفاً
-// (`Math.round(((o - d) / o) * 100)`) — فما يُقاس هو ما سيراه التاجر.
-const backPct = (o, d) => Math.round(((o - d) / o) * 100);
-let worst = null, cases = 0;
-for (let cents = 100; cents <= 500000; cents += 7) {       // ١٫٠٠ ← ٥٠٠٠٫٠٠ ر.س
-    const o = cents / 100;
-    for (const p of [1, 5, 10, 15, 20, 25, 30, 33, 40, 50, 60, 70, 75, 80, 90, 99]) {
-        const d = priceFromPct(o, p);
-        cases++;
-        if (d === null || backPct(o, d) !== p) { worst = { o, p, d, back: d === null ? null : backPct(o, d) }; break; }
-    }
-    if (worst) break;
-}
-check(`النسبةُ المكتوبة = النسبةُ الظاهرة، في ${cases} حالةً من ١ ر.س إلى ٥٠٠٠ ر.س`,
-    !worst,
-    worst && `عند سعر ${worst.o} ونسبة ${worst.p}٪ ⇒ السعر ${worst.d} والنسبةُ الراجعة ${worst.back}`);
-
-check('٢٥٪ من ٩٩ ر.س = ٧٤٫٢٥ (تقريبٌ لا قصّ)', priceFromPct(99, 25) === 74.25, String(priceFromPct(99, 25)));
-check('٣٣٪ من ٩٩ ر.س = ٦٦٫٣٣', priceFromPct(99, 33) === 66.33, String(priceFromPct(99, 33)));
-
-// ── ③ لا عرضَ مجّانيّ ولا مدخلٌ فاسد ─────────────────────────────────────
-check('١٠٠٪ مرفوضة (كانت ستُنتج سعراً صفراً)', priceFromPct(100, 100) === null, String(priceFromPct(100, 100)));
-check('٠٪ مرفوضة', priceFromPct(100, 0) === null, String(priceFromPct(100, 0)));
-check('نسبةٌ سالبة مرفوضة', priceFromPct(100, -5) === null, String(priceFromPct(100, -5)));
-check('سعرٌ أصليٌّ صفر أو سالب مرفوض', priceFromPct(0, 25) === null && priceFromPct(-9, 25) === null);
-check('NaN مرفوضة ولا تُرجع صفراً', priceFromPct(NaN, 25) === null && priceFromPct(100, NaN) === null);
-check('الحدّان ١ و٩٩ مقبولان', priceFromPct(100, PCT_MIN) === 99 && priceFromPct(100, PCT_MAX) === 1,
-    `${priceFromPct(100, PCT_MIN)} · ${priceFromPct(100, PCT_MAX)}`);
 
 // ── ② الحقلُ يُصيَّر فعلاً، ويُعطَّل مع السعرين ──────────────────────────
 let React, renderToStaticMarkup;
@@ -105,26 +73,55 @@ try {
 
 if (renderToStaticMarkup) {
     const props = (over) => ({
-        isRTL: true, originalPrice: '100', discountedPrice: '75',
+        isRTL: true, discountedPrice: '75',
         setOriginalPrice: () => {}, setDiscountedPrice: () => {},
-        discount: 25, variantsDriving: false, priceInvalid: false,
+        variantsDriving: false, priceInvalid: false,
         vatRegistered: false, vatRate: 15,
         inputGroupStyle: {}, labelStyle: {}, fieldInputStyle: {},
         ...over,
     });
     const Cmp = C.DealPriceFields || C.default;
     const live = renderToStaticMarkup(React.createElement(Cmp, props()));
-    check('حقلُ النسبة مُصيَّرٌ فعلاً', live.includes('id="deal-pct"'), live.slice(0, 160));
-    check('ويعرض النسبةَ المشتقّة من السعرين (٢٥)', /id="deal-pct"[^>]*value="25"/.test(live),
-        (live.match(/<input id="deal-pct"[^>]*>/) || [''])[0].slice(0, 200));
-    check('ويظهر السعران معه', live.includes('value="100"') && live.includes('value="75"'));
+
+    const inputs = live.match(/<input[^>]*>/g) || [];
+    check('حقلُ السعر مُصيَّرٌ فعلاً وقيمتُه تظهر', live.includes('value="75"'), live.slice(0, 200));
+    check('حقلٌ واحدٌ لا أكثر', inputs.length === 1, `عددُ الحقول ${inputs.length}`);
+    check('ولا حقلَ نسبةٍ مئويّة', !live.includes('id="deal-pct"'));
+    check('ولا نصَّ «السعر الأصلي» ولا «بعد الخصم»',
+        !live.includes('السعر الأصلي') && !live.includes('بعد الخصم'), live.slice(0, 200));
+
+    // ② السعرُ الأصليُّ يتبع النهائيَّ — يُقاس بالنداء لا بقراءة الكود
+    let orig = null, disc = null;
+    const Cmp2 = React.createElement(Cmp, props({
+        setOriginalPrice: (v) => { orig = v; },
+        setDiscountedPrice: (v) => { disc = v; },
+    }));
+    const el = Cmp2.type(Cmp2.props);
+    const findInput = (node) => {
+        if (!node || typeof node !== 'object') return null;
+        if (node.type === 'input') return node;
+        const kids = node.props && node.props.children;
+        for (const c of (Array.isArray(kids) ? kids : [kids])) {
+            const hit = findInput(c);
+            if (hit) return hit;
+        }
+        return null;
+    };
+    const input = findInput(el);
+    if (input && input.props.onChange) {
+        input.props.onChange({ target: { value: '42' } });
+        check('الكتابةُ تضبط السعرين معاً (الأصليُّ يتبع النهائيّ)',
+            orig === '42' && disc === '42', `أصليّ=${orig} · نهائيّ=${disc}`);
+    } else {
+        check('العثورُ على حقل الإدخال لتجربة الكتابة', false);
+    }
 
     const driven = renderToStaticMarkup(React.createElement(Cmp, props({ variantsDriving: true })));
-    const tag = (driven.match(/<input id="deal-pct"[^>]*>/) || [''])[0];
+    const tag = (driven.match(/<input[^>]*>/) || [''])[0];
     check('ويُعطَّل حين تُدار الأسعار من «أنواع المنتج» — فلا يكون حقلاً ميّتاً',
         tag.includes('disabled'), tag.slice(0, 200));
 }
 
 fs.rmSync(out, { recursive: true, force: true });
-console.log(`\n${fail ? '❌' : '✅'} نسبةُ الخصم: ${pass} ناجحاً · ${fail} فاشلاً`);
+console.log(`\n${fail ? '❌' : '✅'} حقلُ السعر: ${pass} ناجحاً · ${fail} فاشلاً`);
 process.exit(fail ? 1 : 0);

@@ -3041,13 +3041,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                                 const priceDropped = before?.discounted_price != null && updated.discounted_price != null && updated.discounted_price < before.discounted_price;
                                 const restocked = before?.quantity === 0 && updated.quantity && updated.quantity > 0;
                                 if (priceDropped) {
-                                    // 🔴 v16.79 — كان النصُّ «انخفض سعر… (كان ٩٩ ر.س)»: مقارنةٌ
-                                    //    سعريّةٌ تصدر من تاكي نفسها لا من التاجر. وهي بعينها ما
-                                    //    حُذف من كلّ شاشة. والخبرُ يبقى — فالمشتري هو من اختار
-                                    //    متابعة هذا المنتج — بلا «انخفض» وبلا السعر القديم.
                                     addNotificationRef.current(
                                         user.id,
-                                        { ar: '🔖 منتج في مفضلتك', en: '🔖 A saved item' },
+                                        { ar: '🔖 منتج في مفضلتك', en: '🔖 A saved item' },   // v16.79 — بلا «انخفض» وبلا السعر القديم: مقارنةٌ سعريّة كانت تصدر من المنصّة
                                         { ar: `${updated.item_name} — السعر الآن ${updated.discounted_price} ر.س`, en: `${updated.item_name} — now ${updated.discounted_price} SAR` },
                                         'deal',
                                         { dealId: updated.id }

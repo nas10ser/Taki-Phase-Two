@@ -369,7 +369,7 @@ async function showDeals(ctx, scope) {
     for (let i = 0; i < shown.length; i++) {
         const d = shown[i];
         const qty = STK.sellerQty(d); // v15.05 — الكامل · المحجوز · المتاح، لا «المتاح» وحده
-        let m = `*${i + 1}\\.* 🏷 *${md(d.item_name)}*\n${statusLabel(d.status)}\n💵 ${money(d.original_price)} ← 🟢 *${money(d.discounted_price)}* ${tr('cm_sar')} \\(${md(d.discount_percentage)}%\\)\n📦 ${md(qty)}`;
+        let m = `*${i + 1}\\.* 🏷 *${md(d.item_name)}*\n${statusLabel(d.status)}\n💵 🟢 *${money(d.discounted_price)}* ${tr('cm_sar')}\n📦 ${md(qty)}`;
         if (d.category) m += `  •  🗂 ${md(catLabel(d.category))}`;
         const exp = dealCardExpiry(d); if (exp) m += `\n${exp}`;
         if (d.bookings_count) m += tr('sd258_bookings_count', d.bookings_count);
@@ -488,8 +488,7 @@ async function askPrice(ctx) {
     const a = addVal(ctx);
     if (a.orig && a.disc) {
         setStep(tgId(ctx), 'idle');
-        const pct = Math.round(((a.orig - a.disc) / a.orig) * 100);
-        return reply(ctx, tr('sd374_step6_price_current', DIV, money(a.orig), money(a.disc), pct), Markup.inlineKeyboard([
+        return reply(ctx, tr('sd374_step6_price_current', DIV, money(a.orig), money(a.disc)), Markup.inlineKeyboard([
             [btn(tr('sd375_edit_price'), 'ade2:price'), btn(tr('sd375_continue'), 'adk:price')],
             [btn(tr('sd376_back'), 'adb:desc'), btn(tr('sd376_cancel'), 'sd:cancel')],
         ]).reply_markup);
@@ -1007,7 +1006,6 @@ async function phmSave(ctx) {
 async function goReview(ctx) {
     const s = getSession(tgId(ctx)); const a = s.temp.add; if (!a) return;
     setStep(tgId(ctx), 'idle');
-    const pct = Math.round(((a.orig - a.disc) / a.orig) * 100);
     const qty = a.unlimited ? tr('w722_qty_unlimited') : md(String(a.qty));
     const loc = a.loc ? (a.loc.name || a.loc.custom_location_name || (a.loc.city || tr('w723_custom_location'))) : tr('w723_none');
     const sched = a.startsAt ? tr('w724_sched_upcoming', md(fmtDate(a.startsAt))) : '';
@@ -1020,7 +1018,7 @@ async function goReview(ctx) {
     if (a.rebookCooldown) limitBits.push(rbWaitLabel(a.rebookCooldown));
     const limits = limitBits.length ? `\n🛡 ${limitBits.map(x => md(String(x))).join(' · ')}` : '';
     await reply(ctx,
-        tr('sd727_review', DIV, md(a.name), md(catLabel(a.category)), md(genderLabel(a.gender)), size, priceBlock(a.orig, a.disc, pct), expirySummary(a), qty, sched, md(loc), a.images.length, desc) + limits,
+        tr('sd727_review', DIV, md(a.name), md(catLabel(a.category)), md(genderLabel(a.gender)), size, priceBlock(a.orig, a.disc), expirySummary(a), qty, sched, md(loc), a.images.length, desc) + limits,
         Markup.inlineKeyboard([[btn(tr('sd731_publish'), 'ad:publish')], [btn(tr('sd731_cancel'), 'sd:cancel')]]).reply_markup);
 }
 async function doPublish(ctx) {
@@ -1133,7 +1131,7 @@ async function editField(ctx, field, id) {
     if (!d) return reply(ctx, tr('sd801_edit_session_ended'), Markup.inlineKeyboard([[btn(tr('sd801_my_deals'), 'seller:deals')]]).reply_markup);
     s.temp.editDeal = d; s.temp.edraft = {};
     if (field === 'name')  { setStep(tgId(ctx), 'ed_name');  return reply(ctx, tr('sd803_edit_name_prompt', md(d.item_name || '—'), DIV), kbCancel()); }
-    if (field === 'price') { setStep(tgId(ctx), 'ed_orig');  return reply(ctx, tr('sd804_edit_price_prompt', money(d.original_price), money(d.discounted_price), DIV), kbCancel()); }
+    if (field === 'price') { setStep(tgId(ctx), 'ed_orig');  return reply(ctx, tr('sd804_edit_price_prompt', '', money(d.discounted_price), DIV), kbCancel()); }
     if (field === 'desc')  { setStep(tgId(ctx), 'ed_desc');  return reply(ctx, tr('sd805_edit_desc_prompt', md(d.description || tr('sd805_none')), DIV), kbCancel()); }
     if (field === 'size')  { return showSizePicker(ctx); }
     if (field === 'qty')   { s.temp.edraft = { expiryType: d.expiry_type }; return askQty(ctx); }
@@ -1203,7 +1201,7 @@ async function afterEditSave(ctx, r) {
 }
 async function previewDeal(ctx, d) {
     const imgs = Array.isArray(d.images) ? d.images.filter(Boolean) : [];
-    const cap = `${tr('sd863_preview_header')}\n${DIV}\n🏷 *${md(d.item_name)}*\n` + priceBlock(d.original_price, d.discounted_price, d.discount_percentage) + `\n📦 ${d.is_unlimited ? tr('sd861_unlimited') : md(String(d.quantity ?? '—'))}${d.size ? `\n📏 ${md(d.size)}` : ''}${d.description ? `\n📝 ${md(String(d.description).slice(0, 300))}` : ''}`;
+    const cap = `${tr('sd863_preview_header')}\n${DIV}\n🏷 *${md(d.item_name)}*\n` + priceBlock(d.original_price, d.discounted_price) + `\n📦 ${d.is_unlimited ? tr('sd861_unlimited') : md(String(d.quantity ?? '—'))}${d.size ? `\n📏 ${md(d.size)}` : ''}${d.description ? `\n📝 ${md(String(d.description).slice(0, 300))}` : ''}`;
     const back = Markup.inlineKeyboard([[btn(tr('sd864_btn_back_to_edit'), `dedit:${d.id}`)]]).reply_markup;
     if (imgs.length > 1) { try { await ctx.replyWithMediaGroup(imgs.slice(0, 4).map(u => ({ type: 'photo', media: u }))); } catch { /* ignore */ } return reply(ctx, cap, back); }
     if (imgs[0]) { try { return await ctx.replyWithPhoto(imgs[0], { caption: cap, parse_mode: 'MarkdownV2', reply_markup: back }); } catch { /* fall through */ } }
@@ -1262,7 +1260,7 @@ async function showBranches(ctx) {
 // ════════════════════════════════════════════════════════════════════════════════
 async function handleText(ctx, s, text) {
     const step = s.step || 'idle';
-    const SELLER_STEPS = ['ad_name', 'ad_size', 'ad_desc', 'ad_orig', 'ad_disc', 'ad_hours', 'ad_days', 'ad_date', 'ad_dealstart', 'ad_qty', 'ad_maxper', 'ad_startdate', 'loc_link', 'br_name', 'br_rename', 'ed_name', 'ed_orig', 'ed_disc', 'ed_desc', 'ed_size'];
+    const SELLER_STEPS = ['ad_name', 'ad_size', 'ad_desc', 'ad_orig', 'ad_hours', 'ad_days', 'ad_date', 'ad_dealstart', 'ad_qty', 'ad_maxper', 'ad_startdate', 'loc_link', 'br_name', 'br_rename', 'ed_name', 'ed_orig', 'ed_desc', 'ed_size'];
     if (!SELLER_STEPS.includes(step)) return false;
 
     // إلغاء من كيبورد الرد أثناء أي خطوة تاجر.
@@ -1292,8 +1290,17 @@ async function handleText(ctx, s, text) {
     if (step === 'ad_name') { if (text.length < 3) { await reply(ctx, tr('sd924_name_too_short')); return true; } a.name = text.slice(0, 120); await askCategory(ctx); return true; }
     if (step === 'ad_size') { a.size = text.slice(0, 40); await askDesc(ctx); return true; }
     if (step === 'ad_desc') { a.desc = text.slice(0, 500); await askPrice(ctx); return true; }
-    if (step === 'ad_orig') { if (!isPrice(text)) { await reply(ctx, tr('sd927_send_valid_number')); return true; } a.orig = +normalizeDigits(text); setStep(tgId(ctx), 'ad_disc'); await reply(ctx, tr('sd927_step7_discounted'), kbBack('adb:price')); return true; }
-    if (step === 'ad_disc') { if (!isPrice(text) || +normalizeDigits(text) >= a.orig) { await reply(ctx, tr('sd928_must_be_less_than', md(String(a.orig)))); return true; } a.disc = +normalizeDigits(text); await askExpiry(ctx); return true; }
+    // v16.79 — خطوةٌ واحدةٌ للسعر. كانت خطوتين (الأصليُّ ثمّ بعد الخصم)
+    // والثانيةُ تشترط أن تكون أقلّ — وقد سقط السعرُ الأصليُّ من المنصّة كلِّها.
+    // 🪤 ويُكتب في الحقلين معاً: `bot_add_deal` تأخذ المعاملين، وعمودُ
+    //    `original_price` قائمٌ في القاعدة وتقرؤه الفواتيرُ المجمّدة.
+    if (step === 'ad_orig') {
+        const v = +normalizeDigits(text);
+        if (!isPrice(text) || !(v > 0)) { await reply(ctx, tr('sd928_must_be_less_than')); return true; }
+        a.orig = v; a.disc = v;
+        await askExpiry(ctx);
+        return true;
+    }
     if (step === 'ad_hours') { const n = +normalizeDigits(text); if (!isQty(text) || n < 1 || n > 8760) { await reply(ctx, tr('sd929_valid_hours')); return true; } expTarget(s).expiryHours = n; await onExpiryChosen(ctx); return true; }
     if (step === 'ad_days')  { const n = +normalizeDigits(text); if (!isQty(text) || n < 1 || n > 365) { await reply(ctx, tr('sd930_valid_days')); return true; } expTarget(s).expiryDays = n; await onExpiryChosen(ctx); return true; }
     // مهمة ١٠ — تاريخ بداية العرض (نصّي) ضمن «بتاريخ محدّد».
@@ -1327,8 +1334,14 @@ async function handleText(ctx, s, text) {
 
     // ── تعديل ──
     if (step === 'ed_name') { if (text.length < 3) { await reply(ctx, tr('sd949_name_too_short')); return true; } const r = await rpc('bot_update_deal', { p_telegram_id: tgId(ctx), p_deal_id: s.temp.editDealId, p_item_name: text.slice(0, 120) }); await afterEditSave(ctx, r); return true; }
-    if (step === 'ed_orig') { if (!isPrice(text)) { await reply(ctx, tr('sd950_send_valid_number')); return true; } t.deOrig = +normalizeDigits(text); setStep(tgId(ctx), 'ed_disc'); await reply(ctx, tr('sd950_now_send_discounted'), kbCancel()); return true; }
-    if (step === 'ed_disc') { if (!isPrice(text) || +normalizeDigits(text) >= t.deOrig) { await reply(ctx, tr('sd951_must_be_less_than', md(String(t.deOrig)))); return true; } const r = await rpc('bot_update_deal', { p_telegram_id: tgId(ctx), p_deal_id: s.temp.editDealId, p_original_price: t.deOrig, p_discounted_price: +normalizeDigits(text) }); await afterEditSave(ctx, r); return true; }
+    // v16.79 — تحريرُ السعر صار خطوةً واحدة؛ والحقلان يُكتبان بنفس القيمة.
+    if (step === 'ed_orig') {
+        const v = +normalizeDigits(text);
+        if (!isPrice(text) || !(v > 0)) { await reply(ctx, tr('sd951_must_be_less_than')); return true; }
+        const r = await rpc('bot_update_deal', { p_telegram_id: tgId(ctx), p_deal_id: s.temp.editDealId, p_original_price: v, p_discounted_price: v });
+        await afterEditSave(ctx, r);
+        return true;
+    }
     if (step === 'ed_desc') { const r = await rpc('bot_update_deal', { p_telegram_id: tgId(ctx), p_deal_id: s.temp.editDealId, p_description: text.slice(0, 500) }); await afterEditSave(ctx, r); return true; }
     if (step === 'ed_size') { const v = text.trim() === '-' ? '' : text.slice(0, 40); const r = await rpc('bot_update_deal', { p_telegram_id: tgId(ctx), p_deal_id: s.temp.editDealId, p_size: v }); await afterEditSave(ctx, r); return true; }
     return false;

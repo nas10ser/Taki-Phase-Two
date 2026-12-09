@@ -251,9 +251,9 @@ const DealDetails: React.FC = () => {
         // v14.63 — عنوان الصفحة ووصفها كانا عربيّين دائماً مهما كانت لغة
         // المستخدم — وهما ما يظهر في تبويب المتصفّح وفي كل مشاركة للرابط.
         const price = isRTL ? `${deal.discountedPrice} ريال` : `SAR ${deal.discountedPrice}`;
-        const off = deal.discountPercentage
-            ? (isRTL ? ` — خصم ${deal.discountPercentage}%` : ` — ${deal.discountPercentage}% off`)
-            : '';
+        // v16.79 — كان العنوانُ يحمل «— خصم ٤٠٪»، وهو ادّعاءٌ سعريٌّ يصل
+        //    نتائجَ البحث ومعاينةَ الرابط في واتساب. سقط كما سقط من الشاشة.
+        const off = '';
         const cityLabel = deal.city ? (geoName(getCity(deal.city), language) || deal.city) : '', where = cityLabel ? (isRTL ? ` في ${cityLabel}` : ` in ${cityLabel}`) : '';   // 🔴 `deals.city` معرّفٌ لا اسم (`khobar` لا «الخبر»)، وكان يُطبع خاماً في عنوان الصفحة ووصفها — أي في جوجل وفي كلّ رابطٍ يُشارَك. وسطرٌ واحد: السقّافة تمنع نموّ الملفّ.
         const cleanupSeo = applyPageSeo({
             title: isRTL
@@ -326,13 +326,6 @@ const DealDetails: React.FC = () => {
     const variants = deal?.variants || [];
     const focusVariant = variants.length ? (variants.find(v => v.id === focusVariantId) || variants[0]) : undefined;
     const unitPrice = focusVariant ? focusVariant.price : (deal?.discountedPrice || 0);
-    // v12.62 — لكل نسخة سعرها الأصلي وخصمها الخاص
-    const unitOriginal = (focusVariant?.originalPrice && focusVariant.originalPrice > 0)
-        ? focusVariant.originalPrice
-        : (deal?.originalPrice || 0);
-    const unitDiscountPct = unitOriginal > unitPrice && unitOriginal > 0
-        ? Math.round(((unitOriginal - unitPrice) / unitOriginal) * 100)
-        : (deal?.discountPercentage || 0);
     /** مجموع القطع المختارة من كل النسخ */
     const variantPiecesTotal = variants.length
         ? Object.values(varSel).reduce((s, q) => s + (q || 0), 0)
@@ -1822,9 +1815,6 @@ const DealDetails: React.FC = () => {
                         ))}
                     </div>
                 )}
-                <div style={{ position: 'absolute', top: 12, right: 12, background: 'linear-gradient(135deg, #ef4444, #dc2626)', color: 'white', padding: '6px 14px', borderRadius: 12, fontWeight: 900, fontSize: '1rem', boxShadow: '0 4px 12px rgba(239,68,68,0.3)' }}>
-                    -{unitDiscountPct}%
-                </div>
                 {/* Live countdown — same compact badge as the home-feed card.
                     v11.20: switches to a Coming-Soon countdown when the deal
                     hasn't launched yet (counts to startsAt, not expiry, and
@@ -2081,12 +2071,6 @@ const DealDetails: React.FC = () => {
 
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: variants.length ? 10 : 16 }}>
                         <span style={{ fontSize: '1.5rem', fontWeight: 900, color: 'var(--danger)', transition: 'all 0.2s ease' }}>{unitPrice} {isRTL ? 'ر.س' : 'SAR'}</span>
-                        <span style={{ fontSize: '1rem', color: 'var(--text-muted)', textDecoration: 'line-through' }}>{unitOriginal} {isRTL ? 'ر.س' : 'SAR'}</span>
-                        {unitOriginal - unitPrice > 0 && (
-                            <span style={{ background: 'var(--gray-100)', color: 'var(--primary)', padding: '3px 10px', borderRadius: 8, fontSize: '0.75rem', fontWeight: 800 }}>
-                                {isRTL ? `وفّر ${Math.round((unitOriginal - unitPrice) * 100) / 100} ر.س` : `Save ${Math.round((unitOriginal - unitPrice) * 100) / 100} SAR`}
-                            </span>
-                        )}
                     </div>
 
                     {/* v13.11 — الشارات (تقييم/مصداقية/مخزون/مقاس) تبقى مع العنوان والسعر في الصندوق نفسه */}
@@ -2194,8 +2178,6 @@ const DealDetails: React.FC = () => {
                                 const picked = q > 0;
                                 const cap = variantCapHere(v);           // v12.97 — سقف النوع في الفرع المختار
                                 const soldHere = matrixMode && isVariantSoldOutHere(v.id); // نفد بهذا الفرع
-                                // سعر النسخة الأصلي المشطوب — سعرها الخاص إن وُجد وإلا سعر العرض
-                                const vOriginal = (v.originalPrice && v.originalPrice > 0) ? v.originalPrice : (deal.originalPrice || 0);
                                 const setQ = (next: number) => {
                                     if (soldHere) return;
                                     const capped = cap !== undefined ? Math.min(next, cap) : next;
@@ -2219,9 +2201,6 @@ const DealDetails: React.FC = () => {
                                         <div style={{ flex: 1, minWidth: 0 }}>
                                             <span style={{ fontWeight: 900, fontSize: '1.02rem', color: 'var(--text-primary)' }}>{v.label}</span>
                                             <span style={{ fontWeight: 900, fontSize: '0.92rem', color: picked ? 'var(--primary)' : 'var(--text-secondary)', marginInlineStart: 10 }}>{v.price} {isRTL ? 'ر.س' : 'SAR'}</span>
-                                            {vOriginal > v.price && (
-                                                <span style={{ fontWeight: 700, fontSize: '0.8rem', color: 'var(--text-muted)', textDecoration: 'line-through', marginInlineStart: 7 }}>{vOriginal} {isRTL ? 'ر.س' : 'SAR'}</span>
-                                            )}
                                             {soldHere ? (
                                                 <div style={{ fontSize: '0.76rem', fontWeight: 900, color: 'var(--danger)', marginTop: 4 }}>
                                                     {isRTL ? '⛔ غير متوفر بهذا الفرع' : '⛔ Unavailable at this branch'}
@@ -2303,6 +2282,23 @@ const DealDetails: React.FC = () => {
                         </div>
                     );
                 })()}
+
+                {/* v16.79 — «ماذا يشمل العرض»: البطاقةُ تقصّ بالمساحة، وهنا
+                    تظهر كلُّ النقاط بلا حدّ — فهذا موضعُ القرار لا التصفّح. */}
+                {(deal.bundleItems || []).filter(x => (x || '').trim()).length > 0 && (
+                    <div className="animate-fade-in" style={{ background: 'var(--card-bg)', borderRadius: 20, padding: 20, marginBottom: 12, boxShadow: '0 2px 12px rgba(0,0,0,0.05)' }}>
+                        <h3 style={{ fontWeight: 800, marginBottom: 10, fontSize: '0.95rem' }}>
+                            🧺 {isRTL ? 'ماذا يشمل العرض' : "What's included"}
+                        </h3>
+                        <ul style={{ margin: 0, paddingInlineStart: 18, display: 'grid', gap: 6 }}>
+                            {(deal.bundleItems || []).filter(x => (x || '').trim()).map((line, i) => (
+                                <li key={i} style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', lineHeight: 1.7, fontWeight: 700 }}>
+                                    {line}
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
 
                 {/* Description */}
                 <div className="animate-fade-in" style={{ background: 'var(--card-bg)', borderRadius: 20, padding: 20, marginBottom: 12, boxShadow: '0 4px 20px rgba(0,0,0,0.04)' }}>

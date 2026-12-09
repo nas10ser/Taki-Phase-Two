@@ -353,7 +353,7 @@ function create(deps) {
         if (d.is_sponsored) { const e = spEmoji(d); L.push(`${e} ━━ *${spWordOf(d)}* ━━ ${e}`); }
         L.push(`🏷 *${d.item_name}*`);
         L.push(tr('q2523_wa_shop_city', d.shop_name, (geoLabel({ id: d.city, name: d.city }) || d.city || d.region || '—')));
-        L.push(tr('q2524_wa_price', d.discounted_price, d.original_price, d.discount_percentage));
+        L.push(tr('q2524_wa_price', d.discounted_price));
         if (d.expiry_type === 'stock') L.push(d.is_unlimited ? tr('q2525_wa_available') : tr('q2525_wa_remaining', (d.quantity ?? 0)));
         else if (d.expiry_type === 'date' && d.expiry_date) L.push(tr('q2526_wa_valid_until', d.expiry_date));
         else { const r = remainingText(d); if (r) L.push(tr('q2527_wa_ends_in', r)); }
@@ -1602,7 +1602,7 @@ function create(deps) {
         s.temp.sdCache = s.temp.sdCache || {}; s.temp.sdCache[id] = d;
         const qty = STK.sellerQty(d); // v15.05 — مخزونه الكامل لا المتاح
         const desc = d.description ? tr('wa_desc_line', String(d.description).slice(0, 200)) : '';
-        const body = tr('wa_s_deal_detail', d.item_name, statusLabel(d.status), priceBlock(d.original_price, d.discounted_price, d.discount_percentage), qty, catLabel(d.category), desc);
+        const body = tr('wa_s_deal_detail', d.item_name, statusLabel(d.status), priceBlock(d.original_price, d.discounted_price), qty, catLabel(d.category), desc);
         const isActive = d.status === 'active';
         await sendButtons(from, { body, buttons: [
             { id: `wa:ded:menu:${id}`, title: tr('wa_s_deal_edit') },
@@ -2023,7 +2023,6 @@ function create(deps) {
     async function goReview(from, s) {
         const a = s.temp.add; if (!a) return;
         s.step = 'idle';
-        const pct = Math.round(((a.orig - a.disc) / a.orig) * 100);
         const qty = a.unlimited ? tr('wa_unlimited') : String(a.qty);
         const loc = a.loc ? (a.loc.name || a.loc.custom_location_name || a.loc.city || tr('wa_custom_location')) : tr('wa_none');
         const size = a.size ? tr('wa_review_size', a.size) : '';
@@ -2034,7 +2033,7 @@ function create(deps) {
         if (a.rebookMax) limitBits.push(tr('sd908_review_count', a.rebookMax));
         if (a.rebookCooldown) limitBits.push(a.rebookCooldown === 1440 ? tr('sd906_rb_24h') : a.rebookCooldown === 4320 ? tr('sd906_rb_3d') : a.rebookCooldown === 10080 ? tr('sd906_rb_1w') : a.rebookCooldown === 43200 ? tr('sd906_rb_1mo') : tr('sd908_review_wait_min', a.rebookCooldown));
         const limits = limitBits.length ? `\n🛡 ${limitBits.join(' • ')}` : '';
-        await sendButtons(from, { body: tr('wa_review_title', DIV, a.name, catLabel(a.category), genderLabel(a.gender), size, priceBlock(a.orig, a.disc, pct), expirySummary(s, a), qty, loc, a.images.length, desc) + limits, buttons: [
+        await sendButtons(from, { body: tr('wa_review_title', DIV, a.name, catLabel(a.category), genderLabel(a.gender), size, priceBlock(a.orig, a.disc), expirySummary(s, a), qty, loc, a.images.length, desc) + limits, buttons: [
             { id: 'wa:adpub', title: tr('wa_publish') }, { id: 'wa:adcancel', title: tr('wa_cancel') },
         ] });
     }
@@ -2382,8 +2381,8 @@ function create(deps) {
             // تاجر — إضافة عرض
             case 'ad_name': { if (text.length < 3) { await sendText(from, tr('wa_add_name_short')); return; } addVal(s).name = text.slice(0, 120); return askCategory(from, s); }
             case 'ad_desc': { addVal(s).desc = text.slice(0, 500); return askPrice(from, s); }
-            case 'ad_orig': { if (!isPrice(text)) { await sendText(from, tr('wa_add_price_bad')); return; } addVal(s).orig = numOf(text); s.step = 'ad_disc'; return sendText(from, tr('wa_add_disc')); }
-            case 'ad_disc': { if (!isPrice(text) || numOf(text) >= addVal(s).orig) { await sendText(from, tr('wa_add_disc_bad', addVal(s).orig)); return; } addVal(s).disc = numOf(text); return askExpiry(from, s); }
+            // v16.79 — خطوةٌ واحدةٌ للسعر (تكافؤٌ مع تيليجرام).
+            case 'ad_orig': { const v = numOf(text); if (!isPrice(text) || !(v > 0)) { await sendText(from, tr('wa_add_price_bad')); return; } addVal(s).orig = v; addVal(s).disc = v; return askExpiry(from, s); }
             case 'ad_hours': { const n = numOf(text); if (!isQty(text) || n < 1 || n > 8760) { await sendText(from, tr('wa_exp_bad_hours')); return; } expTarget(s).expiryHours = n; return onExpiryChosen(from, s); }
             case 'ad_days': { const n = numOf(text); if (!isQty(text) || n < 1 || n > 365) { await sendText(from, tr('wa_exp_bad_days')); return; } expTarget(s).expiryDays = n; return onExpiryChosen(from, s); }
             case 'ad_date': { const dt = parseFlexibleDate(text); const tt = expTarget(s); const anchor = tt.startsAt && tt.startsAt > Date.now() ? tt.startsAt : Date.now(); if (!dt || dt.ms <= anchor) { await sendText(from, tr('wa_exp_bad_date')); return; } tt.expiryEndMs = dt.ms; tt.expiryDateIso = dt.iso; return onExpiryChosen(from, s); }
@@ -2394,8 +2393,7 @@ function create(deps) {
             case 'br_name': { if (text.length < 2) { await sendText(from, tr('wa_branch_name_prompt')); return; } s.temp.branchName = text.slice(0, 60); return askLocationStep(from, s, tr('wa_branch_loc_for', text.slice(0, 60))); }
             // تاجر — تعديل عرض
             case 'ed_name': { if (text.length < 3) { await sendText(from, tr('wa_add_name_short')); return; } const r = await rpc('bot_update_deal', aid(from, { p_deal_id: s.temp.editDealId, p_item_name: text.slice(0, 120) })); return afterDealEdit(from, s, r); }
-            case 'ed_orig': { if (!isPrice(text)) { await sendText(from, tr('wa_add_price_bad')); return; } s.temp.edOrig = numOf(text); s.step = 'ed_disc'; return sendText(from, tr('wa_ed_disc_prompt')); }
-            case 'ed_disc': { if (!isPrice(text) || numOf(text) >= s.temp.edOrig) { await sendText(from, tr('wa_add_disc_bad', s.temp.edOrig)); return; } const r = await rpc('bot_update_deal', aid(from, { p_deal_id: s.temp.editDealId, p_original_price: s.temp.edOrig, p_discounted_price: numOf(text) })); return afterDealEdit(from, s, r); }
+            case 'ed_orig': { const v = numOf(text); if (!isPrice(text) || !(v > 0)) { await sendText(from, tr('wa_add_price_bad')); return; } const r = await rpc('bot_update_deal', aid(from, { p_deal_id: s.temp.editDealId, p_original_price: v, p_discounted_price: v })); return afterDealEdit(from, s, r); }
             case 'ed_desc': { const r = await rpc('bot_update_deal', aid(from, { p_deal_id: s.temp.editDealId, p_description: text.slice(0, 500) })); return afterDealEdit(from, s, r); }
             default: break;
         }

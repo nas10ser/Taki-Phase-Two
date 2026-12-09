@@ -79,7 +79,6 @@ const SellerAnalytics: React.FC<Props> = ({ myDeals, myOrders, isRTL }) => {
             views,
             bookings,
             revenue: Number(life.revenue) || 0,
-            savings: Number(life.savings) || 0,
             completed: Number(life.completed) || 0,
             activeDeals: Number(dealAgg.active) || 0,
             conv: views > 0 ? (bookings / views) * 100 : 0,
@@ -199,16 +198,16 @@ const SellerAnalytics: React.FC<Props> = ({ myDeals, myOrders, isRTL }) => {
                 <Kpi emoji="📈" value={`${totals.conv.toFixed(1)}%`} label={t('التحويل', 'Conversion')} accent={C.teal}
                     hint={t('من كل ١٠٠ مشاهدة، كم صارت حجزاً', 'Of 100 views, how many booked')} />
                 <Kpi emoji="💰" value={money(totals.revenue)} label={t('المبيعات', 'Revenue')} accent={C.green} small
-                    hint={t('سعرك بعد الخصم × الكمية لكل الحجوزات', 'Discounted price × qty, all bookings')} />
-                <Kpi emoji="🏷️" value={money(totals.savings)} label={t('وفّرته للعملاء', 'Savings given')} accent={C.amber} small
-                    hint={t('(السعر قبل الخصم − بعده) × الكمية — هذا ما كسبه عملاؤك منك', '(Original − discounted) × qty your customers saved')} />
+                    hint={t('سعرك × الكمية لكل الحجوزات', 'Price × qty, all bookings')} />
+                <Kpi emoji="🧾" value={money(totals.bookings > 0 ? totals.revenue / totals.bookings : 0)} label={t('متوسّط الطلب', 'Avg. order')} accent={C.amber} small
+                    hint={t('المبيعات ÷ عدد الطلبات — كم يصرف العميل الواحد عندك', 'Revenue ÷ orders — what one customer spends')} />
                 <Kpi emoji="✅" value={`${nf(totals.completed)}/${nf(totals.bookings)}`} label={t('مكتملة', 'Completed')} accent={C.primary} small
                     hint={t('حجوزات استلمها العميل فعلاً من المجموع', 'Bookings actually picked up, of total')} />
             </div>
             <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, lineHeight: 1.8, background: 'var(--card-bg)', border: '1px dashed var(--border-color)', borderRadius: 14, padding: '10px 14px' }}>
                 💡 {t(
-                    '«المبيعات» = قيمة كل الحجوزات غير الملغاة بسعرك المخفَّض (تشمل ما لم يُستلم بعد). «وفّرته للعملاء» = فرق السعر الذي قدّمته — رقم تسويقي قوي يبيّن قيمة متجرك للمتسوقين.',
-                    '"Revenue" = value of all non-cancelled bookings at your discounted price (includes not-yet-picked-up). "Savings given" = the savings you handed customers — a strong marketing number.'
+                    '«المبيعات» = قيمة كل الحجوزات غير الملغاة بسعرك (تشمل ما لم يُستلم بعد). و«متوسّط الطلب» = ما يصرفه العميل الواحد عندك — رقمٌ يقول إن كانت باقاتك تُقنع بالشراء الأكبر.',
+                    '"Revenue" = value of all non-cancelled bookings at your price (includes not-yet-picked-up). "Avg. order" = what one customer spends — it tells you whether your bundles lift basket size.'
                 )}
             </div>
 

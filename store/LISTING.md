@@ -140,7 +140,7 @@ TAKI — Daily Deals & Offers
 Book discounts at nearby shops
 ```
 
-**Keywords** · 100 bytes (ASCII = 100 chars) · no spaces after commas
+**Keywords** · 100 chars (measured 8 Dec 2026 — characters, not bytes) · no spaces after commas
 ```
 coupon,sale,promo,save,restaurant,cafe,food,delivery,pickup,shopping,store,saudi,riyadh,jeddah,mall
 ```
