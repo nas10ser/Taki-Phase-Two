@@ -307,6 +307,17 @@ const MyComplaints: React.FC = () => {
                                             {isRTL ? 'ردٌّ جديد' : 'New reply'}
                                         </span>
                                     )}
+                                    {/* v16.81 — الشكوى الموجَّهة لمتجر: اسمُه ومهلةُ ردّه.
+                                        فالمشتري يعرف أن شكواه وصلت أحداً بعينه ومتى يُتوقَّع
+                                        الردّ — بدل أن يظنّها ذهبت إلى لا أحد. */}
+                                    {c.target_name && (
+                                        <span style={{ fontSize: '0.68rem', fontWeight: 800, padding: '2px 9px', borderRadius: 999, background: 'rgba(13,148,136,0.12)', color: '#0f766e' }}>
+                                            🏪 {c.target_name}
+                                            {c.merchant_due_at && (new Date(c.merchant_due_at).getTime() > Date.now()
+                                                ? (isRTL ? ' · بانتظار ردّه' : ' · awaiting reply')
+                                                : (isRTL ? ' · تأخّر الردّ' : ' · reply overdue'))}
+                                        </span>
+                                    )}
                                     <span style={{ marginInlineStart: 'auto', fontSize: '0.68rem', color: 'var(--text-secondary, #666)', fontWeight: 600 }}>
                                         {fmt(c.created_at, isRTL)}
                                     </span>

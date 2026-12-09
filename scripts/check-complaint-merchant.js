@@ -1,0 +1,108 @@
+#!/usr/bin/env node
+/**
+ * الشكوى تصل التاجرَ المقصود — عقدٌ لا يسقط بصمت (v16.81)
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 🔴 ما يحرسه، وكلُّه عيوبٌ **وقعت فعلاً أثناء البناء** لا احتمالاتٌ متخيَّلة:
+ *
+ *   ① **شارةٌ لا يُكتب عدُّها حقلٌ ميّت.** ركّبتُ `complaintsPending` وعرضتُها
+ *      في شريط التبويبات ولم أُنادِ `setComplaintsPending` إطلاقاً — فكان
+ *      العدُّ صفراً أبداً والتاجرُ لا يعرف أن شكوى تنتظره. يُفحص أن الشارةَ
+ *      تُغذّى من خطّافٍ يقرأ الصندوق.
+ *   ② **قيدُ القاعدة والكودُ ينحرفان.** `author_role` كان يسمح بـ`admin`
+ *      و`user` فقط؛ وأوّلُ ردِّ تاجرٍ كان سيُرفض بقيدٍ لا برسالةٍ مفهومة.
+ *   ③ **إضافةُ دورٍ تكسر عدّاداً قائماً.** `my_complaints` كانت تحسب ردَّ
+ *      الإدارة وحده، فردُّ التاجر **لا يُعلَّم «جديداً»** عند المشتري — عيبٌ
+ *      وُلد من التغيير نفسِه.
+ *   ④ **لا تجميدَ لنشر التاجر** (أمرُ ناصر صراحةً): التجميدُ يعاقب المشترين
+ *      قبل التاجر. يُفحص أن لا مسارَ يُعلّق عروضَه بسبب شكوى.
+ *
+ * 🪤 والفحصُ بنيويٌّ على المصدر: الهجرةُ مطبَّقةٌ على جدة ولا تصلها Vercel.
+ */
+const fs = require('fs');
+const path = require('path');
+
+const root = path.join(__dirname, '..');
+const R = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+
+let pass = 0, fail = 0;
+const check = (name, ok, detail) => {
+    console.log(`${ok ? '  ✓' : '  ✗'} ${name}`);
+    if (!ok && detail) console.log('      ' + detail);
+    ok ? pass++ : fail++;
+};
+
+console.log('\nالشكوى تصل التاجرَ المقصود');
+
+const mig = R('supabase/migrations/v16_81_complaints_to_merchant.sql');
+
+// ── ① القيدُ يقبل دورَ التاجر ─────────────────────────────────────────────
+check('قيدُ `author_role` يقبل `seller`',
+    /author_role = ANY \(ARRAY\[[^\]]*'seller'/.test(mig),
+    'بلا هذا يُرفض أوّلُ ردِّ تاجرٍ بقيدٍ لا برسالة');
+
+// ── ② «جديد» عند المشتري تشمل ردَّ التاجر ────────────────────────────────
+check('«ردٌّ جديد» عند المشتري تشمل ردَّ التاجر لا الإدارة وحدها',
+    /author_role <> 'user'/.test(mig),
+    "my_complaints ما زالت ترشّح author_role = 'admin'");
+
+// ── ③ المهلةُ من الإعداد الحيّ لا من رقمٍ في الكود ───────────────────────
+check('المهلةُ تُقرأ من `complaints_sla_hours`',
+    /complaints_sla_hours/.test(mig) && /taki_complaint_sla_hours/.test(mig));
+check('ولا مهلةَ مكتوبةٌ رقماً في منطق العدّاد',
+    !/make_interval\(\s*hours\s*=>\s*\d+\s*\)/.test(mig),
+    'رقمُ ساعاتٍ مثبَّتٌ يجعل إعدادَ ناصر كذباً');
+
+// ── ④ لا تجميدَ لنشر التاجر ───────────────────────────────────────────────
+const freeze = /UPDATE\s+public\.deals[\s\S]{0,200}?(status\s*=\s*'paused'|subscription_frozen)/i.test(mig)
+    || /is_suspended\s*=\s*true/i.test(mig);
+check('ولا مسارَ يجمّد نشرَ التاجر بسبب شكوى (أمرُ ناصر)',
+    !freeze, 'التجميدُ يعاقب المشترين قبل التاجر');
+
+// ── ⑤ التصعيد مجدولٌ ويُكبَح تكرارُه ──────────────────────────────────────
+check('التصعيدُ مجدولٌ بـcron',
+    /cron\.schedule\('taki-complaint-escalation'/.test(mig));
+check('ولا يتكرّر التنبيهُ كلَّ ساعة',
+    /escalatedStore/.test(mig) && /interval '24 hours'/.test(mig),
+    'إنذارٌ يُكرَّر يُدرَّب على تجاهله');
+
+// ── ⑥ الشارةُ عند التاجر حيّةٌ لا حقلٌ ميّت ───────────────────────────────
+const dash = R('src/pages/SellerDashboard.tsx');
+const feat = R('src/components/seller/MerchantComplaints.tsx');
+const views = R('src/components/seller/sellerViews.ts');
+check('شارةُ التاجر تُغذّى من خطّافٍ يقرأ الصندوق',
+    /useComplaintsBadge\(/.test(dash) && /merchantInbox\(/.test(views),
+    'شارةٌ بلا مصدرٍ تبقى صفراً أبداً — وقعت فعلاً');
+check('والشارةُ معروضةٌ على تبويب الشكاوى',
+    /tab === 'complaints' \? complaintsPending/.test(dash));
+check('وتبويبُ الشكاوى مُصيَّرٌ فعلاً',
+    /view === 'complaints' \?/.test(dash) && /<MerchantComplaints/.test(dash));
+
+// ── ⑦ المشتري يرى أن شكواه وصلت متجراً ───────────────────────────────────
+const mine = R('src/pages/MyComplaints.tsx');
+check('«شكواي» تُظهر المتجرَ المقصود وحالةَ مهلته',
+    /c\.target_name/.test(mine) && /c\.merchant_due_at/.test(mine));
+
+// ── ⑧ علامةُ الفوتر بلا نداءِ شبكة ───────────────────────────────────────
+const footer = R('src/components/SiteFooter.tsx');
+check('علامةُ «شكواي» في الفوتر مشتقّةٌ من الإشعارات المحمَّلة',
+    /complaintDot/.test(footer) && /type === 'complaint'/.test(footer),
+    'نداءُ شبكةٍ في الفوتر يقع في كلّ صفحة');
+
+// ── ⑨ الأدمن يرى العدّاد ويضبطه ──────────────────────────────────────────
+const admin = R('src/pages/admin/AdminReports.tsx');
+const svc   = R('src/services/adminService.ts');
+check('الأدمن يضبط عدّاد التاجر',
+    /setComplaintDue/.test(svc) && /setComplaintDue\(/.test(admin));
+check('ويرى حالةَ العدّاد على الصفّ',
+    /merchant_due_at/.test(admin));
+
+// ── ⑩ المنتقي يقيّد الاختيار بمتاجرَ تعامل معها ──────────────────────────
+const dlg = R('src/components/ComplaintDialog.tsx');
+check('منتقي المتجر من تعاملات المشتري وحدها',
+    /myStores/.test(dlg) && /bookings/.test(dlg),
+    'قائمةٌ مفتوحة تفتح قناةَ إزعاجٍ لتاجرٍ لم يتعامل معه أحد');
+check('ولا يُرسَل هدفٌ إلّا في «مشكلة مع متجر»',
+    /cat === 'store_issue' \? \(targetStore \|\| null\) : null/.test(dlg));
+
+console.log(`\n${fail ? '❌' : '✅'} شكاوى التاجر: ${pass} ناجحاً · ${fail} فاشلاً`);
+process.exit(fail ? 1 : 0);

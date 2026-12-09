@@ -901,6 +901,18 @@ const ComplaintReplyBox: React.FC<{ complaint: AdminComplaintRow; onDone: () => 
     const [closeIt, setCloseIt] = useState(false);
     const [busy, setBusy] = useState(false);
 
+    /** v16.81 — تجاوزٌ لحالةٍ واحدة لا تغييرٌ للسياسة العامّة. */
+    const setDue = async () => {
+        const raw = window.prompt('مهلة ردّ التاجر بالساعات (0 = أوقِف العدّاد):', '24');
+        if (raw === null) return;
+        const h = Number(String(raw).trim());
+        if (!Number.isFinite(h)) { await customAlert('❌ اكتب رقماً.'); return; }
+        const r = await adminService.setComplaintDue(c.id, h);
+        if (!r.success) { await customAlert('❌ تعذّر ضبط المهلة: ' + (r.error || '')); return; }
+        await customAlert(h > 0 ? '✅ ضُبطت مهلة التاجر.' : '✅ أُوقف العدّاد على هذه الشكوى.');
+        onDone();
+    };
+
     const send = async () => {
         const txt = body.trim();
         if (!txt || busy) return;
@@ -917,6 +929,24 @@ const ComplaintReplyBox: React.FC<{ complaint: AdminComplaintRow; onDone: () => 
         return (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <ToneButton tone="ok" onClick={() => setOpen(true)}>💬 ردَّ على المشتكي</ToneButton>
+                {/* v16.81 — الشكوى الموجَّهة لتاجر: حالةُ عدّاده وضبطُه.
+                    ولا تجميدَ لنشره (أمرُ ناصر) — الضغطُ تنبيهٌ عند تجاوز
+                    العتبة، والتدخّلُ بيدك متى شئت. */}
+                {c.target_name && (
+                    <>
+                        <AdmPill tone={c.merchant_due_at
+                            ? (new Date(c.merchant_due_at).getTime() < Date.now() ? 'bad' : 'warn')
+                            : 'neutral'}>
+                            🏪 {c.target_name}
+                            {c.merchant_due_at
+                                ? (new Date(c.merchant_due_at).getTime() < Date.now() ? ' · تأخّر' : ' · ينتظر ردّه')
+                                : (c.merchant_replied_at ? ' · ردّ' : ' · بلا عدّاد')}
+                        </AdmPill>
+                        <ToneButton tone="neutral" onClick={() => void setDue()}>
+                            ⏳ اضبط مهلة التاجر
+                        </ToneButton>
+                    </>
+                )}
                 {c.reply_count > 0 && (
                     <AdmPill tone={c.last_reply_role === 'user' ? 'warn' : 'neutral'}>
                         {c.last_reply_role === 'user'

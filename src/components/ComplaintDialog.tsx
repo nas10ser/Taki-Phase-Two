@@ -32,12 +32,29 @@ const ComplaintDialog: React.FC<Props> = ({ isRTL, onClose }) => {
     // v14.63 — Escape يُغلق الحوار
     useEscClose(true, onClose);
     useBackClose(true, onClose);
-    const { user, customAlert } = useApp();
+    const { user, customAlert, bookings } = useApp();
+
+    /**
+     * v16.81 — «مشكلة مع متجر» تحتاج متجراً، وإلّا بقيت شكوى إدارةٍ عامّة.
+     * 🪤 والخياراتُ **من تعاملاته وحدها**: من لم يحجز من متجرٍ لا يُبلّغ عنه،
+     *    فلا تُفتح قناةُ إزعاجٍ لتاجرٍ لم يتعامل معه أحد. (ونفسُ قاعدة
+     *    التصويت: لا رأيَ بلا تجربة.)
+     */
+    const myStores = React.useMemo(() => {
+        const seen = new Map<string, string>();
+        for (const b of (bookings || [])) {
+            const id = b?.deal?.storeId || b?.storeId;
+            const nm = b?.deal?.shopName || b?.shopName;
+            if (id && !seen.has(id)) seen.set(id, nm || id);
+        }
+        return [...seen.entries()].map(([id, name]) => ({ id, name }));
+    }, [bookings]);
     const [cat, setCat] = useState<ComplaintCategory>('app_issue');
     const [subject, setSubject] = useState('');
     const [message, setMessage] = useState('');
     const [busy, setBusy] = useState(false);
     const [files, setFiles] = useState<File[]>([]);
+    const [targetStore, setTargetStore] = useState('');
     const [fileErr, setFileErr] = useState('');
     const pickRef = useRef<HTMLInputElement>(null);
 
@@ -82,6 +99,8 @@ const ComplaintDialog: React.FC<Props> = ({ isRTL, onClose }) => {
             category: cat,
             subject,
             message: msg,
+            // المتجرُ المقصود ⇐ الشكوى تصله في لوحته مع عدّادٍ تنازليّ.
+            targetId: cat === 'store_issue' ? (targetStore || null) : null,
         });
 
         // 🪤 المرفقات تُرفع **بعد** إنشاء الشكوى لأن مسارها يحمل معرّفها،
@@ -159,6 +178,39 @@ const ComplaintDialog: React.FC<Props> = ({ isRTL, onClose }) => {
                         );
                     })}
                 </div>
+
+                {/* v16.81 — المتجرُ المقصود يظهر عند «مشكلة مع متجر» وحدها،
+                    وخياراتُه من تعاملاته. وبلا اختيارٍ تبقى شكوى إدارةٍ عامّة
+                    لا تصل تاجراً — ويُقال له ذلك بصراحةٍ بدل أن يُفاجأ. */}
+                {cat === 'store_issue' && (
+                    <div style={{ marginBottom: 12 }}>
+                        <select
+                            value={targetStore}
+                            onChange={(e) => setTargetStore(e.target.value)}
+                            aria-label={isRTL ? 'المتجر المقصود' : 'Which store'}
+                            style={{
+                                width: '100%', padding: 13, borderRadius: 12,
+                                border: '1.5px solid var(--gray-200, #ddd)', background: 'var(--body-bg, #f7f7f7)',
+                                color: 'var(--text-primary, #111)', outline: 'none',
+                                fontSize: '0.9rem', fontFamily: 'inherit', fontWeight: 700,
+                            }}
+                        >
+                            <option value="">
+                                {isRTL ? 'المتجر المقصود (اختياري) — بلا اختيار تصل الإدارةَ وحدها'
+                                       : 'Which store (optional) — otherwise it goes to support only'}
+                            </option>
+                            {myStores.map(st => (
+                                <option key={st.id} value={st.id}>{st.name}</option>
+                            ))}
+                        </select>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)', marginTop: 6, lineHeight: 1.7 }}>
+                            {myStores.length === 0
+                                ? (isRTL ? 'لا تظهر متاجرُ هنا إلّا بعد أوّل طلبٍ منها.' : 'Stores appear here after your first order from them.')
+                                : (isRTL ? 'باختيار المتجر تصله شكواك مباشرةً ويُطلب منه الردُّ خلال مهلةٍ محدّدة — والإدارةُ ترى كلّ شيء.'
+                                         : 'Picking a store sends it straight to them with a reply deadline — support sees everything.')}
+                        </div>
+                    </div>
+                )}
 
                 <input
                     value={subject}

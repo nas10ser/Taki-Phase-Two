@@ -21,6 +21,8 @@ const SellerAnalytics = lazyBoundary(() => import('../components/seller/SellerAn
 import { REGIONS, CITIES, LOCATIONS, Category, GenderTarget, Deal, DealOptionGroup, DealVariant, DealLocation, findNearestCity, findNearestLocation, CATEGORIES, GENDERS , geoName } from '../data/mock';
 import { isDealSoldOut } from '../utils/dealAvailability'; import { SoldOutButton } from '../components/seller/SoldOutButton';
 import BundleItemsField from '../components/seller/BundleItemsField';
+import { useComplaintsBadge, SELLER_VIEWS, SellerView } from '../components/seller/sellerViews';
+const MerchantComplaints = lazyBoundary(() => import('../components/seller/MerchantComplaints'));
 import { priceClaimGuard } from '../utils/priceClaim';   // v15.07 — سطرٌ واحد: الملفّ عند سقف السقّافة تماماً
 import { getSeasonById, campaignSellerOpen } from '../data/seasons';
 import { reasonText } from '../data/refundReasons';
@@ -47,32 +49,6 @@ import OrderCloseActions from '../components/seller/OrderCloseActions'; import O
 import { thumbUrl, imgFallback, thumbSrcSet } from '../utils/thumb'; import { lazyBoundary } from '../utils/lazyBoundary';
 const StoreLocationPicker = lazyBoundary(() => import('../components/seller/StoreLocationPicker'));
 
-
-const Countdown: React.FC<{ createdAt: number, expiresInMinutes: number, isRTL: boolean }> = ({ createdAt, expiresInMinutes, isRTL }) => {
-    const [timeLeft, setTimeLeft] = React.useState('');
-    React.useEffect(() => {
-        const tick = () => {
-            const now = Date.now();
-            const lifespan = (expiresInMinutes || 0) * 60 * 1000;
-            const expiry = (createdAt || 0) + lifespan;
-            const diff = expiry - now;
-            if (diff <= 0) {
-                setTimeLeft(isRTL ? 'معرض منتهي' : 'Expired');
-                return;
-            }
-            const d = Math.floor(diff / (1000 * 60 * 60 * 24));
-            const h = Math.floor((diff / (1000 * 60 * 60)) % 24);
-            const m = Math.floor((diff / (1000 * 60)) % 60);
-            const s = Math.floor((diff / 1000) % 60);
-            if (d > 0) setTimeLeft(`${d}d ${h}h`);
-            else setTimeLeft(`${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`);
-        };
-        const timer = setInterval(tick, 1000);
-        tick();
-        return () => clearInterval(timer);
-    }, [createdAt, expiresInMinutes, isRTL]);
-    return <span>{timeLeft}</span>;
-};
 
 // SmartHijriDatePicker is now a separate component
 
@@ -339,7 +315,7 @@ const SellerDashboard: React.FC = () => {
     // v14.65 — أُزيلت `notifications` من النوع: شاشةٌ لا وجود لها، وكان
     // `?tab=notifications` (من رابطٍ قديم) يفتح تبويباً **فارغاً**. التبويب
     // نفسه أُزيل من الشريطين في v13.72، وهذه بقيّته.
-    const [view, setView] = useState<'form' | 'products' | 'orders' | 'scanner' | 'insights' | 'reviews'>('form');
+    const [view, setView] = useState<SellerView>('form');
 
     // v14.69 — الانتقال إلى خطوة الإعداد من المسار المرشد.
     // 🪤 بطاقات الإعداد لا توجد في الـDOM إلا داخل تبويب «إضافة عرض»، فالتمرير
@@ -595,7 +571,7 @@ const SellerDashboard: React.FC = () => {
         const editId = params.get('edit');
         if (editId) {
             setView('form');
-        } else if (tab && (['form' , 'products' , 'orders' , 'scanner' , 'insights' , 'reviews'] as const).includes(tab as any)) {
+        } else if (tab && (SELLER_VIEWS as readonly string[]).includes(tab)) {
             setView(tab as any);
         } else if (!tab) {
             setView('form');
@@ -901,6 +877,7 @@ const SellerDashboard: React.FC = () => {
     const [size, setSize] = useState('');
     const [description, setDescription] = useState('');
     const [bundleItems, setBundleItems] = useState<string[]>([]);   // v16.79 — «ماذا يشمل العرض»، بلا حدّ
+    const complaintsPending = useComplaintsBadge(view);   // v16.81 — شارةُ «شكاوي عملائي»
     const [images, setImages] = useState<string[]>([]);
     
     // Cascading Location State
@@ -1292,7 +1269,6 @@ const SellerDashboard: React.FC = () => {
         }
     };
 
-    const normalizedOriginalPrice = normalizeArabicNumerals(originalPrice);
     const normalizedDiscountedPrice = normalizeArabicNumerals(discountedPrice);
 
 
@@ -2794,11 +2770,6 @@ const SellerDashboard: React.FC = () => {
         }
     };
 
-    const myProducts = deals.filter(d => 
-        (user?.id && d.storeId === user.id) || 
-        (user?.shop && d.shopName === user.shop) ||
-        (user?.name && d.shopName === user.name)
-    );
     // v13.28 — طلبات التاجر تأتي من الخادم صفحةً صفحة بترقيم keyset. كانت
     // تُرشَّح من مصفوفة تحمل **كل** طلبات التاجر منذ اليوم الأول: تاجر ناجح
     // بعشرات الآلاف من الطلبات كان ينزّلها كلها عند كل فتح للوحة.
@@ -2983,9 +2954,9 @@ const SellerDashboard: React.FC = () => {
                 </div>
 
                 <div style={{ display: 'flex', background: 'rgba(80, 80, 90, 0.2)', backdropFilter: 'blur(10px)', borderRadius: 16, padding: 6, overflowX: 'auto', gap: 4, scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
-                    {(['form', 'products', 'orders', 'reviews', 'scanner', 'insights'] as const).map(tab => {
+                    {SELLER_VIEWS.map(tab => {
                         const unreadOrdersCount = notifications.filter(n => n.userId === user?.id && !n.isRead && n.type === 'booking').length;
-                        const badgeCount = tab === 'orders' ? unreadOrdersCount : 0;
+                        const badgeCount = tab === 'orders' ? unreadOrdersCount : tab === 'complaints' ? complaintsPending : 0;
 
                         return (
                             <button key={tab} type="button" onClick={() => {
@@ -3014,7 +2985,7 @@ const SellerDashboard: React.FC = () => {
                                 <span style={{ fontSize: '1rem' }}>
                                     {tab === 'form' ? (editingDealId ? '✏️' : '➕') :
                                      tab === 'products' ? '📦' :
-                                     tab === 'orders' ? '🔔' :
+                                     tab === 'orders' ? '🔔' : tab === 'complaints' ? '📣' :
                                      tab === 'reviews' ? '⭐' :
                                      tab === 'scanner' ? '📷' :
                                      '📊'}
@@ -3022,7 +2993,7 @@ const SellerDashboard: React.FC = () => {
                                 <span style={{ whiteSpace: 'nowrap' }}>
                                     {tab === 'form' ? (isRTL ? (editingDealId ? 'تعديل' : 'إضافة') : (editingDealId ? 'Edit' : 'Add')) :
                                      tab === 'products' ? (isRTL ? 'عروضي' : 'Deals') :
-                                     tab === 'orders' ? (isRTL ? 'الطلبات' : 'Orders') :
+                                     tab === 'orders' ? (isRTL ? 'الطلبات' : 'Orders') : tab === 'complaints' ? (isRTL ? 'شكاوي عملائي' : 'Complaints') :
                                      tab === 'reviews' ? (isRTL ? 'التقييمات' : 'Reviews') :
                                      tab === 'scanner' ? (isRTL ? 'سكانر' : 'Scanner') :
                                      (isRTL ? 'تحليلات' : 'Insights')}
@@ -5135,6 +5106,7 @@ const SellerDashboard: React.FC = () => {
                             </button>
                         )}
                     </div>
+                ) : view === 'complaints' ? (<MerchantComplaints isRTL={isRTL} />
                 ) : view === 'insights' ? (
                     <SellerAnalytics myDeals={myDeals} myOrders={myOrders} isRTL={isRTL} />
                 ) : view === 'reviews' ? (

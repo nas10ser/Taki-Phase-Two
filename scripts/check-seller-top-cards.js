@@ -56,7 +56,14 @@ console.log('\nبطاقتا الاشتراك والتوثيق — في تبوي�
 const DASH = strip(R('src/pages/SellerDashboard.tsx'));
 
 // ── ① القاعدةُ تُقاس على التبويبات **الحيّة** ───────────────────────────────
-const m = /\(\[((?:'[a-z]+',?\s*)+)\] as const\)\.map\(tab =>/.exec(DASH);
+// 🪤 v16.81 — كانت المرساةُ مصفوفةً مكتوبةً داخل `.map(` في اللوحة نفسِها.
+//    ثمّ وُحِّدت القائمةُ في `SELLER_VIEWS` (كانت مكرَّرةً ثلاثَ مرّات) فسقط
+//    هذا الحارسُ بلا أن يتغيّر سلوكٌ واحد — نفسُ درس `check-chat-window`.
+//    ⇒ تُوسَّع **المرساة** لا يُضعَّف الشرط: تُقرأ من الموضعين.
+const INLINE = /\(\[((?:'[a-z]+',?\s*)+)\] as const\)\.map\(tab =>/.exec(DASH);
+const SHARED = /SELLER_VIEWS = \[((?:'[a-z]+',?\s*)+)\] as const/
+    .exec(strip(R('src/components/seller/sellerViews.ts')));
+const m = INLINE || (/SELLER_VIEWS\.map\(tab =>/.test(DASH) ? SHARED : null);
 check('تُقرأ تبويباتُ اللوحة من مصدرها الحيّ', !!m,
     'تعذّر العثورُ على مصفوفة التبويبات — عُدّل شكلُها فلا يصحّ البناءُ على قائمةٍ مكتوبةٍ بيد');
 if (m) {

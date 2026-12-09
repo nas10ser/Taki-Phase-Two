@@ -136,7 +136,10 @@ export interface AdminComplaintRow {
     attachments: string[];
     reply_count: number;
     /** 'user' = آخر ردٍّ من المشتكي ⇒ ينتظر ردّك. */
-    last_reply_role: 'admin' | 'user' | null;
+    last_reply_role: 'admin' | 'user' | 'seller' | null;
+    /** v16.81 — عدّادُ ردّ التاجر إن كانت موجَّهةً إليه. */
+    merchant_due_at: string | null;
+    merchant_replied_at: string | null;
 }
 
 export interface WarnedUser {
@@ -309,6 +312,23 @@ export const adminService = {
             return { success: false, error: error.message };
         }
         return { success: !!data?.success };
+    },
+
+    /**
+     * v16.81 — الأدمن يضبط عدّاد ردّ التاجر على شكوى بعينها.
+     * صفرٌ أو أقلّ ⇒ يوقف العدّاد (قرارُ الإدارة أن لا مهلةَ على هذه).
+     * 🪤 والمهلةُ الافتراضيّة تبقى إعداداً عاماً في «الأدوات» — هذا تجاوزٌ
+     *    لحالةٍ واحدة لا تغييرٌ للسياسة.
+     */
+    async setComplaintDue(id: string, hours: number): Promise<{ success: boolean; error?: string }> {
+        const { data, error } = await supabase.rpc('admin_set_complaint_due', {
+            p_id: id, p_hours: hours,
+        });
+        if (error) {
+            console.error('[adminService.setComplaintDue]', error);
+            return { success: false, error: error.message };
+        }
+        return { success: !!(data as any)?.ok };
     },
 
     /**

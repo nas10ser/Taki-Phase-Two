@@ -26,6 +26,23 @@ export type ComplaintCategory =
 
 export type ComplaintStatus = 'open' | 'reviewing' | 'resolved' | 'dismissed';
 
+/** v16.81 — صفُّ صندوق التاجر: الشكوى الموجَّهة إليه ومعها عدّادُها. */
+export interface MerchantComplaint {
+    id: string;
+    category: ComplaintCategory;
+    subject: string | null;
+    message: string;
+    status: ComplaintStatus;
+    created_at: string;
+    buyer_name: string;
+    merchant_due_at: string | null;
+    merchant_replied_at: string | null;
+    overdue: boolean;
+    reply_count: number;
+    last_reply_at: string | null;
+    needs_reply: boolean;
+}
+
 export interface MyComplaint {
     id: string;
     category: ComplaintCategory;
@@ -37,7 +54,11 @@ export interface MyComplaint {
     reply_count: number;
     last_reply_at: string | null;
     /** ردٌّ من الإدارة لم يُردَّ عليه بعد — يُبرز البطاقة في «شكواي». */
+    /** v16.81 — «جديد» = آخرُ ردٍّ **ليس منك** (الإدارةُ أو التاجر). */
     unread_admin: boolean;
+    /** عدّادُ ردّ التاجر إن كانت الشكوى موجَّهةً إليه. */
+    merchant_due_at?: string | null;
+    target_name?: string | null;
 }
 
 export interface ComplaintReply {
@@ -161,6 +182,17 @@ export const complaintRepository = {
         const { data, error } = await supabase.rpc('complaint_thread', { p_id: complaintId });
         if (error) { logger.warn('complaint_thread:', error.message); return []; }
         return (data ?? []) as ComplaintReply[];
+    },
+
+    /**
+     * صندوقُ التاجر — الشكاوى الموجَّهة إليه، المتأخّرةُ أوّلاً.
+     * 🪤 لا يُبنى نظامٌ ثانٍ: نفسُ الجدول ونفسُ الخيط ونفسُ دالّة الردّ —
+     *    والمتغيّرُ أن `target_id` صار يُكتب ويُقرأ بعد أن كان صفراً من خمس.
+     */
+    merchantInbox: async (limit = 50): Promise<MerchantComplaint[]> => {
+        const { data, error } = await supabase.rpc('merchant_complaints', { p_limit: limit });
+        if (error) { logger.warn('merchant_complaints:', error.message); return []; }
+        return (data ?? []) as MerchantComplaint[];
     },
 
     /** ردُّ صاحب الشكوى — ويعيد شكواه «مفتوحة» إن كانت مُغلقة. */

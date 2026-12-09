@@ -34,7 +34,20 @@ import ComplaintDialog from './ComplaintDialog';
  *    سجلٍّ ولا مهلةِ ردّ. وهذان **مدخلان إلى القناة المتتبَّعة نفسِها**.
  */
 const SiteFooter: React.FC = () => {
-    const { language, platformSettings, user, isAuthReady } = useApp();
+    const { language, platformSettings, user, isAuthReady, notifications } = useApp();
+
+    /**
+     * v16.81 — علامةٌ على «شكواي» حين ينتظره ردّ.
+     * 🪤 بلا نداءِ شبكةٍ إطلاقاً: الإشعاراتُ محمَّلةٌ في السياق أصلاً، وردُّ
+     *    التاجر أو الإدارة يُنشئ إشعاراً من نوع `complaint`. فالعلامةُ
+     *    مشتقّةٌ من بياناتٍ في الذاكرة — والفوترُ يُصيَّر في كلّ صفحة.
+     * 🪤 وهي ليست الطريقَ الوحيد: الإشعارُ نفسُه يصل المشتري وينقله للشكوى،
+     *    فلا يعتمد على نزوله إلى أسفل صفحةٍ طويلة.
+     */
+    const complaintDot = React.useMemo(
+        () => (notifications || []).some(
+            (n: any) => n?.userId === user?.id && !n?.isRead && n?.type === 'complaint'),
+        [notifications, user?.id]);
     const location = useLocation();
     const [showComplaint, setShowComplaint] = React.useState(false);
     const isRTL = language === 'ar';
@@ -105,7 +118,15 @@ const SiteFooter: React.FC = () => {
                                      cursor: 'pointer', fontFamily: 'inherit', lineHeight: 'inherit' }}>
                             {t('أرسل شكوى للإدارة', 'Send a complaint')}
                         </button>
-                        <Link to="/complaints" style={itemStyle}>{t('شكواي', 'My complaints')}</Link>
+                        <Link to="/complaints" style={itemStyle}>
+                            {t('شكواي', 'My complaints')}
+                            {complaintDot && (
+                                <span aria-label={t('ردٌّ جديد', 'New reply')} style={{
+                                    display: 'inline-block', width: 8, height: 8, borderRadius: '50%',
+                                    background: '#ef4444', marginInlineStart: 6, verticalAlign: 'middle',
+                                }} />
+                            )}
+                        </Link>
                     </span>
                 )}
             </nav>
