@@ -8,6 +8,8 @@ import { useFocusTrap } from '../hooks/useFocusTrap'; import { lazyBoundary } fr
 // كل من يفتح صفحة عرض. تُحمَّل عند فتح الطبقة فقط.
 // 🔴 v16.49 — وحدُّها **معها** (`lazyBoundary`): فيها خريطة، وأيُّ كسولٍ آخر
 //    يُضاف إلى حدٍّ مشترك يُخفيها عند تحميله فتُعاد تهيئتُها وتنفجر.
+const ReportDialog = lazyBoundary(() => import('../components/ReportDialog'));
+import DealExtras from '../components/DealExtras';
 const BuyerAddressCardLazy = lazyBoundary(() => import('../components/BuyerAddressCard'),
     <div style={{ textAlign: 'center', padding: '40px 0', fontWeight: 800, color: 'var(--text-secondary)' }}>…</div>);
 import { reverseGeocode } from '../utils/reverseGeocode';
@@ -168,6 +170,7 @@ const DealDetails: React.FC = () => {
     const { bookDeal, isBooked } = useBooking();
 
 
+    const [showDealReport, setShowDealReport] = useState(false);   // v16.80
     const [reviewScore, setReviewScore] = useState(5);
     const [reviewComment, setReviewComment] = useState('');
     const [showReviewForm, setShowReviewForm] = useState(false);
@@ -2283,21 +2286,17 @@ const DealDetails: React.FC = () => {
                     );
                 })()}
 
-                {/* v16.79 — «ماذا يشمل العرض»: البطاقةُ تقصّ بالمساحة، وهنا
-                    تظهر كلُّ النقاط بلا حدّ — فهذا موضعُ القرار لا التصفّح. */}
-                {(deal.bundleItems || []).filter(x => (x || '').trim()).length > 0 && (
-                    <div className="animate-fade-in" style={{ background: 'var(--card-bg)', borderRadius: 20, padding: 20, marginBottom: 12, boxShadow: '0 2px 12px rgba(0,0,0,0.05)' }}>
-                        <h3 style={{ fontWeight: 800, marginBottom: 10, fontSize: '0.95rem' }}>
-                            🧺 {isRTL ? 'ماذا يشمل العرض' : "What's included"}
-                        </h3>
-                        <ul style={{ margin: 0, paddingInlineStart: 18, display: 'grid', gap: 6 }}>
-                            {(deal.bundleItems || []).filter(x => (x || '').trim()).map((line, i) => (
-                                <li key={i} style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', lineHeight: 1.7, fontWeight: 700 }}>
-                                    {line}
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
+                <DealExtras isRTL={isRTL} items={deal.bundleItems} onReport={() => setShowDealReport(true)} />
+
+                {showDealReport && (
+                    <ReportDialog
+                        reportedId={deal.storeId}
+                        reportedRole="seller"
+                        reportedName={deal.shopName}
+                        dealId={deal.id}
+                        isRTL={isRTL}
+                        onClose={() => setShowDealReport(false)}
+                    />
                 )}
 
                 {/* Description */}

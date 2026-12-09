@@ -22,6 +22,9 @@ export const reportRepository = {
         reportedRole: Role;
         reportType: ReportType;
         reason: string;
+        /** v16.80 — العرضُ المُبلَّغ عنه. البلاغُ يبقى على التاجر (تفرضه قيودُ
+         *  الجدول) ويُسمّي العرض، فتعمل عتبةُ الإخفاء على العرض وحده. */
+        dealId?: string;
     }): Promise<{ ok: boolean; code?: string }> => {
         const { error } = await supabase.from('reports').insert({
             reporter_id: input.reporterId,
@@ -30,6 +33,7 @@ export const reportRepository = {
             reported_role: input.reportedRole,
             report_type: input.reportType,
             reason: input.reason.trim(),
+            deal_id: input.dealId ?? null,
         });
         if (error) {
             console.warn('report insert failed:', error.message);

@@ -17,6 +17,8 @@ type Props = {
     reportedId: string;
     reportedRole: Role;
     reportedName?: string;
+    /** v16.80 — بلاغٌ على عرضٍ بعينه لا على التاجر عموماً. */
+    dealId?: string;
     isRTL: boolean;
     onClose: () => void;
 };
@@ -30,7 +32,7 @@ const TYPES: { key: ReportType; ar: string; en: string }[] = [
     { key: 'other',         ar: 'أخرى',                  en: 'Other' },
 ];
 
-const ReportDialog: React.FC<Props> = ({ reportedId, reportedRole, reportedName, isRTL, onClose }) => {
+const ReportDialog: React.FC<Props> = ({ reportedId, reportedRole, reportedName, dealId, isRTL, onClose }) => {
     // v14.63 — Escape يُغلق الحوار (الخطّاف موجود في المشروع ولم يكن يُستعمل هنا)
     useEscClose(true, onClose);
     useBackClose(true, onClose);
@@ -60,6 +62,7 @@ const ReportDialog: React.FC<Props> = ({ reportedId, reportedRole, reportedName,
             reportedRole,
             reportType: type,
             reason: trimmed,
+            dealId,
         });
         setBusy(false);
         if (res.ok) {
