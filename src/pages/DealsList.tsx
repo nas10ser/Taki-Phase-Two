@@ -13,7 +13,7 @@ import { useDealBrowse } from '../hooks/useDealBrowse';
 import type { BrowseSort } from '../repositories/dealRepository';
 import SearchInput from '../components/SearchInput';
 
-type DealsType = 'trending' | 'bundles' | 'all' | 'coming_soon' | 'ending';
+type DealsType = 'trending' | 'fresh' | 'all' | 'coming_soon' | 'ending';
 
 /** ترتيب الواجهة → ترتيب المحرك. `best` يُختار تلقائياً أثناء البحث.
  *  v16.79 — «الأقوى خصماً» سقط، ومحلَّه الطلبُ الفعليُّ وقربُ الانتهاء.
@@ -36,7 +36,7 @@ const useQuery = () => {
 
 const TITLES: Record<DealsType, { ar: string; en: string; emoji: string }> = {
     trending: { ar: 'الأكثر تداولاً', en: 'Most Trending', emoji: '🔥' },
-    bundles: { ar: 'الباقات الحصريّة', en: 'Exclusive Bundles', emoji: '🧺' },
+    fresh: { ar: 'وصل حديثاً', en: 'Just Arrived', emoji: '✨' },
     all: { ar: 'كل العروض', en: 'All Deals', emoji: '🛍️' },
     coming_soon: { ar: 'العروض القادمة', en: 'Coming Soon', emoji: '⏳' },
     ending: { ar: 'ينتهي قريباً', en: 'Ending Soon', emoji: '⏰' },
@@ -47,7 +47,7 @@ const TITLES: Record<DealsType, { ar: string; en: string; emoji: string }> = {
  * "view more" buttons. Shows the same deal cards (4:5 portrait images,
  * floating heart, discount badge, brand row, price row) in a denser layout.
  *
- * Query string: ?type=trending|discount|all
+ * Query string: ?type=trending|fresh|ending|coming_soon|all
  *               ?cat=<category>
  *               ?gender=<gender>
  */
@@ -64,7 +64,10 @@ const DealsList: React.FC = () => {
     const [activeCategory, setActiveCategory] = useState<Category | 'all'>(initialCat);
     const [activeGender, setActiveGender] = useState<GenderTarget>(initialGender);
     // الافتراضُ الطلبُ الفعليُّ في كلّ التبويبات (قرارُ ناصر ٩ ديسمبر).
-    const [sortBy, setSortBy] = useState<UiSort>('demand');
+    // 🔴 v16.88 — الافتراضُ «الأكثر طلباً» (قرارُ ناصر ٩ ديسمبر)، **إلّا**
+    //    وجهةَ «وصل حديثاً ✨»: عنوانٌ يقول «الأحدث» وقائمةٌ مرتَّبةٌ
+    //    بالطلب تناقضٌ ظاهرٌ على الشاشة نفسِها.
+    const [sortBy, setSortBy] = useState<UiSort>(type === 'fresh' ? 'new' : 'demand');
     const [searchQuery, setSearchQuery] = useState('');
     // «مفتوح الآن» (العروض الحيّة) هو الافتراضي. v11.77
     const [openNow, setOpenNow] = useState(true);

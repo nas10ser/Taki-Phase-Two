@@ -451,8 +451,8 @@ const Home: React.FC = () => {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 16px 12px' }}>
                     <h2 style={{ fontSize: '1.1rem', fontWeight: 900, color: 'var(--text-primary)' }}>{isRTL ? 'وصل حديثاً ✨' : 'Just Arrived ✨'}</h2>
                     <button
-                        onClick={() => history.push('/deals?type=bundles')}
-                        aria-label={isRTL ? 'عرض كل الباقات الحصريّة' : 'View all exclusive bundles'}
+                        onClick={() => history.push('/deals?type=fresh')}
+                        aria-label={isRTL ? 'عرض كل ما وصل حديثاً' : 'View all just arrived'}
                         style={{ background: 'transparent', border: 'none', color: 'var(--primary)', fontSize: '0.85rem', fontWeight: 800, padding: '6px 8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
                         {isRTL ? 'عرض المزيد' : 'View more'} <span style={{ fontSize: '0.95rem' }}>{isRTL ? '‹' : '›'}</span>
                     </button>

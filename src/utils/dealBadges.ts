@@ -94,6 +94,16 @@ export const URGENT_PILL: CSSProperties = {
 export const qtyPillStyle = (shown: number | 'unlimited' | null | undefined): CSSProperties => {
     const q = typeof shown === 'number' ? shown : null;
     return q !== null && q > 0 && q < LOW_STOCK_AT
-        ? { ...URGENT_PILL, padding: '6px 14px', borderRadius: 10, fontSize: '0.8rem' }
+        // 🔴 v16.88 — `whiteSpace: 'normal'` يُلغي `nowrap` الموروثة عمداً.
+        //    هذه وحدَها من المواضع الأربعة نصُّها **متغيّرُ الطول**: فرعٌ
+        //    يُسمّيه التاجر («٤ متبقي في سوق الحراج والأغنام…»). و`nowrap`
+        //    تجعل أصغرَ عرضٍ ممكنٍ للعنصر هو السطرَ كلَّه، فلا ينفع
+        //    `flexWrap` ويخرج من البطاقة ويُقصّ بلا نقاطٍ ولا شريطِ تمرير
+        //    (`overflow-x: clip` على الحاوية). قِيس: اسمُ موقعٍ ٤٠ محرفاً
+        //    يفيض ٣٠٫٩ بكسلاً على شاشة ٣٩٠ و١٠٠٫٩ على ٣٢٠ — وصفراً
+        //    بـ`normal`. واسمُ فرعٍ حقيقيّ (٢٨ محرفاً) يفيض ٤ على ٣٢٠.
+        //    🪤 ولا تُنزع من `URGENT_PILL` نفسِها: المواضع الثلاثة الأخرى
+        //       نصوصٌ قصيرةٌ ثابتة، واثنان منها كانا يحملان `nowrap` أصلاً.
+        ? { ...URGENT_PILL, whiteSpace: 'normal', padding: '6px 14px', borderRadius: 10, fontSize: '0.8rem' }
         : { background: 'var(--gray-100)', padding: '6px 14px', borderRadius: 10, fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)' };
 };
