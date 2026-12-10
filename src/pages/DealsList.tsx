@@ -13,7 +13,7 @@ import { useDealBrowse } from '../hooks/useDealBrowse';
 import type { BrowseSort } from '../repositories/dealRepository';
 import SearchInput from '../components/SearchInput';
 
-type DealsType = 'trending' | 'bundles' | 'all' | 'coming_soon';
+type DealsType = 'trending' | 'bundles' | 'all' | 'coming_soon' | 'ending';
 
 /** ترتيب الواجهة → ترتيب المحرك. `best` يُختار تلقائياً أثناء البحث.
  *  v16.79 — «الأقوى خصماً» سقط، ومحلَّه الطلبُ الفعليُّ وقربُ الانتهاء.
@@ -39,6 +39,7 @@ const TITLES: Record<DealsType, { ar: string; en: string; emoji: string }> = {
     bundles: { ar: 'الباقات الحصريّة', en: 'Exclusive Bundles', emoji: '🧺' },
     all: { ar: 'كل العروض', en: 'All Deals', emoji: '🛍️' },
     coming_soon: { ar: 'العروض القادمة', en: 'Coming Soon', emoji: '⏳' },
+    ending: { ar: 'ينتهي قريباً', en: 'Ending Soon', emoji: '⏰' },
 };
 
 /**
@@ -84,6 +85,9 @@ const DealsList: React.FC = () => {
     }, [type]);
 
     const isComingSoonView = type === 'coming_soon';
+    // v16.86 — «ينتهي قريباً»: نفسُ نمط «قادم قريباً» — وضعٌ وفرزٌ معاً،
+    //    فالترشيحُ على القاعدة لا في المتصفّح (القائمةُ مُرقَّمةٌ بمؤشّر).
+    const isEndingView = type === 'ending';
 
     /* v15.81 — «لماذا الشبكةُ فارغة؟» ثلاثُ حالات، وهذه الشاشةُ كانت تعرف
        اثنتين فقط فتتّهم «اختياراتك الحالية» أمام زائرٍ لم يختر شيئاً (وهي
@@ -96,7 +100,7 @@ const DealsList: React.FC = () => {
     // v13.24 — الترشيح والترتيب والعدّ كلها على القاعدة. أثناء البحث يتحوّل
     // الترتيب تلقائياً إلى `best` (الأفضل مطابقةً) كما في متاجر العالم، ويعود
     // لاختيار المستخدم فور مسح البحث.
-    const sort: BrowseSort = isComingSoonView ? 'soon' : (searchQuery.trim() ? 'best' : sortBy);
+    const sort: BrowseSort = isComingSoonView ? 'soon' : isEndingView ? 'ending' : (searchQuery.trim() ? 'best' : sortBy);
 
     const { deals, total, totalCapped, hasMore, loading, loadingMore, loadMore } = useDealBrowse({
         query: searchQuery,
@@ -106,7 +110,7 @@ const DealsList: React.FC = () => {
         city: topLocation.city || null,
         mall: topLocation.mall || null,
         sort,
-        mode: isComingSoonView ? 'coming_soon' : 'live',
+        mode: isComingSoonView ? 'coming_soon' : isEndingView ? 'ending' : 'live',
         // «قادم قريباً» لا يخضع لساعات العمل (لم يُفتح بعد).
         openNow: openNow && !isComingSoonView,
         verified: verifiedOnly,

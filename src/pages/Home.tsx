@@ -15,6 +15,7 @@ import type { BrowseSort } from '../repositories/dealRepository';
 import { useNowTick } from '../utils/useNowTick';
 import LocationGate from '../components/LocationGate';
 import PullToRefresh from '../components/PullToRefresh';
+import EndingSoonRail from '../components/EndingSoonRail';
 import { userRepository } from '../repositories/userRepository';
 import { UserProfile } from '../services/authService';
 import { useEffect, useCallback } from 'react';
@@ -435,6 +436,15 @@ const Home: React.FC = () => {
                     ))}
                 </div>
             </div>
+
+            {/* v16.86 — «ينتهي قريباً» (بلاغُ ناصر): الرفُّ يُخفي نفسَه حين لا
+                ينطبق على شيء، فلا عنوانَ فوق فراغ. */}
+            <EndingSoonRail
+                deals={home.ending}
+                isRTL={isRTL}
+                onOpen={(id) => history.push(`/deal/${id}`)}
+                onViewAll={() => history.push('/deals?type=ending')}
+            />
 
             {/* v16.79 — «وصل حديثاً»: created_at موجودٌ دائماً فلا يفرغ الشريط. */}
             <div style={{ padding: '10px 0 20px' }}>

@@ -388,13 +388,34 @@ export const formatComingSoonRemaining = (
     const days = Math.floor(diff / 86400000);
     const hours = Math.floor((diff / 3600000) % 24);
     const mins = Math.floor((diff / 60000) % 60);
-    const secs = Math.floor((diff / 1000) % 60);
     const urgent = diff <= COMING_SOON_URGENT_MS;
 
-    if (days > 0) return { text: isRTL ? `${days}ي ${hours}س` : `${days}d ${hours}h`, urgent: false, ready: false };
-    if (hours > 0) return { text: isRTL ? `${hours}س ${mins}د` : `${hours}h ${mins}m`, urgent, ready: false };
-    if (mins > 0) return { text: isRTL ? `${mins}د ${secs.toString().padStart(2,'0')}ث` : `${mins}m ${secs}s`, urgent: true, ready: false };
-    return { text: isRTL ? `${secs}ث` : `${secs}s`, urgent: true, ready: false };
+    // 🪤 v16.86 — الصيغةُ خرجت إلى `fmtRemaining` ليستعملها رفُّ «ينتهي
+    //    قريباً» أيضاً. صيغتان للعدّ نفسِه تنحرفان، ونصُّ عدٍّ منحرفٌ يعني
+    //    بطاقتين تقولان رقمين مختلفين عن نفس اللحظة.
+    const text = fmtRemaining(diff, isRTL);
+    if (days > 0) return { text, urgent: false, ready: false };
+    if (hours > 0) return { text, urgent, ready: false };
+    if (mins > 0) return { text, urgent: true, ready: false };
+    return { text, urgent: true, ready: false };
+};
+
+/**
+ * صيغةُ العدّ التنازليّ — **المكانُ الوحيد** لها (v16.86).
+ * `٢ي ٤س` ⇐ `٤س ١٠د` ⇐ `١٠د ٠٥ث` ⇐ `٩ث` — تخشُن الوحدةُ كلّما بعُد الموعد،
+ * فلا يرى المشتري ثوانيَ تتراكض على عرضٍ أمامه يومان.
+ * 🪤 والثواني تُبطَّن بصفر (`٠٥ث`) وإلّا قفز عرضُ النصّ عند كلّ ثانية.
+ */
+export const fmtRemaining = (diff: number, isRTL: boolean): string => {
+    const d = Math.max(0, diff);
+    const days = Math.floor(d / 86400000);
+    const hours = Math.floor((d / 3600000) % 24);
+    const mins = Math.floor((d / 60000) % 60);
+    const secs = Math.floor((d / 1000) % 60);
+    if (days > 0) return isRTL ? `${days}ي ${hours}س` : `${days}d ${hours}h`;
+    if (hours > 0) return isRTL ? `${hours}س ${mins}د` : `${hours}h ${mins}m`;
+    if (mins > 0) return isRTL ? `${mins}د ${secs.toString().padStart(2, '0')}ث` : `${mins}m ${secs}s`;
+    return isRTL ? `${secs}ث` : `${secs}s`;
 };
 
 /**

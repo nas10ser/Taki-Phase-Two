@@ -56,7 +56,8 @@ export interface BrowseParams {
     storeId?: string | null;
     seasonId?: string | null;
     sort?: BrowseSort;
-    mode?: 'live' | 'coming_soon';
+    // v16.86 — `ending` وضعٌ لا فرزٌ: يُرشّح على القاعدة بالإلحاح نفسِه.
+    mode?: 'live' | 'coming_soon' | 'ending';
     openNow?: boolean;
     verified?: boolean;
     /** التجار الذين حظرهم المشتري — يُستبعدون على القاعدة لا في المتصفح. */

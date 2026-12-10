@@ -33,13 +33,15 @@ export interface HomePayload {
     trending: Deal[];
     /** v16.79 — «وصل حديثاً» بدل «أقوى الخصومات». */
     fresh: Deal[];
+    /** v16.86 — «ينتهي قريباً»: كمّيةٌ شحيحة أو أقلُّ من يومٍ على الموعد. */
+    ending: Deal[];
     season: Deal[];
     coming: Deal[];
     banners: Banner[];
     contests: Contest[];
 }
 
-const EMPTY: HomePayload = { trending: [], fresh: [], season: [], coming: [], banners: [], contests: [] };
+const EMPTY: HomePayload = { trending: [], fresh: [], ending: [], season: [], coming: [], banners: [], contests: [] };
 
 /** كاشُ الوحدة — يُبقي الرئيسيةَ مرسومةً عند العودة إليها (v13.04). */
 let _cache: HomePayload = EMPTY;
@@ -102,6 +104,7 @@ export const useHomePayload = (p: HomePayloadParams): {
         const next: HomePayload = {
             trending: toDeals((data as any).trending),
             fresh: toDeals((data as any).fresh ?? (data as any).discount),
+            ending:   toDeals((data as any).ending),
             season:   toDeals((data as any).season),
             coming:   toDeals((data as any).coming),
             banners:  Array.isArray((data as any).banners) ? (data as any).banners : [],

@@ -18,6 +18,15 @@ import { arCount, ITEMS } from './arPlural';
 /** دون هذه الكمّية تُعدّ الندرةُ صادقةً فتظهر (قرارُ ناصر ٩ ديسمبر ٢٠٢٦). */
 export const LOW_STOCK_AT = 10;
 
+/**
+ * دون هذه المدّة يُعدّ العرضُ «ينتهي قريباً» (قرارُ ناصر: «بقي أقلّ من يوم»).
+ * 🪤 ومرآتُها على القاعدة `public.taki_ending_soon_ms()`، كما أن `LOW_STOCK_AT`
+ *    مرآةُ `public.taki_low_stock_at()`. و`scripts/check-urgency-parity.js`
+ *    يرفض انحرافَهما — فرفٌّ يُرشَّح بعتبةٍ ويُوسَم بأخرى يعرض بطاقةً بلا
+ *    سببٍ ظاهرٍ لوجودها فيه.
+ */
+export const ENDING_SOON_MS = 86400000;
+
 /** نقاطُ المحتوى بعد تنظيفِ الفارغ — المصدرُ الوحيد لعدّها. */
 export const bundleLines = (deal: Pick<Deal, 'bundleItems'>): string[] =>
     (deal.bundleItems || []).map(s => (s || '').trim()).filter(Boolean);
