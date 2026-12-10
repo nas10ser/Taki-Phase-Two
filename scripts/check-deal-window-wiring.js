@@ -52,8 +52,10 @@ ck('يُكتب في الإنشاء **والتعديل** (موضعان)',
 // ③ لوحةُ التاجر
 ck('الحقلُ مُصيَّرٌ في نموذج المنتج',
     /<DailyWindowsField/.test(dash));
-ck('ويُرسَل مع الحفظ',
-    /dailyWindows:\s*windowsOn\s*\?\s*buildDailyWindows\(winShifts\)\s*:\s*null/.test(dash));
+// v16.85 — والشرطُ صار أضيق: لا تُرسَل مع «بالساعات» (بلاغُ ناصر عن التضارب)
+ck('ويُرسَل مع الحفظ — ولا يُرسَل مع «بالساعات»',
+    /dailyWindows:\s*windowsOn && expiryType !== 'hours'\s*\?\s*buildDailyWindows\(winShifts\)\s*:\s*null/.test(dash),
+    'عمرٌ بالساعات + تكرارٌ يوميّ = بطاقةٌ تَعِد بموعدٍ على عرضٍ ماتَ');
 ck('ويُصفَّر لعرضٍ جديد',
     /setWindowsOn\(false\)/.test(dash),
     'بلا تصفيرٍ يرث النموذجُ نوافذَ العرض السابق');

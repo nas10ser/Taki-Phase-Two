@@ -77,7 +77,7 @@ export const BundleItemsField: React.FC<Props> = ({
                                 value={line}
                                 onChange={e => setAt(i, e.target.value)}
                                 maxLength={MAX_LEN}
-                                placeholder={isRTL ? `الصنف ${i + 1} (مثال: قهوتان مختصّتان)` : `Item ${i + 1} (e.g. 2 specialty coffees)`}
+                                placeholder={isRTL ? `العنصر ${i + 1} (مثال: قهوتان مختصّتان)` : `Item ${i + 1} (e.g. 2 specialty coffees)`}
                                 style={{
                                     ...fieldInputStyle,
                                     flex: 1, minWidth: 0,
@@ -88,7 +88,7 @@ export const BundleItemsField: React.FC<Props> = ({
                                 <button
                                     type="button"
                                     onClick={() => setItems(rows.filter((_, k) => k !== i))}
-                                    aria-label={isRTL ? 'حذف الصنف' : 'Remove item'}
+                                    aria-label={isRTL ? 'حذف العنصر' : 'Remove item'}
                                     style={{
                                         background: 'var(--danger-light)', color: 'var(--danger)',
                                         border: 'none', borderRadius: 10, padding: '8px 12px',
@@ -104,7 +104,7 @@ export const BundleItemsField: React.FC<Props> = ({
             {rows.some(l => hasPriceClaim(l)) && (
                 <div role="alert" style={{ marginTop: 8, fontSize: '0.75rem', fontWeight: 800, color: 'var(--danger)', lineHeight: 1.7 }}>
                     {isRTL
-                        ? '⚠️ لا تُكتب نسبةُ خصمٍ ولا سعرٌ سابق هنا — اكتب الصنفَ نفسه.'
+                        ? '⚠️ لا تُكتب نسبةُ خصمٍ ولا سعرٌ سابق هنا — اكتب العنصرَ نفسه.'
                         : '⚠️ No percentages or previous prices here — just name the item.'}
                 </div>
             )}
@@ -118,7 +118,7 @@ export const BundleItemsField: React.FC<Props> = ({
                     color: 'var(--text-primary)', cursor: 'pointer', fontSize: '0.82rem',
                 }}
             >
-                ➕ {isRTL ? 'إضافة صنف' : 'Add item'}
+                ➕ {isRTL ? 'إضافة عنصر' : 'Add item'}
             </button>
         </div>
     );

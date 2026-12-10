@@ -2147,7 +2147,7 @@ const SellerDashboard: React.FC = () => {
         // إشارة مخزون صالحة فقط عندما تكون كل الخلايا/الفروع مسقوفة (مجموع منتهٍ).
         const _hasMultiStock = _multiAllCapped && _multiSumEarly > 0;
 
-        if ((!itemName.trim() && !variantsDriving) || !shopName || !originalPrice || !discountedPrice || !category) {  // v16.84 الاسمُ من أوّل صنف (و`.trim()` يسدّ اسماً من مسافات)
+        if (!itemName.trim() || !shopName || !originalPrice || !discountedPrice || !category) {  // v16.85 الاسمُ يكتبه التاجر (و`.trim()` يسدّ اسماً من مسافات)
             await customAlert(isRTL ? 'يرجى ملء جميع الحقول الإجبارية (المعلمة بـ *)' : 'Please fill all required fields');
             return;
         }
@@ -2172,7 +2172,7 @@ const SellerDashboard: React.FC = () => {
         if (!editingDealId) {
             const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
             const myId = user?.id;
-            const dupe = deals.find(d => d.storeId === myId && d.status === 'active' && norm(d.itemName) === norm(itemName || (completeVariants[0]?.label || '')));
+            const dupe = deals.find(d => d.storeId === myId && d.status === 'active' && norm(d.itemName) === norm(itemName));
             if (dupe) {
                 const proceed = await customConfirm(isRTL
                     ? `⚠️ لديك عرض منشور بنفس الاسم «${itemName}».\n\nالمتابعة ستُنشئ عرضاً ثانياً منفصلاً (تكراراً). إن كنت تريد فقط تعديل عرضك الحالي — أو إضافة عروض الموسم إليه — فاضغط «إلغاء»، ثم افتحه من تبويب «عروضي 📦» واضغط «تعديل».\n\nهل تريد فعلاً إضافة عرض جديد منفصل بنفس الاسم؟`
@@ -2301,7 +2301,7 @@ const SellerDashboard: React.FC = () => {
 
         // v16.83 — نوافذُ الإتاحة اليوميّة: نفسُ قواعدِ رفضِ القاعدة، فلا
         //          يرى التاجرُ حقلاً أخضرَ ثمّ يُرفض حفظُه برسالةٍ لا يفهمها.
-        if (windowsOn) {
+        if (windowsOn && expiryType !== 'hours') {
             const _winErr = windowsError(winShifts, isRTL);
             if (_winErr) { await customAlert('⚠️ ' + _winErr); return; }
         }
@@ -2578,7 +2578,7 @@ const SellerDashboard: React.FC = () => {
             id: editingDealId || Date.now().toString(),
             storeId: user?.id || (existingDeal ? existingDeal.storeId : 'manual'),
             shopName,
-            itemName: itemName.trim() || (completeVariants[0]?.label || ''),  // v16.84
+            itemName: itemName.trim(),
             category: category as Category,
             gender,
             size,
@@ -2610,7 +2610,7 @@ const SellerDashboard: React.FC = () => {
             expiresInMinutes: calcExpiryMinutes(),
             expiryType,
             expiryDate: expiryType === 'date' ? (expiryGregorian || undefined) : undefined,
-            dailyWindows: windowsOn ? buildDailyWindows(winShifts) : null,
+            dailyWindows: windowsOn && expiryType !== 'hours' ? buildDailyWindows(winShifts) : null,  // v16.85
             quantity: effQuantity,
             initialQuantity: effQuantity,
             ratings: existingDeal ? existingDeal.ratings : [],
@@ -3641,8 +3641,8 @@ const SellerDashboard: React.FC = () => {
                             </div>
                         <div style={inputGroupStyle}>
                             <div style={{ flex: 1 }}>
-                                <label style={labelStyle}>{variantsDriving && !itemName.trim() ? (isRTL ? `اسم المنتج — من أوّل صنف: «${completeVariants[0].label}»` : `Item Name — from the first variant: "${completeVariants[0].label}"`) : (isRTL ? 'اسم المنتج' : 'Item Name')}</label>
-                                <input style={fieldInputStyle} value={itemName} onChange={e => setItemName(e.target.value)} placeholder={variantsDriving ? completeVariants[0].label : ''} />
+                                <label style={labelStyle}>{isRTL ? 'اسم المنتج' : 'Item Name'}</label>
+                                <input style={fieldInputStyle} value={itemName} onChange={e => setItemName(e.target.value)} />
                             </div>
                             {/* v14.36 — كان هنا حقلٌ حرّ «اسم المحل» يكتبه التاجر في كل عرض.
                                 وهو **مصدرٌ ثانٍ مستقلّ** للاسم يُجمَّد يوم النشر ولا يتحدّث —
@@ -3860,7 +3860,7 @@ const SellerDashboard: React.FC = () => {
                         <div style={{ marginBottom: 20 }}>
                             <label style={labelStyle}>{isRTL ? 'نظام انتهاء العرض' : 'Offer Expiry System'}</label>
                             <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-                                <button type="button" onClick={() => setExpiryType('hours')} style={{ flex: 1, padding: '10px', borderRadius: 12, border: '1.5px solid', borderColor: expiryType === 'hours' ? 'var(--primary)' : 'var(--gray-200)', background: expiryType === 'hours' ? 'var(--primary)' : 'transparent', color: expiryType === 'hours' ? 'white' : 'var(--text-primary)', fontWeight: 800, fontSize: '0.75rem' }}>
+                                <button type="button" onClick={() => { setExpiryType('hours'); setWindowsOn(false); }} style={{ flex: 1, padding: '10px', borderRadius: 12, border: '1.5px solid', borderColor: expiryType === 'hours' ? 'var(--primary)' : 'var(--gray-200)', background: expiryType === 'hours' ? 'var(--primary)' : 'transparent', color: expiryType === 'hours' ? 'white' : 'var(--text-primary)', fontWeight: 800, fontSize: '0.75rem' }}>
                                     {isRTL ? 'بالساعات' : 'By Hours'}
                                 </button>
                                 <button type="button" onClick={() => setExpiryType('duration')} style={{ flex: 1, padding: '10px', borderRadius: 12, border: '1.5px solid', borderColor: expiryType === 'duration' ? 'var(--primary)' : 'var(--gray-200)', background: expiryType === 'duration' ? 'var(--primary)' : 'transparent', color: expiryType === 'duration' ? 'white' : 'var(--text-primary)', fontWeight: 800, fontSize: '0.75rem' }}>
@@ -3960,13 +3960,13 @@ const SellerDashboard: React.FC = () => {
                             )}
                         </div>
 
-                        <DailyWindowsField
+                        {expiryType !== 'hours' && <DailyWindowsField  /* v16.85 — لا تجتمع مع «بالساعات» */
                             isRTL={isRTL}
                             enabled={windowsOn}
                             shifts={winShifts}
                             onToggle={on => { setWindowsOn(on); if (on && !winShifts.length) setWinShifts([['09:00', '14:00']]); }}
                             onChange={setWinShifts}
-                        />
+                        />}
 
                         {/* v13.03/06 — كمية المنتج الواحد (بلا أنواع):
                             • موقع واحد → حقل كمية مفرد + «لامحدود» (كما هو).
