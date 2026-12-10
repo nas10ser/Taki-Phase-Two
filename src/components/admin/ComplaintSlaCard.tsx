@@ -25,7 +25,7 @@ import { supabase } from '../../services/supabaseClient';
 import { writePlatformSetting } from '../../services/platformSettingWrite';
 import { useApp } from '../../context/AppContext';
 import { hoursOrDaysGen } from '../../utils/bookingHold';
-import { AdmSection, AdmSkeleton, AdmError, AdmButton, AdmNumber } from './ui';
+import { AdmSection, AdmSkeleton, AdmError, AdmButton, AdmNumber, ADM_FIELD } from './ui';
 
 const KEY = 'complaints_sla_hours';
 const DEFAULT_H = 24;
@@ -97,6 +97,8 @@ export const ComplaintSlaCard: React.FC = () => {
                     min={MIN_H}
                     max={MAX_H}
                     fallback={DEFAULT_H}
+                    aria-label="مهلة ردّ التاجر بالساعات"
+                    style={{ ...ADM_FIELD, width: 96 }}
                 />
                 <span style={{ fontWeight: 800, fontSize: '0.85rem', color: 'var(--text-primary)' }}>
                     ساعة — أي {hoursOrDaysGen(hours ?? DEFAULT_H, true)}

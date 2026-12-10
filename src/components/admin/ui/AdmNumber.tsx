@@ -55,6 +55,26 @@ export const admNumCommit = (
     return n;
 };
 
+/**
+ * مظهرُ حقل الرقم — **مصدرٌ واحد** (v16.89)
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 🔴 بلاغُ ناصر: «مهلة التاجر موجودة، لكن عند الكتابة لونها أسود».
+ *    و`AdmNumber` تُصيّر `<input>` عارياً بـ`style` المنادي وحدَه. فمن لا
+ *    يُمرّر خلفيّةً يترك **المتصفّحَ** يختارها بينما ورقةُ أنماطنا تختار
+ *    لونَ النصّ (`input { color: var(--text-primary) }`) — فيختار كلٌّ
+ *    منهما وحده، وقد يتضادّان. قِيس على نفس البطاقة البيضاء: الحقلُ العاري
+ *    خرج بخلفيّةٍ رماديّةٍ داكنة `rgb(59,59,59)` في وضعٍ بطاقتُه بيضاء.
+ * ✅ والعلاجُ أن تأتيَ **الخلفيّةُ واللونُ من الرمز نفسِه** فلا يبقى
+ *    للمتصفّح رأي. ومن تسعة مُنادين كان اثنان بلا لون — وهذا سدُّهما
+ *    وسدُّ كلِّ منادٍ قادم.
+ */
+export const ADM_FIELD: React.CSSProperties = {
+    padding: '9px 12px', fontSize: '.92rem', fontWeight: 800, textAlign: 'center',
+    borderRadius: 'var(--adm-r-sm)', border: '1px solid var(--adm-border)',
+    background: 'var(--adm-surface)', color: 'var(--adm-fg)',
+    fontVariantNumeric: 'tabular-nums',
+};
+
 export const AdmNumber: React.FC<{
     value: number;
     onChange: (n: number) => void;

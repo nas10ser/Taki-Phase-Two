@@ -1849,7 +1849,7 @@ async function execBooking(ctx) {
                 [Markup.button.callback(tr('b1140_menu'),'menu:back')]
             ]).reply_markup });
         }
-        const m = e==='deal_inactive'   ? tr('b1133_deal_inactive')
+        const m = (e==='deal_inactive'||e==='deal_expired') ? tr('b1133_deal_inactive')   // v16.89 — رمزُ القاعدة الجديد بنفس السلسلة القائمة
                 : e==='deal_not_found'  ? tr('b1134_deal_not_found')
                 : (e==='shop_closed'||e==='deal_window_closed') ? HRS.closedMsg(e==='shop_closed'?'shop':'window', result, md)  // v16.83
                 : e==='no_quantity'     ? tr('b1136_no_quantity', result.available??0)

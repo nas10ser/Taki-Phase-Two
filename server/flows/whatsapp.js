@@ -700,7 +700,7 @@ function create(deps) {
                 await sendText(from, tr('bk_needs_options'));
                 return sendText(from, `${tr('bk_needs_options_btn')}: ${APP_URL}/deal/${bookedDealId || ''}`);
             }
-            const m = e === 'deal_inactive' ? tr('wa_book_err_inactive')
+            const m = (e === 'deal_inactive' || e === 'deal_expired') ? tr('wa_book_err_inactive')   // v16.89
                 : e === 'deal_not_found' ? tr('wa_book_err_notfound')
                 : (e === 'shop_closed' || e === 'deal_window_closed') ? HRS.closedMsg(e === 'shop_closed' ? 'shop' : 'window', r, null, 'wa')  // v16.83
                 : e === 'no_quantity' ? tr('wa_book_err_noqty', r.available ?? 0)

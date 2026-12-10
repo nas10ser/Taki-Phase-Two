@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../../services/supabaseClient';
-import { AdmSection, AdmStat, AdmStatGrid, AdmSkeleton, AdmNumber, admCount, admNum, HOURS, DAYS, BUYERS, SELLERS } from './ui';
+import { AdmSection, AdmStat, AdmStatGrid, AdmSkeleton, AdmNumber, ADM_FIELD, admCount, admNum, HOURS, DAYS, BUYERS, SELLERS } from './ui';
 
 /**
  * VisitorOverviewCard — الزوّارُ والمسجَّلون بمدىً يختاره ناصر (v16.71)
@@ -87,7 +87,7 @@ const VisitorOverviewCard: React.FC = () => {
                         max={366}
                         commitOnly
                         aria-label="عدد الأيام"
-                        style={{ width: 70 }}
+                        style={{ ...ADM_FIELD, width: 76 }}
                         onChange={(n) => { setDays(n); setHours(n * 24); }}
                     />
                     <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-secondary)' }}>يوماً</span>

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AdmNumber } from './ui';
+import { AdmNumber, ADM_FIELD } from './ui';
 import { computeBannerSchedule, scheduleModeOf, MAX_SCHEDULE_DAYS } from './bannerScheduleRule';
 import type { BannerScheduleMode } from './bannerScheduleRule';
 
@@ -52,11 +52,10 @@ export const BannerSchedule: React.FC<{
         background: active ? 'var(--adm-info-bg)' : 'var(--adm-surface-2)',
         color: active ? 'var(--adm-accent)' : 'var(--adm-fg-2)',
     });
-    const field: React.CSSProperties = {
-        padding: '9px 10px', fontSize: '.82rem', fontWeight: 700, width: '100%',
-        borderRadius: 'var(--adm-r-sm)', border: '1px solid var(--adm-border)',
-        background: 'var(--adm-surface)', color: 'var(--adm-fg)',
-    };
+    // v16.89 — كان هذا نسخةً ثانيةً من `ADM_FIELD` حرفاً بحرف (خلفيّةً ولوناً
+    //    وحدّاً ونصفَ قطر). نسختان لمظهرٍ واحدٍ تنحرفان، وقد أمسكها حارسُ
+    //    `check-adm-field.js` أوّلَ تشغيله. الباقي هنا فروقُ هذا السياق وحدها.
+    const field: React.CSSProperties = { ...ADM_FIELD, padding: '9px 10px', fontSize: '.82rem', fontWeight: 700, width: '100%', textAlign: 'start' };
 
     return (
         <div style={{ border: '1px solid var(--adm-border)', borderRadius: 'var(--adm-r-sm)', padding: 12, display: 'flex', flexDirection: 'column', gap: 9 }}>
