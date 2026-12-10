@@ -20,7 +20,6 @@ const DeliveryTrackerCard = lazyBoundary(() => import('../components/seller/Deli
 const SellerAnalytics = lazyBoundary(() => import('../components/seller/SellerAnalytics'));
 import { REGIONS, CITIES, LOCATIONS, Category, GenderTarget, Deal, DealOptionGroup, DealVariant, DealLocation, findNearestCity, findNearestLocation, CATEGORIES, GENDERS , geoName } from '../data/mock';
 import { isDealSoldOut } from '../utils/dealAvailability'; import { SoldOutButton } from '../components/seller/SoldOutButton';
-import BundleItemsField from '../components/seller/BundleItemsField';
 import DailyWindowsField from '../components/seller/DailyWindowsField';
 import ScheduleHint from '../components/seller/ScheduleHint';
 import { buildDailyWindows, windowsOf, hasWindows, windowsError } from '../utils/dealWindow';
@@ -880,7 +879,6 @@ const SellerDashboard: React.FC = () => {
     const [gender, setGender] = useState<GenderTarget>('all');
     const [size, setSize] = useState('');
     const [description, setDescription] = useState('');
-    const [bundleItems, setBundleItems] = useState<string[]>([]);   // v16.79 — «ماذا يشمل العرض»، بلا حدّ
     // v16.83 — «تكرار يوميّ في أوقاتٍ محدّدة». مطفأٌ افتراضاً = سلوكُ اليوم.
     const [windowsOn, setWindowsOn] = useState(false);
     const [winShifts, setWinShifts] = useState<Shift[]>([['09:00', '14:00']]);
@@ -1878,7 +1876,6 @@ const SellerDashboard: React.FC = () => {
         setCustomLocationName('');
         setCategory('');
         setDescription('');
-        setBundleItems([]);
         setWindowsOn(false);
         setWinShifts([['09:00', '14:00']]);
         setExpiryDate('');
@@ -2033,7 +2030,6 @@ const SellerDashboard: React.FC = () => {
         setGender(deal.gender);
         setSize(deal.size || '');
         setDescription(deal.description);
-        setBundleItems(deal.bundleItems || []);
         const _dw = hasWindows(deal.dailyWindows);
         setWindowsOn(_dw);
         setWinShifts(_dw ? windowsOf(deal.dailyWindows) : [['09:00', '14:00']]);
@@ -2316,7 +2312,6 @@ const SellerDashboard: React.FC = () => {
         const claim = priceClaimGuard([
             { label: isRTL ? 'اسم العرض' : 'the offer name', value: [itemName, ...completeVariants.map(v => v.label)].join(' · ') },
             { label: isRTL ? 'وصف العرض' : 'the description', value: description },
-            { label: isRTL ? 'ما يشمله العرض' : "what's included", value: bundleItems.join(' · ') },
         ], isRTL);
         if (claim) { await customAlert(claim); return; }
 
@@ -2587,7 +2582,6 @@ const SellerDashboard: React.FC = () => {
             discountPercentage: Math.max(0, Math.min(100, discountPerc)),
             images,
             description: validationService.sanitizeText(description, 1000),
-            bundleItems: bundleItems.map(x => (x || '').trim()).filter(Boolean),
             locationId: locationId === 'other' ? `custom_${Date.now()}` : locationId,
             // v12.26 — denormalized region/city follow the STRONGEST location
             // signal, not the dropdowns:
@@ -2989,7 +2983,11 @@ const SellerDashboard: React.FC = () => {
                                     notifications.filter(n => n.userId === user?.id && !n.isRead && n.type === 'booking').forEach(n => markNotifRead(n.id));
                                 }
                             }} style={{
-                                flex: 1, minWidth: 85, padding: '12px 4px', borderRadius: 16, border: 'none',
+                                // 🔴 v16.87 — `flex: 1` = `1 1 0%` فتنكمش الشريحةُ إلى
+                                //    `minWidth` ويخرج «شكاوي عملائي» ١٦٫٥ بكسلاً من كلّ
+                                //    جانب فوق جارَيه (قِيس). `1 0 auto` تمنع الانكماش
+                                //    فيزحف الصفُّ بدل أن يتداخل. التفصيل في الحارس.
+                                flex: '1 0 auto', minWidth: 85, padding: '12px 4px', borderRadius: 16, border: 'none',
                                 background: view === tab ? 'var(--accent)' : 'rgba(255, 255, 255, 0.1)',
                                 color: 'white',
                                 fontWeight: 900, fontSize: '0.85rem', transition: 'transform 0.15s ease, background 0.2s, box-shadow 0.2s', cursor: 'pointer',
@@ -4550,8 +4548,6 @@ const SellerDashboard: React.FC = () => {
                             </div>
                         </div>
 
-                        <BundleItemsField isRTL={isRTL} items={bundleItems} setItems={setBundleItems}
-                            labelStyle={labelStyle} fieldInputStyle={fieldInputStyle} />
                         <div style={{ marginBottom: 15 }}>
                             <label style={labelStyle}>{isRTL ? 'شرح تفصيلي للمنتج' : 'Description'}</label>
                             <textarea style={{ ...fieldInputStyle, minHeight: 120 }} value={description}

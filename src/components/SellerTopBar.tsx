@@ -31,7 +31,9 @@ const SellerTopBarImpl: React.FC<{ storeId?: string }> = ({ storeId }) => {
                         history.push(`/seller?tab=${tab}`);
                         window.scrollTo({ top: 0, behavior: 'smooth' });
                     }} style={{
-                        flex: 1, minWidth: 76, padding: '10px 4px', borderRadius: 12, border: 'none',
+                        // v16.87 — نفسُ فخّ لوحة التاجر: `flex: 1` تسمح بالانكماش
+                        // دون المحتوى. «تقييمات» تلامس الحدَّ هنا (٦٩٫٥ في ٦٨).
+                        flex: '1 0 auto', minWidth: 76, padding: '10px 4px', borderRadius: 12, border: 'none',
                         background: 'transparent', color: 'white',
                         fontWeight: 900, fontSize: '0.8rem', transition: 'all 0.2s ease', cursor: 'pointer',
                         display: 'flex', gap: 4, alignItems: 'center', justifyContent: 'center', position: 'relative'

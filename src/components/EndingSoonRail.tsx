@@ -20,7 +20,7 @@ import React, { useEffect, useState } from 'react';
 import DealCard from './DealCard';
 import type { Deal } from '../data/mock';
 import { dealExpiryTs, fmtRemaining, isDealExpiredByTime } from '../utils/helpers';
-import { ENDING_SOON_MS, lowStockLabel } from '../utils/dealBadges';
+import { ENDING_SOON_MS, URGENT_PILL, lowStockLabel } from '../utils/dealBadges';
 
 /** العدُّ وحدَه ينبض — لا البطاقة. */
 const Remaining: React.FC<{ endsAt: number; isRTL: boolean }> = ({ endsAt, isRTL }) => {
@@ -34,11 +34,7 @@ const Remaining: React.FC<{ endsAt: number; isRTL: boolean }> = ({ endsAt, isRTL
     }, [left < 3600000]);   // eslint-disable-line react-hooks/exhaustive-deps
     if (left <= 0) return null;
     return (
-        <span style={{
-            fontSize: '0.68rem', fontWeight: 900, borderRadius: 999, padding: '2px 8px',
-            background: 'rgba(239,68,68,0.14)', color: '#b91c1c', whiteSpace: 'nowrap',
-            fontVariantNumeric: 'tabular-nums',
-        }}>
+        <span style={{ ...URGENT_PILL, fontSize: '0.74rem', padding: '3px 9px' }}>
             ⏰ {fmtRemaining(left, isRTL)}
         </span>
     );
@@ -79,10 +75,9 @@ export const EndingSoonRail: React.FC<Props> = ({ deals, isRTL, onOpen, onViewAl
                             <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 6, minHeight: 22 }}>
                                 {timeUrgent && <Remaining endsAt={endsAt} isRTL={isRTL} />}
                                 {stock && (
-                                    <span style={{
-                                        fontSize: '0.68rem', fontWeight: 900, borderRadius: 999, padding: '2px 8px',
-                                        background: 'rgba(245,158,11,0.16)', color: '#b45309', whiteSpace: 'nowrap',
-                                    }}>📦 {stock}</span>
+                                    <span style={{ ...URGENT_PILL, fontSize: '0.74rem', padding: '3px 9px' }}>
+                                        📦 {stock}
+                                    </span>
                                 )}
                             </div>
                             <DealCard deal={deal} onClick={onOpen} />

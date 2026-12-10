@@ -30,7 +30,7 @@ import { getShopStatus, statusPill, todayHoursLabel, weekHoursLines, fmtDuration
 import { dealWindowState } from '../utils/dealWindow';
 import { ShopHoursCard, DealWindowNote } from '../components/DealHours';
 import { thumbUrl, imgFallback, hideBrokenImg, heroUrl, heroSrcSet, HERO_SIZES } from '../utils/thumb';
-import { dealQuantityCeiling } from '../utils/dealQuantity';
+import { dealQuantityCeiling } from '../utils/dealQuantity'; import { qtyPillStyle } from '../utils/dealBadges';
 import ImageZoomViewer from '../components/ImageZoomViewer';
 import { holdLabel } from '../utils/bookingHold';
 import { arCount, MINUTES } from '../utils/arPlural';
@@ -2105,7 +2105,7 @@ const DealDetails: React.FC = () => {
                                 </span>
                             );
                         })()}
-                        <span style={{ background: 'var(--gray-100)', padding: '6px 14px', borderRadius: 10, fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                        <span style={qtyPillStyle(perLocationQty && activeLoc && typeof activeLoc.quantity === 'number' ? activeLoc.quantity : deal.quantity)}>
                             📦 {(() => {
                                 // v12.91 — كمية الفرع المختار عند «كمية لكل موقع»
                                 if (perLocationQty && activeLoc && typeof activeLoc.quantity === 'number') {

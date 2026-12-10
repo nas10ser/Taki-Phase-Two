@@ -3,7 +3,7 @@
   "src/context/AppContext.tsx": 3925,
   "src/pages/DealDetails.tsx": 3483,
   "src/pages/Register.tsx": 1682,
-  "src/pages/SellerDashboard.tsx": 5429,
+  "src/pages/SellerDashboard.tsx": 5425,
   "src/pages/admin/AdminAnalyst.tsx": 1575,
   "server/bot.js": 4118,
   "server/flows/whatsapp.js": 2693

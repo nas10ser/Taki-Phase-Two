@@ -14,7 +14,7 @@ import { isDealComingSoon, sponsorLabelText, SponsorLabel, getAuthenticityBadge 
 import { getShopStatus } from '../utils/workingHours';
 import { thumbUrl, thumbSrcSet, CARD_SIZES, imgFallback } from '../utils/thumb';
 import DealCountdown from './DealCountdown';
-import { bundleBadge, bundleLines, lowStockLabel } from '../utils/dealBadges';
+import { bundleBadge, bundleLines, lowStockLabel, URGENT_PILL } from '../utils/dealBadges';
 
 interface Props {
     deal: Deal;
@@ -401,11 +401,11 @@ const DealCard: React.FC<Props> = ({ deal, onClick, isSponsored, sponsorLabel, p
                             <span style={{ fontSize: '1.2rem', fontWeight: 950, color: 'var(--danger)' }}>
                                 {vs.length ? (isRTL ? `يبدأ من ${fromPrice} ر.س` : `From ${fromPrice} SAR`) : `${deal.discountedPrice} ر.س`}
                             </span>
+                            {/* v16.87 — الندرةُ أحمرُ بارزٌ لا كهرمانيّ باهت (أمرُ ناصر).
+                                و`lowStockLabel` لا تُرجع شيئاً فوق العشرة أصلاً، فهذا
+                                هو «أقلّ من ١٠» بعينه — بلا عتبةٍ ثانيةٍ تنحرف. */}
                             {lowStock && (
-                                <span style={{
-                                    fontSize: '0.75rem', fontWeight: 900, color: '#b45309',
-                                    background: 'rgba(245,158,11,0.16)', borderRadius: 999, padding: '3px 8px',
-                                }}>
+                                <span style={{ ...URGENT_PILL, fontSize: '0.78rem', padding: '3px 9px' }}>
                                     🔥 {lowStock}
                                 </span>
                             )}

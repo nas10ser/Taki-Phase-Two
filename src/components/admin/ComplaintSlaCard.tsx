@@ -70,7 +70,17 @@ export const ComplaintSlaCard: React.FC = () => {
     if (err) return <AdmError message={err} onRetry={load} />;
 
     return (
-        <AdmSection title="⏳ مهلة ردّ التاجر على الشكوى">
+        // 🔴 v16.87 — صعدت البطاقةُ إلى مستوى الشاشة (تُرى على كلّ تبويب،
+        //    لا على «شكاوى للإدارة» وحده)، فصارت تُطوى: عنوانُها يبقى سطراً
+        //    ظاهراً دائماً — وهو **نصُّ ما بحث عنه ناصر بالضبط** — ولا تزاحم
+        //    قائمةَ البلاغات على الجوّال. ومفتوحةٌ افتراضياً فلا يحتاج نقرةً
+        //    ليرى الرقم.
+        <AdmSection
+            title="⏳ مهلة ردّ التاجر على الشكوى"
+            collapsible
+            defaultOpen
+            badge={{ text: hoursOrDaysGen(saved ?? DEFAULT_H, true), tone: 'info' }}
+        >
             <div style={{ fontSize: '0.82rem', fontWeight: 700, lineHeight: 1.9, color: 'var(--text-secondary)', marginBottom: 12 }}>
                 تسري على <b>كل التجّار</b>. حين تُوجَّه شكوى إلى متجر يبدأ عدّادُه بهذه المدّة،
                 ويظهر في «شكاوى عملائي» عنده وفي هذه الشاشة عندك.

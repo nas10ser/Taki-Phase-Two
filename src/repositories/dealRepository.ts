@@ -464,7 +464,12 @@ export const dealRepository = {
             discount_percentage: deal.discountPercentage,
             images: deal.images || [],
             description: deal.description || '',
-            bundle_items: deal.bundleItems ?? null,
+            // 🔴 v16.87 — `bundle_items` **لا يُكتب من الموقع** بعد إسقاط حقله
+            //    من نموذج التاجر (أمرُ ناصر ١٠ ديسمبر ٢٠٢٦). ولم يُحذف من
+            //    القراءة ولا من `DEAL_SELECT`: العمودُ باقٍ ومشغّلُ الادّعاء
+            //    السعريّ يحرسه، فأيُّ صفٍّ يحمله (أو يحمله لاحقاً من مسارٍ
+            //    آخر) يبقى معروضاً. 🪤 وكتابةُ `?? null` هنا كانت ستمسح محتوى
+            //    أيِّ عرضٍ قائم عند أوّل حفظٍ — ولذلك حُذف السطر ولم يُترك.
             daily_windows: deal.dailyWindows ?? null,
             location_id: deal.locationId || null,
             google_maps_link: deal.googleMapsLink || null,
@@ -610,7 +615,7 @@ export const dealRepository = {
                 discount_percentage: deal.discountPercentage,
                 images: deal.images,
                 description: deal.description,
-                bundle_items: deal.bundleItems ?? null,
+                // v16.87 — لا يُكتب من الموقع (انظر التعليق في `create`).
                 daily_windows: deal.dailyWindows ?? null,
                 location_id: deal.locationId || null,
                 google_maps_link: deal.googleMapsLink || null,

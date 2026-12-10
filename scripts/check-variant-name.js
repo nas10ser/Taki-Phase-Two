@@ -19,10 +19,10 @@ const R = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8')
     .replace(/(^[ \t]*|\{)\/\*[\s\S]*?\*\//gm, '$1')
     .replace(/^[ \t]*\/\/[^\n]*$/gm, '');
 
-const s   = R('src/pages/SellerDashboard.tsx');
+const s    = R('src/pages/SellerDashboard.tsx');
+const repo = R('src/repositories/dealRepository.ts');
 const mig = R('supabase/migrations/v16_85_windows_not_with_hours.sql')
     .replace(/^[ \t]*--[^\n]*$/gm, '').replace(/([^'\n])--[^\n]*$/gm, '$1');
-const bun = R('src/components/seller/BundleItemsField.tsx');
 
 let pass = 0, fail = 0;
 const ck = (n, ok, why) => { console.log(`${ok ? '  ✓' : '  ✗'} ${n}`); if (!ok && why) console.log('      ' + why); ok ? pass++ : fail++; };
@@ -40,10 +40,19 @@ ck('وحارسُ الادّعاء السعريّ يشمل أسماءَ الأص�
     /value:\s*\[itemName,\s*\.\.\.completeVariants\.map\(v => v\.label\)\]/.test(s),
     'صنفٌ اسمُه «خصم ٥٠٪» كان يلتفّ على الحارس كلِّه');
 
-// ── ② لا لبسَ بين «بنود ما يشمله العرض» و«أنواع الصنف» ───────────────────
-ck('بنودُ «ماذا يشمل العرض» لا تُسمّى «صنفاً» (تلتبس بأنواع الصنف)',
-    !/الصنف \$\{i \+ 1\}/.test(bun) && !/إضافة صنف/.test(bun),
-    'اسمان لشيئين مختلفين يجعلان التاجرَ يملأ الحقلَ الخطأ');
+// ── ② «ماذا يشمل العرض» أُسقط من النموذج ولا يعود ───────────────────────
+// 🔴 أمرُ ناصر ١٠ ديسمبر ٢٠٢٦: «احذف القسم كلَّه من نموذج التاجر». وكان
+//    ثالثَ شيءٍ يشبه اثنين قائمين (أنواع المنتج · الإضافات)، وشرحُ الفرق
+//    بينها احتلّ أكبرَ من الحقل نفسِه. قِيس قبل الحذف: **صفرُ عرضٍ من ٢٢**
+//    يحمل `bundle_items`، فلا بيانات تضيع.
+// 🪤 وكان هذا الفحصُ يقرأ ملفَّ الحقل بـ`readFileSync`، فحذفُ الملفّ وحده
+//    كان **يُسقط `npm test` ومعه بناءَ Vercel** قبل أن يبدأ Parcel.
+ck('حقلُ «ماذا يشمل العرض» لم يعد في نموذج التاجر',
+    !/BundleItemsField/.test(s) && !/bundleItems/.test(s),
+    'عودتُه تُعيد اللبسَ الثلاثيّ الذي أمر ناصر بإنهائه');
+ck('ولا يكتب الموقعُ `bundle_items` إطلاقاً (وإلّا مسح محتوى عرضٍ قائم)',
+    !/bundle_items:\s*deal\.bundleItems/.test(repo),
+    '`?? null` في مسار التعديل يمسح العمودَ عند أوّل حفظ');
 
 // ── ③ التكرارُ اليوميّ معزولٌ عن «بالساعات» في الطبقات الثلاث ────────────
 ck('الحقلُ لا يُعرض أصلاً مع «بالساعات»',
