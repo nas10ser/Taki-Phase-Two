@@ -43,6 +43,9 @@ const CASES = [
     ['ملخص الطلب',              false],
     ['عرض خاص لعملاء تاكي',     false],
     ['Special offer for you',   false],  // «offer» لا «off»
+    ['final sale items',        false],  // مصطلحُ تجزئةٍ لا ادّعاءُ خصم
+    ['No refunds on final-sale items', false],
+    ['Summer sale now',         true],   // «sale» وحدها ما زالت تُمسك
     ['باقة تشمل قهوتين',        false],
     ['',                        false],
 ];

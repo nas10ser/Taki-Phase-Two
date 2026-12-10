@@ -16,6 +16,7 @@ import { notifySetupGapsChanged } from './SetupPath';
 import { InstantRefundToggle } from './InstantRefundToggle';
 import { HoldHoursCard } from './HoldHoursCard';
 import { reasonText } from '../../data/refundReasons';
+import { priceClaimGuard } from '../../utils/priceClaim';
 
 const MAX = 1500;
 
@@ -34,7 +35,7 @@ const TEMPLATE_AR = `• الاستبدال أو الاسترداد خلال ٣ 
 
 const TEMPLATE_EN = `• Exchange or refund within 3 days of receipt, with the receipt or order number.
 • The item must be unused, in its original condition, packaging and accessories.
-• No cash refunds on: food items, opened personal-care products, and final-sale discounted items.
+• No cash refunds on: food items, opened personal-care products, and final-sale items.
 • Faulty or not-as-described items: we replace them or refund in full and cover the return cost.
 • Change of mind: the buyer covers the return cost.
 • The time for a refund to reach your account is set by your bank or the payment provider.
@@ -161,8 +162,8 @@ export const StorePoliciesCard: React.FC = () => {
                         maxLength={MAX}
                         onChange={e => setPolicy(e.target.value.slice(0, MAX))}
                         placeholder={isRTL
-                            ? 'مثال: الاستبدال خلال ٣ أيام بالفاتورة وبحالته الأصلية وبكامل تغليفه. لا استرداد نقدي على المنتجات الغذائية أو المخفّضة. يتحمّل المشتري تكلفة الإرجاع.'
-                            : 'e.g. Exchange within 3 days with the receipt, unused and in original packaging. No cash refunds on food or discounted items.'}
+                            ? 'مثال: الاستبدال خلال ٣ أيام بالفاتورة وبحالته الأصلية وبكامل تغليفه. لا استرداد نقدي على المنتجات الغذائية. يتحمّل المشتري تكلفة الإرجاع.'
+                            : 'e.g. Exchange within 3 days with the receipt, unused and in original packaging. No cash refunds on food items.'}
                     />
                     <div style={hint}>{policy.length}/{MAX}</div>
 
@@ -182,6 +183,13 @@ export const StorePoliciesCard: React.FC = () => {
                         <button
                             disabled={busy || !dirty}
                             onClick={async () => {
+                                // v16.82 — نفسُ حارس العروض: المانعُ مشغّلُ القاعدة
+                                // على `store_profiles`، وهذا يقول أيَّ حقلٍ بالضبط.
+                                const claim = priceClaimGuard([
+                                    { label: isRTL ? 'سياسة الاستبدال' : 'the exchange policy', value: policy },
+                                    { label: isRTL ? 'الشروط الإضافيّة' : 'the additional terms', value: terms },
+                                ], isRTL);
+                                if (claim) { await customAlert(claim); return; }
                                 setBusy(true);
                                 const res = await refundRepository.savePolicies(policy, terms);
                                 setBusy(false);

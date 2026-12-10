@@ -24,6 +24,9 @@ const strip = (s: string): string =>
         .replace(/ى/g, 'ي')
         .replace(/ة/g, 'ه')
         .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+        // 🪤 `taki_norm` يحوّل الشرطةَ مسافةً (قِيس: 'TK-000054' ⇒ 'tk 000054').
+        //    وبلا هذا تنحرف النسختان: «final-sale» تمرّ عند القاعدة وتُرفض هنا.
+        .replace(/[-_]+/g, ' ')
         .toLowerCase();
 
 const WORD = '[\\p{L}\\p{N}]';
@@ -50,11 +53,19 @@ const PATTERNS: RegExp[] = [
 /** النسبةُ تُفحص على الخام: التجريدُ يُسقط `٪` كما يُسقطها `taki_norm`. */
 const PCT = [/[0-9٠-٩]\s*[%٪]/u, /[%٪]\s*[0-9٠-٩]/u];
 
+/**
+ * 🪤 «final sale» مصطلحُ تجزئةٍ يعني «غيرُ قابلٍ للإرجاع» لا ادّعاءَ خصم —
+ *    وقالبُ سياسة المتجر عندنا يستعمله. فيُنزع قبل المطابقة بدل استثناءٍ
+ *    بنظرةٍ خلفيّة: بوستجرس لا يدعم النظرةَ الخلفيّة، والنسختان يجب أن
+ *    تتطابقا. (ونفسُ المبدأ: «توفير الطاقة» وصفُ منتجٍ لا سعر.)
+ */
+const SAFE = /final\s+sale/gu;
+
 export const hasPriceClaim = (text?: string | null): boolean => {
     const raw = (text || '').trim();
     if (!raw) return false;
     if (PCT.some(re => re.test(raw))) return true;
-    const n = strip(raw);
+    const n = strip(raw).replace(SAFE, ' ');
     return PATTERNS.some(re => re.test(n));
 };
 
