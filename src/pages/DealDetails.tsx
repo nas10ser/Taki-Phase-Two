@@ -27,6 +27,8 @@ import { useBranchPhones } from '../hooks/useBranchPhones';
 import BranchContactRow from '../components/BranchContactRow';
 import { normalizeArabicNumerals, openExternalUrl, resolveDealLocation, isDealComingSoon, formatComingSoonRemaining, dealLifespanStart, getAuthenticityBadge, getDistance, storeAvatar, waLink } from '../utils/helpers';
 import { getShopStatus, statusPill, todayHoursLabel, weekHoursLines, fmtDuration, fmtClock, CLOSING_SOON_MIN } from '../utils/workingHours';
+import { dealWindowState } from '../utils/dealWindow';
+import { ShopHoursCard, DealWindowNote } from '../components/DealHours';
 import { thumbUrl, imgFallback, hideBrokenImg, heroUrl, heroSrcSet, HERO_SIZES } from '../utils/thumb';
 import { dealQuantityCeiling } from '../utils/dealQuantity';
 import ImageZoomViewer from '../components/ImageZoomViewer';
@@ -1334,6 +1336,8 @@ const DealDetails: React.FC = () => {
     const shopWH = (storeProfiles[deal.storeId] as any)?.workingHours;
     const shopStatus = getShopStatus(shopWH);
     const shopClosed = shopStatus.configured && !shopStatus.open;
+    // v16.83 — نافذةُ إتاحةٍ يوميّةٌ للعرض نفسِه (مستقلّةٌ عن ساعاتِ المحل)
+    const dealWin = dealWindowState(deal?.dailyWindows, isRTL);
     const closingSoon = shopStatus.configured && shopStatus.open && (shopStatus.closesInMin ?? 99999) <= CLOSING_SOON_MIN;
     const canBook = !isSoldOut && !isComingSoon && !shopClosed;
 
@@ -1406,6 +1410,16 @@ const DealDetails: React.FC = () => {
             customAlert(isRTL
                 ? `🔒 المحل مغلق الآن${shopStatus.opensInMin != null ? ` — يفتح بعد ${fmtDuration(shopStatus.opensInMin, true)}` : ''}\nلا يمكنك الحجز إلا بعد أن يفتح المحل.`
                 : `🔒 The shop is closed now${shopStatus.opensInMin != null ? ` — opens in ${fmtDuration(shopStatus.opensInMin, false)}` : ''}\nBooking is available once the shop opens.`);
+            return;
+        }
+
+        // v16.83 — نافذةُ العرض اليوميّة. والمنعُ الحقيقيُّ في مشغّلٍ على
+        // `bookings` (يغطّي البوتين وأيَّ طريق)؛ هذا ليقرأ المشتري السببَ
+        // قبل أن يُرفض، لا بدلاً من الحارس.
+        if (dealWin.gated && !dealWin.open) {
+            customAlert(isRTL
+                ? `🕒 هذا العرض متاح في أوقات محدّدة من اليوم.\n${dealWin.note}`
+                : `🕒 This offer is available at set times.\n${dealWin.note}`);
             return;
         }
         if (closingSoon) {
@@ -2258,33 +2272,8 @@ const DealDetails: React.FC = () => {
                 />
 
                 {/* Working hours (ساعات عمل المحل) — status + today + full week */}
-                {shopStatus.configured && (() => {
-                    const pill = statusPill(shopWH, isRTL);
-                    const bg = pill.tone === 'open' ? 'rgba(16,185,129,0.12)' : pill.tone === 'soon' ? 'rgba(245,158,11,0.14)' : 'rgba(239,68,68,0.12)';
-                    const col = pill.tone === 'open' ? '#10b981' : pill.tone === 'soon' ? '#f59e0b' : '#ef4444';
-                    const dot = pill.tone === 'closed' ? '🔴' : pill.tone === 'soon' ? '🟠' : '🟢';
-                    const week = weekHoursLines(shopWH, isRTL);
-                    return (
-                        <div className="animate-fade-in" style={{ background: 'var(--card-bg)', borderRadius: 20, padding: 20, marginBottom: 12, boxShadow: '0 4px 20px rgba(0,0,0,0.04)' }}>
-                            <h3 style={{ fontWeight: 800, marginBottom: 10, fontSize: '0.95rem' }}>🕐 {isRTL ? 'ساعات عمل المحل' : 'Working Hours'}</h3>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
-                                <span style={{ background: bg, color: col, fontWeight: 900, fontSize: '0.8rem', padding: '5px 12px', borderRadius: 999 }}>{dot} {pill.text}</span>
-                                <span style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', fontWeight: 700 }}>{isRTL ? 'اليوم: ' : 'Today: '}<span style={{ direction: 'ltr', display: 'inline-block' }}>{todayHoursLabel(shopWH, isRTL)}</span></span>
-                            </div>
-                            <details>
-                                <summary style={{ cursor: 'pointer', color: 'var(--primary)', fontWeight: 800, fontSize: '0.8rem' }}>{isRTL ? 'عرض كل أيام الأسبوع' : 'View all week'}</summary>
-                                <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 5 }}>
-                                    {week.map((w, i) => (
-                                        <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: '0.8rem', fontWeight: w.today ? 900 : 700, color: w.today ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
-                                            <span>{w.day}{w.today ? (isRTL ? ' (اليوم)' : ' (today)') : ''}</span>
-                                            <span style={{ direction: 'ltr' }}>{w.label}</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            </details>
-                        </div>
-                    );
-                })()}
+                <DealWindowNote win={dealWin} isRTL={isRTL} />
+                <ShopHoursCard shopWH={shopWH} isRTL={isRTL} />
 
                 <DealExtras isRTL={isRTL} items={deal.bundleItems} onReport={() => setShowDealReport(true)} />
 

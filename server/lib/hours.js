@@ -34,6 +34,9 @@ function fmtMins(min) {
 }
 // ساعة 12 بصيغة "7:00 ص".
 function fmtClock(hhmm) {
+    // 🔴 v16.83 — نوافذُ العرض تكتب منتصفَ الليل `24:00` (و`00:00` نهايةً لا
+    //    تفتح أبداً — مقيس). وبلا هذا السطر يُقال عنها «12:00 م» أي الظهر.
+    if (hhmm === '24:00') return `12:00 ${tr('clock_am')}`;
     const t = toMin(hhmm); let h = Math.floor(t / 60); const mm = t % 60;
     const am = h < 12; const h12 = h % 12 === 0 ? 12 : h % 12;
     return `${h12}:${String(mm).padStart(2, '0')} ${am ? tr('clock_am') : tr('clock_pm')}`;
@@ -73,4 +76,56 @@ function weekLines(wh) {
     return [0, 1, 2, 3, 4, 5, 6].map(d => `${tr('day_' + d)}${d === dow ? tr('hrs_today_tag') : ''}: ${dayShifts(wh.days[String(d)])}`);
 }
 
-module.exports = { fmtMins, fmtClock, dayShifts, statusText, todayLine, weekLines, isConfigured, riyadhDow, DAY_AR, CLOSING_SOON_MIN };
+// ── نوافذُ إتاحةِ العرض (v16.83) — تنسيقٌ فقط، والتقييمُ في القاعدة ──
+const hasWindows = dw => !!(dw && dw.enabled === true && dw.days
+    && Object.keys(dw.days).some(k => Array.isArray(dw.days[k]) && dw.days[k].length));
+
+/** فتراتُ أوّلِ يومٍ فيه فترات — التكرارُ يوميّ فكلُّها متطابقة. */
+function windowShifts(dw) {
+    if (!hasWindows(dw)) return [];
+    for (let d = 0; d < 7; d++) {
+        const s = dw.days[String(d)];
+        if (Array.isArray(s) && s.length) return s;
+    }
+    return [];
+}
+
+/** «9:00 ص – 2:00 م · 7:00 م – 12:00 ص» — نفسُ مخرَج `windowsLabel` في الموقع. */
+function windowLabel(dw) {
+    return windowShifts(dw).map(s => `${fmtClock(s[0])} – ${fmtClock(s[1])}`).join(' · ');
+}
+
+/**
+ * سطرُ «يُحجز في …» جاهزاً، أو لا شيء — فيُدمج في أيّ قائمةِ أسطرٍ بلا شرطٍ
+ * عند المنادي (ولا ينمو ملفُّ البوت الضخم بسببه).
+ * `esc` مُهرِّبُ MarkdownV2 لتيليجرام، ويُترك فارغاً لواتساب (نصٌّ عاديّ).
+ */
+function windowLines(dw, esc, key) {
+    if (!hasWindows(dw)) return [];
+    const lbl = windowLabel(dw);
+    return [tr(key || 'q470_deal_window', esc ? esc(lbl) : lbl)];
+}
+
+/**
+ * «مغلقٌ الآن ويفتح بعد …» — حالتان بنفسِ البنية فمكانُهما واحد:
+ *   `shop`   = ساعاتُ عملِ المحل (v11.77)
+ *   `window` = نافذةُ إتاحةِ العرض (v16.83)
+ * 🪤 ولا تُجمَع رسالتان في نصٍّ واحد: التاجرُ قد يكون مفتوحاً وعرضُه مغلقاً،
+ *    والمشتري يستحقّ أن يعرف أيَّهما منعه.
+ */
+const CLOSED_KEYS = {
+    tg: { shopMsg: 'b1135_shop_closed', shopIn: 'b1135_opens_in',
+          winMsg:  'b1141_window_closed', winIn: 'b1141_window_opens_in' },
+    wa: { shopMsg: 'wa_book_err_closed', shopIn: 'wa_book_err_opensin',
+          winMsg:  'wa_book_err_window', winIn: 'wa_book_err_window_in' },
+};
+
+function closedMsg(kind, result, esc, ch) {
+    const K = CLOSED_KEYS[ch || 'tg'];
+    const E = v => (esc ? esc(v) : v);
+    const mins = result && result.opens_in_min != null ? E(fmtMins(result.opens_in_min)) : null;
+    if (kind === 'shop') return tr(K.shopMsg, mins != null ? tr(K.shopIn, mins) : '');
+    return tr(K.winMsg, mins != null ? tr(K.winIn, mins) : '', E(windowLabel(result && result.windows)));
+}
+
+module.exports = { fmtMins, fmtClock, dayShifts, statusText, todayLine, weekLines, isConfigured, riyadhDow, DAY_AR, CLOSING_SOON_MIN, hasWindows, windowShifts, windowLabel, windowLines, closedMsg };

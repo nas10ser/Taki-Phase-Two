@@ -356,7 +356,7 @@ function create(deps) {
         L.push(tr('q2524_wa_price', d.discounted_price));
         if (d.expiry_type === 'stock') L.push(d.is_unlimited ? tr('q2525_wa_available') : tr('q2525_wa_remaining', (d.quantity ?? 0)));
         else if (d.expiry_type === 'date' && d.expiry_date) L.push(tr('q2526_wa_valid_until', d.expiry_date));
-        else { const r = remainingText(d); if (r) L.push(tr('q2527_wa_ends_in', r)); }
+        else { const r = remainingText(d); if (r) L.push(tr('q2527_wa_ends_in', r)); } L.push(...HRS.windowLines(d.daily_windows, null, 'wa_deal_window'));  // v16.83
         if (geo && d.distance_km != null) L.push(tr('q2528_wa_distance', d.distance_km));
         if (d.prep_time) L.push(tr('q2529_wa_prep', prepLabel(d.prep_time)));
         const os = d.open_status;
@@ -702,7 +702,7 @@ function create(deps) {
             }
             const m = e === 'deal_inactive' ? tr('wa_book_err_inactive')
                 : e === 'deal_not_found' ? tr('wa_book_err_notfound')
-                : e === 'shop_closed' ? tr('wa_book_err_closed', r.opens_in_min != null ? tr('wa_book_err_opensin', HRS.fmtMins(r.opens_in_min)) : '')
+                : (e === 'shop_closed' || e === 'deal_window_closed') ? HRS.closedMsg(e === 'shop_closed' ? 'shop' : 'window', r, null, 'wa')  // v16.83
                 : e === 'no_quantity' ? tr('wa_book_err_noqty', r.available ?? 0)
                 : e === 'rate_limited' ? tr('bk_rate_limited')
                 : e === 'max_qty' ? tr('bk_err_max_qty', r.limit ?? 1)

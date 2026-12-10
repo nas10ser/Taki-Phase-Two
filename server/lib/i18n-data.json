@@ -8362,5 +8362,29 @@
   "b_confirm_receipt_before_ack": {
     "ar": "🕓 بانتظار تأكيد المتجر لطلبك — وإلّا يُفتح «استلمت طلبي» بعد {0}\n",
     "en": "🕓 Waiting for the store to confirm — otherwise “I received it” opens in {0}\n"
+  },
+  "q470_deal_window": {
+    "ar": "🕒 يُحجز في: *{0}*",
+    "en": "🕒 Bookable at: *{0}*"
+  },
+  "b1141_window_closed": {
+    "ar": "🕒 *هذا العرض متاح في أوقات محدّدة من اليوم*{0}\n_أوقاته: {1}_",
+    "en": "🕒 *This offer is available at set times*{0}\n_Its times: {1}_"
+  },
+  "b1141_window_opens_in": {
+    "ar": "\nيُتاح بعد *{0}*",
+    "en": "\nAvailable in *{0}*"
+  },
+  "wa_deal_window": {
+    "ar": "🕒 يُحجز في: {0}",
+    "en": "🕒 Bookable at: {0}"
+  },
+  "wa_book_err_window": {
+    "ar": "🕒 هذا العرض متاح في أوقات محدّدة.{0} أوقاته: {1}",
+    "en": "🕒 This offer is available at set times.{0} Its times: {1}"
+  },
+  "wa_book_err_window_in": {
+    "ar": " يُتاح بعد {0}.",
+    "en": " Available in {0}."
   }
 }

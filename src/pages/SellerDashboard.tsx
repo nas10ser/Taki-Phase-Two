@@ -21,6 +21,10 @@ const SellerAnalytics = lazyBoundary(() => import('../components/seller/SellerAn
 import { REGIONS, CITIES, LOCATIONS, Category, GenderTarget, Deal, DealOptionGroup, DealVariant, DealLocation, findNearestCity, findNearestLocation, CATEGORIES, GENDERS , geoName } from '../data/mock';
 import { isDealSoldOut } from '../utils/dealAvailability'; import { SoldOutButton } from '../components/seller/SoldOutButton';
 import BundleItemsField from '../components/seller/BundleItemsField';
+import DailyWindowsField from '../components/seller/DailyWindowsField';
+import ScheduleHint from '../components/seller/ScheduleHint';
+import { buildDailyWindows, windowsOf, hasWindows, windowsError } from '../utils/dealWindow';
+import { Shift } from '../utils/workingHours';
 import { useComplaintsBadge, SELLER_VIEWS, SellerView } from '../components/seller/sellerViews';
 const MerchantComplaints = lazyBoundary(() => import('../components/seller/MerchantComplaints'));
 import { priceClaimGuard } from '../utils/priceClaim';   // v15.07 — سطرٌ واحد: الملفّ عند سقف السقّافة تماماً
@@ -877,6 +881,9 @@ const SellerDashboard: React.FC = () => {
     const [size, setSize] = useState('');
     const [description, setDescription] = useState('');
     const [bundleItems, setBundleItems] = useState<string[]>([]);   // v16.79 — «ماذا يشمل العرض»، بلا حدّ
+    // v16.83 — «تكرار يوميّ في أوقاتٍ محدّدة». مطفأٌ افتراضاً = سلوكُ اليوم.
+    const [windowsOn, setWindowsOn] = useState(false);
+    const [winShifts, setWinShifts] = useState<Shift[]>([['09:00', '14:00']]);
     const complaintsPending = useComplaintsBadge(view);   // v16.81 — شارةُ «شكاوي عملائي»
     const [images, setImages] = useState<string[]>([]);
     
@@ -1872,6 +1879,8 @@ const SellerDashboard: React.FC = () => {
         setCategory('');
         setDescription('');
         setBundleItems([]);
+        setWindowsOn(false);
+        setWinShifts([['09:00', '14:00']]);
         setExpiryDate('');
         setExpiryGregorian('');
         setExpiryHijriDisplay('');
@@ -2025,6 +2034,9 @@ const SellerDashboard: React.FC = () => {
         setSize(deal.size || '');
         setDescription(deal.description);
         setBundleItems(deal.bundleItems || []);
+        const _dw = hasWindows(deal.dailyWindows);
+        setWindowsOn(_dw);
+        setWinShifts(_dw ? windowsOf(deal.dailyWindows) : [['09:00', '14:00']]);
         setImages(deal.images);
         setGoogleMapsLink(deal.googleMapsLink || '');
         setLastResolvedLink(deal.googleMapsLink || '');
@@ -2285,6 +2297,13 @@ const SellerDashboard: React.FC = () => {
                 }
             }
             computedStartsAt = startMs;
+        }
+
+        // v16.83 — نوافذُ الإتاحة اليوميّة: نفسُ قواعدِ رفضِ القاعدة، فلا
+        //          يرى التاجرُ حقلاً أخضرَ ثمّ يُرفض حفظُه برسالةٍ لا يفهمها.
+        if (windowsOn) {
+            const _winErr = windowsError(winShifts, isRTL);
+            if (_winErr) { await customAlert('⚠️ ' + _winErr); return; }
         }
 
         // 4. Hours mode needs an explicit hour count — no silent default.
@@ -2591,6 +2610,7 @@ const SellerDashboard: React.FC = () => {
             expiresInMinutes: calcExpiryMinutes(),
             expiryType,
             expiryDate: expiryType === 'date' ? (expiryGregorian || undefined) : undefined,
+            dailyWindows: windowsOn ? buildDailyWindows(winShifts) : null,
             quantity: effQuantity,
             initialQuantity: effQuantity,
             ratings: existingDeal ? existingDeal.ratings : [],
@@ -3832,43 +3852,7 @@ const SellerDashboard: React.FC = () => {
                                             </span>
                                         )}
                                     </div>
-                                    {scheduledAt && (() => {
-                                        const startMs = new Date(scheduledAt).getTime();
-                                        if (isNaN(startMs)) return null;
-                                        const diff = startMs - Date.now();
-                                        if (diff <= 0) return null;
-                                        const days = Math.floor(diff / 86400000);
-                                        const hours = Math.floor((diff / 3600000) % 24);
-                                        // v12.60 (قاعدة ناصر المتفق عليها): العرض المجدول يظهر
-                                        // للجمهور — في كل الصفحات بما فيها صفحة الموسم — فقط
-                                        // عندما يبقى ≤٧ أيام على انطلاقه، مقفلاً بعدّاد.
-                                        const inWindow = diff <= 7 * 24 * 60 * 60 * 1000;
-                                        return (
-                                            <div style={{
-                                                marginTop: 8,
-                                                padding: '10px 12px',
-                                                borderRadius: 10,
-                                                background: inWindow ? 'rgba(99,102,241,0.12)' : 'var(--gold-soft)',
-                                                border: inWindow ? '1px solid rgba(99,102,241,0.35)' : '1px solid var(--gold-border)',
-                                                color: 'var(--text-primary)',
-                                                fontSize: '0.78rem',
-                                                fontWeight: 700,
-                                                lineHeight: 1.5,
-                                                display: 'flex', gap: 8, alignItems: 'flex-start'
-                                            }}>
-                                                <span style={{ fontSize: '1rem' }}>{inWindow ? '⏳' : '📅'}</span>
-                                                <span>
-                                                    {isRTL
-                                                        ? (inWindow
-                                                            ? `سيظهر العرض في "العروض القادمة" مقفلاً بعدّاد، ويفتح للحجز خلال ${days > 0 ? days + 'ي ' : ''}${hours}س`
-                                                            : `العرض محفوظ ومجدول. سيظهر للمشترين قبل أسبوع من البدء (يبقى ${arCount(days - 7, DAYS)} للظهور).`)
-                                                        : (inWindow
-                                                            ? `Will appear in Coming Soon (locked, with countdown) — opens for booking in ${days > 0 ? days + 'd ' : ''}${hours}h`
-                                                            : `Saved & scheduled. Visible to buyers 7 days before launch (${days - 7} days until visible).`)}
-                                                </span>
-                                            </div>
-                                        );
-                                    })()}
+                                    {scheduledAt && <ScheduleHint scheduledAt={scheduledAt} isRTL={isRTL} />}
                                 </div>
                             )}
                         </div>
@@ -3975,6 +3959,14 @@ const SellerDashboard: React.FC = () => {
                                 </div>
                             )}
                         </div>
+
+                        <DailyWindowsField
+                            isRTL={isRTL}
+                            enabled={windowsOn}
+                            shifts={winShifts}
+                            onToggle={on => { setWindowsOn(on); if (on && !winShifts.length) setWinShifts([['09:00', '14:00']]); }}
+                            onChange={setWinShifts}
+                        />
 
                         {/* v13.03/06 — كمية المنتج الواحد (بلا أنواع):
                             • موقع واحد → حقل كمية مفرد + «لامحدود» (كما هو).

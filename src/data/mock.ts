@@ -189,6 +189,11 @@ export interface Deal {
      *     مستقلّة يُختار منه واحد، و`options` إضافاتٌ فوقه قد ترفع المبلغ.
      *  وعددُه بلا حدٍّ عند التاجر؛ البطاقةُ تعرض ما تسعه وحده. */
     bundleItems?: string[];
+    /** v16.83 — نوافذُ إتاحةٍ يوميّةٌ متكرّرة («عرضٌ في وقت قلّة الشراء»).
+     *  نفسُ شكل `users.working_hours` فيُقيَّم بنفس الدالّة في الطرفين؛
+     *  ومنتصفُ الليل `24:00` لا `00:00` (مقيس: الثانيةُ لا تفتح أبداً).
+     *  `null`/مطفأة ⇒ العرضُ متاحٌ طولَ مدّته، وهو سلوكُ كلِّ العروض اليوم. */
+    dailyWindows?: import('../utils/dealWindow').DailyWindows | null;
     locationId: string;
     /** City/region keys denormalized onto the deal so filtering doesn't
      *  rely on locationId being a known LOCATIONS entry. Custom locations

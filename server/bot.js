@@ -707,7 +707,7 @@ function dealTypeBlock(d){
     if(d.expiry_type==='stock'){ lines.push(d.is_unlimited ? tr('q467_qty_unlimited') : tr('q467_remaining_pieces', numEsc(d.quantity??0))); }
     else if(d.expiry_type==='date' && d.expiry_date){ lines.push(tr('q468_valid_until', md(d.expiry_date))); if(!d.is_unlimited) lines.push(tr('q468_remaining', numEsc(d.quantity??0))); }
     else { const r=remainingText(d); lines.push(r ? tr('q469_ends_within', md(r)) : tr('q469_limited_time')); if(!d.is_unlimited) lines.push(tr('q469_remaining', numEsc(d.quantity??0))); }
-    return lines.join('\n');
+    return lines.concat(HRS.windowLines(d.daily_windows, md)).join('\n');  // v16.83 نافذةُ الإتاحة
 }
 // v12.28 — أربع درجات تميز بترتيب ثابت (نفس تمييز الإطار الذهبي في الموقع):
 // 👑 راعٍ رسمي → 📣 معلن → ⭐ نجمة → 🥇 إطار ذهبي. bot_browse_deals يرتّبها بنفس السلّم.
@@ -1851,7 +1851,7 @@ async function execBooking(ctx) {
         }
         const m = e==='deal_inactive'   ? tr('b1133_deal_inactive')
                 : e==='deal_not_found'  ? tr('b1134_deal_not_found')
-                : e==='shop_closed'     ? tr('b1135_shop_closed', result.opens_in_min!=null?tr('b1135_opens_in', md(HRS.fmtMins(result.opens_in_min))):'')
+                : (e==='shop_closed'||e==='deal_window_closed') ? HRS.closedMsg(e==='shop_closed'?'shop':'window', result, md)  // v16.83
                 : e==='no_quantity'     ? tr('b1136_no_quantity', result.available??0)
                 : e==='rate_limited'    ? tr('bk_rate_limited')
                 : e==='max_qty'         ? tr('bk_err_max_qty', result.limit??1)

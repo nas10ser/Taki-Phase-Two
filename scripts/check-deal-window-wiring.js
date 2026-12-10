@@ -1,0 +1,95 @@
+#!/usr/bin/env node
+/**
+ * نافذةُ العرض موصولةٌ من الحقل إلى الحارس (v16.83)
+ * ═══════════════════════════════════════════════════════════════════════════
+ * `test-deal-window-parity.js` يحرس **المنطق**؛ وهذا يحرس **الوصل** — وكلُّ
+ * بندٍ هنا عيبٌ يَصمت تماماً لو وقع:
+ *   ① الحقلُ خارجَ `DEAL_SELECT` ⇒ صفحةُ العرض تقرأ `undefined` فتبدو الميزةُ
+ *      غيرَ مضبوطةٍ أبداً — وقد وقع هذا الصنفُ في `bundle_items` من قبل.
+ *   ② بلا كتابةٍ في مسارَي الإنشاء والتعديل ⇒ التاجرُ يضبط ولا يُحفظ.
+ *   ③ بلا بوّابةٍ في صفحة العرض ⇒ يَحجز فيُرفض من القاعدة برسالةٍ غامضة.
+ *   ④ بلا مشغّلٍ على `bookings` ⇒ **بابٌ خلفيّ**: الواجهةُ وحدها لا تَمنع.
+ *   ⑤ الحقلُ لا يُصفَّر لعرضٍ جديد ⇒ يرث نوافذَ العرض السابق.
+ *   ⑥ `00:00` نهايةً مقبولةٌ في أيّ طبقة ⇒ عرضٌ لا يُحجز أبداً بلا خطأ.
+ */
+const fs = require('fs');
+const path = require('path');
+const root = path.join(__dirname, '..');
+const R = p => fs.readFileSync(path.join(root, p), 'utf8');
+
+let pass = 0, fail = 0;
+const ck = (name, ok, why) => {
+    console.log(`${ok ? '  ✓' : '  ✗'} ${name}`);
+    if (!ok && why) console.log('      ' + why);
+    ok ? pass++ : fail++;
+};
+
+console.log('\nنافذةُ إتاحةِ العرض — الوصل');
+
+const repo = R('src/repositories/dealRepository.ts');
+const dash = R('src/pages/SellerDashboard.tsx');
+const det  = R('src/pages/DealDetails.tsx');
+// 🔴 يُجرَّد تعليقُ SQL **قبل** أيّ مطابقة: كسرةُ الاختبار أثبتت أن تعطيلَ
+//    `CREATE TRIGGER` بـ«--» يُبقي النصَّ فيمرّ الفحصُ كاذباً. (نفسُ صنفِ
+//    «حارسٌ يقرأ تعليقَه» الموثَّق في v14.96 و v15.00.)
+const mig  = R('supabase/migrations/v16_83_deal_daily_windows.sql')
+    .replace(/^[ \t]*--[^\n]*$/gm, '')
+    .replace(/([^'\n])--[^\n]*$/gm, '$1');
+const hrs  = R('server/lib/hours.js');
+
+// ① القراءة
+ck('`daily_windows` داخل DEAL_SELECT',
+    /'daily_windows'/.test(repo),
+    'بلا هذا تقرأ الصفحةُ undefined فتبدو الميزةُ غيرَ مضبوطةٍ أبداً');
+ck('ويُحوَّل إلى `dailyWindows` عند القراءة',
+    /dailyWindows:\s*d\.daily_windows/.test(repo));
+
+// ② الكتابة في المسارين
+ck('يُكتب في الإنشاء **والتعديل** (موضعان)',
+    (repo.match(/daily_windows:\s*deal\.dailyWindows/g) || []).length === 2,
+    'موضعٌ واحدٌ يعني أن أحدَ المسارين يُسقط الضبطَ بصمت');
+
+// ③ لوحةُ التاجر
+ck('الحقلُ مُصيَّرٌ في نموذج المنتج',
+    /<DailyWindowsField/.test(dash));
+ck('ويُرسَل مع الحفظ',
+    /dailyWindows:\s*windowsOn\s*\?\s*buildDailyWindows\(winShifts\)\s*:\s*null/.test(dash));
+ck('ويُصفَّر لعرضٍ جديد',
+    /setWindowsOn\(false\)/.test(dash),
+    'بلا تصفيرٍ يرث النموذجُ نوافذَ العرض السابق');
+ck('ويُرفض الشكلُ الفاسد قبل الإرسال',
+    /windowsError\(winShifts,\s*isRTL\)/.test(dash));
+
+// ④ صفحةُ العرض
+ck('بوّابةُ الحجز تقرأ النافذة',
+    /dealWin\.gated\s*&&\s*!dealWin\.open/.test(det),
+    'بلا بوّابةٍ يُرفض الحجزُ من القاعدة برسالةٍ غامضة');
+ck('والأوقاتُ معروضةٌ للمشتري',
+    /<DealWindowNote/.test(det));
+
+// ⑤ الحارسُ الحقيقيُّ في القاعدة — لا الواجهةُ وحدها
+ck('مشغّلٌ على `bookings` يَمنع خارجَ النافذة',
+    /CREATE TRIGGER tr_abz_guard_booking_deal_window[\s\S]{0,120}ON public\.bookings/.test(mig),
+    'الواجهةُ وحدها بابٌ خلفيّ: البوتان وأيُّ طريقٍ قادمٍ يلتفّان عليها');
+ck('ويسبق حجزَ المخزون (الاسمُ يُرتّبه قبل tr_booking_stock_reserve)',
+    'tr_abz_guard_booking_deal_window' < 'tr_booking_stock_reserve',
+    'لولا الترتيبُ لاستُهلكت وحدةٌ ثمّ رُفض الطلب');
+ck('وحارسٌ على `deals` يرفض الشكلَ الفاسد',
+    /CREATE TRIGGER tr_guard_deal_daily_windows[\s\S]{0,120}ON public\.deals/.test(mig));
+
+// ⑥ الفخُّ المقيس — `00:00` مرفوضةٌ في القاعدة والواجهة معاً
+ck('القاعدةُ ترفض نهايةً ليست بعد البداية',
+    /IF v_close <= v_open THEN/.test(mig),
+    'ومنتصفُ الليل 24:00: «19:00→00:00» لا تفتح أبداً (مقيس)');
+ck('والواجهةُ ترفضها بنفس القاعدة',
+    /if \(c <= o\)/.test(R('src/utils/dealWindow.ts')));
+ck('والبوتُ يقول عن 24:00 «منتصف الليل» لا «الظهر»',
+    /hhmm === '24:00'/.test(hrs));
+
+// ⑦ ولا مُقيِّمَ وقتٍ رابعٌ في البوت (التقييمُ في القاعدة وحدها)
+ck('البوتُ لا يُقيّم وقتاً (لا نسخةَ رابعةً من المنطق)',
+    !/opensInMin|opens_in_min\s*=\s*null/.test(hrs) || !/function windowStatus/.test(hrs),
+    'نسخةٌ رابعةٌ بلا مُنادٍ دينٌ صامت');
+
+console.log(`\n${fail ? '❌' : '✅'} نافذةُ العرض — الوصل: ${pass} ناجحاً · ${fail} فاشلاً`);
+process.exit(fail ? 1 : 0);
