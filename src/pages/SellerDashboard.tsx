@@ -2147,7 +2147,7 @@ const SellerDashboard: React.FC = () => {
         // إشارة مخزون صالحة فقط عندما تكون كل الخلايا/الفروع مسقوفة (مجموع منتهٍ).
         const _hasMultiStock = _multiAllCapped && _multiSumEarly > 0;
 
-        if (!itemName || !shopName || !originalPrice || !discountedPrice || !category) {
+        if ((!itemName.trim() && !variantsDriving) || !shopName || !originalPrice || !discountedPrice || !category) {  // v16.84 الاسمُ من أوّل صنف (و`.trim()` يسدّ اسماً من مسافات)
             await customAlert(isRTL ? 'يرجى ملء جميع الحقول الإجبارية (المعلمة بـ *)' : 'Please fill all required fields');
             return;
         }
@@ -2172,7 +2172,7 @@ const SellerDashboard: React.FC = () => {
         if (!editingDealId) {
             const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
             const myId = user?.id;
-            const dupe = deals.find(d => d.storeId === myId && d.status === 'active' && norm(d.itemName) === norm(itemName));
+            const dupe = deals.find(d => d.storeId === myId && d.status === 'active' && norm(d.itemName) === norm(itemName || (completeVariants[0]?.label || '')));
             if (dupe) {
                 const proceed = await customConfirm(isRTL
                     ? `⚠️ لديك عرض منشور بنفس الاسم «${itemName}».\n\nالمتابعة ستُنشئ عرضاً ثانياً منفصلاً (تكراراً). إن كنت تريد فقط تعديل عرضك الحالي — أو إضافة عروض الموسم إليه — فاضغط «إلغاء»، ثم افتحه من تبويب «عروضي 📦» واضغط «تعديل».\n\nهل تريد فعلاً إضافة عرض جديد منفصل بنفس الاسم؟`
@@ -2314,7 +2314,7 @@ const SellerDashboard: React.FC = () => {
 
         // v16.79 — تجربةُ مستخدمٍ لا حماية (المانعُ مشغّلُ القاعدة): يُسمّي الحقل.
         const claim = priceClaimGuard([
-            { label: isRTL ? 'اسم العرض' : 'the offer name', value: itemName },
+            { label: isRTL ? 'اسم العرض' : 'the offer name', value: [itemName, ...completeVariants.map(v => v.label)].join(' · ') },
             { label: isRTL ? 'وصف العرض' : 'the description', value: description },
             { label: isRTL ? 'ما يشمله العرض' : "what's included", value: bundleItems.join(' · ') },
         ], isRTL);
@@ -2578,7 +2578,7 @@ const SellerDashboard: React.FC = () => {
             id: editingDealId || Date.now().toString(),
             storeId: user?.id || (existingDeal ? existingDeal.storeId : 'manual'),
             shopName,
-            itemName,
+            itemName: itemName.trim() || (completeVariants[0]?.label || ''),  // v16.84
             category: category as Category,
             gender,
             size,
@@ -3641,8 +3641,8 @@ const SellerDashboard: React.FC = () => {
                             </div>
                         <div style={inputGroupStyle}>
                             <div style={{ flex: 1 }}>
-                                <label style={labelStyle}>{isRTL ? 'اسم المنتج' : 'Item Name'}</label>
-                                <input style={fieldInputStyle} value={itemName} onChange={e => setItemName(e.target.value)} />
+                                <label style={labelStyle}>{variantsDriving && !itemName.trim() ? (isRTL ? `اسم المنتج — من أوّل صنف: «${completeVariants[0].label}»` : `Item Name — from the first variant: "${completeVariants[0].label}"`) : (isRTL ? 'اسم المنتج' : 'Item Name')}</label>
+                                <input style={fieldInputStyle} value={itemName} onChange={e => setItemName(e.target.value)} placeholder={variantsDriving ? completeVariants[0].label : ''} />
                             </div>
                             {/* v14.36 — كان هنا حقلٌ حرّ «اسم المحل» يكتبه التاجر في كل عرض.
                                 وهو **مصدرٌ ثانٍ مستقلّ** للاسم يُجمَّد يوم النشر ولا يتحدّث —
