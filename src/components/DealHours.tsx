@@ -52,13 +52,17 @@ export const ShopHoursCard: React.FC<{ shopWH: any; isRTL: boolean }> = ({ shopW
 };
 
 /** نافذةُ إتاحةِ العرض — تظهر فقط إن ضبَطها التاجر. */
-export const DealWindowNote: React.FC<{ win: DealWindowState; isRTL: boolean }> = ({ win, isRTL }) => {
+export const DealWindowNote: React.FC<{ win: DealWindowState; isRTL: boolean; shopClosed?: boolean }> = ({ win, isRTL, shopClosed }) => {
     if (!win.gated) return null;
+    // 🔴 v16.90 — «متاح الآن» فوق بطاقةٍ تقول «المحل مغلق» تناقضٌ على شاشةٍ
+    //    واحدة: نافذةُ العرض مفتوحةٌ والمحلُّ مغلق. السببُ الحاكمُ المحلُّ
+    //    (أمرُ ناصر)، فتُكتم بشارةُ النافذة ويبقى وقتُها معروضاً.
+    const open = win.open && !shopClosed;
     return (
         <div style={{
             margin: '10px 0', padding: '10px 13px', borderRadius: 12,
-            background: win.open ? 'rgba(16,185,129,0.10)' : 'rgba(245,158,11,0.12)',
-            border: `1px solid ${win.open ? 'rgba(16,185,129,0.35)' : 'rgba(245,158,11,0.4)'}`,
+            background: open ? 'rgba(16,185,129,0.10)' : 'rgba(245,158,11,0.12)',
+            border: `1px solid ${open ? 'rgba(16,185,129,0.35)' : 'rgba(245,158,11,0.4)'}`,
             fontSize: '0.78rem', fontWeight: 800, lineHeight: 1.7, color: 'var(--text-primary)',
             display: 'flex', gap: 8, alignItems: 'flex-start',
         }}>
@@ -66,7 +70,7 @@ export const DealWindowNote: React.FC<{ win: DealWindowState; isRTL: boolean }> 
             <span>
                 {isRTL ? 'يُحجز في هذه الأوقات: ' : 'Bookable at: '}
                 <span style={{ direction: 'ltr', display: 'inline-block' }}>{win.label}</span>
-                <span style={{ display: 'block', color: 'var(--text-muted)', fontWeight: 700 }}>{win.note}</span>
+                <span style={{ display: 'block', color: 'var(--text-muted)', fontWeight: 700 }}>{open ? win.note : (shopClosed ? (isRTL ? 'لا يُحجز الآن — المحل مغلق.' : 'Not bookable now — the shop is closed.') : win.note)}</span>
             </span>
         </div>
     );

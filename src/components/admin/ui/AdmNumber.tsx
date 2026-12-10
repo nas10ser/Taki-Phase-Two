@@ -69,7 +69,9 @@ export const admNumCommit = (
  *    وسدُّ كلِّ منادٍ قادم.
  */
 export const ADM_FIELD: React.CSSProperties = {
-    padding: '9px 12px', fontSize: '.92rem', fontWeight: 800, textAlign: 'center',
+    // 🪤 ١٦ بكسل بالضبط: دونها يُقرّب آيفون الصفحةَ تلقائياً عند لمس الحقل
+    //    (سلوكُ النظام لا رأي) — والحقلُ قصيرٌ فلا يضرّه الحجم.
+    padding: '9px 12px', fontSize: '1rem', fontWeight: 800, textAlign: 'center',
     borderRadius: 'var(--adm-r-sm)', border: '1px solid var(--adm-border)',
     background: 'var(--adm-surface)', color: 'var(--adm-fg)',
     fontVariantNumeric: 'tabular-nums',

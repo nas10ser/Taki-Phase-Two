@@ -55,7 +55,11 @@ for (const f of files) {
         // 🪤 ولا يكفي `style=` وحدها (`{{ width: 70 }}` لا تحلّ شيئاً)، ولا
         //    يكفي اسمُ متغيّرٍ وسيط: يُتتبَّع أن ذلك المتغيّر **مُشتقٌّ من
         //    `ADM_FIELD`** في نفس الملفّ — وإلّا فهي نسخةٌ ثانيةٌ تنحرف.
-        let hasColour = /ADM_FIELD/.test(tag) || /className=/.test(tag) || /color:\s*'var\(--/.test(tag);
+        // 🪤 ولا يكفي **وجودُ** `className`: `w-24` صنفٌ ولا لونَ فيه. يُشترط
+        //    أن يحمل الصنفُ لوناً صراحةً (`text-[...]`) أو أن يأتي من المصدر.
+        let hasColour = /ADM_FIELD/.test(tag)
+            || /className="[^"]*text-\[/.test(tag)
+            || /color:\s*'var\(--/.test(tag);
         if (!hasColour) {
             const spread = tag.match(/\.\.\.(\w+)/);
             if (spread) {
@@ -68,6 +72,9 @@ for (const f of files) {
     }
 }
 
+// 🪤 وأرضيّةٌ للعدد: مسحٌ يجد صفرَ حقلٍ كان «ينجح» وهو لا يفحص شيئاً.
+ck(`وُجدت حقولُ أرقامٍ لتُفحص (${total})`, total >= 10,
+    'صفرٌ أو قليلٌ جداً = المسحُ انكسر، لا أن الشيفرة نظيفة');
 ck(`كلُّ حقول الأرقام تأخذ لونَها وخلفيّتَها من رموزنا (${total} حقلاً)`,
     naked.length === 0,
     naked.length ? 'بلا مصدرِ لون: ' + naked.join(' · ') : '');

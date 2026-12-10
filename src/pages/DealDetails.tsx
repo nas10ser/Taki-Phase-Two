@@ -1339,7 +1339,7 @@ const DealDetails: React.FC = () => {
     // v16.83 — نافذةُ إتاحةٍ يوميّةٌ للعرض نفسِه (مستقلّةٌ عن ساعاتِ المحل)
     const dealWin = dealWindowState(deal?.dailyWindows, isRTL);
     const closingSoon = shopStatus.configured && shopStatus.open && (shopStatus.closesInMin ?? 99999) <= CLOSING_SOON_MIN;
-    const canBook = !isSoldOut && !isComingSoon && !shopClosed;
+    const winClosed = dealWin.gated && !dealWin.open;   const canBook = !isSoldOut && !isComingSoon && !shopClosed && !winClosed;   // v16.90 — نافذةٌ مغلقة تُقفل كما يُقفل المحل
 
     // v13.13 (طلب ناصر): فحص حدود التاجر (كمية الحجز الواحد + عدد المرات + مدة
     // الانتظار) صار يُستدعى مبكراً عند الضغط على «احجز الآن» — قبل فتح ورقة الحجز
@@ -2272,7 +2272,7 @@ const DealDetails: React.FC = () => {
                 />
 
                 {/* Working hours (ساعات عمل المحل) — status + today + full week */}
-                <DealWindowNote win={dealWin} isRTL={isRTL} />
+                <DealWindowNote win={dealWin} isRTL={isRTL} shopClosed={shopClosed} />
                 <ShopHoursCard shopWH={shopWH} isRTL={isRTL} />
 
                 <DealExtras isRTL={isRTL} items={deal.bundleItems} onReport={() => setShowDealReport(true)} />
@@ -2664,17 +2664,17 @@ const DealDetails: React.FC = () => {
                                             : `🔒 Book Now — ${bookingTotal} SAR`}
                                     </button>
                                 </div>
-                            ) : shopClosed && !booked ? (
+                            ) : (shopClosed || winClosed) && !booked ? (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                                     <div style={{ background: 'linear-gradient(135deg,#475569,#334155)', color: 'white', borderRadius: 18, padding: '18px 16px', textAlign: 'center', boxShadow: '0 10px 24px rgba(51,65,85,0.35)' }}>
-                                        <div style={{ fontSize: '0.78rem', fontWeight: 800, opacity: 0.9, marginBottom: 6 }}>🔒 {isRTL ? 'المحل مغلق الآن' : 'Shop closed now'}</div>
+                                        <div style={{ fontSize: '0.78rem', fontWeight: 800, opacity: 0.9, marginBottom: 6 }}>🔒 {shopClosed ? (isRTL ? 'المحل مغلق الآن' : 'Shop closed now') : (isRTL ? 'العرض مغلق الآن' : 'Offer closed now')}</div>
                                         <div style={{ fontSize: '1.5rem', fontWeight: 950, lineHeight: 1.1 }}>
-                                            {shopStatus.opensInMin != null ? (isRTL ? `يفتح بعد ${fmtDuration(shopStatus.opensInMin, true)}` : `Opens in ${fmtDuration(shopStatus.opensInMin, false)}`) : (isRTL ? 'مغلق' : 'Closed')}
+                                            {shopClosed ? (shopStatus.opensInMin != null ? (isRTL ? `يفتح بعد ${fmtDuration(shopStatus.opensInMin, true)}` : `Opens in ${fmtDuration(shopStatus.opensInMin, false)}`) : (isRTL ? 'مغلق' : 'Closed')) : <span style={{ direction: 'ltr', display: 'inline-block' }}>{dealWin.label}</span>}
                                         </div>
-                                        <div style={{ fontSize: '0.75rem', fontWeight: 700, opacity: 0.85, marginTop: 8 }}>{isRTL ? 'يفتح الحجز فور فتح المحل' : 'Booking opens when the shop opens'}</div>
+                                        <div style={{ fontSize: '0.75rem', fontWeight: 700, opacity: 0.85, marginTop: 8 }}>{shopClosed ? (isRTL ? 'يفتح الحجز فور فتح المحل' : 'Booking opens when the shop opens') : dealWin.note}</div>
                                     </div>
                                     <button disabled className="book-btn" style={{ opacity: 0.55, cursor: 'not-allowed' }}>
-                                        {isRTL ? '🔒 المحل مغلق' : '🔒 Shop Closed'}
+                                        {shopClosed ? (isRTL ? '🔒 المحل مغلق' : '🔒 Shop Closed') : (isRTL ? '🔒 خارج وقت العرض' : '🔒 Outside offer hours')}
                                     </button>
                                 </div>
                             ) : (

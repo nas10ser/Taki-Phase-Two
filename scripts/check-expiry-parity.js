@@ -34,6 +34,9 @@ console.log('\nانتهاءُ العرض — الواجهةُ والقاعدة')
 
 const ts  = stripJs(R('src/utils/helpers.ts'));
 const mig = stripSql(R('supabase/migrations/v16_89_store_hours_guard.sql'));
+// 🪤 جسمُ المشغّل أُعيد بناؤه في v16.90 — فحصُ ترتيبِه ورفوضِه يقرأ **أحدثَ
+//    تعريف**، وإلّا قاس ملفّاً لم يعد هو الحيَّ على الخادم.
+const hard = stripSql(R('supabase/migrations/v16_90_guard_hardening.sql'));
 
 // ── ① الواجهة: البدايةُ أكبرُ الاثنين، والافتراضُ ١٢٠ دقيقة ───────────────
 ck('الواجهةُ تبدأ العمرَ من الأكبر بين البداية والإنشاء',
@@ -56,15 +59,25 @@ ck('وتضرب في ٦٠٠٠٠ (دقائقُ لا ثوانٍ)',
 
 // ── ③ الحارسُ يستعمل الدالّةَ لا نسخةً رابعة ─────────────────────────────
 ck('والمشغّلُ يستدعي الدالّةَ ولا يُعيد كتابة الصيغة',
-    /tr_guard_booking_deal_window[\s\S]*?taki_deal_expiry_ms\(v_d\.starts_at, v_d\.created_at, v_d\.expires_in_minutes\)/.test(mig),
+    /tr_guard_booking_deal_window[\s\S]*?taki_deal_expiry_ms\(v_d\.starts_at, v_d\.created_at, v_d\.expires_in_minutes\)/.test(hard),
     'نسخةٌ رابعةٌ من صيغةِ وقتٍ = انحرافٌ مؤكّد');
 ck('ولا يُستعمل `taki_deal_urgency_ms` للانتهاء',
-    !/tr_guard_booking_deal_window[\s\S]*?taki_deal_urgency_ms/.test(mig),
+    !/tr_guard_booking_deal_window[\s\S]*?taki_deal_urgency_ms/.test(hard),
     'تلك تخلط الكمّيةَ بالوقت فتُنهي عرضاً شحيحَ الكمّية ووقتُه باقٍ');
 
 // ── ④ الترتيبُ الذي طلبه ناصر: المتجرُ قبل النافذة ───────────────────────
-const g = /CREATE OR REPLACE FUNCTION public\.tr_guard_booking_deal_window[\s\S]*?\$function\$;/.exec(mig);
+const g = /CREATE OR REPLACE FUNCTION public\.tr_guard_booking_deal_window[\s\S]*?\$function\$;/.exec(hard);
 const body = g ? g[0] : '';
+// 🔴 v16.90 — وُحِّد الترتيبُ مع `bot_book_deal`: الانتهاءُ أوّلاً (عرضٌ ماتَ
+//    لا معنى لقول «المحل مغلق» عنه)، ثمّ المحلُّ قبل النافذة كما أمر ناصر.
+ck('والانتهاءُ يسبق ساعاتِ المحلّ (توحيدٌ مع البوت)',
+    body !== '' && body.indexOf('taki_deal_expiry_ms') < body.indexOf('taki_store_window'),
+    'سببان مختلفان لنفس الحالة باختلاف الطريق');
+// 🔴 وساعةٌ مشوّهةٌ واحدةٌ كانت تُوقف كلَّ بيع ذلك المتجر بـ22P02 (قِيس على
+//    الإنتاج قبل الإصلاح): `split_part(...)::int` على نصٍّ فارغ تنفجر.
+ck('وقراءةُ الساعات والنافذة محميّةٌ من التشوّه (فشلٌ مفتوح)',
+    (body.match(/EXCEPTION WHEN others THEN/g) || []).length === 2,
+    'بياناتٌ فاسدةٌ عندنا تُوقف بيعَ التاجر وتُظهر خطأً خاماً');
 ck('وفحصُ ساعات المتجر يسبق فحصَ النافذة اليوميّة',
     body !== ''
     && body.indexOf('taki_store_window') > 0
@@ -81,6 +94,38 @@ ck('تيليجرام يترجم `deal_expired`', /deal_expired[^\n]{0,80}\? tr\(
     'رمزٌ لا يعرفه البوتُ يسقط إلى رسالةٍ عامّة — عيبٌ تكرّر من v12.22');
 ck('وواتساب كذلك (البوتان يُعدَّلان معاً)', /deal_expired[^\n]{0,80}\? tr\(/.test(wa) || /'deal_expired'\)\s*\?/.test(wa),
     'قاعدةُ المشروع: لا يُعدَّل بوتٌ وحده');
+
+// ── ⑥ الحارسُ يرى ما يحرسه (v16.89c) ────────────────────────────────────
+// 🔴 شُحنت v16.89 والفحصُ **ميّت**: `taki_store_window` كانت INVOKER، وسياسةُ
+//    `users` تُخفي صفَّ المتجر عن المشتري ⇒ NULL ⇒ تخطّي الفحص. ومرّت
+//    تجربتي ٦/٦ لأنها شُغّلت بدور `supabase_admin` الذي يتجاوز RLS.
+//    قِيس بعد الشحن بدور `authenticated`: صفرُ صفوفٍ من `users`.
+// ⇒ القاعدةُ الدائمة: **أيُّ حارسٍ يقرأ جدولاً عليه RLS يكون DEFINER،
+//    ويُختبر بدورِ من يحرسه** — لا بدور النظام.
+const fix = stripSql(R('supabase/migrations/v16_89c_guard_sees_store.sql'));
+ck('ودالّةُ ساعات المتجر `SECURITY DEFINER` (وإلّا أعمتها RLS)',
+    /ALTER FUNCTION public\.taki_store_window\(text, timestamptz\) SECURITY DEFINER/.test(fix),
+    'INVOKER ⇒ المشتري لا يرى صفَّ المتجر ⇒ NULL ⇒ الحارسُ يتخطّى بصمت');
+ck('والمشغّلُ كذلك',
+    /ALTER FUNCTION public\.tr_guard_booking_deal_window\(\) SECURITY DEFINER/.test(fix)
+    || /CREATE OR REPLACE FUNCTION public\.tr_guard_booking_deal_window[\s\S]{0,260}?SECURITY DEFINER/.test(hard),
+    'حارسٌ يعتمد على بقاء RLS متساهلةً ليس حارساً');
+ck('ومعهما `search_path` مثبَّت (DEFINER بلا مسارٍ ثغرة)',
+    /proconfig[\s\S]{0,200}?search_path=/.test(fix),
+    'DEFINER بمسارٍ حرّ = اختطافُ مسار');
+ck('وللحارس تجربةٌ بدور المشتري لا بدور النظام',
+    /SET LOCAL ROLE authenticated/.test(stripSql(R('supabase/tests/v16_89c_buyer_role.test.sql'))),
+    'تجربةٌ بدور النظام تُثبت ما لا يقع للمستخدمين — وقعت فعلاً اليوم');
+
+// ── ⑦ والسببُ يصل المشتري كما هو (v16.90) ───────────────────────────────
+// 🔴 القاعدةُ ترفع نصّاً عربياً واضحاً، لكنّ `AppContext` كان يلفّ كلَّ رفضٍ
+//    غيرِ معروفٍ بـ«⚠️ تحقق من اتصالك» — فيُتّهم إنترنتُ المشتري بينما
+//    السببُ أن المحلَّ مغلق. نفسُ علاج v14.32 للحسابات الموقوفة.
+const ctx = stripJs(R('src/context/AppContext.tsx'));
+ck('وسببُ الرفض يصل المشتري بنصّه لا بـ«تحقق من اتصالك»',
+    /shop_closed\|deal_expired\|deal_window_closed/.test(ctx)
+    && /\.hint/.test(ctx),
+    'المشتري يقرأ أن شبكتَه معطّلة والمحلُّ مغلق — فيعيد المحاولة ويشكو');
 
 console.log(`\n${fail ? '❌' : '✅'} انتهاءُ العرض: ${pass} ناجحاً · ${fail} فاشلاً`);
 process.exit(fail ? 1 : 0);
