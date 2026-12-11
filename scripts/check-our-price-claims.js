@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+/**
+ * نصُّنا نحن لا يحمل ادّعاءً سعريّاً (v16.91)
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 🔴 بلاغُ ناصر: «الإشعار مكتوبٌ فيه خصم — ونحن اتفقنا أن كلمة خصم تُحذف،
+ *    فكيف تظهرها في الإشعارات؟». ورآها حرفياً: «شاي عالجمر — **خصم ٠٪**».
+ *
+ * 🪤 **ولماذا مرّت**: حارسُ `taki_has_price_claim` يفحص ما يكتبه **التاجر**
+ *    (اسمُ العرض · وصفُه · بنودُه) — ولا يفحص **نصَّنا نحن**. فجولةُ
+ *    v16.79–v16.86 نظّفت الموقعَ وتركت: تنبيهَ المشتري · تذييلَ كلّ بريد
+ *    («منصة حجز التخفيضات») · قوالبَ بريد الحساب · رسالةَ ترحيب البوتين ·
+ *    الكلماتِ المفتاحيّة · سطرَ «وفّرت» في الإيصال.
+ *    ⇒ هذا الحارسُ يفحص **سطحَنا**، لا سطحَ التاجر.
+ *
+ * 🪤 **وإيجابيّاتٌ كاذبةٌ بطبعها** تُستثنى بالاسم لا بالإهمال:
+ *    · «متوفّر / المتوفّرة / يوفّر» تحوي «وفّر».
+ *    · «يُخصم / تُخصم / خَصْم من الحساب» = حَسْمُ مبلغ لا تخفيضُ سعر
+ *      (محاكاةُ دفع · ضريبةُ مدخلات · ردُّ مبلغ).
+ *    · والصفحاتُ القانونيّة تناقش **ترخيصَ التخفيضات** عمداً.
+ *    · ولوحةُ الإدارة تضبط **خصمَ اشتراك التاجر** في تاكي — وهو تسعيرٌ
+ *      بيننا وبينه لا إعلانٌ للمشتري.
+ */
+const fs = require('fs');
+const path = require('path');
+
+const root = path.join(__dirname, '..');
+let pass = 0, fail = 0;
+const ck = (n, ok, why) => { console.log(`${ok ? '  ✓' : '  ✗'} ${n}`); if (!ok && why) console.log('      ' + why); ok ? pass++ : fail++; };
+
+console.log('\nنصُّنا نحن — بلا ادّعاءٍ سعريّ');
+
+/** المدى: ما يراه المشتري أو التاجر من **كلامنا**. */
+const ROOTS = ['src', 'server', 'supabase/email-templates', 'index.html'];
+/** يُستثنى: سطحُ الإدارة (تسعيرُ الاشتراك) والصفحاتُ القانونيّة والكاشفُ نفسُه. */
+const SKIP = [
+    'node_modules', 'dist', '.parcel-cache',
+    path.join('src', 'pages', 'legal'),
+    path.join('src', 'pages', 'admin'),
+    path.join('src', 'components', 'admin'),
+    path.join('src', 'utils', 'priceClaim.ts'),
+    path.join('src', 'data', 'packages.ts'),
+    path.join('src', 'data', 'legalVersion.ts'),
+    path.join('src', 'pages', 'Subscription.tsx'),
+    path.join('src', 'components', 'seller', 'StoreSubscription.tsx'),
+    path.join('src', 'components', 'seller', 'VatStatusCard.tsx'),
+];
+/** ادّعاءُ تخفيضٍ فعليّ — لا «متوفّر» ولا «يُخصم مبلغ». */
+const CLAIM = /(خصم\s|خصماً|خصومات|تخفيض|التخفيضات|وفّر\s*\*|وفّر\s+\d|وفّرت|وفر أكثر|%\s*off|\bdiscounts\b)/u;
+/** إيجابيّاتٌ كاذبةٌ معروفة. */
+// 🪤 وتُستثنى بالاسم: «يُخصم» حَسْمُ مبلغ · «متوفّر» تحوي «وفّر» · أسماءُ
+//    الحقول البرمجيّة · واسمُ مولٍّ حقيقيّ لا نملك تغييره.
+const FALSE_POS = /(يُخصم|تُخصم|يخصم|تخصم|وخصم |للخصم|متوفّر|متوفر|المتوفّرة|يوفّر|لا يوفّر|discountedPrice|discounted_price|discount_percentage|p\.discount|r\.discount|\bdiscount:|'high_discount'|sort_t_discount|sort_s_d|al_wisam_discount|Discount Center|بعد الخصم — يحل محل|نسبة خصم تجلب|discount band)/u;
+
+const strip = (t, f) => (/\.(ts|tsx|js|mjs)$/.test(f)
+    ? t.replace(/(^[ \t]*|\{)\/\*[\s\S]*?\*\//gm, '$1').replace(/^[ \t]*\/\/[^\n]*$/gm, '')
+    : t);
+
+const walk = (dir, out = []) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (SKIP.some((s) => p.includes(s))) continue;
+        if (e.isDirectory()) walk(p, out);
+        else if (/\.(tsx|ts|js|json|html)$/.test(e.name)) out.push(p);
+    }
+    return out;
+};
+
+const files = [];
+for (const r of ROOTS) {
+    const p = path.join(root, r);
+    if (!fs.existsSync(p)) continue;
+    if (fs.statSync(p).isFile()) files.push(p); else walk(p, files);
+}
+ck(`وُجدت ملفّاتٌ لتُفحص (${files.length})`, files.length >= 50, 'مدىً فارغٌ = فحصٌ لا يفحص');
+
+const hits = [];
+for (const f of files) {
+    const body = strip(fs.readFileSync(f, 'utf8'), f);
+    body.split('\n').forEach((line, i) => {
+        if (!CLAIM.test(line)) return;
+        if (FALSE_POS.test(line)) return;
+        // 🪤 وقائمةُ كلماتٍ **يكتبها المستخدم** ليُفتح له التصفّح ليست ادّعاءً:
+        //    `['عروض','تخفيضات'].some(k => lc.includes(k))` استماعٌ لا قول.
+        if (/\.(some|includes)\s*\(/.test(line) && /\[\s*'/.test(line)) return;
+        hits.push(`${path.relative(root, f)}:${i + 1}  ${line.trim().slice(0, 90)}`);
+    });
+}
+ck('صفرُ ادّعاءٍ سعريّ في نصّنا الظاهر', hits.length === 0,
+    hits.length ? hits.slice(0, 12).join('\n      ') + (hits.length > 12 ? `\n      … و${hits.length - 12} غيرها` : '') : '');
+
+// والأسطحُ التي نُظّفت فعلاً تبقى نظيفة — مرساةٌ لكلّ واحد
+const must = [
+    ['قوالبُ بريد الحساب', 'supabase/email-templates/confirmation.html', /عروضٌ تستحق الحجز/],
+    ['رسالةُ ترحيب تيليجرام', 'server/lib/i18n-data.json', /منصّة حجز العروض في السعودية/],
+    ['الكلماتُ المفتاحيّة', 'index.html', /name="keywords"/],
+];
+for (const [name, file, re] of must) {
+    ck(`${name} نُظّف ويبقى`, re.test(fs.readFileSync(path.join(root, file), 'utf8')),
+        'ضاع النصُّ المنظَّف — راجع');
+}
+
+console.log(`\n${fail ? '❌' : '✅'} نصُّنا: ${pass} ناجحاً · ${fail} فاشلاً`);
+process.exit(fail ? 1 : 0);

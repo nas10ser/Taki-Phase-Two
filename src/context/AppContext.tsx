@@ -1430,7 +1430,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 addNotification(
                     user.id,
                     { ar: '📍 عروض مذهلة حولك الآن!', en: '📍 Amazing deals near you!' },
-                    { ar: 'هناك عروض حصرية قريبة منك جداً، اكتشفها الآن ووفر أكثر! 🛍️', en: 'There are exclusive deals very close to you, explore them now and save more! 🛍️' },
+                    { ar: 'هناك عروض حصرية قريبة منك جداً — اكتشفها الآن! 🛍️', en: 'There are exclusive deals very close to you — explore them now! 🛍️' },
                     'marketing'
                 );
             }
@@ -3845,7 +3845,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 <div style={{
                     position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
                     backgroundColor: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 99999,
+                    display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100010,   // v16.91 — فوق كلّ طبقات الصفحة: التنبيهُ آخرُ ما تفاعل معه المستخدم
                     padding: 20
                 }}>
                     <div className="animate-fade-in" style={{

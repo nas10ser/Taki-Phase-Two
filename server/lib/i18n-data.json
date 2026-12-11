@@ -160,8 +160,8 @@
     "en": "👋 *Welcome {0}*\n{1}\n🛍 Browse offers, book, and track your bookings\\.\n\n📌 Choose an option:"
   },
   "menu_msg_guest": {
-    "ar": "✨🛍️ *أهلاً بك في تاكي* 🛍️✨\n{0}\nمنصة الحجز الذكي لأقوى العروض والتخفيضات في السعودية 🇸🇦\n\n🔥 *تصفّح مئات العروض* بالصور والأسعار\n⚡️ *احجز بضغطة واحدة* — والباركود يوصلك فوراً\n📍 *عروض قريبة منك* بحسب موقعك\n🔔 *تنبيهات ذكية* لما ينزل اللي يهمّك\n\n👇 *اضغط «ابدأ» وخلّنا نبدأ\\!*\n_🏪 تاجر؟ اربط حسابك وأدِر متجرك كاملاً من هنا\\._",
-    "en": "✨🛍️ *Welcome to TAKI* 🛍️✨\n{0}\nThe smart booking platform for the best deals and discounts in Saudi Arabia 🇸🇦\n\n🔥 *Browse hundreds of offers* with photos and prices\n⚡️ *Book in one tap* — your barcode arrives instantly\n📍 *Offers near you* based on your location\n🔔 *Smart alerts* when something you want drops\n\n👇 *Tap «Start» and let us begin\\!*\n_🏪 A merchant? Link your account and manage your whole store right here\\._"
+    "ar": "✨🛍️ *أهلاً بك في تاكي* 🛍️✨\n{0}\nمنصّة حجز العروض في السعودية 🇸🇦\n\n🔥 *تصفّح مئات العروض* بالصور والأسعار\n⚡️ *احجز بضغطة واحدة* — والباركود يوصلك فوراً\n📍 *عروض قريبة منك* بحسب موقعك\n🔔 *تنبيهات ذكية* لما ينزل اللي يهمّك\n\n👇 *اضغط «ابدأ» وخلّنا نبدأ\\!*\n_🏪 تاجر؟ اربط حسابك وأدِر متجرك كاملاً من هنا\\._",
+    "en": "✨🛍️ *Welcome to TAKI* 🛍️✨\n{0}\nThe deals booking platform in Saudi Arabia 🇸🇦\n\n🔥 *Browse hundreds of offers* with photos and prices\n⚡️ *Book in one tap* — your barcode arrives instantly\n📍 *Offers near you* based on your location\n🔔 *Smart alerts* when something you want drops\n\n👇 *Tap «Start» and let us begin\\!*\n_🏪 A merchant? Link your account and manage your whole store right here\\._"
   },
   "help_title": {
     "ar": "🆘 *مساعدة TAKI*\n{0}\n",
@@ -3592,8 +3592,8 @@
     "en": "🗓 Edit end date"
   },
   "sd753_invalid_price": {
-    "ar": "❌ السعر بعد الخصم يجب أن يكون أقل من الأصلي\\.",
-    "en": "❌ The discounted price must be lower than the original\\."
+    "ar": "❌ السعر يجب أن يكون أكبر من صفر\\.",
+    "en": "❌ The price must be greater than zero\\."
   },
   "sd756_my_locations": {
     "ar": "📍 مواقعي",
@@ -3604,8 +3604,8 @@
     "en": "🚀 *Upcoming deal* — it will start automatically at its time\\."
   },
   "sd759_published_ok": {
-    "ar": "🎉 *تم النشر بنجاح!*\n{0}\nالخصم: *{1}%*\n{2}",
-    "en": "🎉 *Published successfully!*\n{0}\nDiscount: *{1}%*\n{2}"
+    "ar": "🎉 *تم النشر بنجاح!* {0} السعر: *{1}* {2}",
+    "en": "🎉 *Published successfully!* {0} Price: *{1}* {2}"
   },
   "sd766_add_hours_prompt": {
     "ar": "🕐 *أضف ساعات عمل محلك؟* (اختياري)\nتظهر للمشترين وتمنع الحجز خارج الدوام وتحذّرهم قبل الإغلاق. تُحفظ مرة وتبقى ثابتة لكل عروضك.",
@@ -3724,8 +3724,8 @@
     "en": "🗓 Try again"
   },
   "sd849_invalid_price": {
-    "ar": "❌ السعر بعد الخصم يجب أن يكون أقل من الأصلي\\.",
-    "en": "❌ The discounted price must be lower than the original\\."
+    "ar": "❌ السعر يجب أن يكون أكبر من صفر\\.",
+    "en": "❌ The price must be greater than zero\\."
   },
   "sd849_not_found": {
     "ar": "❌ العرض غير موجود\\.",
@@ -4624,8 +4624,8 @@
     "en": "🔥 Most popular"
   },
   "sort_t_discount": {
-    "ar": "💸 الأكثر خصماً",
-    "en": "💸 Biggest discount"
+    "ar": "💸 الأقلّ سعراً",
+    "en": "💸 Lowest price"
   },
   "sort_t_newest": {
     "ar": "🆕 أحدث العروض",
@@ -4644,8 +4644,8 @@
     "en": "🔥 Most popular"
   },
   "sort_s_d": {
-    "ar": "💸 الأكثر خصماً",
-    "en": "💸 Biggest discount"
+    "ar": "💸 الأقلّ سعراً",
+    "en": "💸 Lowest price"
   },
   "sort_s_n": {
     "ar": "🆕 الأحدث",
@@ -5324,8 +5324,8 @@
     "en": "TAKI 🛍️"
   },
   "wa_menu_body_guest": {
-    "ar": "أهلاً بك في تاكي — عروض وتخفيضات السعودية 🇸🇦\nاختر ما يناسبك من القائمة 👇",
-    "en": "Welcome to TAKI — deals & discounts across Saudi Arabia 🇸🇦\nPick what you need from the menu 👇"
+    "ar": "أهلاً بك في تاكي — عروض السعودية 🇸🇦\nاختر ما يناسبك من القائمة 👇",
+    "en": "Welcome to TAKI — deals & deals across Saudi Arabia 🇸🇦\nPick what you need from the menu 👇"
   },
   "wa_menu_body_buyer": {
     "ar": "أهلاً {0} 👋\nاختر من القائمة 👇",
@@ -5500,7 +5500,7 @@
     "en": "💰 *{0}* SAR / month"
   },
   "pkg_c_discount": {
-    "ar": "🏷 بدلاً من *{0}* ر\\.س — وفّر *{1}%*",
+    "ar": "🏷 *{0}* ر\\.س",
     "en": "🏷 Instead of *{0}* SAR — save *{1}%*"
   },
   "pkg_c_duration": {
@@ -5576,8 +5576,8 @@
     "en": "{0} pcs"
   },
   "wa_invalid_price": {
-    "ar": "⚠️ السعر بعد الخصم يجب أن يكون أقل من الأصلي.",
-    "en": "⚠️ Discounted price must be below original."
+    "ar": "⚠️ السعر يجب أن يكون أكبر من صفر.",
+    "en": "⚠️ The price must be greater than zero."
   },
   "wa_row_menu": {
     "ar": "🏠 القائمة الرئيسية",
@@ -6388,8 +6388,8 @@
     "en": "Current: {1}\nSend the new price:"
   },
   "wa_ed_disc_prompt": {
-    "ar": "أرسل السعر بعد الخصم:",
-    "en": "Send the discounted price:"
+    "ar": "أرسل السعر:",
+    "en": "Send the price:"
   },
   "wa_ed_desc_prompt": {
     "ar": "أرسل الوصف الجديد:",
@@ -6448,8 +6448,8 @@
     "en": "6️⃣ Original price (SAR)?"
   },
   "wa_add_disc": {
-    "ar": "7️⃣ السعر بعد الخصم (ر.س)؟",
-    "en": "7️⃣ Discounted price (SAR)?"
+    "ar": "7️⃣ السعر (ر.س)؟",
+    "en": "7️⃣ Price (SAR)?"
   },
   "wa_add_price_bad": {
     "ar": "⚠️ أرسل رقماً صحيحاً موجباً.",
@@ -6632,12 +6632,12 @@
     "en": "🚀 Publish"
   },
   "wa_publish_ok": {
-    "ar": "🎉 *تم نشر العرض!* (خصم {0}%)\nهو الآن ظاهر للمتسوّقين.",
-    "en": "🎉 *Deal published!* ({0}% off)\nIt's now visible to shoppers."
+    "ar": "🎉 *تم نشر العرض!*\nهو الآن ظاهر للمتسوّقين.",
+    "en": "🎉 *Deal published!* It's now visible to shoppers."
   },
   "wa_publish_invalid_price": {
-    "ar": "⚠️ السعر بعد الخصم يجب أن يكون أقل من الأصلي.",
-    "en": "⚠️ Discounted price must be below the original."
+    "ar": "⚠️ السعر يجب أن يكون أكبر من صفر.",
+    "en": "⚠️ The price must be greater than zero."
   },
   "wa_publish_overcap": {
     "ar": "⚠️ بلغت حدّ مواقع باقتك. رقِّ الاشتراك أو استخدم موقعاً موجوداً.",
@@ -6880,8 +6880,8 @@
     "en": "{0} votes"
   },
   "av_question": {
-    "ar": "قبل التقييم — حسب تجربتك، هل هذا العرض حقيقي أم شكلي؟\n🔵 عرض حقيقي يعني خصماً فعلياً على السعر\n🟡 عرض شكلي يعني تخفيضاً غير فعلي، نفس السعر أو السعر الأصلي مرفوع\nهذا تقييم لمصداقية العرض فقط وليس اتهاماً للمتجر",
-    "en": "Before rating — based on your experience, is this offer real or cosmetic?\n🔵 Real offer means a genuine price cut\n🟡 Cosmetic offer means no real cut: same price or an inflated original price\nThis rates the offer credibility only, not a fraud accusation"
+    "ar": "قبل التقييم — حسب تجربتك، هل هذا العرض حقيقي أم شكلي؟\n🔵 عرض حقيقي يعني أن ما وصلك يطابق الوصف والسعر\n🟡 عرض شكلي يعني أن ما وصلك لا يطابق ما عُرض عليك\nهذا تقييم لمصداقية العرض فقط وليس اتهاماً للمتجر",
+    "en": "Before rating — based on your experience, is this offer real or cosmetic?\n🔵 A real offer means what you got matches the description and price\n🟡 A fake deal means what you got does not match what was shown\nThis rates the offer credibility only, not a fraud accusation"
   },
   "av_real_btn": {
     "ar": "🔵 عرض حقيقي",
@@ -7472,7 +7472,7 @@
     "en": "Unit price"
   },
   "inv_was": {
-    "ar": "قبل الخصم",
+    "ar": "السعر",
     "en": "Was"
   },
   "inv_total": {

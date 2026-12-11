@@ -110,7 +110,7 @@ export const SELLER_PUBLISH_FLOW: BotQuestion[] = [
     },
     {
         id: 'discounted_price',
-        textAr: '🔥 سعر الخصم (بالريال):',
+        textAr: '🔥 السعر (بالريال):',
         textEn: '🔥 Discounted price (SAR):',
         type: 'number',
         required: true,

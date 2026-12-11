@@ -255,7 +255,7 @@ const BookingReceipt: React.FC = () => {
                     {row(t('الكمية', 'Quantity'), `×${qty}`)}
                     {unit > 0 && row(t('سعر القطعة', 'Unit price'), `${money(unit)} ${t('ر.س', 'SAR')}`)}
                     {unit > 0 && row(t('الإجمالي', 'Total'), <span style={{ color: GREEN, fontSize: '1.05rem' }}>{money(total)} {t('ر.س', 'SAR')}</span>)}
-                    {saved > 0 && row(t('وفّرت', 'You saved'), <span style={{ color: GREEN }}>{money(saved)} {t('ر.س', 'SAR')}</span>)}
+                    {/* v16.91 — أُسقط سطرُ «وفّرت»: ادّعاءُ توفيرٍ يقارن بسعرٍ سابق، والقرارُ القانونيّ سعرٌ واحدٌ بلا مقارنة. */}
                     {data.prep_time && row(t('وقت التجهيز', 'Prep time'), data.prep_time)}
                 </div>
             </div>

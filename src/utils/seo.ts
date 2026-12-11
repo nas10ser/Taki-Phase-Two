@@ -81,7 +81,7 @@ const ROUTE_SEO: Record<string, { title: string; description: string }> = {
     '/': { title: DEFAULTS.title, description: DEFAULTS.description },
     '/deals': {
         title: 'كل عروض اليوم — تاكي',
-        description: 'تصفّح كل عروض المحلات في السعودية: رتّب بأعلى خصم أو أقلّ سعر، وفلتر بالقسم والمدينة.',
+        description: 'تصفّح كل عروض المحلات في السعودية: رتّب بالأكثر طلباً أو أقلّ سعر، وفلتر بالقسم والمدينة.',
     },
     '/nearby': {
         title: 'عروض قريبة منك على الخريطة — تاكي',

@@ -2308,6 +2308,7 @@ const SellerDashboard: React.FC = () => {
             return;
         }
 
+        if (optionGroups.some(g => !g.title.trim() && g.choices.some(c => c.label.trim()))) { await customAlert(isRTL ? '✨ اكتب «عنوان القسم» فوق خياراتك في «إضافات المنتج» (مثال: نوع الكوب) — بدونه لا تُحفظ الخيارات.' : '✨ Name the options group (e.g. Cup type) above your choices — without a title they are not saved.'); return; }   // v16.91 — كان يُسقطها بصمت
         // v16.79 — تجربةُ مستخدمٍ لا حماية (المانعُ مشغّلُ القاعدة): يُسمّي الحقل.
         const claim = priceClaimGuard([
             { label: isRTL ? 'اسم العرض' : 'the offer name', value: [itemName, ...completeVariants.map(v => v.label)].join(' · ') },
@@ -2627,8 +2628,7 @@ const SellerDashboard: React.FC = () => {
                 ? (existingDeal?.seasonId
                     || (campaignSellerOpen(platformSettings.seasonCampaign) ? platformSettings.seasonCampaign!.seasonId : undefined))
                 : undefined,
-            // v12.53 — اختيارات المنتج: تُحفظ الأقسام المكتملة فقط (عنوان + خيار واحد
-            // فأكثر بنص)، والكميات الفارغة/صفر = مفتوحة بلا سقف
+            // v12.53 — تُحفظ الأقسام المكتملة فقط (عنوان + خيارٌ بنصّ)؛ وv16.91 تمنع بلوغَ هذا السطر بقسمٍ بلا عنوان
             options: (() => {
                 const cleaned = optionGroups
                     .map(g => ({
@@ -2959,7 +2959,7 @@ const SellerDashboard: React.FC = () => {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
                     <div>
                         <h1 style={{ fontSize: '1.8rem', fontWeight: 900, color: 'white', margin: 0, textShadow: '0 2px 10px rgba(0,0,0,0.2)' }}>
-                            {isRTL ? 'اضف خصوماتك هنا 📊' : 'Add your discounts here 📊'}
+                            {isRTL ? 'اضف عروضك هنا 📊' : 'Add your offers here 📊'}
                         </h1>
                         <p style={{ fontSize: '0.8rem', color: 'rgba(150, 150, 165, 0.7)', fontWeight: 700, marginTop: 4 }}>
                             {user ? (isRTL ? `مرحباً بك، ${(user as any)?.shop || user?.name}` : `Welcome، ${(user as any)?.shop || user?.name}`) : ''}
@@ -3732,7 +3732,7 @@ const SellerDashboard: React.FC = () => {
                                 }}
                             >
                                 ⚠️ {isRTL
-                                    ? 'سعر الخصم يجب أن يكون أقل من السعر الأصلي. تاكي لعروض اليوم فقط.'
+                                    ? 'السعر يجب أن يكون أكبر من صفر. تاكي لعروض اليوم فقط.'
                                     : 'Discount price must be lower than the original price. TAKI is for real offers only.'}
                             </div>
                         )}
@@ -4017,7 +4017,7 @@ const SellerDashboard: React.FC = () => {
                                 )}
                                 <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, marginTop: 8, lineHeight: 1.6 }}>
                                     {isRTL
-                                        ? '💡 عندك المنتج نفسه بأكثر من شكل — أحجام أو ألوان أو نكهات أو موديلات — وكل شكل له سعره وخصمه الخاص؟ أضف «نوعاً» لكل شكل: اسمه + سعره + كميته + صورته. المشتري يضغط على النوع الذي يريده فيتغير السعر والصورة أمامه فوراً. مثال: برجر صغير كان بـ١٥ ريالاً وصار بـ١٠ / وسط كان بـ١٨ وصار بـ١٥ / كبير كان بـ٢٥ وصار بـ٢٠. أو عبايات بلونين: سوداء وسط كانت بـ٩٠ وبعد الخصم ٨٠ / بنية كبيرة كانت بـ١٢٠ وبعد الخصم ١٠٠. أما إذا كان السعر واحداً لكل الأشكال (مثل ألوان بنفس السعر) فاستخدم خاصية «إضافات المنتج» بالأسفل.'
+                                        ? '💡 عندك المنتج نفسه بأكثر من شكل — أحجام أو ألوان أو نكهات أو موديلات — وكل شكل له سعره الخاص؟ أضف «نوعاً» لكل شكل: اسمه + سعره + كميته + صورته. المشتري يضغط على النوع الذي يريده فيتغير السعر والصورة أمامه فوراً. مثال: برجر صغير بـ١٠ / وسط بـ١٥ / كبير بـ٢٠. أو عبايات بلونين: سوداء وسط بـ٨٠ / بنية كبيرة بـ١٠٠. أما إذا كان السعر واحداً لكل الأشكال (مثل ألوان بنفس السعر) فاستخدم خاصية «إضافات المنتج» بالأسفل.'
                                         : '💡 Each size has its own price? Add a version per size (name + price + qty + photo) — e.g. small 10 / medium 15 / large 20. The buyer switches versions and the price & photo follow. If all sizes share one price, use “Product options” below instead.'}
                                 </div>
                             </summary>
