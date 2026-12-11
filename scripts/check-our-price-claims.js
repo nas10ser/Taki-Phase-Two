@@ -99,5 +99,24 @@ for (const [name, file, re] of must) {
         'ضاع النصُّ المنظَّف — راجع');
 }
 
+// ── وما يكتبه **التاجر** يُفحص قبل أن ترفضه القاعدة (v16.92) ────────────
+// 🔴 طلبُ ناصر: «ألّا يذكر التاجر الكلماتِ المتعلّقة بالتخفيض فأخالف وزارة
+//    التجارة». والمانعُ الحقيقيُّ مشغّلاتُ القاعدة — وهذه الطبقةُ تقول له
+//    **أيَّ حقلٍ** قبل أن يُرفض حفظُه برسالةٍ لا يعرف مصدرَها.
+// 🪤 وقِيس على الإنتاج أن أربعةَ حقولٍ كانت تمرّ بلا منع: نبذةُ المتجر ·
+//    اسمُ المتجر · أسماءُ الأنواع · أقسامُ الإضافات وخياراتُها.
+const dash = fs.readFileSync(path.join(root, 'src/pages/SellerDashboard.tsx'), 'utf8');
+const pol  = fs.readFileSync(path.join(root, 'src/components/seller/StorePoliciesCard.tsx'), 'utf8');
+ck('نموذجُ العرض يفحص الاسمَ والوصفَ والأنواع',
+    /priceClaimGuard\(\[[\s\S]{0,400}?completeVariants\.map/.test(dash)
+    && /value: description/.test(dash),
+    'سطحُ التاجر الأوسع');
+ck('ويفحص إضافاتِ المنتج (أقسامَها وخياراتِها)',
+    /optionGroups\.flatMap\(g => \[g\.title, \.\.\.g\.choices\.map\(c => c\.label\)\]\)/.test(dash),
+    'كان التاجرُ يكتب «خصم ٥٠٪» عنواناً لقسمٍ فيمرّ');
+ck('وبطاقةُ السياسات تفحص سياسةَ الاستبدال والشروط',
+    /سياسة الاستبدال/.test(pol) && /priceClaimGuard/.test(pol),
+    'أوّلُ ما سمّاه ناصر');
+
 console.log(`\n${fail ? '❌' : '✅'} نصُّنا: ${pass} ناجحاً · ${fail} فاشلاً`);
 process.exit(fail ? 1 : 0);

@@ -2309,10 +2309,10 @@ const SellerDashboard: React.FC = () => {
         }
 
         if (optionGroups.some(g => !g.title.trim() && g.choices.some(c => c.label.trim()))) { await customAlert(isRTL ? '✨ اكتب «عنوان القسم» فوق خياراتك في «إضافات المنتج» (مثال: نوع الكوب) — بدونه لا تُحفظ الخيارات.' : '✨ Name the options group (e.g. Cup type) above your choices — without a title they are not saved.'); return; }   // v16.91 — كان يُسقطها بصمت
-        // v16.79 — تجربةُ مستخدمٍ لا حماية (المانعُ مشغّلُ القاعدة): يُسمّي الحقل.
-        const claim = priceClaimGuard([
+        const claim = priceClaimGuard([   // v16.79 — تجربةُ مستخدمٍ لا حماية (المانعُ مشغّلُ القاعدة): يُسمّي الحقل
             { label: isRTL ? 'اسم العرض' : 'the offer name', value: [itemName, ...completeVariants.map(v => v.label)].join(' · ') },
             { label: isRTL ? 'وصف العرض' : 'the description', value: description },
+            { label: isRTL ? 'إضافات المنتج' : 'the add-ons', value: optionGroups.flatMap(g => [g.title, ...g.choices.map(c => c.label)]).join(' · ') },   // v16.92
         ], isRTL);
         if (claim) { await customAlert(claim); return; }
 
