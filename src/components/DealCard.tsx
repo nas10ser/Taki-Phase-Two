@@ -10,7 +10,9 @@ import React from 'react';
 import { Deal, getLocation , geoName } from '../data/mock';
 import { useApp } from '../context/AppContext';
 import { dealService } from '../services/dealService';
-import { isDealComingSoon, sponsorLabelText, SponsorLabel, getAuthenticityBadge } from '../utils/helpers';
+import { isDealComingSoon, sponsorLabelText, SponsorLabel, getLovedBadge } from '../utils/helpers';
+// v16.93 — «حُجز N مرّة»: الصياغةُ من المحرّك الواحد، فـ«٢ مرّات» خطأٌ يمسكه `check-ar-plural`.
+import { arCount, enCount, TIMES } from '../utils/arPlural';
 import { getShopStatus } from '../utils/workingHours';
 import { thumbUrl, thumbSrcSet, CARD_SIZES, imgFallback } from '../utils/thumb';
 import DealCountdown from './DealCountdown';
@@ -53,7 +55,7 @@ const DealCard: React.FC<Props> = ({ deal, onClick, isSponsored, sponsorLabel, p
     const { average, count } = deal.ratingCount != null
         ? { average: deal.ratingAvg || 0, count: deal.ratingCount }
         : dealService.calculateRating(deal.ratings);
-    const authBadge = getAuthenticityBadge(deal.authReal, deal.authFake, language === 'ar');
+    const loved = getLovedBadge(deal.authReal, deal.authFake, language === 'ar');
     const loc = getLocation(deal.locationId);
     const isFollowed = followedMerchants.includes(deal.storeId);
     // v14.63 — «حفظ العرض» شيءٌ و«متابعة المتجر» شيءٌ آخر. القلب كان (ولا يزال)
@@ -448,18 +450,31 @@ const DealCard: React.FC<Props> = ({ deal, onClick, isSponsored, sponsorLabel, p
                     </div>
                 )}
 
-                {/* Authenticity badge — «🔵 مطابق للوصف N%» / «🟡 غير مطابق N%»
-                    from buyer votes. Hidden until at least one buyer voted. v11.97 */}
-                {authBadge.show && (
-                    <div style={{
-                        marginTop: 8, display: 'inline-flex', alignItems: 'center', gap: 5,
-                        background: authBadge.bg, color: authBadge.color,
-                        padding: '3px 9px', borderRadius: 999, fontSize: '0.75rem', fontWeight: 900,
-                    }}>
-                        {authBadge.label}
-                        <span style={{ opacity: 0.7, fontWeight: 700 }}>
-                            ({authBadge.total} {isRTL ? 'صوت' : 'votes'})
-                        </span>
+                {/* v16.93 — «💚 مفضّل المشترين» على **المنتج**: التاجرُ قد يُنزل
+                    عرضين أحدهما جيّدٌ والآخر سيّئ (أمرُ ناصر)، فالحكمُ على العرض.
+                    🔴 بلا نسبةٍ وبلا عدّاد: أيُّ رقمٍ هنا يُلمّح بأن الباقي رفض.
+                    ومن لم يبلغ العتبة **لا يظهر عليه شيء** — لا شارةَ سلبيّة.
+                    وبجانبها سندٌ ملموسٌ لا حُكم: «حُجز N مرّة». */}
+                {(loved.show || (deal.bookingsCount || 0) > 0) && (
+                    <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                        {loved.show && (
+                            <span style={{
+                                display: 'inline-flex', alignItems: 'center',
+                                background: loved.bg, color: loved.color,
+                                padding: '3px 9px', borderRadius: 999, fontSize: '0.75rem', fontWeight: 900,
+                                whiteSpace: 'nowrap',
+                            }}>{loved.label}</span>
+                        )}
+                        {(deal.bookingsCount || 0) > 0 && (
+                            <span style={{
+                                display: 'inline-flex', alignItems: 'center',
+                                background: 'var(--surface-2, rgba(148,163,184,0.16))', color: 'var(--text-secondary)',
+                                padding: '3px 9px', borderRadius: 999, fontSize: '0.72rem', fontWeight: 800,
+                                whiteSpace: 'nowrap',
+                            }}>{isRTL
+                                ? `🔥 حُجز ${arCount(deal.bookingsCount || 0, TIMES)}`
+                                : `🔥 Booked ${enCount(deal.bookingsCount || 0, 'time', 'times')}`}</span>
+                        )}
                     </div>
                 )}
 

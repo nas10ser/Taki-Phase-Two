@@ -73,7 +73,7 @@ const About: React.FC = () => {
                     <><strong>Trustworthy</strong>: a transparent ratings and reports system protects both parties, with an admin centre that monitors quality.</>,
                     <><strong>Always free for buyers</strong>: no subscriptions, no hidden fees, no commission.</>,
                     <><strong>Neutral</strong>: TAKI is a digital intermediary only and does not intervene in the transaction between merchant and buyer.</>,
-                    <><strong>Feature-rich</strong>: product versions and options with a clear total before confirming, seasons and campaigns, contests and draws, smart alerts, and an authenticity vote that protects buyers.</>,
+                    <><strong>Feature-rich</strong>: product versions and options with a clear total before confirming, seasons and campaigns, contests and draws, smart alerts, and a buyer-favourite badge earned from real buyers.</>,
                 ]} />
             </Section>
 

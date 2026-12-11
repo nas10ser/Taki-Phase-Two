@@ -54,7 +54,11 @@ const Home: React.FC = () => {
     const explicitLocationFilter = !!(topLocation.region || topLocation.city || topLocation.mall);
     const [activeCategory, setActiveCategory] = useState<Category | 'all'>('all');
     const [activeGender, setActiveGender] = useState<GenderTarget>('all');
-    const [sortBy, setSortBy] = useState<'demand' | 'ending' | 'price' | 'new' | 'reliability'>('demand');
+    // 🗑 v16.93 — سقط «الأوثق» (`reliability`): قِيس أن `deals.reliability_score`
+    //    = **١٠٠ في كلّ صفّ** على الإنتاج، فالفرزُ لا يُرتّب شيئاً إطلاقاً.
+    //    وبديلُه «الأكثر إعجاباً» يُضاف يوم يبلغ أوّلُ عرضٍ عتبةَ الشارة
+    //    (خمسةُ أصواتٍ و٨٠٪)، وقبلها يكون نسخةً ثانيةً من «الأكثر طلباً».
+    const [sortBy, setSortBy] = useState<'demand' | 'ending' | 'price' | 'new'>('demand');
     const [matchingStores, setMatchingStores] = useState<UserProfile[]>([]);
     // Advances every ~15s while visible so time-expired deals drop out of the
     // live lists on their own — no data change or refetch needed. v12.06

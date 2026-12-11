@@ -17,6 +17,7 @@
  * الجلسة بالرقم عبر مخزن lib/session المشترك بمفتاح 'wa:'+phone (نفس TTL/الاكتساح).
  */
 const C      = require('../lib/catalog');
+const { REASON_SKIP, waVoteButtons, waReasonRows } = require('../lib/voteFlow');
 const G      = require('../lib/geo');
 const F      = require('../lib/format');
 const HRS    = require('../lib/hours');
@@ -414,7 +415,6 @@ function create(deps) {
             row('wa:br:newest', tr('sort_t_newest'), ''),
             row('wa:br:popular', tr('sort_t_popular'), ''),
             row('wa:br:discount', tr('sort_t_discount'), ''),
-            row('wa:br:real', tr('sort_t_real'), ''),
             row('wa:near', tr('sort_t_nearby'), ''),
             row('wa:soon', tr('menu_coming_soon'), ''),
             ...seasonRows,
@@ -1112,24 +1112,22 @@ function create(deps) {
         let st = null;
         try { st = await rpc('bot_rating_status', aid(from, { p_barcode: bc })); } catch { st = null; }
         s.temp.rateStatus = (st && st.ok) ? st : null;
-        // v12.30 — the vote is EDITABLE: show the current vote and offer to
-        // change or keep it (3 buttons = WA cap; ✅ marks the current vote).
-        if (st && st.ok && st.voted_auth) {
-            const curLbl = st.my_vote === true ? tr('av_real_btn') : tr('av_fake_btn');
-            return sendButtons(from, { body: tr('av_change_q', curLbl), buttons: [
-                { id: `wa:av:${bc}:1`, title: (st.my_vote === true ? '✅ ' : '') + tr('av_real_btn') },
-                { id: `wa:av:${bc}:0`, title: (st.my_vote === false ? '✅ ' : '') + tr('av_fake_btn') },
-                { id: `wa:avskip:${bc}`, title: tr('av_keep_btn') },
-            ] });
-        }
-        await sendButtons(from, { body: tr('av_question'), buttons: [
-            { id: `wa:av:${bc}:1`, title: tr('av_real_btn') }, { id: `wa:av:${bc}:0`, title: tr('av_fake_btn') }, { id: `wa:bk1:${bc}`, title: tr('wa_back') },
-        ] });
+        // v12.30 — الرأيُ قابلٌ للتغيير: يُعرض الحاليُّ بـ✅ مع «إبقاء رأيي».
+        const voted = !!(st && st.ok && st.voted_auth);
+        await sendButtons(from, {
+            body: voted ? tr('av_change_q', st.my_vote === true ? tr('av_real_btn') : tr('av_fake_btn')) : tr('av_question'),
+            buttons: waVoteButtons(tr, bc, voted, st && st.my_vote) });
     }
-    // Record (or CHANGE) the real/fake vote (barcode proves the completed purchase).
-    async function castWaAuthVote(from, s, bc, isReal) {
+    // v16.96 — «لم يعجبني» يسأل سبباً بنقرة (الصفوفُ في `lib/voteFlow`).
+    async function askWaDislikeReason(from, s, bc) {
         s.temp.rateBarcode = bc;
-        const r = await rpc('bot_cast_authenticity_vote', aid(from, { p_deal_id: null, p_is_real: isReal, p_barcode: bc }));
+        return sendList(from, { header: tr('auth_fake'), body: tr('av_reason_q'),
+            button: tr('wa_menu_btn'), sections: [{ rows: waReasonRows(row, tr, bc) }] });
+    }
+    // Record (or CHANGE) the vote (barcode proves the completed purchase).
+    async function castWaAuthVote(from, s, bc, isReal, reason) {
+        s.temp.rateBarcode = bc;
+        const r = await rpc('bot_cast_authenticity_vote', aid(from, { p_deal_id: null, p_is_real: isReal, p_barcode: bc, p_reason: reason || null }));
         await sendText(from, (r && r.success) ? (r.changed ? tr('av_changed') : tr('av_thanks')) : tr('av_error'));
         return proceedWaStoreRating(from, s, bc);
     }
@@ -2483,7 +2481,8 @@ function create(deps) {
         if (id.startsWith('wa:enote:')) return promptEditNote(from, s, id.slice(9));
         if (id === 'wa:rskip') return submitRate(from, s, null);
         if (id.startsWith('wa:rate:')) return startRate(from, s, id.slice(8));
-        if (k === 'av') return castWaAuthVote(from, s, p[2], p[3] === '1');
+        if (k === 'av') return p[3] === '1' ? castWaAuthVote(from, s, p[2], true, null) : askWaDislikeReason(from, s, p[2]);
+        if (k === 'avr') return castWaAuthVote(from, s, p[2], false, p[3] === REASON_SKIP ? null : p[3]);
         // v12.30 — إبقاء التصويت الحالي / تعديل التقييم السابق
         if (id.startsWith('wa:avskip:')) return proceedWaStoreRating(from, s, id.slice(10));
         if (id.startsWith('wa:redit:')) return showRateStars(from, s, id.slice(9));

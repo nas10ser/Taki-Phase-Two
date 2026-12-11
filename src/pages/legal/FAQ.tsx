@@ -198,8 +198,8 @@ const buyerFAQ_AR: QA[] = [
         a: <p>بعد إتمام الحجز، يظهر لك خيار تقييم المتجر بنجوم وإضافة تعليق. لك <strong>تقييم واحد لكلّ متجر</strong>، ويمكنك <strong>تعديله أو حذفه</strong> في أيّ وقت، وللتاجر حقّ الردّ عليه. التقييم الصادق يُساعد المشترين الآخرين ويُحفّز التجار على تحسين خدماتهم. تجنّب التقييمات الكيدية أو غير الصادقة لأنّها قد تتعرّض للحذف.</p>,
     },
     {
-        q: 'ما تصويت «مطابق للوصف / غير مطابق»؟',
-        a: <p>بعد استلام طلبك فعلياً، يمكنك التصويت على <strong>مصداقية العرض نفسه</strong>: 🔵 <strong>مطابق للوصف</strong> = وجدتَ ما قيل لك تماماً، و🟡 <strong>غير مطابق</strong> = اختلف عمّا وُصف في العرض. وهو تقييم لمصداقية العرض وحده — <strong>وليس اتهاماً للمتجر</strong>. التصويت متاح <strong>فقط لمن أتمّ حجزاً حقيقياً</strong> — فلا يستطيع أحد التلاعب به — ويظهر مجموعه للمشترين في صفحة العرض، ويمكنك تعديل تصويتك لاحقاً.</p>,
+        q: 'ما سؤال «هل أعجبك العرض؟» وما شارة «مفضّل المشترين»؟',
+        a: <p>بعد استلام طلبك فعلياً نسألك سؤالاً واحداً: 💙 <strong>أعجبني</strong> (أنصح غيري به) أو 💛 <strong>لم يعجبني</strong>. وإن لم يعجبك نسألك سببه <strong>بنقرة واحدة</strong>. والسؤال متاح <strong>فقط لمن أتمّ حجزاً حقيقياً</strong>، و<strong>لا يُتاح لصاحب المتجر على عروضه</strong> — فلا يستطيع أحد التلاعب به.<br /><strong>و«لم يعجبني» لا يظهر لأحد</strong>: يَصِل صاحبَ المتجر وحده ليُحسّن عرضه. أمّا العروض التي يُعجب بها المشترون فتظهر عليها شارة <strong>💚 مفضّل المشترين</strong> — <strong>على المنتج نفسه لا على المتجر</strong>، لأن المتجر قد يُنزل عرضاً جيّداً وآخر أقلّ منه. ولا نعرض معها أيّ نسبة أو عدد، ومن لم يبلغ الشارة لا تظهر عليه أيّ علامة سالبة. ويمكنك تغيير رأيك لاحقاً.</p>,
     },
     {
         q: 'ما المسابقات والسحوبات في TAKI؟',
@@ -341,7 +341,7 @@ const buyerFAQ_EN: QA[] = [
     },
     {
         q: 'What is the «as described / not as described» vote?',
-        a: <p>After actually collecting your order, you can vote on <strong>the credibility of the offer itself</strong>: 🔵 <strong>As described</strong> = you got exactly what was listed, 🟡 <strong>Not as described</strong> = it differed from the listing. It rates the offer's credibility only — <strong>it is not an accusation against the store</strong>. The vote is available <strong>only to buyers who completed a real booking</strong> — so it cannot be gamed — its tally is shown to buyers on the offer page, and you can change your vote later.</p>,
+        a: <p>After actually collecting your order we ask one question: 💙 <strong>Liked it</strong> (I'd recommend it) or 💛 <strong>Didn't like it</strong>. If you didn't, we ask why with <strong>a single tap</strong>. It is available <strong>only to buyers who completed a real booking</strong>, and <strong>never to the store owner on their own offers</strong> — so it cannot be gamed.<br /><strong>“Didn't like it” is never shown publicly</strong>: only the merchant sees it, to improve. Offers buyers like earn a <strong>💚 Buyer favourite</strong> badge — <strong>on the product itself, not the store</strong>, since one store may list a great offer and a weaker one. No percentage or count is ever shown with it, and offers below the bar carry no negative mark. You can change your answer later.</p>,
     },
     {
         q: 'What are TAKI contests and draws?',

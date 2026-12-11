@@ -20,11 +20,22 @@ export interface AuthenticityCount {
 }
 
 export const authenticityRepository = {
-    /** Record (or change) the caller's real/fake vote for a deal. */
-    vote: async (dealId: string, isReal: boolean): Promise<boolean> => {
+    /**
+     * تسجيلُ «أعجبني / لم يعجبني» على عرض — ومع السلبيّ **سببٌ بنقرة**.
+     *
+     * 🔴 v16.93 — السببُ هو ما يحوّل الرقمَ إلى قرار: «لم يعجبني» عدٌّ لا
+     *    يُصلح شيئاً، ومعه «٣ من ٤ قالوا: الكمّيّة أقلّ ممّا توقّعوا» تصير
+     *    تعليماتٍ للتاجر. ولا يراه المشتري أبداً (طلبُ ناصر: «في حال عدم
+     *    الإعجاب لا تظهره إلّا للتاجر نفسه ليقيّم عرضه»).
+     * 🪤 وثلاثةُ مُعاملاتٍ مسمّاةٍ تختار النسخةَ الثلاثيّة بلا لبس: النسخةُ
+     *    ذاتُ المُعاملَين باقيةٌ **غلافاً** لعملاءَ لم تصلهم النشرةُ بعد،
+     *    وإسقاطُها كان يُسكت كلَّ واحدٍ منهم (فخُّ v14.25).
+     */
+    vote: async (dealId: string, isReal: boolean, reason?: string | null): Promise<boolean> => {
         const { error } = await supabase.rpc('cast_authenticity_vote', {
             p_deal_id: dealId,
             p_is_real: isReal,
+            p_reason: isReal ? null : (reason || null),
         });
         if (error) {
             console.error('cast_authenticity_vote failed:', error.message);

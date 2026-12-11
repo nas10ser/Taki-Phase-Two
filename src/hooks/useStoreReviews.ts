@@ -65,14 +65,42 @@ const fromRow = (r: any): StoreReview => ({
     isMine: r.is_mine === true,
 });
 
-export function useStoreReviews(storeId: string | undefined, enabled = true) {
+/**
+ * v16.94 — المرشِّحاتُ الثلاثة (أمرُ ناصر: «سوِّ الفلتر الثلاثة كلها»).
+ * 🪤 و`totalAll` منفصلٌ عن `total` عمداً: عدّادُ الترويسة **لا يتبع البحث**
+ *    (درسُ v16.31 — «نشطة (٧)» كانت تصير «(١)» لمجرّد أن التاجر يكتب حرفاً).
+ */
+export interface ReviewFilter {
+    sort: 'new' | 'highest' | 'helpful';
+    /** نطاقُ النجوم: null = الكلّ. */
+    minScore: number | null;
+    maxScore: number | null;
+    query: string;
+}
+
+export const DEFAULT_REVIEW_FILTER: ReviewFilter = {
+    sort: 'new', minScore: null, maxScore: null, query: '',
+};
+
+export const reviewFilterActive = (f: ReviewFilter): boolean =>
+    f.sort !== 'new' || f.minScore !== null || f.maxScore !== null || f.query.trim() !== '';
+
+export function useStoreReviews(
+    storeId: string | undefined,
+    enabled = true,
+    filter: ReviewFilter = DEFAULT_REVIEW_FILTER,
+) {
     const [rows, setRows] = useState<StoreReview[]>([]);
     const [hasMore, setHasMore] = useState(false);
     const [total, setTotal] = useState(0);
+    const [totalAll, setTotalAll] = useState(0);
     const [busy, setBusy] = useState(false);
     const [ready, setReady] = useState(false);
-    const cursor = useRef<{ at: string; id: string } | null>(null);
+    // 🪤 المؤشّرُ يحمل **قيمةَ مفتاح الفرز** أيضاً: بلا ذلك يُسقط الترقيمُ صفوفاً
+    //    في ترتيبِ النجوم والإفادة — قِيس أنه يدور بلا نهاية (كسرةُ v16.94 ①).
+    const cursor = useRef<{ at: string; id: string; num: number | null } | null>(null);
     const guard = useRef(0);
+    const { sort, minScore, maxScore, query } = filter;
 
     const fetchPage = useCallback(async (first: boolean) => {
         if (!storeId || !enabled) { setReady(true); return; }
@@ -84,6 +112,11 @@ export function useStoreReviews(storeId: string | undefined, enabled = true) {
                 p_cursor_at: first ? null : (cursor.current?.at ?? null),
                 p_cursor_id: first ? null : (cursor.current?.id ?? null),
                 p_limit: PAGE,
+                p_sort: sort,
+                p_min_score: minScore,
+                p_max_score: maxScore,
+                p_query: query.trim() || null,
+                p_cursor_num: first ? null : (cursor.current?.num ?? null),
             });
             if (guard.current !== run) return;
             if (error) { logger.warn('browse_store_ratings:', error.message); return; }
@@ -91,7 +124,12 @@ export function useStoreReviews(storeId: string | undefined, enabled = true) {
             if (!d.ok) return;
             const raw: any[] = Array.isArray(d.rows) ? d.rows : [];
             const last = raw[raw.length - 1];
-            if (last) cursor.current = { at: last.created_at, id: last.id };
+            if (last) cursor.current = {
+                at: last.created_at, id: last.id,
+                num: sort === 'highest' ? Number(last.score) || 0
+                   : sort === 'helpful' ? Number(last.like_count) || 0
+                   : null,
+            };
             setRows(prev => {
                 const next = first ? raw.map(fromRow) : prev.concat(raw.map(fromRow));
                 // حارس: صفحةٌ تُعاد بنفس المؤشّر لن تُضاعف الصفوف.
@@ -100,12 +138,14 @@ export function useStoreReviews(storeId: string | undefined, enabled = true) {
             });
             setHasMore(!!d.has_more);
             setTotal(Number(d.total) || 0);
+            // خادمٌ لم تصله الهجرةُ بعد لا يُرجع `total_all` — فالمرتدُّ هو `total`.
+            setTotalAll(Number(d.total_all ?? d.total) || 0);
         } finally {
             if (guard.current === run) { setBusy(false); setReady(true); }
         }
-    }, [storeId, enabled]);
+    }, [storeId, enabled, sort, minScore, maxScore, query]);
 
     useEffect(() => { cursor.current = null; setRows([]); setReady(false); fetchPage(true); }, [fetchPage]);
 
-    return { rows, hasMore, total, busy, ready, loadMore: () => fetchPage(false), reload: () => fetchPage(true) };
+    return { rows, hasMore, total, totalAll, busy, ready, loadMore: () => fetchPage(false), reload: () => fetchPage(true) };
 }

@@ -755,51 +755,72 @@ export const geoErrorMessage = (e: unknown, isRTL: boolean): string => {
         : 'Could not get your location. Tap the map to set it manually.';
 };
 
-/**
- * Authenticity badge derived from buyer «real vs fake» votes on an offer.
- * 🔴 v16.79 — تغيّر **معنى** التصويت لا شكلُه. كان يسأل «هل التخفيض فعليّ؟»
- * وهو سؤالٌ بلا معنى بعد سقوط السعر السابق؛ فصار يسأل ما هو أهمُّ في سوق
- * باقات: «هل وجدتَ ما قيل لك؟» — «🔵 مطابق للوصف» / «🟡 غير مطابق».
- * والعمودُ والدالّةُ كما هما (`cast_authenticity_vote` تُرجع قيمةً منطقيّة)،
- * والمتغيّرُ النصوصُ وحدها. `show` is
- * false until at least one vote exists so brand-new deals don't carry a
- * misleading badge. v11.97
- */
-export interface AuthenticityBadge {
-    show: boolean;
-    real: boolean;   // true → green (real), false → red (fake)
-    pct: number;     // dominant side percentage (0-100)
-    total: number;   // total votes
-    label: string;   // localized "مطابق للوصف 85%" / "As described 85%"
-    color: string;   // text/icon color
-    bg: string;      // pill background
+export const LOVED_MIN_VOTES = 5;
+export const LOVED_MIN_PCT = 80;
+
+export interface LovedBadge {
+    show: boolean;   // تُمنح أو لا تظهر — ولا حالةَ ثالثة
+    label: string;
+    color: string;
+    bg: string;
 }
 
-export const getAuthenticityBadge = (real = 0, fake = 0, isRTL = true): AuthenticityBadge => {
-    const r = Math.max(0, real || 0);
-    const f = Math.max(0, fake || 0);
+/**
+ * «💚 مفضّل المشترين» — شارةٌ تُمنح، ولا رقمَ يخرج منها (v16.93)
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 🔴 **لا نسبةَ ولا عدّاد، وهذا طلبُ ناصر الحرفيّ**: «إذا قلتَ إن الإعجاب ٩
+ *    من ١٠ فأنت كأنّك تقول إن واحداً لم يعجبه». وهو محقّ مرّتين: أيُّ نسبةٍ
+ *    تُعرض تُلمّح بأن الباقي رفض، والمشتري قد يقرأ المقامَ عددَ **المشترين**
+ *    لا عددَ المصوّتين — فـ«٥٠ من ٤٠٠» تُقرأ «٣٥٠ لم يعجبهم» وهي كذبة.
+ *    ⇒ الحسابُ مخفيّ: من بلغ العتبة ظهرت شارتُه، ومن لم يبلغها **لا يظهر
+ *    عليه شيء** — لا شارةَ سلبيّة ولا رقم. (نمطُ «Guest Favorite» عند
+ *    Airbnb: شارةٌ تلقائيّة بحدٍّ أدنى خمسِ تقييمات، بلا نسبةٍ ولا سلبيّات.)
+ *
+ * 🪤 والمقارنةُ **تقاطعُ ضربٍ صحيحٍ** لا قسمةٌ عشريّة: `r*100 >= PCT*total`
+ *    يطابق `taki_deal_loved` في القاعدة بايتاً ببايت، فلا ينحرف حدٌّ بسبب
+ *    تقريبِ عشريّةٍ عند ٤ من ٥ بالضبط. و`scripts/check-loved-threshold.js`
+ *    يقيس العتبتين في الملفّين ويرفض الانحراف.
+ *
+ * 🪤 ولونُ القرص **أخضرُ غامقٌ مُصمت** لا تلوينٌ فاتح: قاعدةُ v11.98 تحفظ
+ *    الأخضر/الأحمر لحالة المحلّ — وتلك شارةٌ **فاتحةُ التلوين**
+ *    (`rgba(16,185,129,0.14)` ونصٌّ `#10b981`) بإيموجي 🟢. فالفرقُ ثلاثيّ:
+ *    مُصمتٌ مقابل فاتح · 💚 مقابل 🟢 · ونصٌّ لا يشبه «مفتوح». والإيموجي
+ *    الأخضرُ هو ما كتبه ناصر بنفسه.
+ *
+ * 🗑 وحلّت محلَّ `getAuthenticityBadge` («🔵 مطابق للوصف N٪ · 🟡 غير مطابق»).
+ *    تلك **وُلدت لتكشف التخفيضات الوهميّة** — والتعليقُ فوقها كان يقولها:
+ *    «كان يسأل: هل التخفيضُ فعليّ؟». ولمّا أُلغيت التخفيضاتُ في v16.79
+ *    غُيّرت الكلماتُ وبقيت الآلة. وقِيس أنها لم تعمل: **٢٤ صوتاً من
+ *    مصوّتَين اثنين** على ٢٣ عرضاً.
+ */
+export const getLovedBadge = (real = 0, fake = 0, isRTL = true): LovedBadge => {
+    const r = Math.max(0, Math.trunc(Number(real) || 0));
+    const f = Math.max(0, Math.trunc(Number(fake) || 0));
     const total = r + f;
-    if (total <= 0) {
-        return { show: false, real: true, pct: 0, total: 0, label: '', color: '', bg: '' };
-    }
-    const realPct = Math.round((r / total) * 100);
-    const isReal = r >= f;                 // ties resolve to "real"
-    const pct = isReal ? realPct : 100 - realPct;
-    const label = isReal
-        ? `${isRTL ? '🔵 مطابق للوصف' : '🔵 As described'} ${pct}%`
-        : `${isRTL ? '🟡 غير مطابق' : '🟡 Not as described'} ${pct}%`;
-    // BLUE (real) / YELLOW (fake) — NOT green/red, which are reserved for shop
-    // open/closed status (owner's rule, v11.98). Yellow needs DARK text for AA
-    // contrast; blue keeps white. Solid pill → readable on light + dark cards.
+    const earned = total >= LOVED_MIN_VOTES && r * 100 >= LOVED_MIN_PCT * total;
+    if (!earned) return { show: false, label: '', color: '', bg: '' };
     return {
         show: true,
-        real: isReal,
-        pct,
-        total,
-        label,
-        color: isReal ? '#ffffff' : '#713f12',
-        bg: isReal ? '#1d4ed8' : '#facc15',
+        label: isRTL ? '💚 مفضّل المشترين' : '💚 Buyer favourite',
+        color: '#ffffff',
+        bg: '#047857',
     };
+};
+
+/** أسبابُ «لم يعجبني» — رموزٌ ثابتةٌ تطابق قيدَ `deal_vote_reason_check`.
+ *  🔴 ولا يراها المشتري أبداً: للتاجر وحده، كما أخفى يوتيوب عدّادَ الكره
+ *     (٢٠٢١) **حمايةً لصغار الناشرين** وأبقاه لصاحب القناة. وتجّارُنا صغار. */
+export const DISLIKE_REASONS: { code: string; ar: string; en: string }[] = [
+    { code: 'qty',     ar: 'الكمّيّة أقلّ ممّا توقّعت', en: 'Less than I expected' },
+    { code: 'quality', ar: 'الجودة',                  en: 'Quality' },
+    { code: 'wait',    ar: 'الانتظار طويل',            en: 'Long wait' },
+    { code: 'photos',  ar: 'يختلف عن الصور',           en: 'Differs from photos' },
+    { code: 'other',   ar: 'شيءٌ آخر',                 en: 'Something else' },
+];
+
+export const dislikeReasonLabel = (code: string | null | undefined, isRTL = true): string => {
+    const hit = DISLIKE_REASONS.find(x => x.code === code);
+    return hit ? (isRTL ? hit.ar : hit.en) : (isRTL ? 'بلا سبب' : 'No reason');
 };
 
 /**

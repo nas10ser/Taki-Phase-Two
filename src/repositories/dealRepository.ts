@@ -103,7 +103,7 @@ export const DEAL_SELECT = [
     'coming_soon_notified_at', 'subscription_frozen', 'source', 'max_per_booking',
     'max_bookings_per_buyer', 'rebook_cooldown_minutes', 'season_id', 'options', 'variants',
     'pos_sku', 'locations', 'loc_qty_mode', 'auth_real_count', 'auth_fake_count',
-    'rating_avg', 'rating_count',
+    'rating_avg', 'rating_count', 'bookings_count',
 ].join(',');
 
 /** عرضٌ مرتبط بفرع محدد + مسافته عن المستخدم (صفحة «حولي»). */
@@ -746,6 +746,7 @@ export const dealRepository = {
         if ('auth_fake_count' in d && d.auth_fake_count != null) deal.authFake = Number(d.auth_fake_count) || 0;
         if ('rating_avg'   in d && d.rating_avg   != null) deal.ratingAvg   = Number(d.rating_avg)   || 0;
         if ('rating_count' in d && d.rating_count != null) deal.ratingCount = Number(d.rating_count) || 0;
+        if ('bookings_count' in d && d.bookings_count != null) deal.bookingsCount = Number(d.bookings_count) || 0;
 
         return deal;
     }

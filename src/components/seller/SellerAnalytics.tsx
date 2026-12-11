@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Deal, Booking, CATEGORIES, Category } from '../../data/mock';
 import { arCount, DAYS, ORDERS, PIECES } from '../../utils/arPlural';
 import { toCityRows, toDealCityRows, cityTabsOf, isPickValid, filterByCity } from '../../utils/sellerCityStats';
+import { FeedbackCard } from './FeedbackCard';
 
 /**
  * SellerAnalytics (v12.00) — a modern, self-contained analytics suite for the
@@ -189,6 +190,9 @@ const SellerAnalytics: React.FC<Props> = ({ myDeals, myOrders, isRTL }) => {
 
     return (
         <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {/* v16.93 — رأيُ المشترين: نسبتُه مقابل متوسّط المنصّة + أكثرُ سببٍ
+                يتكرّر. يُخفي نفسَه عند صفرِ آراء، ولا يراه المشترون أبداً. */}
+            <FeedbackCard isRTL={isRTL} />
             {/* KPI grid — كل مؤشر معه شرح مبسّط بلغة التاجر (طلب ناصر v12.15) */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
                 <Kpi emoji="👁️" value={nf(totals.views)} label={t('المشاهدات', 'Views')} accent={C.blue}

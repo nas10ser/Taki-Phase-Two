@@ -94,7 +94,7 @@ const APP_URL                  = (() => {
 })();
 const BOT_MODE                 = (process.env.BOT_MODE || 'webhook').toLowerCase();
 const PORT                     = process.env.PORT || 3000;
-const BOT_VERSION              = '16.62.0';
+const BOT_VERSION              = '16.66.0';
 
 // ── Clients ───────────────────────────────────────────────────────────────────
 // Attach the shared bot gateway secret to EVERY PostgREST/RPC request. The DB
@@ -109,6 +109,7 @@ const BOT_VERSION              = '16.62.0';
 //    (التفصيلُ والقياسُ في `lib/httpDeadline.js`؛ ونسخةُ واتساب كانت توأماً
 //    حرفياً فصارتا موضعاً واحداً.)
 const { fetchWithDeadline: fetchWithTimeout } = require('./lib/httpDeadline');
+const { REASON_SKIP, tgVoteRows, tgReasonRows } = require('./lib/voteFlow');
 const supabase = (SUPABASE_URL && SUPABASE_KEY)
     ? createClient(SUPABASE_URL, SUPABASE_KEY, {
         global: {
@@ -695,7 +696,8 @@ async function startLink(ctx) {
 //  (mirrors the web app: distance & drive-time, sponsors ⭐, deal-type, stock)
 // ═══════════════════════════════════════════════════════════════════════════════
 
-const SORTMAP     = { p:'popular', d:'discount', n:'newest', s:'sponsored', x:'nearby', r:'real' };
+// 🗑 v16.95 — سقط `r:'real'`: شرطُه يحجب كلَّ عرضٍ لم يصوّت عليه أحد (الشرحُ في v16_95).
+const SORTMAP     = { p:'popular', d:'discount', n:'newest', s:'sponsored', x:'nearby' };
 // دوال وقت-التشغيل (لا خرائط ثابتة) كي يتبع النصّ لغة المستخدم عبر ALS. v11.87
 const SORT_TITLE  = sort => tr('sort_t_' + sort);   // 🔥/💸/🆕/⭐/📍
 const SORT_SHORT  = sl   => tr('sort_s_' + sl);
@@ -996,7 +998,7 @@ async function renderList(ctx, sortLetter, cat, offset){
     if(deals.length===PAGE) nav.push(Markup.button.callback(tr('b717_next'),`br:${sortLetter}:${cat||'-'}:${offset+PAGE}`));
     if(nav.length) rows.push(nav);
     const sw=[];
-    ['p','d','n','r'].forEach(sl=>{ if(sl!==sortLetter) sw.push(Markup.button.callback(SORT_SHORT(sl),`br:${sl}:${cat||'-'}:0`)); });
+    ['p','d','n'].forEach(sl=>{ if(sl!==sortLetter) sw.push(Markup.button.callback(SORT_SHORT(sl),`br:${sl}:${cat||'-'}:0`)); });
     if(s.geo && sortLetter!=='x') sw.push(Markup.button.callback(SORT_SHORT('x'),`br:x:${cat||'-'}:0`));
     // زرّان كحدّ أقصى في الصف حتى لا يقتصّ تيليجرام «الأكثر خصماً» على الشاشات الضيقة. v11.87
     for(let i=0;i<sw.length;i+=2) rows.push(sw.slice(i,i+2));
@@ -1419,30 +1421,28 @@ bot.action(/^rate:(.+)$/, async ctx => {
     let st = null;
     try { st = await rpc('bot_rating_status', { p_telegram_id: tgId(ctx), p_barcode: bc }); } catch { st = null; }
     s.temp.rateStatus = (st && st.ok) ? st : null;
-    // v12.30 — the authenticity vote is now EDITABLE: if they voted before,
-    // show the current vote and offer to change it or keep it (anti merchant
-    // product-swap manipulation — Nasser). ✅ marks the current vote.
-    if (st && st.ok && st.voted_auth) {
-        const curLbl = st.my_vote === true ? tr('av_real_btn') : tr('av_fake_btn');
-        return ctx.reply(tr('av_change_q', curLbl), { parse_mode:'MarkdownV2', reply_markup: Markup.inlineKeyboard([
-            [Markup.button.callback((st.my_vote === true ? '✅ ' : '') + tr('av_real_btn'), `av:${bc}:1`),
-             Markup.button.callback((st.my_vote === false ? '✅ ' : '') + tr('av_fake_btn'), `av:${bc}:0`)],
-            [Markup.button.callback(tr('av_keep_btn'), `avskip:${bc}`)],
-            [Markup.button.callback(tr('b1003_back'),'buyer:bookings')]
-        ]).reply_markup });
-    }
-    await ctx.reply(tr('av_question'), { parse_mode:'MarkdownV2', reply_markup: Markup.inlineKeyboard([
-        [Markup.button.callback(tr('av_real_btn'),`av:${bc}:1`), Markup.button.callback(tr('av_fake_btn'),`av:${bc}:0`)],
-        [Markup.button.callback(tr('b1003_back'),'buyer:bookings')]
-    ]).reply_markup });
+    // v12.30 — الرأيُ قابلٌ للتغيير: يُعرض الحاليُّ بـ✅ ويُتاح تبديلُه أو إبقاؤه
+    // (حتى لا يُبدّل التاجرُ المنتجَ ويُجمّد رأياً قديماً حسناً — أمرُ ناصر).
+    const voted = !!(st && st.ok && st.voted_auth);
+    const body = voted ? tr('av_change_q', st.my_vote === true ? tr('av_real_btn') : tr('av_fake_btn')) : tr('av_question');
+    await ctx.reply(body, { parse_mode:'MarkdownV2',
+        reply_markup: Markup.inlineKeyboard(tgVoteRows(Markup, tr, bc, voted, st && st.my_vote)).reply_markup });
 });
-// Record (or CHANGE) the real/fake vote (barcode proves the completed purchase).
+// v16.96 — «أعجبني» فوراً؛ و«لم يعجبني» يسأل سبباً **قبل** التسجيل لا بعده (يتخطّاها الناسُ بعده).
 bot.action(/^av:(.+):([01])$/, async ctx => {
-    const bc = ctx.match[1], isReal = ctx.match[2] === '1';
-    const r = await rpc('bot_cast_authenticity_vote', { p_deal_id: null, p_is_real: isReal, p_telegram_id: tgId(ctx), p_barcode: bc });
+    const bc = ctx.match[1];
+    if (ctx.match[2] === '1') return castAuthVote(ctx, bc, true, null);
+    await ctx.answerCbQuery();
+    return ctx.reply(tr('av_reason_q'), { reply_markup: Markup.inlineKeyboard(tgReasonRows(Markup, tr, bc)).reply_markup });
+});
+bot.action(/^avr:(.+):([a-z-]+)$/, async ctx =>
+    castAuthVote(ctx, ctx.match[1], false, ctx.match[2] === REASON_SKIP ? null : ctx.match[2]));
+
+async function castAuthVote(ctx, bc, isReal, reason) {
+    const r = await rpc('bot_cast_authenticity_vote', { p_deal_id: null, p_is_real: isReal, p_telegram_id: tgId(ctx), p_barcode: bc, p_reason: reason });
     await ctx.answerCbQuery(r && r.success ? (r.changed ? tr('av_changed') : tr('av_thanks')) : tr('av_error'));
     return proceedStoreRating(ctx, bc, getSession(tgId(ctx)).temp.rateStatus);
-});
+}
 // «إبقاء تصويتي» — keep the current vote and continue to the store rating. v12.30
 bot.action(/^avskip:(.+)$/, async ctx => {
     await ctx.answerCbQuery();

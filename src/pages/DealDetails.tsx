@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { useStoreReviews } from '../hooks/useStoreReviews';
+import { useStoreReviews, DEFAULT_REVIEW_FILTER, reviewFilterActive } from '../hooks/useStoreReviews';
+import { ReviewFilters } from '../components/ReviewFilters';
+import { ReviewList } from '../components/ReviewList';
 import { goRegister } from '../utils/returnTo'; import { branchHasStock } from '../utils/locationQty'; import { bookingPreflight, preflightMessage, deliveryBlockReason } from '../utils/bookingPreflight';
 import { isMapUrl, directionsLink } from '../utils/mapLinks';
 import { createPortal } from 'react-dom';
@@ -25,7 +27,7 @@ import BottomNav from '../components/BottomNav';
 import BarcodeVisual from '../utils/BarcodeVisual';
 import { useBranchPhones } from '../hooks/useBranchPhones';
 import BranchContactRow from '../components/BranchContactRow';
-import { normalizeArabicNumerals, openExternalUrl, resolveDealLocation, isDealComingSoon, formatComingSoonRemaining, dealLifespanStart, getAuthenticityBadge, getDistance, storeAvatar, waLink } from '../utils/helpers';
+import { normalizeArabicNumerals, openExternalUrl, resolveDealLocation, isDealComingSoon, formatComingSoonRemaining, dealLifespanStart, getLovedBadge, getDistance, storeAvatar, waLink } from '../utils/helpers';
 import { getShopStatus, statusPill, todayHoursLabel, weekHoursLines, fmtDuration, fmtClock, CLOSING_SOON_MIN } from '../utils/workingHours';
 import { dealWindowState } from '../utils/dealWindow';
 import { ShopHoursCard, DealWindowNote } from '../components/DealHours';
@@ -175,7 +177,30 @@ const DealDetails: React.FC = () => {
     const [showDealReport, setShowDealReport] = useState(false);   // v16.80
     const [reviewScore, setReviewScore] = useState(5);
     const [reviewComment, setReviewComment] = useState('');
-    const [showReviewForm, setShowReviewForm] = useState(false);
+    // v16.93 — `?review=1` يفتح محرّرَ التقييم مباشرةً: صفحةُ المتجر تُرسل
+    // المشتري إلى هنا ليقيّم منتجاً ثانياً أو يُعدّل تعليقَه (أمرُ ناصر)،
+    // فيُعاد استعمالُ المحرّر القائم بدل محرّرٍ ثانٍ ينحرف عنه.
+    const [showReviewForm, setShowReviewForm] = useState(queryParams.get('review') === '1');
+    /**
+     * 🪤 ولا يكفي فتحُ المحرّر: بلا تهيئةٍ تُفتح النجومُ على ٥ والتعليقُ فارغاً،
+     *    فيحفظ المشتري فوق تعليقه القديم وهو يظنّ أنه يُعدّله. والتهيئةُ
+     *    **خطّافٌ هنا** لا في جسم التصيير: فوق هذا السطر عودتان مبكّرتان
+     *    (`!deal`)، وخطّافٌ بعدهما يُسقط الشجرة عند أوّل فتح (قاعدةُ v14.80).
+     *    وتجري مرّةً واحدة: `done` يمنع دهسَ ما يكتبه المستخدم بعدها.
+     */
+    const reviewSeedDone = useRef(false);
+    useEffect(() => {
+        if (reviewSeedDone.current || queryParams.get('review') !== '1' || !user) return;
+        const mine = deals
+            .filter(d => d.id === id)
+            .flatMap(d => d.ratings || [])
+            .find((r: any) => r.userId === user.id);
+        if (!mine) return;
+        reviewSeedDone.current = true;
+        setReviewScore(Number(mine.score) || 5);
+        setReviewComment(mine.comment || '');
+    }, [deals, user, id, location.search]);
+
     const [currentImage, setCurrentImage] = useState(0);
     const [selectedQuantity, setSelectedQuantity] = useState(1);
     // v12.91 — الفرع المختار للعرض متعدد المواقع (من رابط حولي ?loc= أو الأقرب).
@@ -1223,7 +1248,11 @@ const DealDetails: React.FC = () => {
     // ⚠️ هذان **خطّافان**، فموضعهما فوق كل `return` مبكّر شرطٌ لا تجميل:
     // نداؤهما بعد فرع «العرض غير موجود» يجعل عددَ الخطّافات يختلف بين رسمة
     // وأخرى، وReact يُسقط الشجرة كلها بـ«Rendered fewer hooks than expected».
-    const reviewFeed = useStoreReviews(deal?.storeId, !!deal?.storeId);
+    // v16.94 — المرشِّحاتُ الثلاثة: الحالةُ هنا والترشيحُ على الخادم (القائمةُ
+    // مُرقَّمةٌ بمؤشّر، فترشيحُ المحمَّل وحده يكتم تعليقاً في صفحةٍ لم تُجلب).
+    const [reviewFilter, setReviewFilter] = useState(DEFAULT_REVIEW_FILTER);
+    const reviewFilterOn = reviewFilterActive(reviewFilter);
+    const reviewFeed = useStoreReviews(deal?.storeId, !!deal?.storeId, reviewFilter);
     const [reviewsShown, setReviewsShown] = useState(5);
     const [submittingReview, setSubmittingReview] = useState(false);
     // خطأٌ قديم يبقى معلّقاً بعد أن يصحّح المشتري اختياره يجعله يظنّ أن
@@ -1297,7 +1326,17 @@ const DealDetails: React.FC = () => {
     // v11.97 — one rating per STORE per buyer (anti-inflation: a merchant on a
     // buyer account can't keep re-rating). If they already rated, we show that
     // review (it's in the list) + a follow option instead of an add-review form.
-    const myStoreReview = user ? storeReviews.find(r => r.userId === user.id) : undefined;
+    /**
+     * 🔴 v16.93 — تقييمي **لهذا المنتج**، لا لأيّ منتجٍ من هذا المتجر.
+     * كان `find(r => r.userId === user.id)` بلا شرطِ عرض، فلو قيّم المشتري
+     * منتجاً آخر من المتجر نفسِه دخلت الشاشةُ وضعَ «تعديل» وأرسلت
+     * `updateRating(myStoreReview.dealId, …)` ⇒ **يقيّم منتجَه الجديد
+     * فيُعدَّل تقييمُ منتجٍ قديم**، ولا يُنشأ تقييمٌ لهذا المنتج أبداً.
+     * وهو عكسُ أمرِ ناصر: «يقيّم المشتري التاجرَ مرّةً واحدة على كلّ منتج».
+     * (وسقط في v16.93 الفهرسُ `ratings_store_user_active_uq` الذي كان يمنع
+     *  التقييمَ الثاني من أصله — فبلا هذا السطر يصير العيبُ أسوأ لا أحسن.)
+     */
+    const myStoreReview = user ? storeReviews.find(r => r.userId === user.id && r.dealId === deal.id) : undefined;
 
     // v14.27 — «لا شيء يسقط». كان العرض `storeReviews.slice(0, 5)` بلا زرّ،
     // فالمراجعة السادسة غير موجودة في نظر المشتري. ومصدر تلك الخمس نفسه
@@ -1308,12 +1347,19 @@ const DealDetails: React.FC = () => {
         const map = new Map<string, any>();
         for (const r of reviewFeed.rows) map.set(r.id, r);
         // المحلّي يفوز: يحمل الشكل الكامل وأحدث حالة إعجاب بعد الضغط مباشرة.
-        for (const r of storeReviews) if (r.id) map.set(r.id, r);
-        return Array.from(map.values())
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+        // 🔴 v16.94 — **إلّا أثناء الترشيح**: الصفوفُ المحلّيّة غيرُ مرشَّحة،
+        //    فدمجُها يُظهر تعليقاً لا يطابق الترشيح فيبدو المرشِّحُ معطوباً؛
+        //    ويُرتّبها بالتاريخ فيهدم ترتيبَ «الأعلى تقييماً» و«الأكثر إفادة».
+        if (!reviewFilterOn) for (const r of storeReviews) if (r.id) map.set(r.id, r);
+        const list = Array.from(map.values());
+        // ترتيبُ الخادم هو الحاكمُ أثناء الترشيح؛ وبدونه التاريخُ كما كان.
+        return reviewFilterOn ? list
+            : list.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     })();
     const shownReviews = mergedReviews.slice(0, reviewsShown);
     const reviewTotal = Math.max(reviewFeed.total, mergedReviews.length);
+    // 🪤 عدّادُ الترويسة لا يتبع البحث (درسُ v16.31) — `totalAll` بلا ترشيح.
+    const reviewHeaderCount = Math.max(reviewFeed.totalAll, mergedReviews.length);
     const moreReviewsAvailable = shownReviews.length < reviewTotal;
     const loc = getLocation(deal.locationId);
     const booked = isBooked(deal.id);
@@ -1707,8 +1753,8 @@ const DealDetails: React.FC = () => {
         if (ok === 'duplicate') {
             setShowReviewForm(false);
             customAlert(isRTL
-                ? 'لقد قيّمت هذا المتجر سابقاً — اضغط «تعديل تقييمك» لتحديثه.'
-                : 'You already rated this store — tap “Edit your rating” to update it.');
+                ? 'لقد قيّمت هذا المنتج سابقاً — اضغط «تعديل تقييمك» لتحديثه.'
+                : 'You already rated this product — tap “Edit your rating” to update it.');
             return;
         }
         // v13.15 — حدّ الطلبات: تقييمات كثيرة خلال وقت قصير
@@ -2095,13 +2141,15 @@ const DealDetails: React.FC = () => {
                         <span style={{ background: 'var(--secondary-light)', color: 'var(--secondary)', padding: '6px 14px', borderRadius: 10, fontSize: '0.8rem', fontWeight: 800 }}>
                             ★ {average > 0 ? average : (isRTL ? 'جديد' : 'New')} {count > 0 && `(${count} ${isRTL ? 'تعليق' : 'reviews'})`}
                         </span>
-                        {/* Authenticity badge from buyer real/fake votes. v11.97 */}
+                        {/* v16.93 — «💚 مفضّل المشترين»: شارةٌ تُمنح، **بلا نسبةٍ ولا
+                            عدّاد**. وأيُّ رقمٍ هنا يُلمّح بأن الباقي رفض (أمرُ ناصر)،
+                            ومن لم يبلغ العتبة لا يظهر عليه شيء. */}
                         {(() => {
-                            const ab = getAuthenticityBadge(deal.authReal, deal.authFake, isRTL);
-                            if (!ab.show) return null;
+                            const lv = getLovedBadge(deal.authReal, deal.authFake, isRTL);
+                            if (!lv.show) return null;
                             return (
-                                <span style={{ background: ab.bg, color: ab.color, padding: '6px 14px', borderRadius: 10, fontSize: '0.8rem', fontWeight: 900 }}>
-                                    {ab.label} <span style={{ opacity: 0.7, fontWeight: 700 }}>({ab.total} {isRTL ? 'صوت' : 'votes'})</span>
+                                <span style={{ background: lv.bg, color: lv.color, padding: '6px 14px', borderRadius: 10, fontSize: '0.8rem', fontWeight: 900 }}>
+                                    {lv.label}
                                 </span>
                             );
                         })()}
@@ -2346,7 +2394,7 @@ const DealDetails: React.FC = () => {
                 {/* Reviews */}
                 <div className="animate-fade-in" style={{ background: 'var(--card-bg)', borderRadius: 20, padding: 20, marginBottom: 12, boxShadow: '0 4px 20px rgba(0,0,0,0.04)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                        <h3 style={{ fontWeight: 800, fontSize: '0.95rem' }}>{isRTL ? 'التعليقات والآراء' : 'Reviews & Feedback'} ({count})</h3>
+                        <h3 style={{ fontWeight: 800, fontSize: '0.95rem' }}>{isRTL ? 'التعليقات والآراء' : 'Reviews & Feedback'} ({reviewHeaderCount})</h3>
                         {/* 🪤 v15.53 — كان `=== 'buyer'` فيُخفي التقييمَ عن حساب ناصر الأدمنيّ؛ والاستحقاقُ تفرضه القاعدة (`tr_guard_rating_purchase`) فلا حارسَ ثانٍ بالدور. */}{user && user.userType !== 'seller' && (
                             myStoreReview ? (
                                 // v12.30 — already rated this store → EDIT the rating
@@ -2397,154 +2445,30 @@ const DealDetails: React.FC = () => {
                         </div>
                     )}
 
-                    {shownReviews.length > 0 ? shownReviews.map((r: any, i: number) => {
-                        const ratingKey = r.id || `${r.userId}-${i}`;
-                        const liked = !!(user && (r.likedByMe === true || (Array.isArray(r.likedBy) && r.likedBy.includes(user.id))));   // v15.79: الشكلان — محسوبٌ من القاعدة، أو مصفوفةٌ من الجدول
-                        const canDelete = !!user && (r.isMine === true || user.id === r.userId || user.userType === 'admin');
-                        const canReply = isOwner && !!r.id;
-                        return (
-                        <div key={ratingKey} style={{ padding: '16px 0', borderBottom: i < shownReviews.length - 1 ? '1px solid var(--gray-100)' : 'none' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                                <span style={{ fontWeight: 800, fontSize: '0.85rem' }}>{r.userName}</span>
-                                <span style={{ color: '#f59e0b', fontSize: '0.8rem' }}>{'★'.repeat(r.score)}{'☆'.repeat(5 - r.score)}</span>
-                            </div>
-                            <div style={{ fontSize: '0.75rem', color: 'var(--primary)', fontWeight: 800, marginBottom: 6 }}>🏷️ {r.itemName}</div>
-                            <p style={{ color: 'var(--text-primary)', fontSize: '0.85rem', lineHeight: 1.6, fontWeight: 500 }}>{r.comment}</p>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 8 }}>
-                                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>{r.date}</div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                    {user && r.id && (
-                                        <button
-                                            type="button"
-                                            onClick={() => toggleRatingLike(r.dealId, r.id!)}
-                                            aria-pressed={liked}
-                                            aria-label={liked ? (isRTL ? 'إلغاء الإعجاب' : 'Unlike') : (isRTL ? 'إعجاب' : 'Like')}
-                                            style={{
-                                                display: 'inline-flex', alignItems: 'center', gap: 4,
-                                                padding: '4px 10px', borderRadius: 999,
-                                                border: 'none',
-                                                background: liked ? 'rgba(239,68,68,0.12)' : 'var(--body-bg)',
-                                                color: liked ? '#ef4444' : 'var(--text-secondary)',
-                                                fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer',
-                                                transition: 'transform 0.12s ease, background 0.2s'
-                                            }}
-                                            onPointerDown={(e) => { (e.currentTarget as HTMLElement).style.transform = 'scale(0.92)'; }}
-                                            onPointerUp={(e) => { (e.currentTarget as HTMLElement).style.transform = 'scale(1)'; }}
-                                            onPointerLeave={(e) => { (e.currentTarget as HTMLElement).style.transform = 'scale(1)'; }}
-                                            onPointerCancel={(e) => { (e.currentTarget as HTMLElement).style.transform = 'scale(1)'; }}
-                                        >
-                                            <span style={{ fontSize: '0.95rem' }}>{liked ? '❤️' : '🤍'}</span>
-                                            <span>{r.likeCount ?? 0}</span>
-                                        </button>
-                                    )}
-                                    {canDelete && (
-                                        <button
-                                            type="button"
-                                            onClick={async () => {
-                                                if (!r.id) return;
-                                                const ok = await customConfirm(isRTL ? 'حذف هذا التعليق نهائياً؟' : 'Delete this review permanently?');
-                                                if (ok) await removeRating(r.dealId, r.id);
-                                            }}
-                                            style={{
-                                                padding: '4px 10px', borderRadius: 999, border: 'none',
-                                                background: 'rgba(239,68,68,0.08)', color: '#ef4444',
-                                                fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer',
-                                                transition: 'transform 0.12s ease'
-                                            }}
-                                            onPointerDown={(e) => { (e.currentTarget as HTMLElement).style.transform = 'scale(0.92)'; }}
-                                            onPointerUp={(e) => { (e.currentTarget as HTMLElement).style.transform = 'scale(1)'; }}
-                                            onPointerLeave={(e) => { (e.currentTarget as HTMLElement).style.transform = 'scale(1)'; }}
-                                            onPointerCancel={(e) => { (e.currentTarget as HTMLElement).style.transform = 'scale(1)'; }}
-                                            aria-label={isRTL ? 'حذف التعليق' : 'Delete review'}
-                                        >
-                                            🗑 {isRTL ? 'حذف' : 'Delete'}
-                                        </button>
-                                    )}
-                                </div>
-                            </div>
-
-                            {(() => {
-                                const isEditing = canReply && activeReplyId === r.id;
-                                return (
-                                <>
-                                    {r.reply && !isEditing && (
-                                        <div style={{ marginTop: 12, padding: '12px', background: 'var(--body-bg)', borderRadius: 14, borderRight: isRTL ? '3px solid var(--primary)' : 'none', borderLeft: !isRTL ? '3px solid var(--primary)' : 'none' }}>
-                                            <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--primary)', marginBottom: 4, display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                                                <span>💬 {isOwner ? (isRTL ? 'ردك:' : 'Your reply:') : (isRTL ? 'رد المتجر:' : 'Store Reply:')}</span>
-                                                {isOwner && r.id && (
-                                                    <div style={{ display: 'flex', gap: 8 }}>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => {
-                                                                setReplyDrafts(prev => ({ ...prev, [r.id!]: r.reply || '' }));
-                                                                setActiveReplyId(r.id!);
-                                                            }}
-                                                            style={{ background: 'none', border: 'none', color: 'var(--primary)', fontWeight: 800, fontSize: '0.75rem', cursor: 'pointer' }}
-                                                            aria-label={isRTL ? 'تعديل الرد' : 'Edit reply'}
-                                                        >
-                                                            ✏️ {isRTL ? 'تعديل' : 'Edit'}
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={async () => {
-                                                                const ok = await customConfirm(isRTL ? 'حذف هذا الردّ؟' : 'Remove this reply?');
-                                                                if (ok) await addReply(r.dealId, r.id!, '');
-                                                            }}
-                                                            style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontWeight: 700, fontSize: '0.75rem', cursor: 'pointer' }}
-                                                            aria-label={isRTL ? 'حذف الرد' : 'Remove reply'}
-                                                        >
-                                                            ✕ {isRTL ? 'حذف الرد' : 'Remove'}
-                                                        </button>
-                                                    </div>
-                                                )}
-                                            </div>
-                                            <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0, fontWeight: 600 }}>{r.reply}</p>
-                                        </div>
-                                    )}
-
-                                    {isEditing && (
-                                        <div style={{ marginTop: 12 }}>
-                                            <textarea
-                                                value={replyDrafts[r.id!] || ''}
-                                                onChange={e => setReplyDrafts({ ...replyDrafts, [r.id!]: e.target.value })}
-                                                placeholder={isRTL ? 'اكتب ردك على هذا التعليق...' : 'Write your reply...'}
-                                                style={{ width: '100%', padding: 12, borderRadius: 12, border: '1.5px solid var(--gray-200)', minHeight: 60, outline: 'none', resize: 'vertical', fontSize: '0.85rem' }}
-                                            />
-                                            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                                                <button onClick={async () => {
-                                                    const text = (replyDrafts[r.id!] || '').trim();
-                                                    if (!text || !r.id) return;
-                                                    await addReply(r.dealId, r.id, text);
-                                                    setReplyDrafts(prev => { const n = { ...prev }; delete n[r.id!]; return n; });
-                                                    setActiveReplyId(null);
-                                                }}
-                                                    style={{ flex: 1, padding: '10px', borderRadius: 12, background: 'var(--primary)', color: 'white', fontWeight: 800, border: 'none', fontSize: '0.85rem', cursor: 'pointer' }}>
-                                                    {r.reply ? (isRTL ? '💾 حفظ التعديل' : '💾 Save edit') : (isRTL ? '💬 إرسال الرد' : '💬 Send Reply')}
-                                                </button>
-                                                <button onClick={() => { setActiveReplyId(null); setReplyDrafts(prev => { const n = { ...prev }; delete n[r.id!]; return n; }); }}
-                                                    style={{ padding: '10px 14px', borderRadius: 12, background: 'var(--gray-100)', color: 'var(--text-secondary)', fontWeight: 800, border: 'none', fontSize: '0.85rem', cursor: 'pointer' }}>
-                                                    {isRTL ? 'إلغاء' : 'Cancel'}
-                                                </button>
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    {canReply && !r.reply && !isEditing && (
-                                        <button onClick={() => setActiveReplyId(r.id!)}
-                                            style={{ marginTop: 8, padding: '6px 14px', borderRadius: 10, background: 'var(--body-bg)', border: '1px solid var(--gray-200)', color: 'var(--primary)', fontSize: '0.8rem', fontWeight: 800, cursor: 'pointer' }}>
-                                            💬 {isRTL ? 'الرد على هذا التعليق' : 'Reply to this review'}
-                                        </button>
-                                    )}
-                                </>
-                                );
-                            })()}
-                        </div>
-                        );
-                    }) : (
-                        <div style={{ textAlign: 'center', padding: '20px', color: 'var(--text-muted)', fontWeight: 700, fontSize: '0.85rem' }}>
-                            {isRTL ? 'لا توجد تقييمات بعد - كن أول من يقيّم!' : 'No reviews yet - be the first!'}
-                        </div>
+                    {(reviewHeaderCount > 0 || reviewFilterOn) && (
+                        <ReviewFilters
+                            value={reviewFilter}
+                            onChange={f => { setReviewFilter(f); setReviewsShown(5); }}
+                            isRTL={isRTL}
+                            matched={reviewFeed.total}
+                            active={reviewFilterOn}
+                        />
                     )}
+                    <ReviewList
+                        rows={shownReviews}
+                        user={user}
+                        isRTL={isRTL}
+                        isOwner={isOwner}
+                        filterActive={reviewFilterOn}
+                        activeReplyId={activeReplyId}
+                        setActiveReplyId={setActiveReplyId}
+                        replyDrafts={replyDrafts}
+                        setReplyDrafts={setReplyDrafts}
+                        toggleRatingLike={toggleRatingLike}
+                        removeRating={removeRating}
+                        addReply={addReply}
+                        customConfirm={customConfirm}
+                    />
                     {moreReviewsAvailable && (
                         <button
                             onClick={() => { setReviewsShown(n => n + 10); if (reviewFeed.hasMore) reviewFeed.loadMore(); }}

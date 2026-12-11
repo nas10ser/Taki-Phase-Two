@@ -1,10 +1,13 @@
 /**
- * AuthenticityPanel v12.30 — «🔵🟡 مصداقية العروض» في تحليلات الأدمن.
+ * AuthenticityPanel v12.30 — «💙💛 رأيُ المشترين» في تحليلات الأدمن.
+ * 🔄 v16.96 — غُيّرت الأسماءُ لا الأرقام: السؤالُ صار «هل أعجبك العرض؟»
+ *    (والقديمُ «أعجبني/لم يعجبني» وُلد ليكشف التخفيضاتَ الوهميّة، وسقطت التخفيقات
+ *    في v16.79 فبقي السؤالُ بلا معنى). والعمودُ والدالّةُ كما هما.
  *
- * النسبة العامة لتصويت المشترين «حقيقي/شكلي» مع تواريخ مرنة (٧/٣٠/٩٠/سنة/الكل
- * + فترة مخصصة من/إلى) + ترتيب مرن (الأعلى شكلي/حقيقي بالأصوات أو بالنسبة)
+ * النسبة العامة لرأي المشترين «أعجبني/لم يعجبني» مع تواريخ مرنة (٧/٣٠/٩٠/سنة/الكل
+ * + فترة مخصصة من/إلى) + ترتيب مرن (الأعلى سلباً/إيجاباً بالأصوات أو بالنسبة)
  * + عدد نتائج حر (١٠/١٠٠/١٠٠٠ أو أي رقم) مع نسبة كل عرض/متجر.
- * الألوان: 🔵 أزرق = حقيقي، 🟡 كهرماني = شكلي (قرار ناصر — ليست أخضر/أحمر).
+ * الألوان: 💙 أزرق = أعجبني، 💛 كهرماني = لم يعجبني (قرارُ ناصر — لا أخضر/أحمر).
  * البيانات عبر admin_authenticity_stats (SECURITY DEFINER — تصويتات الجدول
  * محجوبة بسياسة «صاحب الصوت فقط»، فالأدمن يمرّ عبر الدالة).
  */
@@ -17,8 +20,8 @@ import { AdmNumber , AdmCustomRange } from './ui';
 interface CaseRow { deal_id?: string; store_id: string; shop: string | null; item_name?: string | null; deal_status?: string | null; votes: number; real: number; fake: number; }
 interface Stats { total: number; real: number; fake: number; deals: CaseRow[]; stores: CaseRow[]; }
 
-const REAL_C = '#3b82f6';   // 🔵 حقيقي
-const FAKE_C = '#f59e0b';   // 🟡 شكلي
+const REAL_C = '#3b82f6';   // 💙 أعجبني
+const FAKE_C = '#f59e0b';   // 💛 لم يعجبني
 
 type Preset = '7' | '30' | '90' | '365' | 'all' | 'custom';
 const PRESETS: { key: Preset; label: string }[] = [
@@ -28,10 +31,10 @@ const PRESETS: { key: Preset; label: string }[] = [
 
 type SortKey = 'fake' | 'real' | 'fake_pct' | 'real_pct';
 const SORTS: { key: SortKey; label: string }[] = [
-    { key: 'fake', label: '🟡 الأعلى شكلي (أصواتاً)' },
-    { key: 'real', label: '🔵 الأعلى حقيقي (أصواتاً)' },
-    { key: 'fake_pct', label: '🟡 الأعلى نسبة شكلي' },
-    { key: 'real_pct', label: '🔵 الأعلى نسبة حقيقي' },
+    { key: 'fake', label: '💛 الأعلى «لم يعجبني» (عدداً)' },
+    { key: 'real', label: '💙 الأعلى «أعجبني» (عدداً)' },
+    { key: 'fake_pct', label: '💛 الأعلى نسبةَ «لم يعجبني»' },
+    { key: 'real_pct', label: '💙 الأعلى نسبةَ «أعجبني»' },
 ];
 const LIMIT_CHIPS = [10, 50, 100, 1000];
 
@@ -68,7 +71,7 @@ export const AuthenticityPanel: React.FC = () => {
     }, [range, sort, limit]);
     useEffect(() => { load(); }, [load]);
 
-    // «حقيقي» يُظهر عمود نسبة الحقيقي، و«شكلي» يُظهر نسبة الشكلي.
+    // «أعجبني» يُظهر عمود نسبة الأعجبني، و«لم يعجبني» يُظهر نسبة اللم يعجبني.
     const showReal = sort === 'real' || sort === 'real_pct';
 
     const realPct = stats ? pct(stats.real, stats.total) : 0;
@@ -77,7 +80,7 @@ export const AuthenticityPanel: React.FC = () => {
     return (
         <div className="bg-[var(--card-bg)] rounded-2xl p-4 border border-[var(--border-color)] shadow-sm space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-                <h2 className="text-lg font-bold text-[var(--text-primary)]">🔵🟡 مصداقية العروض (تصويت المشترين)</h2>
+                <h2 className="text-lg font-bold text-[var(--text-primary)]">💙💛 رأيُ المشترين (تصويت المشترين)</h2>
                 <div className="flex flex-wrap gap-1.5">
                     {PRESETS.map(p => (
                         <button key={p.key} onClick={() => setPreset(p.key)}
@@ -130,11 +133,11 @@ export const AuthenticityPanel: React.FC = () => {
                             <div className="text-lg font-black text-[var(--text-primary)]">{stats.total.toLocaleString('ar-SA')}</div>
                         </div>
                         <div className="rounded-xl p-3" style={{ background: 'rgba(59,130,246,0.08)', border: `1px solid ${REAL_C}44` }}>
-                            <div className="text-[10px] font-bold" style={{ color: REAL_C }}>🔵 حقيقي</div>
+                            <div className="text-[10px] font-bold" style={{ color: REAL_C }}>💙 أعجبني</div>
                             <div className="text-lg font-black" style={{ color: REAL_C }}>{realPct}٪ <span className="text-[11px] font-bold">({stats.real.toLocaleString('ar-SA')})</span></div>
                         </div>
                         <div className="rounded-xl p-3" style={{ background: 'rgba(245,158,11,0.08)', border: `1px solid ${FAKE_C}44` }}>
-                            <div className="text-[10px] font-bold" style={{ color: '#b45309' }}>🟡 شكلي</div>
+                            <div className="text-[10px] font-bold" style={{ color: '#b45309' }}>💛 لم يعجبني</div>
                             <div className="text-lg font-black" style={{ color: '#b45309' }}>{fakePct}٪ <span className="text-[11px] font-bold">({stats.fake.toLocaleString('ar-SA')})</span></div>
                         </div>
                     </div>
@@ -155,9 +158,9 @@ export const AuthenticityPanel: React.FC = () => {
                                         <th className="text-right py-1.5 px-2 font-extrabold">#</th>
                                         <th className="text-right py-1.5 px-2 font-extrabold">العرض</th>
                                         <th className="text-right py-1.5 px-2 font-extrabold">المتجر</th>
-                                        <th className="text-right py-1.5 px-2 font-extrabold">🔵</th>
-                                        <th className="text-right py-1.5 px-2 font-extrabold">🟡</th>
-                                        <th className="text-right py-1.5 px-2 font-extrabold">{showReal ? 'نسبة الحقيقي' : 'نسبة الشكلي'}</th>
+                                        <th className="text-right py-1.5 px-2 font-extrabold">💙</th>
+                                        <th className="text-right py-1.5 px-2 font-extrabold">💛</th>
+                                        <th className="text-right py-1.5 px-2 font-extrabold">{showReal ? 'نسبة الأعجبني' : 'نسبة اللم يعجبني'}</th>
                                     </tr></thead>
                                     <tbody>
                                         {stats.deals.map((d, i) => {
@@ -191,17 +194,17 @@ export const AuthenticityPanel: React.FC = () => {
                                         <div key={s.store_id} className="flex items-center gap-2 text-xs font-bold border border-[var(--border-color)] rounded-xl px-3 py-2">
                                             <span className="text-[var(--text-secondary)] shrink-0">{i + 1}.</span>
                                             <span className="flex-1 text-[var(--text-primary)] truncate">{s.shop || s.store_id}</span>
-                                            <span style={{ color: REAL_C }}>🔵 {s.real}</span>
-                                            <span style={{ color: '#b45309' }}>🟡 {s.fake}</span>
+                                            <span style={{ color: REAL_C }}>💙 {s.real}</span>
+                                            <span style={{ color: '#b45309' }}>💛 {s.fake}</span>
                                             <span className="font-black" style={{ color: !showReal && p >= 50 ? '#ef4444' : showReal ? REAL_C : 'var(--text-secondary)' }}>
-                                                {p}٪ {showReal ? 'حقيقي' : 'شكلي'}
+                                                {p}٪ {showReal ? 'أعجبني' : 'لم يعجبني'}
                                             </span>
                                         </div>
                                     );
                                 })}
                             </div>
                             <p className="text-[10px] text-[var(--text-secondary)] font-bold mt-2">
-                                💡 نسبة «شكلي» مرتفعة = مؤشر «عرضٍ مضلِّل» — افتح المتجر من تبويب البائعين للتحقيق أو الإيقاف.
+                                💡 نسبة «لم يعجبني» مرتفعة = مؤشر «عرضٍ مضلِّل» — افتح المتجر من تبويب البائعين للتحقيق أو الإيقاف.
                             </p>
                         </div>
                     )}

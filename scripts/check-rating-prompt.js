@@ -33,12 +33,21 @@ const repo = strip(read('src/repositories/bookingRepository.ts'));
 const pick = strip(read('src/context/ratingPrompts.ts'));
 const both = ctx + '\n' + pick;
 
+// 🪤 v16.93 — ومدى الحارس يشمل مكوّنَ الخطوة: بلا ذلك يُبرّئ نفسَه بانتقال
+//    كودٍ لا بإصلاح (نفسُ علّةِ `ratingPrompts.ts` أعلاه).
+const vote = strip(read('src/components/LovedVote.tsx'));
+
 // ① لا قفزَ فوق النجوم لمن له تقييمٌ سابق
 if (/setRatingStep\(\s*prevReview\s*\?/.test(ctx)) {
     fail.push('الواجهة تقفز فوق خطوة النجوم لمن له تقييمٌ سابق (setRatingStep(prevReview ? …)) — فلا يُسأل عن المتجر بعد أوّل تقييم.');
 }
-if (!/const proceed = \(\) => setRatingStep\('rate'\)/.test(ctx)) {
-    fail.push("خطوةُ المصداقية لا تُفضي إلى النجوم: المتوقَّع proceed = () => setRatingStep('rate').");
+// 🪤 v16.93 — وُسِّعت **المرساة** لا الشرط: شكلُ الخطوة خرج إلى
+//    `components/LovedVote.tsx` (السقّافة رفضت نموَّ السياق)، فصار التمرير
+//    `onProceed={() => setRatingStep('rate')}` بدل `const proceed = …`.
+//    والشرطُ كما هو: الخطوةُ الأولى **يجب** أن تُفضي إلى النجوم.
+//    (إعادةُ تسميةٍ سليمةٌ أسقطت حارساً قائماً — نفسُ درس v16.28.)
+if (!/(const proceed = \(\) =>|onProceed=\{\(\) =>)\s*setRatingStep\('rate'\)/.test(ctx)) {
+    fail.push("خطوةُ الرأي لا تُفضي إلى النجوم: المتوقَّع setRatingStep('rate') في proceed/onProceed.");
 }
 
 // ② التقييمُ السابق من حمولة القاعدة لا من العروض المحمَّلة
@@ -76,6 +85,23 @@ if (!fs.existsSync(path.join(ROOT, sqlPath))) {
         if (/NOT \(t\.has_rating AND t\.has_vote\)/.test(body)) fail.push('شرطُ العمر القديم عاد إلى جسم pending_rating_prompts.');
         if (!/prev_rating/.test(body) || !/my_vote/.test(body)) fail.push('جسمُ الدالّة لا يُرجع prev_rating/my_vote.');
     }
+}
+
+// ④ v16.93 — خطوةُ الرأي: زرّان، والسلبيُّ يسأل سبباً **قبل** التسجيل،
+//    و«لم يعجبني» لا يُعرض لأحدٍ غير التاجر (أمرُ ناصر).
+if (!/av_?|أعجبني/.test(vote) || !/لم يعجبني/.test(vote)) {
+    fail.push('خطوةُ الرأي بلا زرّي «أعجبني / لم يعجبني».');
+}
+if (!/setAskReason\(true\)/.test(vote) || !/DISLIKE_REASONS/.test(vote)) {
+    fail.push('«لم يعجبني» لا يسأل سبباً — فيبقى للتاجر رقمٌ بلا عِلاج.');
+}
+// 🪤 وشرطان لا «أو»: كسرتي الأولى غيّرت العربيّةَ وحدها **فمرّ الفحص** لأن
+//    الإنجليزيّةَ كانت تكفيه — أي أن نصفَ المستخدمين كان يفقد الوعدَ بصمت.
+if (!/لا يظهر لأحد/.test(vote)) {
+    fail.push('النصُّ العربيُّ لم يقل إن «لم يعجبني» لا يظهر لأحد — وهو ما يجعله يُجيب بصدق.');
+}
+if (!/never shown publicly/.test(vote)) {
+    fail.push('والنصُّ الإنجليزيُّ كذلك: بلا هذا الوعد يُجيب المشتري بتجميل.');
 }
 
 if (fail.length) {

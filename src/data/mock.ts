@@ -261,9 +261,10 @@ export interface Deal {
     views?: number;
     /** Aggregated click-throughs — incremented by RPC `increment_deal_click`. */
     clicks?: number;
-    /** v11.97 — buyer authenticity votes for THIS offer (deal_authenticity_votes).
-     *  Buyers who completed a purchase vote «مطابق للوصف / غير مطابق»; the badge
-     *  + percentage on the card and details page derives from these counts. */
+    /** v16.93 — رأيُ المشترين في **هذا العرض** (`deal_authenticity_votes`).
+     *  من أتمّ شراءً يُجيب «💙 أعجبني / 💛 لم يعجبني»، ومنهما تُشتقّ شارةُ
+     *  «💚 مفضّل المشترين» — **بلا نسبةٍ ولا عدّادٍ ظاهر** (أمرُ ناصر: أيُّ
+     *  رقمٍ يُلمّح بأن الباقي رفض). وصاحبُ المتجر لا يُجيب على عروضه (v16.95). */
     authReal?: number;
     authFake?: number;
     /** The signed-in buyer's own vote on this deal: true=real, false=fake,
@@ -274,6 +275,11 @@ export interface Deal {
      *  فتسقط جولة شبكة كاملة عن كل صفحة عروض. `ratings` يبقى للتفاصيل. */
     ratingAvg?: number;
     ratingCount?: number;
+    /** v16.93 — عددُ الحجوزات غير الملغاة على هذا العرض (`deals.bookings_count`،
+     *  يصونه مشغّلٌ في القاعدة). **حجوزاتٌ لا مشترين**: من يحجز مرّتين يُعدّ
+     *  مرّتين — فالنصُّ «حُجز N مرّة» لا «N مشترياً». وهو السندُ الملموس
+     *  الذي يُقرن بشارةِ «مفضّل المشترين»: شارةٌ بلا رقمٍ + رقمٌ بلا حكم. */
+    bookingsCount?: number;
 }
 
 export const CATEGORIES: { id: Category | 'all'; ar: string; en: string; emoji: string }[] = [

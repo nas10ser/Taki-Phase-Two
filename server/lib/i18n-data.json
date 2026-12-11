@@ -6868,36 +6868,36 @@
     "en": "Eyewear"
   },
   "auth_real": {
-    "ar": "مطابق للوصف",
-    "en": "As described"
+    "ar": "أعجبني",
+    "en": "Liked it"
   },
   "auth_fake": {
-    "ar": "غير مطابق",
-    "en": "Not as described"
+    "ar": "لم يعجبني",
+    "en": "Didn't like it"
   },
   "auth_votes": {
     "ar": "{0} صوت",
     "en": "{0} votes"
   },
   "av_question": {
-    "ar": "قبل التقييم — حسب تجربتك، هل هذا العرض حقيقي أم شكلي؟\n🔵 عرض حقيقي يعني أن ما وصلك يطابق الوصف والسعر\n🟡 عرض شكلي يعني أن ما وصلك لا يطابق ما عُرض عليك\nهذا تقييم لمصداقية العرض فقط وليس اتهاماً للمتجر",
-    "en": "Before rating — based on your experience, is this offer real or cosmetic?\n🔵 A real offer means what you got matches the description and price\n🟡 A fake deal means what you got does not match what was shown\nThis rates the offer credibility only, not a fraud accusation"
+    "ar": "قبل التقييم — هل أعجبك هذا العرض؟\n💙 أعجبني يعني أنّك تنصح غيرك به\n💛 لم يعجبني يعني أنّك لا تنصح به \\(ولا يظهر لأحدٍ غير التاجر\\)\n",
+    "en": "Before rating — did you like this offer?\n💙 Liked it means you would recommend it\n💛 Didn't like it means you would not \\(never shown publicly\\)\n"
   },
   "av_real_btn": {
-    "ar": "🔵 عرض حقيقي",
-    "en": "🔵 Real offer"
+    "ar": "💙 أعجبني",
+    "en": "💙 Liked it"
   },
   "av_fake_btn": {
-    "ar": "🟡 عرض شكلي",
-    "en": "🟡 Cosmetic offer"
+    "ar": "💛 لم يعجبني",
+    "en": "💛 Didn't like it"
   },
   "av_thanks": {
-    "ar": "✅ شكراً، سُجِّل تصويتك على مصداقية العرض.",
-    "en": "✅ Thanks — your authenticity vote was recorded."
+    "ar": "✅ شكراً، سُجِّل رأيك.",
+    "en": "✅ Thanks — your answer was recorded."
   },
   "av_error": {
-    "ar": "⚠️ تعذّر تسجيل التصويت، حاول لاحقاً.",
-    "en": "⚠️ Could not record the vote, try later."
+    "ar": "⚠️ تعذّر تسجيل رأيك، حاول لاحقاً.",
+    "en": "⚠️ Could not record your answer, try later."
   },
   "menu_coming_soon": {
     "ar": "⏳  العروض القادمة",
@@ -6958,14 +6958,6 @@
   "sd_date_soon": {
     "ar": "❗ الموعد قريب جداً\\. اختر موعداً أبعد \\(بعد ١٠ دقائق على الأقل\\)\\.",
     "en": "❗ That is too soon\\. Pick a time at least 10 minutes ahead\\."
-  },
-  "sort_s_r": {
-    "ar": "✅ الحقيقية",
-    "en": "✅ Verified real"
-  },
-  "sort_t_real": {
-    "ar": "✅ العروض الحقيقية — بتصويت المشترين",
-    "en": "✅ Real deals — voted by buyers"
   },
   "sd384_expiry_edit": {
     "ar": "⏳ *طريقة الانتهاء الحالية:* {0}\n📦 *مخزونك:* {1}\n{2}\nكيف ينتهي العرض؟ اختر الطريقة الجديدة 👇",
@@ -7320,12 +7312,12 @@
     "en": "What would you like to edit?\n📦 Your full stock — or — 🛡 Buyer booking limits (per-booking qty, times, cooldown)"
   },
   "av_change_q": {
-    "ar": "سبق أن صوّتّ على مصداقية هذا العرض\nتصويتك الحالي: {0}\nيمكنك تغييره الآن أو الإبقاء عليه:",
-    "en": "You already voted on this offer\nYour current vote: {0}\nYou can change it now or keep it:"
+    "ar": "سبق أن أبديتَ رأيك في هذا العرض\nرأيك الحالي: {0}\nيمكنك تغييره الآن أو الإبقاء عليه:",
+    "en": "You already answered for this offer\nYour current answer: {0}\nYou can change it now or keep it:"
   },
   "av_keep_btn": {
-    "ar": "↩️ إبقاء تصويتي",
-    "en": "↩️ Keep my vote"
+    "ar": "↩️ إبقاء رأيي",
+    "en": "↩️ Keep my answer"
   },
   "av_changed": {
     "ar": "✅ تم تغيير تصويتك بنجاح",
@@ -8386,5 +8378,33 @@
   "wa_book_err_window_in": {
     "ar": " يُتاح بعد {0}.",
     "en": " Available in {0}."
+  },
+  "av_reason_q": {
+    "ar": "ما الذي لم يعجبك؟ نقرةٌ واحدة — ويصل التاجرَ وحده:",
+    "en": "What didn't you like? One tap — only the merchant sees it:"
+  },
+  "av_reason_qty": {
+    "ar": "الكمّيّة أقلّ ممّا توقّعت",
+    "en": "Less than I expected"
+  },
+  "av_reason_quality": {
+    "ar": "الجودة",
+    "en": "Quality"
+  },
+  "av_reason_wait": {
+    "ar": "الانتظار طويل",
+    "en": "Long wait"
+  },
+  "av_reason_photos": {
+    "ar": "يختلف عن الصور",
+    "en": "Differs from photos"
+  },
+  "av_reason_other": {
+    "ar": "شيءٌ آخر",
+    "en": "Something else"
+  },
+  "av_reason_skip": {
+    "ar": "تخطّي السبب",
+    "en": "Skip the reason"
   }
 }

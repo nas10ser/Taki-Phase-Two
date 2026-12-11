@@ -19,14 +19,13 @@ type DealsType = 'trending' | 'fresh' | 'all' | 'coming_soon' | 'ending';
  *  v16.79 — «الأقوى خصماً» سقط، ومحلَّه الطلبُ الفعليُّ وقربُ الانتهاء.
  *  🪤 و«الأقرب لك» ليس من هذه القائمة: `browse_deals` بلا إحداثيات،
  *     والقربُ له صفحتُه «حولي» بمحرّكها الجغرافيّ المستقلّ. */
-type UiSort = 'demand' | 'ending' | 'price' | 'new' | 'reliability';
+type UiSort = 'demand' | 'ending' | 'price' | 'new';
 
 const SORTS: { key: UiSort; ar: string; en: string; emoji: string }[] = [
     { key: 'demand',      ar: 'الأكثر طلباً', en: 'Most ordered', emoji: '🔥' },
     { key: 'ending',      ar: 'ينتهي قريباً', en: 'Ending soon',  emoji: '⏳' },
     { key: 'price',       ar: 'الأرخص',       en: 'Cheapest',     emoji: '💵' },
     { key: 'new',         ar: 'الأحدث',       en: 'Newest',       emoji: '✨' },
-    { key: 'reliability', ar: 'الأوثق',       en: 'Most trusted', emoji: '🛡️' },
 ];
 
 const useQuery = () => {
@@ -73,7 +72,14 @@ const DealsList: React.FC = () => {
     const [openNow, setOpenNow] = useState(true);
     // «عروض حقيقية» — يُظهر فقط العروض التي صوّت المشترون أنها حقيقية (أغلبية).
     // اختياري (افتراضياً مُطفأ) ليشجّع التجار على عروض صادقة. v11.98
-    const [verifiedOnly, setVerifiedOnly] = useState(false);
+    // 🗑 v16.95 — سقط مرشِّحُ «🔵 عروض حقيقية»: شرطُه في `browse_deals` هو
+    //    `(auth_real + auth_fake) > 0 AND auth_real >= auth_fake` — أي أنه
+    //    **يحجب كلَّ عرضٍ لم يصوّت عليه أحد**. قِيس على الإنتاج: يُظهر ٦ من ٨
+    //    عروضٍ نشطة، والمحجوبان ذنبُهما أنهما جديدان. وفرزٌ كاذبٌ يُضيع فرصة،
+    //    أمّا مرشِّحٌ كاذبٌ فيُخفي **رزقَ تاجر**.
+    //    والمُعامل `p_verified` باقٍ في القاعدة بقيمته الافتراضيّة `false`
+    //    فلا يسري؛ وإسقاطُه يستلزم إعادةَ بناء دالّةٍ بسبعةَ عشرَ مُعاملاً
+    //    يناديها الموقعُ والبوتان — خطرٌ أكبرُ من مُعاملٍ خامد.
 
     // v12.40 — «المحلل الذكي»: سجّل الكلمة المبحوثة (debounce داخل المتتبع)
     useEffect(() => {
@@ -98,7 +104,7 @@ const DealsList: React.FC = () => {
        🪤 و«المفتوحة الآن» ليست في `userFiltered`: افتراضُها مفعّل (v11.77) فلم
           يخترها أحد — لكنّ إعادةَ الضبط تُطفئها، فهي في `canReset` وحدها. */
     const explicitLocationFilter = !!(topLocation.region || topLocation.city || topLocation.mall);
-    const userFiltered = activeCategory !== 'all' || activeGender !== 'all' || verifiedOnly || explicitLocationFilter;
+    const userFiltered = activeCategory !== 'all' || activeGender !== 'all' || explicitLocationFilter;
 
     // v13.24 — الترشيح والترتيب والعدّ كلها على القاعدة. أثناء البحث يتحوّل
     // الترتيب تلقائياً إلى `best` (الأفضل مطابقةً) كما في متاجر العالم، ويعود
@@ -116,7 +122,6 @@ const DealsList: React.FC = () => {
         mode: isComingSoonView ? 'coming_soon' : isEndingView ? 'ending' : 'live',
         // «قادم قريباً» لا يخضع لساعات العمل (لم يُفتح بعد).
         openNow: openNow && !isComingSoonView,
-        verified: verifiedOnly,
     });
 
     // Re-evaluate every ~15s so an offer that expires while the user is looking
@@ -214,7 +219,6 @@ const DealsList: React.FC = () => {
                     <button onClick={() => setOpenNow(true)} className={`filter-chip ${openNow ? 'active' : ''}`} style={{ flexShrink: 0 }}>🟢 {isRTL ? 'المفتوحة الآن' : 'Open now'}</button>
                     <button onClick={() => setOpenNow(false)} className={`filter-chip ${!openNow ? 'active' : ''}`} style={{ flexShrink: 0 }}>🏪 {isRTL ? 'جميع المحلات' : 'All shops'}</button>
                     {/* «عروض حقيقية» — يصفّي على العروض الموثّقة بتصويت المشترين. v11.98 */}
-                    <button onClick={() => setVerifiedOnly(v => !v)} className={`filter-chip ${verifiedOnly ? 'active' : ''}`} style={{ flexShrink: 0 }}>🔵 {isRTL ? 'عروض حقيقية' : 'Verified real'}</button>
                 </div>
             )}
 
@@ -366,10 +370,11 @@ const DealsList: React.FC = () => {
                            شيءٌ يُعاد ضبطُه. */
                         canReset={!!searchQuery.trim() || userFiltered || (openNow && !isComingSoonView)}
                         /* v14.63 — كان الزرّ يترك ثلاثة مرشِّحات حيّة (الموقع،
-                           «المفتوحة الآن»، «الموثّقة»)، فيُضغط ويبقى الفراغ. */
+                           «المفتوحة الآن»، «الموثّقة»)، فيُضغط ويبقى الفراغ.
+                           و«الموثّقة» سقطت في v16.95 فسقط ضبطُها معها. */
                         onReset={() => {
                             setActiveCategory('all'); setActiveGender('all'); setSearchQuery('');
-                            setOpenNow(false); setVerifiedOnly(false);
+                            setOpenNow(false);
                             setTopLocation({ region: '', city: '', mall: '' });
                         }}
                         style={{ gridColumn: '1 / -1', padding: '60px 20px' }}

@@ -12,6 +12,7 @@ import { authService, UserProfile } from '../services/authService';
 import { dealService } from '../services/dealService';
 import { notificationRepository, type AppNotification } from '../repositories/notificationRepository';
 import { bookingRepository } from '../repositories/bookingRepository';
+import { LovedVote } from '../components/LovedVote';
 import { branchRepository, StoreBranch } from '../repositories/branchRepository';
 import { sponsorRepository } from '../repositories/sponsorRepository';
 import { CONFIG } from '../config';
@@ -2152,18 +2153,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return true;
     }, []);
 
-    // Buyer authenticity vote («مطابق للوصف / غير مطابق») — ONE per deal, and since
+    // رأيُ المشتري («💙 أعجبني / 💛 لم يعجبني») — ONE per deal, and since
     // v12.30 it is EDITABLE: re-voting flips the previous vote (the DB upserts).
     // Rationale (Nasser): a merchant could swap the whole product in the same
     // slot and keep an old favourable vote frozen — the buyer must be able to
     // change their mind after a re-purchase.
-    const recordAuthVote = useCallback(async (dealId: string, isReal: boolean): Promise<boolean> => {
+    const recordAuthVote = useCallback(async (dealId: string, isReal: boolean, reason: string | null = null): Promise<boolean> => {
         if (!user) return false;
         const current = dealsRef.current.find(d => d.id === dealId);
-        // Same vote again → nothing to change (skip the round-trip).
-        if (current && current.myAuthVote === isReal) return true;
+        // 🪤 v16.93 — ولا يُختصر النداءُ عند «نفس الرأي» إلّا للموجب: السلبيُّ
+        //    يحمل **سبباً** قد يكون المشتري غيّره وحده، وتخطّي النداء يُسقطه
+        //    بصمتٍ فيبقى التاجرُ على سببٍ قديم.
+        if (current && current.myAuthVote === isReal && isReal) return true;
         const { authenticityRepository } = await import('../repositories/authenticityRepository');
-        const ok = await authenticityRepository.vote(dealId, isReal);
+        const ok = await authenticityRepository.vote(dealId, isReal, reason);
         if (!ok) return false;
         setDeals(prev => prev.map(d => {
             if (d.id !== dealId) return d;
@@ -3529,8 +3532,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                         boxShadow: '0 24px 60px rgba(0,0,0,0.4)', overflow: 'hidden',
                     }}>
                         <div style={{
-                            // Authenticity header is BLUE (matches the real/fake blue/yellow
-                            // scheme); green/red are reserved for shop open/closed. v11.98
+                            // ترويسةُ الرأي **زرقاء**: الأزرقُ/الأصفرُ لـ«أعجبني/لم يعجبني»
+                            // (اختيارُ ناصر)، والأخضرُ/الأحمرُ محفوظان لحالة المحلّ (v11.98).
                             background: ratingStep === 'auth'
                                 ? 'linear-gradient(135deg, #1d4ed8, #1e40af)'
                                 : 'linear-gradient(135deg, #0f172a, #334155)',
@@ -3541,7 +3544,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                             </div>
                             <div style={{ fontSize: '1.12rem', fontWeight: 900 }}>
                                 {ratingStep === 'auth'
-                                    ? (language === 'ar' ? 'هل كان العرض مطابقاً لما وُصف؟' : 'Was the offer as described?')
+                                    ? (language === 'ar' ? 'هل أعجبك العرض؟' : 'Did you like the offer?')
                                     : ratingStep === 'done'
                                         ? (language === 'ar' ? 'شكراً لك 🙏' : 'Thank you 🙏')
                                         : prevReview
@@ -3551,8 +3554,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                             <div style={{ fontSize: '0.83rem', fontWeight: 600, opacity: 0.9, marginTop: 5, lineHeight: 1.6 }}>
                                 {ratingStep === 'auth'
                                     ? (language === 'ar'
-                                        ? `ساعد بقية المشترين — هل كان عرض «${ratingPrompt.storeName}» مطابقاً للواقع؟`
-                                        : `Help other buyers — was the offer at “${ratingPrompt.storeName}” as described?`)
+                                        ? `رأيُك يساعد غيرك — هل أعجبك عرضُ «${ratingPrompt.storeName}»؟`
+                                        : `Your answer helps others — did you like the offer at “${ratingPrompt.storeName}”?`)
                                     : ratingStep === 'done'
                                         ? (language === 'ar'
                                             ? `لقد قيّمت «${ratingPrompt.storeName}» سابقاً — يمكنك تعديل تقييمك أو حذفه.`
@@ -3563,101 +3566,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                             </div>
                         </div>
                         <div style={{ padding: 20 }}>
-                            {/* STEP 1 — authenticity vote (real / fake). Since v12.30 the
-                                vote is EDITABLE: a previous vote is shown and the buyer can
-                                change it or keep it (anti merchant product-swap). */}
+                            {/* v16.93 — خطوةُ ① صارت «هل أعجبك العرض؟»، وخرج شكلُها
+                                إلى `LovedVote` (هذا الملفُّ عند سقف السقّافة بالضبط).
+                                والسلبيُّ يفتح أسبابَ نقرةٍ واحدة تصل التاجرَ وحده. */}
                             {ratingStep === 'auth' && (() => {
                                 // العرضُ المحمَّل أوّلاً (يتحدّث لحظةَ التصويت)، ثمّ حمولةُ القاعدة.
                                 const loadedVote = deals.find(d => d.id === ratingPrompt.dealId)?.myAuthVote;
                                 const myVote = typeof loadedVote === 'boolean' ? loadedVote : ratingPrompt.myVote;
-                                const hasVote = myVote === true || myVote === false;
-                                // 🔴 v15.76 — كانت تقفز إلى 'done' لمن له تقييمٌ سابق، فلا يرى
-                                // النجومَ أبداً بعد أوّل تقييمٍ لذلك المتجر. والنجومُ مهيّأةٌ
-                                // سلفاً بتقييمه السابق فيصير الحفظُ تعديلاً لا تكراراً.
-                                const proceed = () => setRatingStep('rate');
+                                const hadVote = myVote === true || myVote === false;
                                 return (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                                    {/* Tiny, plain-language explainer so the buyer knows what they're voting on. */}
-                                    <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', lineHeight: 1.7, background: 'var(--gray-100)', borderRadius: 12, padding: '10px 12px', textAlign: language === 'ar' ? 'right' : 'left' }}>
-                                        {language === 'ar'
-                                            ? <>🔵 <b>مطابق للوصف</b>: وجدتَ ما قيل لك تماماً.<br />🟡 <b>غير مطابق</b>: يختلف عمّا وُصف في العرض.<br /><span style={{ opacity: 0.8 }}>هذا تقييم لمصداقية العرض فقط — وليس اتهاماً للمتجر بالنصب.</span></>
-                                            : <>🔵 <b>As described</b>: you got exactly what was listed.<br />🟡 <b>Not as described</b>: it differed from the listing.<br /><span style={{ opacity: 0.8 }}>This rates the offer's credibility only — it is not a fraud accusation.</span></>}
-                                    </div>
-                                    {hasVote && (
-                                        <div style={{ fontSize: '0.82rem', fontWeight: 800, color: 'var(--text-primary)', lineHeight: 1.7, background: myVote ? 'rgba(29,78,216,0.10)' : 'rgba(234,179,8,0.14)', border: `1.5px solid ${myVote ? 'rgba(29,78,216,0.35)' : 'rgba(202,138,4,0.4)'}`, borderRadius: 12, padding: '10px 12px', textAlign: 'center' }}>
-                                            {language === 'ar'
-                                                ? <>تصويتك السابق: <b>{myVote ? '🔵 مطابق للوصف' : '🟡 غير مطابق'}</b><br /><span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>يمكنك تغييره الآن أو الإبقاء عليه.</span></>
-                                                : <>Your previous vote: <b>{myVote ? '🔵 As described' : '🟡 Not as described'}</b><br /><span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>You can change it now or keep it.</span></>}
-                                        </div>
-                                    )}
-                                    {([true, false] as const).map(isReal => (
-                                        <button
-                                            key={String(isReal)}
-                                            disabled={authVoting}
-                                            onClick={async () => {
-                                                if (authVoting) return;
-                                                setAuthVoting(true);
-                                                const ok = await recordAuthVote(ratingPrompt.dealId, isReal);
-                                                setAuthVoting(false);
-                                                if (!ok) {
-                                                    customAlert(language === 'ar' ? '❌ تعذّر تسجيل تصويتك، حاول لاحقاً' : '❌ Could not record your vote, try later');
-                                                    return;
-                                                }
-                                                if (hasVote && myVote !== isReal) {
-                                                    customAlert(language === 'ar' ? '✅ تم تغيير تصويتك بنجاح' : '✅ Your vote was changed');
-                                                }
-                                                // 🔴 v16.73 (أمرُ ناصر): «إذا قيّم المنتج — سواء مصداقية
-                                                //    العرض أو التاجر — فلا تظهر له مجدّداً؛ مرّةً واحدةً لكلّ
-                                                //    منتج». وكان الوسمُ يُكتب عند **النجوم** وعند **الإغلاق**
-                                                //    فقط، فمن صوّت ثمّ أغلق التطبيق قبل النجوم يبقى طلبُه
-                                                //    بلا وسمٍ ⇒ تعود النافذةُ كلَّ جلسة. والتصويتُ مشاركةٌ
-                                                //    مكتملة: يُوسم فور نجاحه، ويبقى تعديلُ التقييم متاحاً
-                                                //    من زرّ «⭐ قيّم المتجر» الدائم على الطلب ومن صفحة العرض.
-                                                promptedRatingRef.current.add(ratingPrompt.barcode);
-                                                void bookingRepository.markRatingPromptSeen(ratingPrompt.barcode);
-                                                proceed();
-                                            }}
-                                            style={{
-                                                width: '100%', padding: 16, borderRadius: 16,
-                                                // BLUE = real, YELLOW = fake (green/red reserved for
-                                                // shop open/closed). Yellow needs dark text. v11.98
-                                                border: myVote === isReal ? '2.5px solid #10b981' : 'none',
-                                                background: isReal
-                                                    ? 'linear-gradient(135deg, #1d4ed8, #2563eb)'
-                                                    : 'linear-gradient(135deg, #facc15, #eab308)',
-                                                color: isReal ? '#fff' : '#713f12', fontWeight: 900, fontSize: '1rem',
-                                                cursor: authVoting ? 'default' : 'pointer', opacity: authVoting ? 0.7 : 1,
-                                            }}
-                                        >
-                                            {isReal
-                                                ? (language === 'ar' ? '🔵 مطابق للوصف' : '🔵 As described')
-                                                : (language === 'ar' ? '🟡 غير مطابق' : '🟡 Not as described')}
-                                            {myVote === isReal ? (language === 'ar' ? ' ✓ (تصويتك الحالي)' : ' ✓ (current)') : ''}
-                                        </button>
-                                    ))}
-                                    {hasVote && (
-                                        <button
-                                            onClick={proceed}
-                                            style={{
-                                                width: '100%', padding: 13, borderRadius: 14,
-                                                border: '1.5px solid var(--border-color)', background: 'var(--body-bg)',
-                                                color: 'var(--text-primary)', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer',
-                                            }}
-                                        >
-                                            {language === 'ar' ? '↩️ متابعة بدون تغيير التصويت' : '↩️ Continue without changing'}
-                                        </button>
-                                    )}
-                                    <button
-                                        onClick={dismissRatingPrompt}
-                                        style={{
-                                            width: '100%', padding: 10, marginTop: 2, background: 'none',
-                                            border: 'none', color: 'var(--text-secondary)', fontWeight: 700,
-                                            fontSize: '0.8rem', cursor: 'pointer', textDecoration: 'underline',
+                                    <LovedVote
+                                        storeName={ratingPrompt.storeName}
+                                        myVote={typeof myVote === 'boolean' ? myVote : null}
+                                        voting={authVoting}
+                                        isRTL={language === 'ar'}
+                                        onProceed={() => setRatingStep('rate')}
+                                        onDismiss={dismissRatingPrompt}
+                                        onVote={async (isReal, reason) => {
+                                            setAuthVoting(true);
+                                            const ok = await recordAuthVote(ratingPrompt.dealId, isReal, reason);
+                                            setAuthVoting(false);
+                                            if (!ok) {
+                                                customAlert(language === 'ar' ? '❌ تعذّر تسجيل رأيك، حاول لاحقاً' : '❌ Could not record your answer, try later');
+                                                return false;
+                                            }
+                                            if (hadVote && myVote !== isReal) {
+                                                customAlert(language === 'ar' ? '✅ تم تغيير رأيك بنجاح' : '✅ Your answer was changed');
+                                            }
+                                            // 🔴 v16.73 (أمرُ ناصر): «إذا قيّم المنتج فلا تظهر له مجدّداً؛
+                                            //    مرّةً واحدةً لكلّ منتج». وكان الوسمُ يُكتب عند **النجوم**
+                                            //    وعند **الإغلاق** فقط، فمن صوّت ثمّ أغلق التطبيق قبل
+                                            //    النجوم يبقى طلبُه بلا وسمٍ ⇒ تعود النافذةُ كلَّ جلسة.
+                                            //    والرأيُ مشاركةٌ مكتملة: يُوسم فور نجاحه، ويبقى تعديلُ
+                                            //    التقييم متاحاً من «⭐ قيّم المتجر» ومن صفحة المتجر.
+                                            promptedRatingRef.current.add(ratingPrompt.barcode);
+                                            void bookingRepository.markRatingPromptSeen(ratingPrompt.barcode);
+                                            setRatingStep('rate');
+                                            return true;
                                         }}
-                                    >
-                                        {language === 'ar' ? 'لاحقاً' : 'Later'}
-                                    </button>
-                                </div>
+                                    />
                                 );
                             })()}
 
@@ -3707,7 +3654,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                                                 // فشلٌ أو تضارب: **لا يُوسم** الطلب — فتبقى له فرصةٌ لاحقاً.
                                                 setRatingPrompt(null);
                                                 customAlert(ok === 'duplicate'
-                                                    ? (language === 'ar' ? 'لقد قيّمت هذا المتجر سابقاً — افتح صفحة العرض لتعديل تقييمك.' : 'You already rated this store — open the deal page to edit your rating.')
+                                                    ? (language === 'ar' ? 'لقد قيّمت هذا المنتج سابقاً — افتح صفحة المتجر لتعديل تقييمك.' : 'You already rated this product — open the store page to edit your rating.')
                                                     : (language === 'ar' ? '❌ تعذّر إرسال التقييم، حاول لاحقاً' : '❌ Could not submit your rating, try later'));
                                                 return;
                                             }

@@ -3,6 +3,7 @@ import { useParams, useHistory, useLocation } from 'react-router-dom';
 import BottomNav from '../components/BottomNav';
 import StorePolicies from '../components/StorePolicies';
 import DealCard from '../components/DealCard';
+import { MyStoreRatings } from '../components/MyStoreRatings';
 import { getStore } from '../data/mock';
 import { useApp } from '../context/AppContext';
 import SearchField from '../components/SearchField';
@@ -17,7 +18,7 @@ import { blockService } from '../services/blockService';
 import VerifiedBadge from '../components/VerifiedBadge';
 import { notifySetupGapsChanged } from '../components/seller/SetupPath';
 import { getShopStatus, statusPill, todayHoursLabel, weekHoursLines } from '../utils/workingHours';
-import { getAuthenticityBadge, waLink } from '../utils/helpers';
+import { getLovedBadge, waLink } from '../utils/helpers';
 import { toLatinDigits } from '../../shared/phone';
 import StoreBranchRow from '../components/store/StoreBranchRow';
 import { dealLocationCount, refreshDealLifespan, needsLifespanRefresh, fetchStoreMaxBranches, clearSoldOut } from '../utils/dealRenewal';
@@ -648,17 +649,18 @@ const StoreDetails: React.FC = () => {
         return dealService.calculateRating(mine.flatMap(d => d.ratings || []));
     }, [deals, id]);
 
-    // Overall authenticity across the store's offers — sum of buyer real/fake
-    // votes, fed to the same badge helper as the cards. v11.98
-    const storeAuth = useMemo(() => {
-        let real = 0, fake = 0;
-        for (const d of deals) {
-            if (d.storeId !== id) continue;
-            real += d.authReal || 0;
-            fake += d.authFake || 0;
-        }
-        return getAuthenticityBadge(real, fake, isRTL);
-    }, [deals, id, isRTL]);
+    /**
+     * v16.93 — **عددُ عروضه المفضّلة، لا نسبةٌ للمتجر كلِّه.**
+     * 🔴 كان هذا المكانُ يجمع أصواتَ كلّ عروضه ويعرض «🔵 ٨٣٪ مطابقة» أو
+     *    «🟡 غير مطابقة» — وفيه خطآن معاً: حكمٌ على **المتجر** وقد يُنزل
+     *    عرضين أحدهما جيّدٌ والآخر سيّئ (أمرُ ناصر: الحكمُ على المنتج)،
+     *    و**نسبةٌ ظاهرة** تُلمّح بأن الباقي رفض.
+     * ⇒ العدُّ موجبٌ دائماً ويُخفى عند الصفر: إمّا إشارةٌ تنفع، أو لا شيء.
+     */
+    const lovedCount = useMemo(
+        () => deals.filter(d => d.storeId === id
+            && getLovedBadge(d.authReal, d.authFake, isRTL).show).length,
+        [deals, id, isRTL]);
 
     if (loadingStore) {
         return (
@@ -805,14 +807,12 @@ const StoreDetails: React.FC = () => {
                                 </div>
 
                                 {/* Authenticity (only once buyers have voted) */}
-                                {storeAuth.show && (
+                                {lovedCount > 0 && (
                                     <>
                                         {divider}
-                                        <div style={cell} title={isRTL ? `${storeAuth.total} صوت على مصداقية العروض` : `${storeAuth.total} authenticity votes`}>
-                                            <div style={{ ...value, color: storeAuth.real ? '#60a5fa' : '#facc15' }}>
-                                                {storeAuth.real ? '🔵' : '🟡'} {storeAuth.pct}%
-                                            </div>
-                                            <div style={label}>{storeAuth.real ? (isRTL ? 'مطابقة للوصف' : 'As described') : (isRTL ? 'غير مطابقة' : 'Not as described')}</div>
+                                        <div style={cell}>
+                                            <div style={{ ...value, color: '#6ee7b7' }}>💚 {lovedCount}</div>
+                                            <div style={label}>{isRTL ? 'عروضٌ مفضّلة' : 'Buyer favourites'}</div>
                                         </div>
                                     </>
                                 )}
@@ -1272,6 +1272,14 @@ const StoreDetails: React.FC = () => {
 
                 {viewTab === 'reviews' && (
                     <div className="animate-fade-in">
+                        {/* v16.93 (أمرُ ناصر) — بابُ «تقييمه مرّةً أخرى أو تعديلُ تعليقه»:
+                            كلُّ منتجٍ شراه المشتري من هذا المتجر له تقييمٌ مستقلّ. */}
+                        <MyStoreRatings
+                            storeId={id}
+                            userId={user?.id}
+                            names={Object.fromEntries(deals.filter(d => d.storeId === id).map(d => [d.id, d.itemName]))}
+                            isRTL={isRTL}
+                        />
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                             {reviewSearch.rows.length > 0 ? reviewSearch.rows.map((r: any) => {
                                 // The merchant viewing their own store can reply/edit/remove

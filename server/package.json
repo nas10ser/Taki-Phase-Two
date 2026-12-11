@@ -1,6 +1,6 @@
 {
   "name": "taki-bot",
-  "version": "16.62.0",
+  "version": "16.66.0",
   "private": true,
   "description": "TAKI Bot Server — Telegram & WhatsApp Cloud API",
   "main": "bot.js",

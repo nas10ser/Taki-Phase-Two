@@ -43,7 +43,11 @@ const SeasonalOffers: React.FC = () => {
     const [activeGender, setActiveGender] = useState<GenderTarget>('all');
     const [activeCategory, setActiveCategory] = useState<Category | 'all'>('all');
     const [searchQuery, setSearchQuery] = useState('');
-    const [sortBy, setSortBy] = useState<'demand' | 'ending' | 'price' | 'new' | 'reliability'>('demand');
+    // 🗑 v16.93 — سقط «الأوثق» (`reliability`): قِيس أن `deals.reliability_score`
+    //    = **١٠٠ في كلّ صفّ** على الإنتاج، فالفرزُ لا يُرتّب شيئاً إطلاقاً.
+    //    وبديلُه «الأكثر إعجاباً» يُضاف يوم يبلغ أوّلُ عرضٍ عتبةَ الشارة
+    //    (خمسةُ أصواتٍ و٨٠٪)، وقبلها يكون نسخةً ثانيةً من «الأكثر طلباً».
+    const [sortBy, setSortBy] = useState<'demand' | 'ending' | 'price' | 'new'>('demand');
 
     // v13.25 — الترشيح والترتيب والعدّ على القاعدة (نفس محرك بقية الصفحات).
     // كانت الصفحة ترشّح النافذة المُحمّلة، فمع امتلاء الموسم بعروض التجار كانت
@@ -141,7 +145,7 @@ const SeasonalOffers: React.FC = () => {
             <div style={{ display: 'flex', gap: 8, padding: '14px 12px 0', overflowX: 'auto', alignItems: 'center' }} className="hide-scrollbar">
                 <button
                     onClick={() => {
-                        const order: (typeof sortBy)[] = ['demand', 'ending', 'price', 'new', 'reliability'];
+                        const order: (typeof sortBy)[] = ['demand', 'ending', 'price', 'new'];
                         const next = order[(order.indexOf(sortBy) + 1) % order.length];
                         setSortBy(next);
                     }}
@@ -150,7 +154,7 @@ const SeasonalOffers: React.FC = () => {
                     style={{ flexShrink: 0 }}
                 >
                     ⇅ {isRTL
-                        ? (sortBy === 'demand' ? 'الأكثر طلباً' : sortBy === 'ending' ? 'ينتهي قريباً' : sortBy === 'price' ? 'الأرخص' : sortBy === 'new' ? 'الأحدث' : 'الأوثق')
+                        ? (sortBy === 'demand' ? 'الأكثر طلباً' : sortBy === 'ending' ? 'ينتهي قريباً' : sortBy === 'price' ? 'الأرخص' : 'الأحدث')
                         : (sortBy === 'demand' ? 'Most ordered' : sortBy === 'ending' ? 'Ending soon' : sortBy === 'price' ? 'Cheapest' : sortBy === 'new' ? 'Newest' : 'Trusted')}
                 </button>
                 <button onClick={() => setOpenNow(true)} className={`filter-chip ${openNow ? 'active' : ''}`} style={{ flexShrink: 0 }}>🟢 {isRTL ? 'المفتوحة الآن' : 'Open now'}</button>

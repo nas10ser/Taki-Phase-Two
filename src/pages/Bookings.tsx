@@ -1036,7 +1036,7 @@ const Bookings: React.FC = () => {
                                                     <button
                                                         onClick={(e) => { e.stopPropagation(); history.push(`/deal/${booking.dealId}`); }}
                                                         style={{ width: '100%', padding: '12px', borderRadius: 16, background: 'var(--body-bg)', border: '1px dashed #f59e0b', color: '#b45309', fontWeight: 900, cursor: 'pointer', marginTop: 10 }}>
-                                                        {isRTL ? '⭐ قيّم المتجر ومصداقية العرض' : '⭐ Rate the store & offer authenticity'}
+                                                        {isRTL ? '⭐ قيّم المنتج والمتجر' : '⭐ Rate the product & store'}
                                                     </button>
                                                 )}
                                                 {/* v14.23 — مسار الاسترداد على الطلبات المنتهية أيضاً.
