@@ -56,8 +56,10 @@ const Home: React.FC = () => {
     const [activeGender, setActiveGender] = useState<GenderTarget>('all');
     // 🗑 v16.93 — سقط «الأوثق» (`reliability`): قِيس أن `deals.reliability_score`
     //    = **١٠٠ في كلّ صفّ** على الإنتاج، فالفرزُ لا يُرتّب شيئاً إطلاقاً.
-    //    وبديلُه «الأكثر إعجاباً» يُضاف يوم يبلغ أوّلُ عرضٍ عتبةَ الشارة
-    //    (خمسةُ أصواتٍ و٨٠٪)، وقبلها يكون نسخةً ثانيةً من «الأكثر طلباً».
+    // 🔴 و**لا بديلَ له**: أمرُ ناصر (١٢ ديسمبر ٢٠٢٦) بعد أن عرضتُ عليه
+    //    «الأكثر إعجاباً»: «احذف فلتر الأكثر إعجاباً من قائمة فلترة المنتجات
+    //    وأبقِ الباقي». فالقائمةُ أربعةٌ ولا خامسَ لها، و«الإعجاب» يظهر
+    //    **شارةً على المنتج** لا فرزاً في القائمة.
     const [sortBy, setSortBy] = useState<'demand' | 'ending' | 'price' | 'new'>('demand');
     const [matchingStores, setMatchingStores] = useState<UserProfile[]>([]);
     // Advances every ~15s while visible so time-expired deals drop out of the

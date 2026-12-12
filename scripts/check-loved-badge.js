@@ -88,5 +88,37 @@ ck('مرشِّحُ «عروض حقيقية» سقط',
     !/verifiedOnly/.test(dl) && !/عروض حقيقية/.test(dl),
     'ما زال المرشِّحُ يحجب العروضَ الجديدة');
 
+// ⑧ 🔴 v16.97 (أمرُ ناصر) — «احذف فلتر الأكثر إعجاباً من قائمة فلترة
+//    المنتجات وأبقِ الباقي». فقائمةُ فرز المنتجات **أربعةٌ ولا خامس**،
+//    والإعجابُ يظهر شارةً على المنتج لا فرزاً. وبلا هذا الحارس يُعيده
+//    كاتبٌ لاحق: تعليقي أنا كان يَعِد بإضافته «يوم تبلغ العتبة».
+const dlSrc = stripJs(R('src/pages/DealsList.tsx'));
+const sortsBlock = (dlSrc.match(/const SORTS[\s\S]*?\n\];/) || [''])[0];
+const sortKeys = [...sortsBlock.matchAll(/key:\s*'([a-z_]+)'/g)].map(m => m[1]);
+ck('قائمةُ فرز المنتجات أربعةٌ بالضبط',
+    sortKeys.length === 4 && ['demand', 'ending', 'price', 'new'].every(k => sortKeys.includes(k)),
+    `وُجد ${sortKeys.length}: ${sortKeys}`);
+ck('ولا فرزَ بالإعجاب فيها',
+    !/إعجاب|liked|favourite|loved/i.test(sortsBlock),
+    `ظهر فرزُ إعجابٍ في القائمة: ${sortsBlock.slice(0, 160)}`);
+for (const f of ['src/pages/Home.tsx', 'src/pages/SeasonalOffers.tsx', 'src/pages/DealsList.tsx']) {
+    const src = stripJs(R(f));
+    ck(`${path.basename(f)}: نوعُ الفرز بلا إعجاب`,
+        !/'(liked|loved|favourite|most_liked)'/.test(src),
+        'أُضيف مفتاحُ فرزٍ بالإعجاب');
+}
+
+// ⑨ وضبطٌ موجب: «👍 الأكثر إفادة» على **التعليقات** يبقى — وهو أحدُ الثلاثة
+//    التي طلبها ناصر نصّاً («سوِّ الفلتر الثلاثة كلها»). وحذفُه خطأٌ معاكس.
+const rf = stripJs(R('src/components/ReviewFilters.tsx'));
+const rfKeys = [...((rf.match(/const SORTS[\s\S]*?\n\];/) || [''])[0])
+    .matchAll(/key:\s*'([a-z]+)'/g)].map(m => m[1]);
+ck('ومرشِّحاتُ التعليقات ثلاثةٌ كما طلب',
+    rfKeys.length === 3 && ['new', 'highest', 'helpful'].every(k => rfKeys.includes(k)),
+    `وُجد ${rfKeys.length}: ${rfKeys}`);
+ck('ومنها «الأكثر إفادة» (لا تُحذف مع فرزِ المنتجات)',
+    /الأكثر إفادة/.test(rf) && /Most helpful/.test(rf),
+    'ضاع مرشِّحُ التعليقات — وهو ليس فرزَ المنتجات');
+
 console.log(`\n${fail ? '❌' : '✅'} ${pass} ناجحاً · ${fail} فاشلاً\n`);
 process.exit(fail ? 1 : 0);
