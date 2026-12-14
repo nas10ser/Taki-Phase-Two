@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+/**
+ * مخطّطُ FAQPage يُولَّد من `FAQ.tsx` نفسِه — لا نسخةً ثانية (v17.02)
+ * ═══════════════════════════════════════════════════════════════════════════
+ * 🔴 محرّكاتُ البحث والذكاء الاصطناعي تقتبس الأسئلةَ والأجوبة حين تجدها
+ *    موسومةً بـ`FAQPage`. وصفحةُ أسئلتنا فيها **١٠٣ أسئلة** مكتوبةٌ بعناية —
+ *    وكلُّها غيرُ مرئيّةٍ لأيّ زاحف (الموقعُ تطبيقُ صفحةٍ واحدة).
+ * 🪤 **ولا تُكتب نسخةٌ ثانيةٌ من الأسئلة في ملفّ مخطّط**: نسختان تنحرفان عند
+ *    أوّل تعديل، فيَعِد المخطَّطُ قوقل بجوابٍ لا وجودَ له على الصفحة — وهو
+ *    سببُ عقوبةٍ لا فائدة. فتُستخرج من `FAQ.tsx` عند كلّ بناء.
+ * 🪤 ويُقصّ العدد: `FAQPage` يُراد منه أهمُّ الأسئلة لا كلُّها، وصفحةٌ بمئة
+ *    سؤالٍ موسوم تبدو حشواً.
+ */
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+const SRC = path.join(ROOT, 'src/pages/legal/FAQ.tsx');
+const OUT = path.join(ROOT, 'dist/faq-schema.json');
+const MAX = 20;
+
+/** يُحوّل JSX إلى نصٍّ عاديّ: الوسومُ تُنزع والكياناتُ تُفكّ والمسافاتُ تُوحَّد. */
+const toText = (jsx) => jsx
+    .replace(/\{'\s*'\}/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\{[^{}]*\}/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/\\'/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+
+function extract(src, listName) {
+    const start = src.indexOf(`const ${listName}: QA[] = [`);
+    if (start < 0) return [];
+    // نهايةُ المصفوفة: أوّلُ `\n];` بعدها.
+    const end = src.indexOf('\n];', start);
+    const block = src.slice(start, end < 0 ? src.length : end);
+    const out = [];
+    const re = /\n\s*q:\s*'((?:[^'\\]|\\.)*)'\s*,\s*\n\s*a:\s*([\s\S]*?)\n\s*\},/g;
+    let m;
+    while ((m = re.exec(block)) !== null) {
+        const q = m[1].replace(/\\'/g, "'").trim();
+        const a = toText(m[2]);
+        if (q && a && a.length > 20) out.push({ q, a });
+    }
+    return out;
+}
+
+const src = fs.readFileSync(SRC, 'utf8');
+const items = [...extract(src, 'howItWorksAR'), ...extract(src, 'buyerFAQ_AR')]
+    .slice(0, MAX);
+
+if (!items.length) {
+    console.error('❌ البناء متوقّف: لم يُستخرج أيُّ سؤالٍ من FAQ.tsx');
+    console.error('   المرساةُ `const buyerFAQ_AR: QA[] = [` أو شكلُ `q:`/`a:` تغيّر.');
+    process.exit(1);
+}
+
+const schema = {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: items.map(({ q, a }) => ({
+        '@type': 'Question', name: q,
+        acceptedAnswer: { '@type': 'Answer', text: a.length > 900 ? a.slice(0, 899) + '…' : a },
+    })),
+};
+
+fs.mkdirSync(path.dirname(OUT), { recursive: true });
+fs.writeFileSync(OUT, JSON.stringify(schema));
+console.log(`✅ مخطّطُ الأسئلة: ${items.length} سؤالاً من FAQ.tsx (من ${(src.match(/\n\s*q:\s*'/g) || []).length} في الملفّ)`);

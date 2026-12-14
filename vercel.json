@@ -52,6 +52,50 @@
       "destination": "/api/sitemap"
     },
     {
+      "source": "/deal/:id",
+      "destination": "/api/page?kind=deal&id=:id"
+    },
+    {
+      "source": "/store/:id",
+      "destination": "/api/page?kind=store&id=:id"
+    },
+    {
+      "source": "/faq",
+      "destination": "/api/page?kind=static&id=/faq"
+    },
+    {
+      "source": "/about",
+      "destination": "/api/page?kind=static&id=/about"
+    },
+    {
+      "source": "/terms",
+      "destination": "/api/page?kind=static&id=/terms"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/api/page?kind=static&id=/privacy"
+    },
+    {
+      "source": "/refund",
+      "destination": "/api/page?kind=static&id=/refund"
+    },
+    {
+      "source": "/contact",
+      "destination": "/api/page?kind=static&id=/contact"
+    },
+    {
+      "source": "/deals",
+      "destination": "/api/page?kind=static&id=/deals"
+    },
+    {
+      "source": "/nearby",
+      "destination": "/api/page?kind=static&id=/nearby"
+    },
+    {
+      "source": "/delete-account",
+      "destination": "/api/page?kind=static&id=/delete-account"
+    },
+    {
       "source": "/((?!\\.well-known/)(?!.*\\.[a-zA-Z0-9]+$).*)",
       "destination": "/index.html"
     }

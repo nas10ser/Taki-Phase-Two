@@ -16,7 +16,20 @@
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.join(__dirname, '..');
-const SHELL = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+/**
+ * 🔴 **تُختبر القشرةُ المبنيّة لا المصدر.** Parcel يُصغّر `index.html` ويحذف
+ *    علاماتِ الاقتباس (`<div id="root">` ⇐ `<div id=root>`)، وأوّلُ نسخةٍ من
+ *    هذا الاختبار قرأت المصدرَ فمرّت ٢١/٢١ — ثمّ **حوّلت كلَّ صفحةِ عرضٍ على
+ *    الإنتاج إلى الرئيسيّة**، لأن كلَّ `replace` لم يُصب شيئاً في البناء.
+ * 🪤 وتُحاكى الصيغةُ المصغَّرةُ دائماً (بنزع الاقتباس) فلا تعتمد التغطيةُ على
+ *    وجود `dist/` — ويُختبر الملفُّ المبنيُّ الحقيقيُّ أيضاً متى وُجد.
+ */
+const SRC_SHELL = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+/** محاكاةُ تصغير Parcel: نزعُ الاقتباس عن قيم السمات البسيطة. */
+const minify = (h) => h.replace(/(\s[a-zA-Z-]+)="([^"\s<>]+)"/g, '$1=$2');
+const DIST = path.join(ROOT, 'dist/index.html');
+const BUILT = fs.existsSync(DIST) ? fs.readFileSync(DIST, 'utf8') : null;
+let SHELL = BUILT || minify(SRC_SHELL);
 
 let pass = 0, fail = 0;
 const ck = (n, ok, why) => { console.log(`${ok ? '  ✓' : '  ✗'} ${n}`); if (!ok && why) console.log('      ' + why); ok ? pass++ : fail++; };
@@ -37,6 +50,9 @@ async function run({ kind, id, gate = false, deal = DEAL, store = STORE, boom = 
     global.fetch = async (u) => {
         const s = String(u);
         if (s.endsWith('/index.html')) return { ok: true, text: async () => SHELL };
+        if (s.endsWith('/faq-schema.json')) return { ok: true, json: async () => ({
+            '@context': 'https://schema.org', '@type': 'FAQPage',
+            mainEntity: [{ '@type': 'Question', name: 'س', acceptedAnswer: { '@type': 'Answer', text: 'ج' } }] }) };
         if (boom) return { ok: false, status: 500, json: async () => ({}) };
         if (s.includes('platform_settings')) return { ok: true, json: async () => (gate ? [{ value: true }] : []) };
         if (s.includes('/deals?')) return { ok: true, json: async () => (deal ? [deal] : []) };
@@ -85,9 +101,11 @@ console.log('\nصفحةٌ لكلّ عرضٍ ومتجر');
     ck('وتوفّرَه InStock',
         ld.some(o => o.offers && /InStock/.test(o.offers.availability)));
 
-    ck('نصٌّ مرئيٌّ داخل #root الحقيقيّ',
-        /<div id="root"><div id="taki-seo">[\s\S]*?<div id="taki-boot"/.test(r.html),
-        '🪤 أوّلُ ظهورٍ لـ`<div id="root">` داخل تعليقٍ — الحقنُ هناك لا يراه أحد');
+    // 🪤 والاقتباسُ اختياريّ (Parcel يحذفه)، والملخّصُ يجب أن يقع **بعد جذرِ
+    //    التطبيق الحقيقيّ** مباشرةً — لا داخل التعليق الذي يذكر الجذرَ أيضاً.
+    ck('نصٌّ مرئيٌّ داخل #root الحقيقيّ (لا داخل تعليق)',
+        /<div\s+id=["']?root["']?\s*><div id="taki-seo">[\s\S]{0,900}?<div\s+id=["']?taki-boot["']?/.test(r.html),
+        (r.html.match(/<div[^>]*id=["']?root[\s\S]{0,80}/) || [''])[0]);
     const words = r.html.replace(/<(script|style|noscript)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
         .replace(/<[^>]+>/g, ' ').split(/\s+/).filter(w => w.length > 1).length;
     ck('الكلماتُ المرئيّةُ تجاوزت العشرين', words >= 20, `${words} كلمة (كانت ٧)`);
@@ -132,6 +150,74 @@ console.log('\nصفحةٌ لكلّ عرضٍ ومتجر');
         deal: { ...DEAL, item_name: '</title><script>alert(1)</script>' } });
     ck('اسمٌ خبيثٌ يُهرَّب ولا يكسر الوسم',
         !/<\/title><script>/.test(evil.html) && /&lt;\/title&gt;/.test(evil.html));
+}
+
+// ⑥ الصفحاتُ الثابتة — تُفهرَس اليوم بلا بوّابة، وكانت كلُّها بعنوانٍ واحد
+{
+    const faq = await run({ kind: 'static', id: '/faq' });
+    ck('الأسئلة: عنوانٌ خاصٌّ بها',
+        /<title>الأسئلة الشائعة[^<]*<\/title>/.test(faq.html),
+        (faq.html.match(/<title>[^<]*<\/title>/) || [''])[0]);
+    ck('وتُفهرَس رغم إغلاق بوّابة الكتالوج', /content="index, follow/.test(faq.html));
+    ck('ومعها مخطّطُ FAQPage',
+        ldOf(faq.html).some(o => o['@type'] === 'FAQPage' && Array.isArray(o.mainEntity)));
+    ck('canonical للصفحة نفسِها', faq.html.includes('href="https://www.takisa.net/faq"'));
+
+    const about = await run({ kind: 'static', id: '/about' });
+    ck('و«حولي» بعنوانٍ مختلفٍ عن الأسئلة',
+        /<title>عن تاكي[^<]*<\/title>/.test(about.html));
+    const terms = await run({ kind: 'static', id: '/terms' });
+    ck('والشروطُ كذلك', /<title>الشروط والأحكام[^<]*<\/title>/.test(terms.html));
+    ck('ولا عنوانَ عامٌّ باقٍ في أيٍّ منها',
+        ![faq, about, terms].some(r => /<title>TAKI — عروض اليوم<\/title>/.test(r.html)));
+    ck('ولا ملخّصَ مرئيّاً يُحقن فيها (نصُّها فيها أصلاً)',
+        !/taki-seo/.test(faq.html));
+    const bad = await run({ kind: 'static', id: '/nope' });
+    ck('ومسارٌ غيرُ معروفٍ ⇒ القشرةُ كما هي', !/taki-seo/.test(bad.html) && bad.status === 200);
+}
+
+// ⑦ ومخطّطُ الأسئلة يُولَّد من المصدر لا من نسخةٍ ثانية
+{
+    const gen = fs.readFileSync(path.join(ROOT, 'scripts/build-faq-schema.js'), 'utf8');
+    // 🪤 وشرطٌ **بنيويّ** لا نصّيّ: أوّلُ صياغةٍ لهذا الفحص أمسكت نصَّ رسالةِ
+    //    الخطأ في المولّد نفسِه (عربيّةٌ طويلةٌ قرب `acceptedAnswer`) — وهو
+    //    رابعُ وقوعٍ لفخّ «الحارسُ يقرأ كلامَه» في هذا المشروع.
+    ck('مُولِّدُ المخطّط يقرأ `FAQ.tsx` ويبني من المستخرَج',
+        /src\/pages\/legal\/FAQ\.tsx/.test(gen) && /mainEntity:\s*items\.map\(/.test(gen),
+        'نسخةٌ ثانيةٌ من الأجوبة تنحرف فتَعِد قوقل بما ليس على الصفحة');
+    const built = path.join(ROOT, 'dist/faq-schema.json');
+    if (fs.existsSync(built)) {
+        const d = JSON.parse(fs.readFileSync(built, 'utf8'));
+        ck('والمُخرَجُ المبنيُّ صالحٌ وفيه أسئلة',
+            d['@type'] === 'FAQPage' && d.mainEntity.length >= 5, `${d.mainEntity && d.mainEntity.length}`);
+    }
+}
+
+// ⑧ 🔴 الصيغتان معاً: بالاقتباس وبدونه — وهو العيبُ الذي كسر الإنتاج
+for (const [label, shell] of [['المصدر (باقتباس)', SRC_SHELL],
+                              ['المصغَّر (بلا اقتباس)', minify(SRC_SHELL)],
+                              ...(BUILT ? [['البناء الحقيقيّ', BUILT]] : [])]) {
+    SHELL = shell;
+    const r = await run({ kind: 'deal', id: DEAL.id, gate: true });
+    ck(`[${label}] يردّ 200 لا تحويلاً`, r.status === 200, `status=${r.status}`);
+    ck(`[${label}] العنوانُ استُبدل`, /شاي عالجمر/.test((r.html.match(/<title>[^<]*<\/title>/) || [''])[0]));
+    ck(`[${label}] والوصفُ حُقن`, /content="[^"]*شاي عالجمر[^"]*"/.test(r.html));
+    ck(`[${label}] والملخّصُ المرئيُّ ظهر`, /taki-seo/.test(r.html));
+    ck(`[${label}] وcanonical موجود`, /rel="canonical" href="https:\/\/www\.takisa\.net\/deal\//.test(r.html));
+}
+SHELL = BUILT || minify(SRC_SHELL);
+if (!BUILT) console.log('      ℹ️ لا `dist/index.html` — اختُبرت المحاكاةُ وحدها');
+
+// ⑨ 🔴 **عاجزةٌ عن كسر الصفحة**: قشرةٌ غريبةُ الشكل ⇒ تُقدَّم كما هي بـ200،
+//    لا تحويلاً. هذا هو بالضبط ما كسر الإنتاج في أوّل شحنة.
+{
+    const odd = '<!doctype html><html><head><title>X</title></head><body><div id=app></div></body></html>'.padEnd(600, ' ');
+    SHELL = odd;
+    const r = await run({ kind: 'deal', id: DEAL.id, gate: true });
+    ck('قشرةٌ بلا مرساةِ جذر ⇒ 200 لا 302', r.status === 200, `status=${r.status}`);
+    ck('وتُقدَّم صفحةٌ صالحة', /<html/.test(r.html) && r.html.length > 400);
+    ck('والوسومُ تُلحق رغم غياب أصلها', /rel="canonical"/.test(r.html) && /شاي عالجمر/.test(r.html));
+    SHELL = BUILT || minify(SRC_SHELL);
 }
 
 console.log(`\n${fail ? '❌' : '✅'} ${pass} ناجحاً · ${fail} فاشلاً\n`);

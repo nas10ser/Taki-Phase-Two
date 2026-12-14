@@ -72,6 +72,50 @@ const firstImage = (images) => {
     return u || FALLBACK_IMG;
 };
 
+// ── الصفحاتُ الثابتة: عنوانٌ ووصفٌ لكلٍّ منها ────────────────────────────
+// 🔴 قِيس أنّ `/faq` و`/about` و`/terms` و`/privacy` و`/contact` **كلَّها**
+//    تحمل العنوان نفسَه «TAKI — عروض اليوم». وهي صفحاتٌ **تُفهرَس اليوم**
+//    (لا تحكمها بوّابةُ الكتالوج) وفيها نصٌّ حقيقيٌّ مكتوبٌ بعناية — فعنوانٌ
+//    واحدٌ لها يجعل قوقل يراها صفحةً مكرّرة ويُسقط أكثرَها.
+const STATIC_META = {
+    '/faq': {
+        title: 'الأسئلة الشائعة — كيف تعمل تاكي؟ | تاكي',
+        description: 'إجابات مباشرة عن تاكي: كيف تحجز عرضاً، متى تدفع، الاستلام والتوصيل، الإلغاء والاسترداد، وما الذي تفعله المنصّة وما لا تفعله.',
+    },
+    '/about': {
+        title: 'عن تاكي — منصّة حجز عروض اليوم في السعودية | تاكي',
+        description: 'تاكي منصّة سعودية تربط المشتري بالتجار المحلّيين لحجز عروض اليوم. تحجز بضغطة، وتستلم من المتجر أو تطلب التوصيل.',
+    },
+    '/terms': {
+        title: 'الشروط والأحكام | تاكي',
+        description: 'شروط استخدام منصّة تاكي: تعريفات الأطراف، الحجز والدفع، التزامات التاجر والمشتري، والمحتوى والتقييمات.',
+    },
+    '/privacy': {
+        title: 'سياسة الخصوصية | تاكي',
+        description: 'ما البيانات التي تجمعها تاكي، ولماذا، ومدّة الاحتفاظ بها، وكيف تطلب حذف حسابك وبياناتك.',
+    },
+    '/refund': {
+        title: 'سياسة الإلغاء والاسترداد | تاكي',
+        description: 'كيف يُلغى الطلب ومتى، وكيف يُطلب الاسترداد. تاكي وسيط حجز: المال يذهب إلى التاجر مباشرة ولا تحتفظ به المنصّة.',
+    },
+    '/contact': {
+        title: 'تواصل معنا | تاكي',
+        description: 'قنوات التواصل مع فريق تاكي للمشترين والتجار: الدعم، الشكاوى، وطلبات الحسابات.',
+    },
+    '/deals': {
+        title: 'كل العروض المتاحة اليوم | تاكي',
+        description: 'تصفّح عروض اليوم من التجار المحلّيين في السعودية: الأكثر طلباً، ما ينتهي قريباً، والأحدث.',
+    },
+    '/nearby': {
+        title: 'عروض قريبة منك الآن | تاكي',
+        description: 'اعرض عروض اليوم على الخريطة حسب موقعك، ورتّبها بالأقرب إليك.',
+    },
+    '/delete-account': {
+        title: 'حذف الحساب والبيانات | تاكي',
+        description: 'كيف تحذف حسابك في تاكي وما الذي يُحذف ومتى — صفحة عامّة يصل إليها أيّ أحد.',
+    },
+};
+
 // ── بناءُ الوسوم لعرض ────────────────────────────────────────────────────
 function dealMeta(d, store) {
     const city = cityAr(d.city);
@@ -134,44 +178,64 @@ function storeMeta(s) {
     };
 }
 
-/** يحقن الوسومَ في القشرة. لا يُضاف وسمٌ مكرّر: القديمُ يُستبدل لا يُلحق. */
+/**
+ * يحقن الوسومَ في القشرة.
+ * 🔴 **ومطابقةٌ لا تفترض علاماتِ اقتباس**: Parcel يُصغّر `index.html` ويحذفها،
+ *    فـ`<div id="root">` تصير `<div id=root>` و`<meta name="description" …>`
+ *    تصير `<meta name=description …>`. وأوّلُ نسخةٍ من هذا الملفّ طابقت
+ *    **المصدر** لا **البناء** ⇒ كلُّ `replace` لم يُصب شيئاً، وفحصُ السلامة
+ *    سقط فحُوّل كلُّ رابطِ عرضٍ إلى الرئيسيّة على الإنتاج. (قاعدةُ المشروع
+ *    «افحص الحزمةَ لا المصدر» — وقعتُ فيها رغم أنها مكتوبة.)
+ * 🪤 **وما لا يُوجد يُضاف ولا يُهمَل**: `upsert` تستبدل إن وجدت وتُلحق قبل
+ *    `</head>` إن لم تجد — فلا يمكن أن يَصمت الحقنُ صمتاً تامّاً مرّةً أخرى.
+ */
+const upsert = (html, re, tag) =>
+    re.test(html) ? html.replace(re, tag) : html.replace('</head>', `${tag}\n</head>`);
+
+/** `name="x"` · `name=x` · `name='x'` — الثلاثةُ سواء. */
+const metaRe = (kind, key) =>
+    new RegExp(`<meta\\s+${kind}=["']?${key.replace(/[:]/g, '\\:')}["']?[^>]*>`, 'i');
+
+const ROOT_RE = /<div\s+id=["']?root["']?\s*>/i;
+
 function inject(shell, m, indexable) {
-    const head =
-        `<link rel="canonical" href="${esc(m.url)}">\n` +
-        `<meta name="robots" content="${indexable ? 'index, follow, max-image-preview:large' : 'noindex, follow'}">\n` +
-        `<meta property="og:url" content="${esc(m.url)}">\n` +
-        `<meta property="og:type" content="website">\n` +
-        `<script type="application/ld+json">${JSON.stringify(m.jsonld).replace(/</g, '\\u003c')}</script>\n`;
-
     let out = shell
-        .replace(/<title>[\s\S]*?<\/title>/i, `<title>${esc(m.title)}</title>`)
-        .replace(/<meta name="description" content="[^"]*">/i, `<meta name="description" content="${esc(m.description)}">`)
-        .replace(/<meta property="og:title" content="[^"]*">/i, `<meta property="og:title" content="${esc(m.title)}">`)
-        .replace(/<meta property="og:description" content="[^"]*">/i, `<meta property="og:description" content="${esc(m.description)}">`)
-        .replace(/<meta property="og:image" content="[^"]*">/i, `<meta property="og:image" content="${esc(m.image)}">`)
-        .replace(/<meta name="twitter:title" content="[^"]*">/i, `<meta name="twitter:title" content="${esc(m.title)}">`)
-        .replace(/<meta name="twitter:description" content="[^"]*">/i, `<meta name="twitter:description" content="${esc(m.description)}">`)
-        .replace(/<meta name="twitter:image" content="[^"]*">/i, `<meta name="twitter:image" content="${esc(m.image)}">`)
-        .replace('</head>', head + '</head>');
+        .replace(/<title>[\s\S]*?<\/title>/i, `<title>${esc(m.title)}</title>`);
+    out = upsert(out, metaRe('name', 'description'),
+        `<meta name="description" content="${esc(m.description)}">`);
+    out = upsert(out, metaRe('property', 'og:title'),
+        `<meta property="og:title" content="${esc(m.title)}">`);
+    out = upsert(out, metaRe('property', 'og:description'),
+        `<meta property="og:description" content="${esc(m.description)}">`);
+    out = upsert(out, metaRe('property', 'og:image'),
+        `<meta property="og:image" content="${esc(m.image)}">`);
+    out = upsert(out, metaRe('property', 'og:url'),
+        `<meta property="og:url" content="${esc(m.url)}">`);
+    out = upsert(out, metaRe('name', 'twitter:title'),
+        `<meta name="twitter:title" content="${esc(m.title)}">`);
+    out = upsert(out, metaRe('name', 'twitter:description'),
+        `<meta name="twitter:description" content="${esc(m.description)}">`);
+    out = upsert(out, metaRe('name', 'twitter:image'),
+        `<meta name="twitter:image" content="${esc(m.image)}">`);
+    out = upsert(out, metaRe('name', 'robots'),
+        `<meta name="robots" content="${indexable ? 'index, follow, max-image-preview:large' : 'noindex, follow'}">`);
+    out = upsert(out, /<link\s+rel=["']?canonical["']?[^>]*>/i,
+        `<link rel="canonical" href="${esc(m.url)}">`);
+    if (m.jsonld) {
+        out = out.replace('</head>',
+            `<script type="application/ld+json">${JSON.stringify(m.jsonld).replace(/</g, '\\u003c')}</script>\n</head>`);
+    }
 
-    // 🪤 ويُحقن داخل `#root`: React يستبدل أبناءَه كلَّهم عند التركيب فيختفي
-    //    وحده بلا وميضٍ ولا طبقةٍ ثانيةٍ تُدار. وهو نفسُ ما تعرضه الشاشة.
+    if (!m.lines.length) return out;   // صفحةٌ ثابتة: نصُّها في `<noscript>` أصلاً
+    // 🪤 ويُحقن **بعد** `<div id=root>` مباشرةً: React يستبدل أبناءَه كلَّهم
+    //    عند التركيب (`createRoot` لا `hydrateRoot`) فيختفي وحده بلا وميض.
     const summary =
         `<div id="taki-seo"><h1>${esc(m.title)}</h1>` +
         `<p>${esc(m.description)}</p><dl>` +
         m.lines.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('') +
         `</dl></div>`;
-    // 🪤 ومرساةٌ **فريدة** لا `<div id="root">` وحده: ذاك يظهر أوّلَ مرّةٍ
-    //    داخل **تعليقٍ** في `index.html` يشرح الحالةَ القديمة، فكان الملخّصُ
-    //    يُحقن داخل التعليق — لا يراه زاحفٌ ولا إنسان، ويُفسد التعليق.
-    //    (أمسكه عدُّ الكلمات في `test-page-meta.js`، لا العينُ المجرّدة.)
-    //    وإن لم تُوجد المرساةُ لا يُحقن شيءٌ أصلاً — فشلٌ مغلقٌ على الحقن
-    //    وحده، والقشرةُ تُقدَّم كاملةً كما هي.
-    const ANCHOR = '<div id="root"><div id="taki-boot"';
-    if (out.includes(ANCHOR)) {
-        out = out.replace(ANCHOR, `<div id="root">${summary}<div id="taki-boot"`);
-    }
-    return out;
+    const mm = out.match(ROOT_RE);
+    return mm ? out.replace(mm[0], mm[0] + summary) : out;
 }
 
 module.exports = async (req, res) => {
@@ -181,7 +245,11 @@ module.exports = async (req, res) => {
     try {
         const r = await fetch(`${proto}://${host}/index.html`);
         shell = await r.text();
-        if (!r.ok || !/<div id="root">/.test(shell)) throw new Error('shell');
+        // 🔴 شرطٌ **ضعيفٌ عمداً**: صفحةٌ بلا تحسينٍ خيرٌ من موقعٍ مكسور. أوّلُ
+        //    نسخةٍ اشترطت مرساةَ الجذر هنا، وحين لم تطابق (التصغيرُ يحذف
+        //    الاقتباس) سقطت إلى التحويل — فصار **كلُّ رابطِ عرضٍ** يذهب إلى
+        //    الرئيسيّة على الإنتاج. المرساةُ تحكم **الحقنَ** لا **التقديم**.
+        if (!r.ok || !shell || shell.length < 500) throw new Error('shell');
     } catch {
         // بلا قشرةٍ لا شيءَ نفعله — نترك التوجيهَ الافتراضيَّ يعمل.
         res.statusCode = 302;
@@ -212,7 +280,25 @@ module.exports = async (req, res) => {
         } catch { indexable = false; }
 
         let m = null;
-        if (kind === 'deal') {
+        if (kind === 'static') {
+            const meta = STATIC_META[id];
+            if (!meta) return send(shell, 'public, max-age=0, s-maxage=60');
+            // الصفحاتُ الثابتةُ تُفهرَس دائماً: نصُّها نصُّنا، ولا تحكمها
+            // بوّابةُ الكتالوج (تلك للعروض والمتاجر وحدها).
+            indexable = true;
+            m = {
+                url: SITE + id, title: meta.title, description: meta.description,
+                image: FALLBACK_IMG, lines: [], jsonld: null,
+            };
+            // 🪤 ومخطّطُ الأسئلة يُولَّد من `FAQ.tsx` عند البناء — لا نسخةَ
+            //    ثانيةً تنحرف فتَعِد قوقل بجوابٍ لا وجودَ له على الصفحة.
+            if (id === '/faq') {
+                try {
+                    const fr = await fetch(`${proto}://${host}/faq-schema.json`);
+                    if (fr.ok) m.jsonld = await fr.json();
+                } catch { /* بلا مخطَّطٍ تبقى الوسومُ الأخرى */ }
+            }
+        } else if (kind === 'deal') {
             const rows = await restGet(base, key,
                 'deals?select=id,item_name,shop_name,store_id,description,discounted_price,images,city,status,category'
                 + `&id=eq.${encodeURIComponent(id)}&limit=1`);
