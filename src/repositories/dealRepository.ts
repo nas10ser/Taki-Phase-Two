@@ -94,7 +94,7 @@ const EMPTY_BROWSE: BrowseResult = { deals: [], total: 0, totalCapped: false, ha
 export const DEAL_SELECT = [
     'id', 'store_id', 'shop_name', 'item_name', 'category', 'gender', 'size',
     'original_price', 'discounted_price', 'discount_percentage', 'images', 'description',
-    'bundle_items', 'daily_windows',
+    'daily_windows',
     'location_id', 'custom_location_name', 'google_maps_link', 'map_lat', 'map_lng',
     'reliability_score', 'expires_in_minutes', 'quantity', 'is_unlimited', 'initial_quantity',
     'on_hand', 'sold_out',
@@ -687,7 +687,6 @@ export const dealRepository = {
             discountPercentage: Number(d.discount_percentage) || 0,
             images: Array.isArray(d.images) ? d.images : [],
             description: d.description || '',
-            bundleItems: Array.isArray(d.bundle_items) ? d.bundle_items.filter(Boolean) : undefined,
             dailyWindows: d.daily_windows ?? null,
             locationId: d.location_id || '',
             reliabilityScore: Number(d.reliability_score) || 100,

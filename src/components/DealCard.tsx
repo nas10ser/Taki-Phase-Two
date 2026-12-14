@@ -17,7 +17,7 @@ import { getShopStatus } from '../utils/workingHours';
 import { thumbUrl, thumbSrcSet, CARD_SIZES, imgFallback } from '../utils/thumb';
 import DealCountdown from './DealCountdown';
 import { dealWindowState } from '../utils/dealWindow';
-import { bundleBadge, bundleLines, lowStockLabel, URGENT_PILL } from '../utils/dealBadges';
+import { lowStockLabel, URGENT_PILL } from '../utils/dealBadges';
 
 interface Props {
     deal: Deal;
@@ -79,9 +79,7 @@ const DealCard: React.FC<Props> = ({ deal, onClick, isSponsored, sponsorLabel, p
      */
     const dealWin = dealWindowState(deal.dailyWindows, isRTL);
     // v16.79 — ما حلّ محلّ النسبة: شارةٌ مشتقّة، وندرةٌ صادقة، ونقاطُ المحتوى.
-    const bundleTag = bundleBadge(deal, isRTL);
     const lowStock  = lowStockLabel(deal, isRTL);
-    const incl      = bundleLines(deal);
     // 🪤 بعد `isRTL` لا قبله: أي قراءةٍ لمتغيّر `const` قبل تعريفه = TDZ
     // وسقوطٌ إلى ErrorBoundary عند أول رسم (فخّ موثَّق في CLAUDE.md).
     // الشريط الذهبي يحتلّ أعلى الصورة عند الإعلان (v11.27)، فيهبط الزرّان معاً.
@@ -333,24 +331,6 @@ const DealCard: React.FC<Props> = ({ deal, onClick, isSponsored, sponsorLabel, p
                         }}
                     >⭐</div>
                 )}
-                {/* v16.79 — شارةُ الباقة بدل النسبة: تُشتقّ من عدد نقاط المحتوى
-                    ولا يدّعيها التاجر، فتغيب عن المنتج المفرد بدل أن تكذب عليه. */}
-                {bundleTag && (
-                    <div style={{
-                        position: 'absolute',
-                        bottom: 10,
-                        [isRTL ? 'right' : 'left']: 10,
-                        background: 'linear-gradient(135deg, #0f766e, #0d9488)',
-                        color: 'white',
-                        padding: '4px 10px',
-                        borderRadius: 8,
-                        fontSize: '0.75rem',
-                        fontWeight: 900,
-                        boxShadow: '0 2px 8px rgba(13,148,136,0.35)'
-                    }}>
-                        🧺 {bundleTag}
-                    </div>
-                )}
                 {/* Live countdown — pulses red in the final hour so urgency reads
                     at a glance. v11.20: for Coming Soon deals the countdown
                     counts DOWN to the launch (startsAt) and goes solid red
@@ -469,24 +449,6 @@ const DealCard: React.FC<Props> = ({ deal, onClick, isSponsored, sponsorLabel, p
                         </div>
                     );
                 })()}
-
-                {/* v16.79 — «ماذا يشمل العرض»: هذا ما يصنع الإحساس بالقيمة بعد
-                    سقوط النسبة. والمشتري هو من يقارن الباقةَ بما كان سيدفعه
-                    منفرداً — ونحن لا نذكر تلك المقارنة أبداً.
-                    🪤 التاجرُ يكتب ما شاء، والبطاقةُ تعرض ما تسعه المساحةُ وحده
-                       (سطران) وصفحةُ العرض تعرضها كلَّها. وقصُّ النصّ بـ
-                       `-webkit-line-clamp` لا بعددٍ ثابت: «قهوتان مختصّتان»
-                       أطولُ من «عصير»، فالقصُّ بالعدد يُفرغ سطراً أو يقصّ كلمة. */}
-                {incl.length > 0 && (
-                    <div style={{
-                        marginTop: 6, fontSize: '0.78rem', fontWeight: 700,
-                        color: 'var(--text-secondary)', lineHeight: 1.6,
-                        display: '-webkit-box', WebkitLineClamp: 2,
-                        WebkitBoxOrient: 'vertical' as const, overflow: 'hidden',
-                    }}>
-                        {incl.join(' · ')}
-                    </div>
-                )}
 
                 {/* v16.93 — «💚 مفضّل المشترين» على **المنتج**: التاجرُ قد يُنزل
                     عرضين أحدهما جيّدٌ والآخر سيّئ (أمرُ ناصر)، فالحكمُ على العرض.

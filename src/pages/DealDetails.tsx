@@ -2323,7 +2323,7 @@ const DealDetails: React.FC = () => {
                 <DealWindowNote win={dealWin} isRTL={isRTL} shopClosed={shopClosed} />
                 <ShopHoursCard shopWH={shopWH} isRTL={isRTL} />
 
-                <DealExtras isRTL={isRTL} items={deal.bundleItems} onReport={() => setShowDealReport(true)} />
+                <DealExtras isRTL={isRTL} onReport={() => setShowDealReport(true)} />
 
                 {showDealReport && (
                     <ReportDialog
