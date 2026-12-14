@@ -1,21 +1,33 @@
 /**
  * NotFound — 404 page (bilingual).
  *
- * Catch-all for any unknown route. Important for SEO too — without this,
- * unknown URLs still return index.html (200), which confuses search engines.
+ * Catch-all for any unknown route.
  *
- * @version 2026-05-21 (v11.9 — EN support)
+ * 🔴 **ووسمُ `noindex` هنا ليس تحسيناً — هو العقد.** قاعدةُ التوجيه في
+ *    `vercel.json` تردّ `index.html` بـ**٢٠٠ لكلّ مسار**، فعنوانٌ مخترَع
+ *    يصل إلى هذه الصفحة ويبدو لقوقل صفحةً سليمة. وكان التعليقُ هنا يقول
+ *    «مهمّةٌ للسيو» والكودُ **لا يضع أيَّ وسم** — ووعدٌ في تعليقٍ لا ينفّذه
+ *    الكودُ أسوأُ من لا وعد. والأثرُ مقيسٌ في Search Console لا مُستنتَج
+ *    (١٤ ديسمبر ٢٠٢٦): `https://www.takisa.net/4f17003bd82aa371` — عنوانٌ
+ *    لا وجودَ له — زُحف ٩ ديسمبر و**فُهرس**، والاختبارُ الحيُّ من قوقل قال
+ *    «Page can be indexed». وحارسُ `check-canonical.js` يرفض نزعَ الوسم.
+ *
+ * @version 2026-12-14 (v16.98 — noindex على كلّ مسارٍ مجهول)
  */
 
 import React from 'react';
 import { useHistory, useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { useNoIndex } from '../hooks/useNoIndex';
 
 const NotFound: React.FC = () => {
     const history = useHistory();
     const location = useLocation();
     const { language } = useApp();
     const isRTL = language === 'ar';
+
+    // صفحةٌ لا محتوى لها لا تدخل فهرسَ قوقل — بلا انتظارِ جلبٍ، فالمسار مجهولٌ يقيناً.
+    useNoIndex(true, true);
 
     return (
         <div

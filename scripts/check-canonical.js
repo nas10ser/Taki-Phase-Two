@@ -70,6 +70,27 @@ check('App.tsx: يستورد applyRouteSeo', /import\s*\{[^}]*applyRouteSeo[^}]*
 check('App.tsx: RouteSeo مُعرَّف', /const RouteSeo:\s*React\.FC/.test(app));
 check('App.tsx: RouteSeo مُصيَّر', /<RouteSeo\s*\/>/.test(app));
 
+// ── ٤) كلُّ مسارٍ مجهولٍ يُمنع من الفهرس (v16.98) ────────────────────────
+// 🔴 قِيس ١٤ ديسمبر ٢٠٢٦: `/4f17003bd82aa371` — عنوانٌ لا وجودَ له — فُهرس،
+//    واختبارُ قوقل الحيُّ قال «Page can be indexed». السببُ أن `NotFound`
+//    كانت تعرض نصّاً وتقول في تعليقها إنها «مهمّةٌ للسيو» **بلا وسمٍ واحد**.
+const nf = stripJsComments(read('src/pages/NotFound.tsx') || '');
+check('NotFound.tsx: يستورد useNoIndex',
+    /import\s*\{[^}]*\buseNoIndex\b[^}]*\}\s*from\s*'\.\.\/hooks\/useNoIndex'/.test(nf),
+    'بلا استيرادٍ لا وسمَ — وكلُّ عنوانٍ مخترَع يصير صفحةً قابلةً للفهرسة');
+check('NotFound.tsx: يُفعّل المنعَ بلا شرط',
+    /useNoIndex\(\s*true\s*,\s*true\s*\)/.test(nf),
+    'الشرطُ هنا خطأ: المسارُ مجهولٌ يقيناً فلا ينتظر جلباً');
+
+// والمشغّلُ نفسُه: خطّافٌ يُسقط الشرطَ يُبطل الحارسَين أعلاه بلا أن يُمسّا.
+const hook = stripJsComments(read('src/hooks/useNoIndex.ts') || '');
+check('useNoIndex: يمرّر الشرطَ إلى applyNoIndex',
+    /applyNoIndex\(\s*missing\s*&&\s*ready\s*\)/.test(hook),
+    'بلا تمريرٍ يصير الخطّافُ صامتاً والصفحاتُ الوهميّة مفهرسة');
+check('seo.ts: applyNoIndex يكتب content=noindex',
+    /'noindex,\s*follow'/.test(seo),
+    'الوسمُ بلا قيمةٍ صحيحة لا يمنع شيئاً');
+
 for (const l of ok) console.log('✓ ' + l);
 for (const l of fails) console.log('✗ ' + l);
 if (fails.length) {
