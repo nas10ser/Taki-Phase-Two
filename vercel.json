@@ -52,14 +52,6 @@
       "destination": "/api/sitemap"
     },
     {
-      "source": "/deal/:id",
-      "destination": "/api/page?kind=deal&id=:id"
-    },
-    {
-      "source": "/store/:id",
-      "destination": "/api/page?kind=store&id=:id"
-    },
-    {
       "source": "/((?!\\.well-known/)(?!.*\\.[a-zA-Z0-9]+$).*)",
       "destination": "/index.html"
     }
