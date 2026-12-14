@@ -79,11 +79,11 @@ const About: React.FC = () => {
 
             <Section title={isRTL ? 'كيف تعمل المنصّة باختصار' : 'How the platform works — in short'}>
                 <Bullets items={isRTL ? [
-                    <><strong>للمشتري</strong>: ينشئ حساباً مجانياً، يتصفّح العروض حول موقعه، يحجز ما يناسبه بضغطة، يذهب للمحلّ في المدّة المحدّدة ليستفيد من الخصم.</>,
+                    <><strong>للمشتري</strong>: ينشئ حساباً مجانياً، يتصفّح العروض حول موقعه، يحجز ما يناسبه بضغطة، يذهب للمحلّ في المدّة المحدّدة ليستلم عرضه.</>,
                     <><strong>للتاجر</strong>: ينشئ حساب متجر، يُحدّد فروعه ونشاطه، يضيف عروضه بأسعار ومدد يختارها، يستقبل الحجوزات ويُؤكّدها، ويتواصل مع المشترين عبر شات الحجز.</>,
                     <>لمزيد من التفاصيل، راجع <a href="/faq" className="text-emerald-600 font-bold underline">صفحة الأسئلة الشائعة</a>.</>,
                 ] : [
-                    <><strong>For buyers</strong>: create a free account, browse offers around your location, book what suits you in a single tap, then visit the store within the offer window to claim the discount.</>,
+                    <><strong>For buyers</strong>: create a free account, browse offers around your location, book what suits you in a single tap, then visit the store within the offer window to collect your offer.</>,
                     <><strong>For merchants</strong>: create a store account, set up your branches and activity, publish offers with prices and timeframes you choose, accept bookings, and communicate with buyers through the booking chat.</>,
                     <>For more detail, see the <a href="/faq" className="text-emerald-600 font-bold underline">Frequently Asked Questions</a>.</>,
                 ]} />

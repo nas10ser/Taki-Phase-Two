@@ -94,7 +94,7 @@ const APP_URL                  = (() => {
 })();
 const BOT_MODE                 = (process.env.BOT_MODE || 'webhook').toLowerCase();
 const PORT                     = process.env.PORT || 3000;
-const BOT_VERSION              = '16.66.0';
+const BOT_VERSION              = '17.00.0';
 
 // ── Clients ───────────────────────────────────────────────────────────────────
 // Attach the shared bot gateway secret to EVERY PostgREST/RPC request. The DB
@@ -2387,17 +2387,15 @@ const invoiceText = (v) => {
         L.push(`📍 ${tr('inv_delivery_to')}: ${md(parts.join(' — ') || '—')}`);
         if (a.phone) L.push(`📞 ${md(String(a.phone))}`);
     }
-    if (v.unit_price != null) {
-        let line = `💵 ${tr('inv_unit')}: ${money(v.unit_price)} ${md(tr('inv_sar'))}`;
-        if (v.original_price != null && Number(v.original_price) > Number(v.unit_price)) {
-            line += `  \\(${tr('inv_was')} ~${money(v.original_price)} ${md(tr('inv_sar'))}~\\)`;
-        }
-        L.push(line);
-    }
+    // 🔴 v17.00 — سقط سطرُ «السعر ~٥٠~» المشطوب: مقارنةُ قبل/بعد تُطبع على
+    //    ٢٢ عرضاً من ٢٣. وسعرُ القطعة يصل NULL مع الأنواع (القاعدة)، ولكلّ
+    //    سطرٍ سعرُه بدلاً منه — فلا يُطبع رقمٌ يناقض الإجماليَّ المجمَّد.
+    if (v.unit_price != null) L.push(`💵 ${tr('inv_unit')}: ${money(v.unit_price)} ${md(tr('inv_sar'))}`);
     if (Array.isArray(v.items) && v.items.length) {
         L.push(`\n🔖 *${tr('inv_options')}:*`);
         for (const it of v.items) {
-            L.push(`  ↳ ${md(String(it.label || ''))}${it.qty > 1 ? ` ×${numEsc(it.qty)}` : ''}`);
+            const pr = Number(it.price) > 0 ? ` — ${money(it.price)} ${md(tr('inv_sar'))}` : '';
+            L.push(`  ↳ ${md(String(it.label || ''))}${it.qty > 1 ? ` ×${numEsc(it.qty)}` : ''}${pr}`);
         }
     }
     if (Number(v.delivery_fee) > 0) L.push(`🚚 ${tr('inv_delivery_fee')}: ${money(v.delivery_fee)} ${md(tr('inv_sar'))}`);

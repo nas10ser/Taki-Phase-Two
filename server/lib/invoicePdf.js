@@ -418,7 +418,10 @@ async function planInvoice(v, lang, maxItemBarcodes, maxItemLines) {
     drawn.forEach((it) => {
         const isAddon = it.kind === 'addon';
         const qtyPrefix = Number(it.qty) > 1 ? `${it.qty}× ` : '';
-        const label = `${qtyPrefix}${clean(it.label)}`;
+        // v17.00 — سعرُ السطر داخل نصّه: يمرّ بنفس مسار اللفّ والرسم بلا طبقةٍ
+        // ثانية. والقاعدةُ ترسل `price` مع الأنواع وتُسقط «سعر القطعة» الواحد.
+        const money = Number(it.price) > 0 ? ` — ${fmtSAR(it.price)} ${cur}` : '';
+        const label = `${qtyPrefix}${clean(it.label)}${money}`;
         if (isAddon) {
             // «↳» رسماً متّجهاً في جهة البداية، والنصّ بعده — مثل .li.addon في القالب.
             const lw = widthOf(m, label, true, F.addon);

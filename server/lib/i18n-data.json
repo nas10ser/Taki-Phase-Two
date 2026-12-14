@@ -8406,5 +8406,9 @@
   "av_reason_skip": {
     "ar": "تخطّي السبب",
     "en": "Skip the reason"
+  },
+  "deal_window_closed_now": {
+    "ar": "🔒 مغلق الآن",
+    "en": "🔒 Closed now"
   }
 }

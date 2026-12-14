@@ -12,6 +12,7 @@ import { authService, UserProfile } from '../services/authService';
 import { dealService } from '../services/dealService';
 import { notificationRepository, type AppNotification } from '../repositories/notificationRepository';
 import { bookingRepository } from '../repositories/bookingRepository';
+import { runStopImpersonating } from './stopImpersonating';
 import { LovedVote } from '../components/LovedVote';
 import { branchRepository, StoreBranch } from '../repositories/branchRepository';
 import { sponsorRepository } from '../repositories/sponsorRepository';
@@ -1817,73 +1818,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     //   - The function ALWAYS reaches a navigation step (success ⇒ /admin,
     //     failure ⇒ /register after sign-out) so the click never feels dead.
     //   - `stoppingImp` state gates double-tap and drives the banner spinner.
-    const stopImpersonating = useCallback(async () => {
-        if (stoppingImpRef.current) return;
-        stoppingImpRef.current = true;
-        setStoppingImp(true);
-
-        const raw = (() => {
-            try { return localStorage.getItem('TAKI_IMPERSONATION_SESSION'); }
-            catch { return null; }
-        })();
-        if (!raw) {
-            window.location.assign('/admin');
-            return;
-        }
-
-        let backup: any;
-        try { backup = JSON.parse(raw); }
-        catch {
-            try { localStorage.removeItem('TAKI_IMPERSONATION_SESSION'); } catch {}
-            window.location.assign('/admin');
-            return;
-        }
-
-        // Fire-and-forget audit log. RLS will deny this (we're on target's
-        // session, is_admin() returns false), so we don't even bother
-        // surfacing the error — the start row is the audit record that
-        // matters and was inserted server-side via service_role.
-        try {
-            supabase.from('admin_impersonation_log').insert({
-                admin_id: backup.adminId,
-                target_id: backup.targetId,
-                action: 'stop',
-            }).then(() => {}, () => {});
-        } catch {}
-
-        // Race setSession against an 8 s timeout so a hung token refresh
-        // never strands the admin on the target's account.
-        type SetSessionResult = { error: { message: string } | null };
-        const restorePromise: Promise<SetSessionResult> = supabase.auth.setSession({
-            access_token: backup.adminAccessToken,
-            refresh_token: backup.adminRefreshToken,
-        }) as unknown as Promise<SetSessionResult>;
-        const timeoutPromise: Promise<SetSessionResult> = new Promise((resolve) =>
-            setTimeout(() => resolve({ error: { message: 'timeout' } }), 8000)
-        );
-
-        let restored = false;
-        try {
-            const result = await Promise.race([restorePromise, timeoutPromise]);
-            if (!result?.error) restored = true;
-        } catch { /* fall through */ }
-
-        // ALWAYS clean up local state and navigate, even on failure.
-        try { localStorage.removeItem('TAKI_IMPERSONATION_SESSION'); } catch {}
-        setImpersonating(null);
-
-        if (restored) {
-            window.location.assign('/admin');
-        } else {
-            try { await supabase.auth.signOut(); } catch {}
-            try {
-                await customAlertRef.current(
-                    '⚠️ انتَهت صَلاحية جَلسة المدير — سَجِّل الدخول مَرَّة أُخرى للعَودة'
-                );
-            } catch {}
-            window.location.assign('/register');
-        }
-    }, []);
+    // 🪤 خرجت إلى `context/stopImpersonating.ts`: السقّافة رفضت نموَّ هذا
+    //    الملفّ، والفصلُ صحيح — منطقُ استعادة الجلسة شيءٌ وتوصيلُ الحالة شيء.
+    const stopImpersonating = useCallback(
+        () => runStopImpersonating({
+            ref: stoppingImpRef,
+            setBusy: setStoppingImp,
+            clear: () => setImpersonating(null),
+            alert: (m: string) => customAlertRef.current(m),
+        }), []);
 
     const deleteAccount = useCallback(async () => {
         // 30-day soft delete with grace period (migration v9.17). The user's

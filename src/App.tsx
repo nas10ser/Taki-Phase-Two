@@ -5,7 +5,6 @@ import { returnTo } from './utils/returnTo';
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Switch, Route, Redirect, useHistory, useLocation } from 'react-router-dom';
 import { applyRouteSeo } from './utils/seo';
-import ImpersonationBanner from './components/ImpersonationBanner';
 import { trackVisit } from './services/siteVisit';
 import { useApp } from './context/AppContext';
 import { validationService } from './services/validationService';
@@ -396,7 +395,6 @@ const App = () => {
             <ScrollManager />
             <VisitTracker />
             <RouteSeo />
-            <ImpersonationBanner />
             <AuthRedirector />
             {/* v15.80 — طبقةٌ فوق الجميع لا مسارٌ باسم `/consent`: مسارٌ
                 يُتجاوَز بكتابة عنوانٍ آخر، ويُسابق تحويلَ `AuthRedirector`.

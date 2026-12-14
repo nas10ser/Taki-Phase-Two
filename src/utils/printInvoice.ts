@@ -24,6 +24,9 @@ export interface InvoiceLineItem {
     /** رمز الكاشير — يُطبع باركوداً إن وُجد، وإلا يُطبع الاسم نصاً فقط */
     sku?: string;
     kind: 'main' | 'variant' | 'addon';
+    /** v16.98 — سعرُ الوحدة لهذا السطر. يُطبع **فقط** حين تتصالح الأسطرُ مع
+     *  الإجمالي المجمَّد (`linePricesTrusted`) — فلا يُطبع رقمٌ يناقضه. */
+    price?: number;
 }
 
 /** v14.06 — لقطة عنوان التوصيل المحفوظة على الحجز (يكتبها حارس القاعدة). */
@@ -98,6 +101,15 @@ export interface InvoiceData {
     refundAmount?: number | null;
     refundRef?: string | null;
     refundedAt?: string | null;
+    /**
+     * v16.98 — هل تتصالح أسعارُ الأسطر مع الإجمالي المجمَّد؟
+     * 🪤 أسعارُ الأسطر تُقرأ من **العرض الحيّ** بينما الإجماليُّ **مجمَّدٌ
+     *    لحظةَ الحجز** (قاعدةُ v14.17: لا تُعاد فاتورةٌ حسابَها أبداً). فلو
+     *    بدّل التاجرُ سعرَ نوعٍ بعد البيع لانحرف السطرُ عن الإجمالي — وطباعةُ
+     *    رقمين متناقضين أسوأُ من طباعة واحدٍ فقط. ⇒ تُطبع أسعارُ الأسطر
+     *    **فقط** حين يساوي مجموعُها (+ التوصيل) الإجماليَّ المجمَّد.
+     */
+    linePricesTrusted?: boolean;
     /** يُملأ داخلياً قبل الطباعة — صورة QR للفوترة الإلكترونية */
     qrDataUrl?: string;
     isRTL: boolean;
@@ -120,7 +132,7 @@ export const buildBookingInvoice = (order: any, isRTL: boolean): InvoiceData => 
     if (pickedVariants.length) {
         for (const s of pickedVariants) {
             const v = dvariants.find(vv => vv.id === s.c);
-            if (v) items.push({ label: v.label, qty: s.qty || 1, sku: v.posSku, kind: 'variant' });
+            if (v) items.push({ label: v.label, qty: s.qty || 1, sku: v.posSku, kind: 'variant', price: Number(v.price) || 0 });
         }
     } else {
         items.push({ label: deal.itemName, qty: Number(order?.bookedQuantity) || 1, sku: deal.posSku, kind: 'main' });
@@ -130,7 +142,7 @@ export const buildBookingInvoice = (order: any, isRTL: boolean): InvoiceData => 
         const grp = doptions.find(g => g.id === s.g);
         const choice = grp?.choices?.find((c: any) => c.id === s.c);
         if (!choice) continue;
-        items.push({ label: grp ? `${grp.title}: ${choice.label}` : choice.label, qty: s.qty || 1, sku: choice.posSku, kind: 'addon' });
+        items.push({ label: grp ? `${grp.title}: ${choice.label}` : choice.label, qty: s.qty || 1, sku: choice.posSku, kind: 'addon', price: Number(choice.price) || 0 });
     }
     const notes: string = order?.notes || '';
     const tm = notes.match(/الإجمالي:\s*([\d.]+)/);
@@ -150,12 +162,33 @@ export const buildBookingInvoice = (order: any, isRTL: boolean): InvoiceData => 
     const fulfillment: 'pickup' | 'delivery' = order?.fulfillment === 'delivery' ? 'delivery' : 'pickup';
     const deliveryFee = Number(order?.deliveryFee) > 0 ? Number(order.deliveryFee) : undefined;
     const qty = Number(order?.bookedQuantity) || 1;
-    const unitPrice = Number(deal?.discountedPrice) > 0 ? Number(deal.discountedPrice) : undefined;
+    /**
+     * 🔴 v16.98 — بلاغُ ناصر: «سعر القطعة مختلفة — كوب ورقي ٢ وكوب زجاج ٣،
+     *    وهنا مكتوب سعر القطعة ٢ فقط». وهو محقّ: هذا السطرُ كان يطبع **سعرَ
+     *    العرض الأساس** مهما اشترى المشتري، فيقرأ التاجرُ والمشتري ٢×٢=٤
+     *    بينما الإجماليُّ المطبوع ٦ — ورقمان متناقضان على ورقةٍ واحدة أسوأُ
+     *    من رقمٍ ناقص. (قِيس على الطلب ٧٤٦٣٩٥٠٥٧٨: ٢+٣+٠+١ = ٦٫٠٠.)
+     * ⇒ حين يختار المشتري أنواعاً، **لا سعرَ قطعةٍ واحد**: لكلّ نوعٍ سطرُه
+     *    بسعره. ويبقى السطرُ كما كان للطلب البسيط (نوعٌ واحدٌ بسعرٍ واحد).
+     */
+    const unitPrice = (!pickedVariants.length && Number(deal?.discountedPrice) > 0)
+        ? Number(deal.discountedPrice) : undefined;
     // احتياطي للطلبات القادمة من البوتات (لا تكتب سطر الإجمالي): سعر العرض ×
     // الكمية + رسوم التوصيل. لا يُطبَّق مع النسخ (variants) لأن لكل نسخة سعرها.
     const fallbackTotal = (!pickedVariants.length && unitPrice)
         ? Math.round((unitPrice * qty + (deliveryFee || 0)) * 100) / 100
         : undefined;
+    // المصالحة: مجموعُ الأسطر (+ التوصيل) مقابل الإجمالي المجمَّد، بفرقٍ أقلّ
+    // من هللةٍ واحدة (حسابُ الفاصلة العائمة لا يُقارَن بالتساوي المطلق).
+    const finalTotal = totalAmount ?? fallbackTotal;
+    const lineSum = items.reduce((a, it) => a + (Number(it.price) || 0) * (Number(it.qty) || 1), 0);
+    // 🪤 ولا شرطَ `pickedVariants.length` هنا: كتبتُه أوّلاً ثمّ **لم أستطع
+    //    كسرَه** — سطرُ المنتج الأساس بلا سعر، فمجموعُ طلبٍ بلا أنواعٍ صفرٌ
+    //    ولا يصالح إجماليّاً قطّ. وشرطٌ لا يُغيّر نتيجةً ليس حارساً، وبقاؤه
+    //    يُوهم أنه يحرس شيئاً. فالمعنى الوحيد هنا: **هل تصالح المجموع؟**
+    const linePricesTrusted = finalTotal != null
+        && lineSum > 0 && Math.abs(lineSum + (deliveryFee || 0) - finalTotal) < 0.005;
+
     return {
         shopName: deal.shopName || deal.itemName,
         itemName: deal.itemName,
@@ -166,6 +199,7 @@ export const buildBookingInvoice = (order: any, isRTL: boolean): InvoiceData => 
         buyerName: order?.userName,
         buyerPhone: order?.userPhone,
         unitPrice,
+        linePricesTrusted,
         branchName: (Array.isArray(deal.locations) && order?.locationId)
             ? (deal.locations.find((l: any) => l?.id === order.locationId)?.name || undefined)
             : undefined,
@@ -222,7 +256,14 @@ export const buildHtml = (d: InvoiceData): string => {
     const items = (d.items || []).filter(it => it.label);
     const itemHtml = items.map((it) => {
         const qtyPrefix = it.qty && it.qty > 1 ? `${it.qty}× ` : '';
-        const nameLine = `<div class="li-name">${it.kind === 'addon' ? '↳ ' : ''}${esc(qtyPrefix + it.label)}</div>`;
+        // v16.98 — سعرُ السطر بجانب اسمه، ولا يُطبع إلّا إن تصالحت الأسطرُ مع
+        // الإجمالي المجمَّد. و«٠» تُطبع «مجّاناً» لا رقماً صفرياً يُربك.
+        const money = (d.linePricesTrusted && typeof it.price === 'number')
+            ? (it.price > 0
+                ? `<span class="li-money">${fmtSAR(it.price * (it.qty || 1))} ${L('ر.س', 'SAR')}</span>`
+                : `<span class="li-money li-free">${L('مجّاناً', 'Free')}</span>`)
+            : '';
+        const nameLine = `<div class="li-name">${it.kind === 'addon' ? '↳ ' : ''}${esc(qtyPrefix + it.label)}${money}</div>`;
         const sku = (it.sku || '').trim();
         if (!sku) {
             // بلا SKU: اسم نصّي فقط (يُدخله الكاشير يدوياً) — الخطة البديلة.
@@ -271,7 +312,11 @@ export const buildHtml = (d: InvoiceData): string => {
   .items { border-top: 1px dashed #cbd5e1; margin-top: 10px; padding-top: 6px; }
   .li { padding: 10px 0; border-bottom: 1px dashed #e2e8f0; text-align: center; }
   .li.addon { padding: 6px 0; }
-  .li-name { font-size: 15px; font-weight: 900; text-align: ${rtl ? 'right' : 'left'}; }
+  /* v16.98 — الاسمُ يساراً والسعرُ يميناً (وتنقلب مع الاتجاه تلقائياً). */
+  .li-name { font-size: 15px; font-weight: 900; text-align: ${rtl ? 'right' : 'left'};
+             display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .li-money { font-weight: 900; white-space: nowrap; flex-shrink: 0; }
+  .li-free  { font-weight: 800; color: #64748b; font-size: 13px; }
   .li.addon .li-name { font-size: 13px; font-weight: 700; color: #475569; padding-inline-start: 12px; }
   .barcode { margin: 6px 0 2px; text-align: center; }
   .barcode svg { max-width: 100%; height: auto; }

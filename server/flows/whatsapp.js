@@ -912,7 +912,7 @@ function create(deps) {
         if (v.unit_price != null) L.push(`💵 ${tr('inv_unit')}: ${v.unit_price} ${cur}`);
         if (Array.isArray(v.items) && v.items.length) {
             L.push(`\n🔖 ${tr('inv_options')}:`);
-            for (const it of v.items) L.push(`  ↳ ${it.label}${it.qty > 1 ? ` ×${it.qty}` : ''}`);
+            for (const it of v.items) L.push(`  ↳ ${it.label}${it.qty > 1 ? ` ×${it.qty}` : ''}${Number(it.price) > 0 ? ` — ${it.price} ${cur}` : ''}`);   // v17.00 سعرُ كلّ نوع
         }
         if (Number(v.delivery_fee) > 0) L.push(`🚚 ${tr('inv_delivery_fee')}: ${v.delivery_fee} ${cur}`);
         L.push(DIV);

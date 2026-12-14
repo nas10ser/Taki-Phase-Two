@@ -100,10 +100,39 @@ function windowLabel(dw) {
  * عند المنادي (ولا ينمو ملفُّ البوت الضخم بسببه).
  * `esc` مُهرِّبُ MarkdownV2 لتيليجرام، ويُترك فارغاً لواتساب (نصٌّ عاديّ).
  */
+/** دقائقُ اليوم الآن بتوقيت الرياض — نفسُ مرجعِ `riyadhDow`. */
+function riyadhMin() {
+    try {
+        const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+        return toMin(p);
+    } catch { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
+}
+
+/**
+ * هل نافذةُ العرض مفتوحةٌ الآن؟ (v16.98)
+ * 🪤 و`24:00` نهايةُ اليوم لا منتصفُه: `toMin` تُعيد ١٤٤٠ وهو الصحيح.
+ */
+function windowOpenNow(dw) {
+    if (!hasWindows(dw)) return true;
+    const now = riyadhMin();
+    return windowShifts(dw).some(sh => {
+        const a = toMin(sh[0]); const b = toMin(sh[1]);
+        return b > a ? (now >= a && now < b) : (now >= a || now < b);   // نافذةٌ تعبر منتصفَ الليل
+    });
+}
+
+/**
+ * 🔴 v16.98 (بلاغُ ناصر) — الجدولُ وحده لا يكفي: المشتري يقرأ «٧:٠٠ ص – ١٢:٠٠ م»
+ *    ولا يعرف أنّ الساعة الآن خارجَها، فيحاول الحجزَ ثمّ يُرفض. فالسطرُ يقول
+ *    **الحالة** أوّلاً ثمّ الجدول — كما صارت بطاقةُ الموقع تفعل في نفس الإصدار.
+ */
 function windowLines(dw, esc, key) {
     if (!hasWindows(dw)) return [];
     const lbl = windowLabel(dw);
-    return [tr(key || 'q470_deal_window', esc ? esc(lbl) : lbl)];
+    const line = tr(key || 'q470_deal_window', esc ? esc(lbl) : lbl);
+    if (windowOpenNow(dw)) return [line];
+    const shut = tr('deal_window_closed_now');
+    return [esc ? esc(shut) : shut, line];
 }
 
 /**
@@ -128,4 +157,4 @@ function closedMsg(kind, result, esc, ch) {
     return tr(K.winMsg, mins != null ? tr(K.winIn, mins) : '', E(windowLabel(result && result.windows)));
 }
 
-module.exports = { fmtMins, fmtClock, dayShifts, statusText, todayLine, weekLines, isConfigured, riyadhDow, DAY_AR, CLOSING_SOON_MIN, hasWindows, windowShifts, windowLabel, windowLines, closedMsg };
+module.exports = { fmtMins, fmtClock, dayShifts, statusText, todayLine, weekLines, isConfigured, riyadhDow, DAY_AR, CLOSING_SOON_MIN, hasWindows, windowShifts, windowLabel, windowLines, windowOpenNow, closedMsg };

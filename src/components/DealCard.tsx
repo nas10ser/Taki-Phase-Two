@@ -16,6 +16,7 @@ import { arCount, enCount, TIMES } from '../utils/arPlural';
 import { getShopStatus } from '../utils/workingHours';
 import { thumbUrl, thumbSrcSet, CARD_SIZES, imgFallback } from '../utils/thumb';
 import DealCountdown from './DealCountdown';
+import { dealWindowState } from '../utils/dealWindow';
 import { bundleBadge, bundleLines, lowStockLabel, URGENT_PILL } from '../utils/dealBadges';
 
 interface Props {
@@ -64,6 +65,19 @@ const DealCard: React.FC<Props> = ({ deal, onClick, isSponsored, sponsorLabel, p
 
     const imageUrl = Array.isArray(deal.images) ? deal.images[0] : (deal as unknown as { image?: string }).image || '';
     const isRTL = language === 'ar';
+    /**
+     * 🔴 v16.98 (بلاغُ ناصر) — «في منتج شاي الجمر حاطّ ساعاتٍ محدّدة، ولكن في
+     *    الصفحة الرئيسية لا يوجد علامةٌ أن العرض مغلق، فيضطرّ أن يدخل وعندما
+     *    يريد الحجز يجد ساعاتِ الحجز».
+     *    والأسوأُ أن البطاقة تعرض عدّاداً تنازلياً («٢٣ي ٩س») على عرضٍ لا
+     *    يُحجز الآن — فالرقمُ يَعِد بما لا يُعطى.
+     * 🪤 والبياناتُ كانت موجودةً أصلاً: `daily_windows` في `DEAL_SELECT` ومُسنَدٌ
+     *    إلى النوع منذ شحن الميزة — والبطاقةُ وحدها لم تقرأه. بل إن تعليق
+     *    `dealWindowState` يقول «تُقرأ في **البطاقة** وصفحة العرض»، ولم تكن.
+     * 🪤 ودالّةٌ واحدة لا نسخةٌ ثانية: نفسُها التي تحكم زرَّ الحجز في صفحة
+     *    العرض — فلا تقول البطاقةُ «مفتوح» ويقول الزرُّ «خارج وقت العرض».
+     */
+    const dealWin = dealWindowState(deal.dailyWindows, isRTL);
     // v16.79 — ما حلّ محلّ النسبة: شارةٌ مشتقّة، وندرةٌ صادقة، ونقاطُ المحتوى.
     const bundleTag = bundleBadge(deal, isRTL);
     const lowStock  = lowStockLabel(deal, isRTL);
@@ -342,6 +356,30 @@ const DealCard: React.FC<Props> = ({ deal, onClick, isSponsored, sponsorLabel, p
                     counts DOWN to the launch (startsAt) and goes solid red
                     in the last 4 hours so the buyer knows it's about to open. */}
                 <DealCountdown deal={deal} isRTL={isRTL} comingSoon={comingSoon} />
+                {/* v16.98 — «مغلق الآن» يُغطّي الصورة كلَّها عمداً: شارةٌ صغيرةٌ
+                    في زاويةٍ تضيع بين القلب والمرجعيّة والعدّاد والباقة.
+                    و`pointerEvents: none` فلا تبتلع نقرةَ البطاقة. */}
+                {dealWin.gated && !dealWin.open && (
+                    <div aria-hidden style={{
+                        position: 'absolute', inset: 0, zIndex: 12, pointerEvents: 'none',
+                        background: 'rgba(15,23,42,0.58)',
+                        display: 'flex', flexDirection: 'column',
+                        alignItems: 'center', justifyContent: 'center',
+                        gap: 5, padding: 8, textAlign: 'center',
+                    }}>
+                        <span style={{
+                            background: '#b91c1c', color: '#fff', padding: '4px 13px',
+                            borderRadius: 999, fontSize: '0.78rem', fontWeight: 900,
+                            whiteSpace: 'nowrap', boxShadow: '0 4px 14px rgba(0,0,0,.35)',
+                        }}>{isRTL ? '🔒 مغلق الآن' : '🔒 Closed now'}</span>
+                        {dealWin.label && (
+                            <span style={{
+                                color: '#fff', fontSize: '0.66rem', fontWeight: 800,
+                                lineHeight: 1.45, opacity: 0.95,
+                            }}>{dealWin.label}</span>
+                        )}
+                    </div>
+                )}
                 {loc && (
                     <div style={{
                         position: 'absolute',
