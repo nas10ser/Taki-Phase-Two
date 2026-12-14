@@ -196,6 +196,16 @@ const upsert = (html, re, tag) =>
 const metaRe = (kind, key) =>
     new RegExp(`<meta\\s+${kind}=["']?${key.replace(/[:]/g, '\\:')}["']?[^>]*>`, 'i');
 
+/**
+ * 🔴 **مرساةُ التركيب = الجذر + قشرةُ الإقلاع معاً.** `<div id=root>` وحده
+ *    يظهر **أوّلَ مرّةٍ داخل تعليقٍ** في `index.html` يشرح الحالة القديمة،
+ *    فالحقنُ يقع هناك ولا يراه أحد. ووقع ذلك **مرّتين**: أُصلح بمرساةٍ
+ *    نصّيّةٍ باقتباس، ثمّ عاد حين حُذف الاقتباسُ في التصغير.
+ *    والزوجُ (جذر + `taki-boot`) لا يرد إلّا في موضع التركيب الحقيقيّ.
+ * 🪤 ولا يُعتمد على حذف Parcel للتعليقات: ذاك سلوكُ أداةٍ قد يتغيّر، وقد
+ *    أخفى العيبَ محلّياً بينما ظهر في المحاكاة.
+ */
+const MOUNT_RE = /(<div\s+id=["']?root["']?\s*>)(\s*<div\s+id=["']?taki-boot)/i;
 const ROOT_RE = /<div\s+id=["']?root["']?\s*>/i;
 
 function inject(shell, m, indexable) {
@@ -234,8 +244,7 @@ function inject(shell, m, indexable) {
         `<p>${esc(m.description)}</p><dl>` +
         m.lines.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('') +
         `</dl></div>`;
-    const mm = out.match(ROOT_RE);
-    return mm ? out.replace(mm[0], mm[0] + summary) : out;
+    return MOUNT_RE.test(out) ? out.replace(MOUNT_RE, `$1${summary}$2`) : out;
 }
 
 module.exports = async (req, res) => {
