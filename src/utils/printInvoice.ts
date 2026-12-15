@@ -486,48 +486,39 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
     const rtl = data.isRTL;
     const L = (ar: string, en: string) => (rtl ? ar : en);
 
-    let blobUrl = '';
-
-    /**
-     * 🔴 سطرُ رسالةٍ داخل الشريط — لا `alert`.
-     * الزرُّ القديم كان يبتلع الخطأ في `catch` فارغ: إن لم تبدأ الطباعة
-     * لم يحدث **شيء** ولم يُقَل شيء، فيضغط التاجرُ مرّاتٍ ويظنّ التطبيق معطوباً.
-     * وهو بعينه بلاغُ ناصر. وأيُّ فشلٍ هنا يقول ما يفعله بدلاً منه.
-     */
-    const note = document.createElement('div');
-    note.style.cssText = 'display:none;padding:10px 14px;background:#7f1d1d;color:#fff;font-size:13px;font-weight:800;text-align:center;';
-    const hint = (msg: string) => { note.textContent = msg; note.style.display = 'block'; };
-
     const overlay = document.createElement('div');
     overlay.dir = rtl ? 'rtl' : 'ltr';
     overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#f8fafc;display:flex;flex-direction:column;';
 
     const bar = document.createElement('div');
     bar.style.cssText = 'display:flex;gap:10px;justify-content:center;padding:calc(env(safe-area-inset-top,0px) + 12px) 12px 12px;background:#0f172a;flex-shrink:0;';
+    /**
+     * 🔴 **v17.08 — زرٌّ واحدٌ، مُفعَّلٌ من اللحظة الأولى.** بلاغُ ناصر:
+     *    «لماذا أضفتَ سطر «افتح للطباعة»؟ أوّلاً كان مكتوباً «طباعة» ويطبع،
+     *     الآن الزرُّ لا يعمل».
+     *
+     *    وهو محقّ، والعيبُ **أضفتُه أنا في v17.05**: جعلتُ الزرَّ يبدأ
+     *    `disabled` بنصّ «⏳ جارٍ التجهيز…» ولا يُفعَّل إلّا **بعد** ثلاثةِ
+     *    `await` (لقطةُ الفاتورة · الإشعارُ الدائن · رمزُ زاتكا). و`try/catch`
+     *    حولها يمسك **الخطأ** لا **التعلّق** — فنداءٌ لا يعود على شبكةِ جوّالٍ
+     *    ضعيفة يترك الزرَّ معطّلاً **إلى الأبد**، والإطارَ **فارغاً** معه
+     *    (لأن `doc.write` كان بعدها أيضاً). وهذا نفسُ صنفِ العطب الذي كلّفنا
+     *    رفضَ أبل: «مؤشّرٌ يدور بلا نهاية».
+     * 🪤 وقبل v17.05 كان الزرُّ مُفعَّلاً — لكنّ الإطارَ كان يبقى فارغاً عند
+     *    نفس التعلّق، فيطبع ورقةً بيضاء. أي أن العيبَ كان قائماً بثوبٍ أهدأ،
+     *    وv17.05 حوّلته من «ورقةٍ بيضاء» إلى «زرٍّ ميّت».
+     * ⇒ الآن: الورقةُ تُرسم **فوراً** بما في اليد، والزرُّ يعمل من اللحظة
+     *    الأولى، وإثراءُ البيانات يُسابَق بسقفٍ زمنيّ ثمّ يُعاد الرسم.
+     */
     const printBtn = document.createElement('button');
     printBtn.type = 'button';
-    printBtn.textContent = L('⏳ جارٍ التجهيز…', '⏳ Preparing…');
-    printBtn.disabled = true;
-    printBtn.style.cssText = 'font-size:15px;font-weight:800;padding:12px 22px;border-radius:12px;border:none;background:#64748b;color:#fff;cursor:progress;';
+    printBtn.textContent = L('🖨 اطبع الآن', '🖨 Print now');
+    printBtn.style.cssText = 'font-size:15px;font-weight:800;padding:12px 22px;border-radius:12px;border:none;background:#10b981;color:#fff;cursor:pointer;';
     const backBtn = document.createElement('button');
     backBtn.type = 'button';
     backBtn.textContent = L('← عودة للتطبيق', '← Back to app');
     backBtn.style.cssText = 'font-size:15px;font-weight:800;padding:12px 22px;border-radius:12px;border:1px solid #cbd5e1;background:#f1f5f9;color:#0f172a;cursor:pointer;';
-    /**
-     * 🔴 v17.05 (بلاغُ ناصر: «في الإيصال الطباعة لا تعمل») — مخرجٌ ثانٍ مضمون.
-     * `iframe.contentWindow.print()` **لا يطبع شيئاً على iOS Safari** — سلوكٌ
-     * موثَّقٌ للمنصّة لا عيبٌ في كودنا، ولذلك كان الزرُّ يبدو ميّتاً بلا أيّ
-     * رسالة. والمسارُ الذي يعمل هناك هو `execCommand('print')` داخل مستند
-     * الإطار (يُجرَّب أوّلاً على iOS)، وإن لم يفلح فالفتحُ في المتصفّح حيث
-     * يملك النظامُ زرَّ طباعةٍ خاصّاً به («مشاركة ← طباعة»).
-     * 🪤 ولا يُترك الفشلُ صامتاً: الزرُّ القديم كان `catch { }` فارغاً.
-     */
-    const openBtn = document.createElement('button');
-    openBtn.type = 'button';
-    openBtn.textContent = L('📤 فتح للطباعة', '📤 Open to print');
-    openBtn.style.cssText = 'font-size:15px;font-weight:800;padding:12px 18px;border-radius:12px;border:1px solid #334155;background:#1e293b;color:#fff;cursor:pointer;';
     bar.appendChild(printBtn);
-    bar.appendChild(openBtn);
     bar.appendChild(backBtn);
 
     const iframe = document.createElement('iframe');
@@ -535,7 +526,6 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
     iframe.setAttribute('title', L('فاتورة الطلب', 'Order invoice'));
 
     overlay.appendChild(bar);
-    overlay.appendChild(note);
     overlay.appendChild(iframe);
     document.body.appendChild(overlay);
     // امنع تمرير التطبيق خلف الطبقة
@@ -550,12 +540,39 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
         document.removeEventListener('keydown', onKey);
         document.body.style.overflow = prevBodyOverflow;
         try { document.body.removeChild(overlay); } catch { /* ignore */ }
-        if (blobUrl) { try { URL.revokeObjectURL(blobUrl); } catch { /* ignore */ } }
     };
     // Esc يُغلق أيضاً (ديسكتوب). لا نلمس سجل المتصفح حتى لا نتضارب مع الراوتر.
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
     document.addEventListener('keydown', onKey);
     backBtn.onclick = close;
+
+    /**
+     * 🔴 **الورقةُ تُرسم أوّلاً، ثمّ تُثرى** (v17.08).
+     * كان `doc.write` يقع **بعد** ثلاثةِ `await` على القاعدة، فتعلُّقُ أيٍّ
+     * منها يترك الإطارَ **فارغاً** — أي زرَّ طباعةٍ على ورقةٍ بيضاء. والآن
+     * يُرسم السندُ بما في اليد فوراً، ويُعاد رسمُه حين تصل الضريبةُ والرمز.
+     * 🪤 و`doc.write` الثانية تستبدل المستند كاملاً — وهو السلوكُ المقصود.
+     */
+    const paint = () => {
+        const doc = iframe.contentWindow?.document;
+        if (!doc) return;
+        try { doc.open(); doc.write(buildHtml(data)); doc.close(); } catch { /* الإطارُ أُزيل */ }
+    };
+    paint();
+
+    /**
+     * والزرُّ يعمل من اللحظة الأولى — ونداؤه هو **نفسُه** الذي كان يعمل عند
+     * ناصر قبل v17.05 حرفياً: تركيزٌ ثمّ طباعة. ولا شيءَ يسبقه ولا يشترطه.
+     * 🪤 وأُسقطت محاولةُ `execCommand('print')` الإضافيّة: غيرُ مقيسةٍ عندنا،
+     *    ونداءُ طباعةٍ ثانٍ في نفس الإيماءة قد يُلغي ورقةَ النظام على iOS.
+     *    والقاعدةُ المدفوعُ ثمنُها مرّتين: **لا يُحاط مسارٌ يعمل بمسارٍ مظنون.**
+     */
+    printBtn.onclick = () => {
+        try {
+            iframe.contentWindow?.focus();
+            iframe.contentWindow?.print();
+        } catch { /* لا تُعطَّل الطبقة بفشل طباعة */ }
+    };
 
     // v13.35 — توافق الهيئة: اجلب الرقم الضريبي للمتجر لحظة الطباعة، وإن كان
     // مسجّلاً ولّد رمز QR (TLV) محلياً — فتخرج «فاتورة ضريبية مبسطة» مكتملة.
@@ -616,54 +633,5 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
 
     if (closed) return;   // أُغلقت الطبقة أثناء الانتظار — لا تكتب في iframe مُزال
 
-    const html = buildHtml(data);
-    const doc = iframe.contentWindow?.document;
-    if (doc) { doc.open(); doc.write(html); doc.close(); }
-
-    printBtn.disabled = false;
-    printBtn.textContent = L('🖨 اطبع الآن', '🖨 Print now');
-    printBtn.style.background = '#10b981';
-    printBtn.style.cursor = 'pointer';
-
-    /**
-     * 🪤 و«آيباد» يُبلّغ عن نفسه **ماكنتوشاً** منذ iPadOS 13، فلا يكفي
-     *    `/iPhone|iPad/`. المميِّز المعتمد: ماكٌّ يملك أكثر من نقطة لمس.
-     */
-    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
-        || (/Mac/.test(navigator.userAgent) && (navigator.maxTouchPoints || 0) > 1);
-
-    /** يفتح نسخةً مستقلّةً في المتصفّح — هناك يطبعها النظامُ بأدواته. */
-    const openForPrint = () => {
-        try {
-            if (!blobUrl) blobUrl = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-            const w = window.open(blobUrl, '_blank');
-            if (!w) throw new Error('blocked');
-        } catch {
-            hint(L('تعذّر الفتح — اسمح بالنوافذ المنبثقة ثم أعد المحاولة.',
-                   'Could not open — allow pop-ups and try again.'));
-        }
-    };
-    openBtn.onclick = openForPrint;
-
-    printBtn.onclick = () => {
-        try {
-            iframe.contentWindow?.focus();
-            // 🔴 v17.06 — **`print()` يُنادى دائماً**، ولا يُشترط بنتيجةِ
-            //    `execCommand`. بلاغُ ناصر: «بالأوّل كان يظهر معلومات الطباعة
-            //    الآن لا يظهر شيء» — وهو انحدارٌ من v17.05: جعلتُ النداءَ
-            //    مشروطاً بـ`!ok`، و`execCommand('print')` **تُعيد `true` داخل
-            //    WKWebView وهي لا تطبع شيئاً** — فصار الشرطُ يبتلع المسارَ
-            //    الوحيد الذي كان يعمل.
-            // 🪤 والقاعدةُ: لا يُستبدل مسارٌ **يعمل** بمسارٍ مُفترَض؛ يُضاف
-            //    الثاني بعده لا مكانَه.
-            iframe.contentWindow?.print();
-            if (isIOS) {
-                // محاولةٌ إضافيّةٌ لا بديلة — وبعض إصدارات iOS تستجيب لها وحدها.
-                try { iframe.contentWindow?.document?.execCommand('print', false, undefined); } catch { /* تُتجاهل */ }
-            }
-        } catch {
-            hint(L('لم تبدأ الطباعة على هذا الجهاز — استعمل «📤 فتح للطباعة».',
-                   'Printing did not start here — use “📤 Open to print”.'));
-        }
-    };
+    paint();   // أُعيد الرسمُ بالضريبة والرمز — والورقةُ كانت مرسومةً أصلاً
 };
