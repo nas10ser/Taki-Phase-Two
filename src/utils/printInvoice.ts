@@ -576,7 +576,73 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
      *    ونداءُ طباعةٍ ثانٍ في نفس الإيماءة قد يُلغي ورقةَ النظام على iOS.
      *    والقاعدةُ المدفوعُ ثمنُها مرّتين: **لا يُحاط مسارٌ يعمل بمسارٍ مظنون.**
      */
+    /**
+     * 🔴 **v17.14 — نطبع من النافذة نفسِها، لا من الإطار.** رابعُ بلاغٍ من
+     *    ناصر: «أنقر «اطبع» فلا تظهر أوامرُ الطباعة، كأني أنقر في الفراغ».
+     *
+     *    وقِيس بالنقر الفعليّ في متصفّحٍ حقيقيّ على الكود المبنيّ:
+     *    `iframe.contentWindow.print()` **يُنادى فعلاً** — فالعطبُ ليس في
+     *    وصول النداء. لكنّ WKWebView (ومحرّكُ آيفون كلُّه) **لا يفتح ورقةَ
+     *    الطباعة لإطارٍ داخليّ** — فيقع النداءُ في الفراغ بلا خطأٍ ولا أثر.
+     *    وهو ما يفسّر أنها «كانت تعمل» على اللاب توب وحده.
+     *
+     * ⇒ العلاج: يُحقن جسمُ الفاتورة وأنماطُها في **المستند الرئيسيّ** داخل
+     *   غلافٍ مخفيّ، ويُخفى كلُّ ما عداه عند الطباعة وحدها، ثمّ `window.print()`
+     *   — وهو المسارُ الذي يفتح ورقةَ النظام على آيفون وأندرويد وسطح المكتب.
+     * 🪤 والإطارُ يبقى **للعرض وحده**: هو ما يراه التاجرُ على الشاشة، ولا
+     *    يدخل الطباعةَ إطلاقاً.
+     * 🪤 وتُجرَّد كتلُ `@media` من أنماط الفاتورة قبل تعشيشها: `@media` داخل
+     *    `@media` غيرُ صالحةٍ في محرّكاتٍ كثيرة فتسقط الكتلةُ كلُّها بصمت.
+     * 🪤 و`afterprint` لا تُطلقها بعضُ المتصفّحات — فمعها مؤقّتُ تنظيفٍ ثانٍ،
+     *    وإلّا بقي الغلافُ في المستند فظهر في الطباعة التالية مرّتين.
+     */
+    const PRINT_ROOT = 'taki-print-root';
+    const printFromTopWindow = (): boolean => {
+        try {
+            const html = buildHtml(data);
+            const css = (/<style>([\s\S]*?)<\/style>/.exec(html) || [])[1] || '';
+            const body = (/<body>([\s\S]*?)<\/body>/.exec(html) || [])[1] || '';
+            if (!body.trim()) return false;
+            document.getElementById(PRINT_ROOT)?.remove();
+            document.getElementById(PRINT_ROOT + '-css')?.remove();
+
+            const scoped = css
+                .replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '')   // لا تعشيشَ @media
+                .replace(/(^|\})\s*body\s*\{/g, '$1 #' + PRINT_ROOT + '{')
+                .replace(/(^|\})\s*\*\s*\{/g, '$1 #' + PRINT_ROOT + ' *{');
+
+            const style = document.createElement('style');
+            style.id = PRINT_ROOT + '-css';
+            style.textContent =
+                '#' + PRINT_ROOT + '{display:none}' +
+                '@media print{html,body{background:#fff!important;margin:0!important}' +
+                'body>*{display:none!important}' +
+                '#' + PRINT_ROOT + '{display:block!important}' +
+                scoped + '}';
+
+            const root = document.createElement('div');
+            root.id = PRINT_ROOT;
+            root.dir = rtl ? 'rtl' : 'ltr';
+            root.innerHTML = body;
+
+            document.body.append(style, root);
+            let cleaned = false;
+            const clean = () => {
+                if (cleaned) return;
+                cleaned = true;
+                window.removeEventListener('afterprint', clean);
+                style.remove(); root.remove();
+            };
+            window.addEventListener('afterprint', clean);
+            setTimeout(clean, 60000);
+            window.print();
+            return true;
+        } catch { return false; }
+    };
+
     printBtn.onclick = () => {
+        // المسارُ الأوّل يعمل في كلّ مكان؛ والإطارُ ارتدادٌ لا أكثر.
+        if (printFromTopWindow()) return;
         try {
             iframe.contentWindow?.focus();
             iframe.contentWindow?.print();

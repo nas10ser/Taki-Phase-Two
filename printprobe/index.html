@@ -1,0 +1,11 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>مسبار الطباعة</title></head>
+<body style="font-family:system-ui;padding:40px;background:#0f172a;color:#fff">
+  <h1>مسبارُ زرّ الطباعة</h1>
+  <button id="go" style="font-size:18px;padding:14px 28px;border-radius:12px;border:0;background:#10b981;color:#fff;cursor:pointer">افتح الفاتورة</button>
+  <pre id="log" style="margin-top:20px;background:#000;padding:12px;border-radius:8px;min-height:80px"></pre>
+  <script type="module" src="./probe.ts"></script>
+  <script type="module">
+    document.getElementById('go').onclick = () => window.openInvoice();
+  </script>
+</body></html>

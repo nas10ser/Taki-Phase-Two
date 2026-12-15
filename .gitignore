@@ -65,3 +65,7 @@ ios/App/App.xcodeproj/xcuserdata/
 #    وتُرفع من لوحة أبل/قوقل.
 taki_store_assets_complete/
 taki_store_assets*/
+
+# مسبارُ الطباعة: المصدرُ يُحفظ والمُخرَجُ لا
+printprobe/dist/
+.parcel-cache-probe/

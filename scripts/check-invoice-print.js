@@ -59,11 +59,30 @@ check('③ ولا يُنشَأ زرُّ الطباعة معطّلاً',
     !/printBtn\.disabled\s*=\s*true/.test(body),
     '`disabled` خلف `await` بلا سقفٍ زمنيّ = زرٌّ ميّتٌ إلى الأبد');
 
-// ④ النداءُ غيرُ مشروط: `print()` في جسم `onclick` مباشرةً لا داخل `if`.
+/**
+ * ④ **النداءُ غيرُ مشروطٍ بقيمةٍ تكذب** — والعقدُ تغيّر في v17.14 فأُعيد
+ *    تعريفُ ما يُقاس (لا إضعافُه):
+ *    · المسارُ الأوّل `window.print()` على **النافذة نفسِها** — وهو الذي
+ *      يفتح ورقةَ النظام على آيفون؛ وطباعةُ الإطار يتجاهلها WKWebView
+ *      (قِيس بالنقر: النداءُ يصل الإطارَ ولا تظهر ورقة).
+ *    · ونداؤه داخل `printFromTopWindow` **بلا أيّ `if` يسبقه**.
+ *    · و`execCommand` تبقى ممنوعة — تُرجع `true` بلا طباعة.
+ * 🪤 وفرعُ `if (printFromTopWindow()) return;` في `onclick` **ليس شرطاً على
+ *    الطباعة** بل اختيارُ مسار: الأوّلُ نفّذ `window.print()` فعلاً، والثاني
+ *    ارتدادٌ لا يُنفَّذ إلّا إن تعذّر البناء. فالفحصُ على **جسم الدالّة**.
+ */
+const mTop = /const printFromTopWindow[\s\S]*?\n {4}\};/.exec(body);
+check('④ المسارُ الأوّل يطبع من النافذة نفسِها',
+    !!mTop && /window\.print\(\)/.test(mTop[0]),
+    'طباعةُ الإطار وحدها لا تفتح ورقةَ النظام على آيفون — بلاغُ ناصر الرابع');
+check('④ب ونداؤه غيرُ مشروط',
+    !!mTop && !/if\s*\([^)]*\)\s*\{?[^}]*window\.print\(\)/.test(mTop[0]),
+    'شرطٌ على الطباعة يُعيد عطبَ v17.05');
 const mClick = /printBtn\.onclick\s*=\s*\(\)\s*=>\s*\{([\s\S]*?)\n {4}\};/.exec(body);
-check('④ نداءُ print() غيرُ مشروط',
-    !!mClick && /\.print\(\)/.test(mClick[1]) && !/if\s*\([\s\S]*?\.print\(\)/.test(mClick[1]),
-    'v17.05 شرطته بقيمةِ `execCommand` التي تُرجع true بلا طباعة — فلم يُنادَ ولا مرّة');
+check('④ج والإطارُ ارتدادٌ بعده لا بديلٌ عنه',
+    !!mClick && /printFromTopWindow\(\)/.test(mClick[1])
+    && mClick[1].indexOf('printFromTopWindow') < mClick[1].indexOf('iframe.contentWindow?.print'),
+    'ترتيبٌ معكوسٌ يُعيد الاعتمادَ على ما لا يعمل في التطبيق');
 
 // ⑤ زرُّ طباعةٍ واحد: عدُّ ما يُلحَق بالشريط.
 const appends = [...body.matchAll(/bar\.appendChild\((\w+)\)/g)].map((m) => m[1]);
