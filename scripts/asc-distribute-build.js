@@ -41,8 +41,22 @@ const WANT_GROUP = (process.env.ASC_BETA_GROUP || '').trim();
 const POLL_MS = Number(process.env.ASC_POLL_MS || 30000);
 const BUDGET_MS = Number(process.env.ASC_BUDGET_MS || 20 * 60 * 1000);
 
-/** خروجٌ ناعمٌ دائماً — البناءُ لا يُهدم لأجل خطوةِ راحة. */
-const soft = (icon, msg) => { console.log(`${icon} توزيعُ الاختبار: ${msg}`); process.exit(0); };
+/**
+ * خروجٌ ناعمٌ دائماً — البناءُ لا يُهدم لأجل خطوةِ راحة.
+ * 🪤 **ويُكتب تنويهُ GitHub أيضاً**: سجلُّ الخطوة يحتاج توكنَ إدارةٍ لقراءته،
+ *    بينما التنويهاتُ تُقرأ بلا توكن (درس v15.6x). وبلا ذلك تقول الوظيفةُ
+ *    «نجحت» ولا نعرف أ أُسندت النسخةُ أم تُخطّيت — و«نجح» هنا لا يعني شيئاً
+ *    لأن السكربتَ يخرج بصفرٍ في كلّ الأحوال.
+ */
+const soft = (icon, msg) => {
+    const line = `${icon} توزيعُ الاختبار: ${msg}`;
+    console.log(line);
+    if (process.env.GITHUB_ACTIONS === 'true') {
+        const lvl = icon === '✅' ? 'notice' : 'warning';
+        console.log(`::${lvl} title=TestFlight::${line.replace(/\r?\n/g, ' ')}`);
+    }
+    process.exit(0);
+};
 
 // ── رقمُ الحزمة من نفس مصدر `ios-project-patch.js` فلا ينحرف الرقمان ───────
 const pkgVer = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;

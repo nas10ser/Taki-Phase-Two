@@ -51,6 +51,9 @@ if (srcRaw) {
     check('⑤ عمرُ التوكن ≤ ٢٠ دقيقة',
         !!exp && Number(exp[1]) <= 20,
         exp ? `الحالي ${exp[1]} دقيقة` : 'تعذّرت قراءةُ العمر');
+    check('⑦ ونتيجتُه تُكتب تنويهاً مقروءاً بلا توكن',
+        /GITHUB_ACTIONS/.test(src) && /::\$\{lvl\} title=|::notice title=|::warning title=/.test(src),
+        'سجلُّ الخطوة يحتاج توكنَ إدارة — فبلا تنويهٍ تقول «نجحت» ولا نعرف ماذا فعلت');
     check('⑥ ولا يُطبع سرّ',
         !/console\.log\([^)]*\b(token|keyPem|ASC_KEY)\b/.test(src),
         'طباعةُ توكنٍ تُسرّب مفتاحَ حسابِ أبل');
