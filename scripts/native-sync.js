@@ -122,6 +122,33 @@ for (const rel of targets) {
     const js = fs.readdirSync(dir).filter(f => f.endsWith('.js'));
     if (!js.length) { console.error(`❌ ${rel}: لا حزمةَ جافاسكربت بجواره`); bad = 1; }
 
+    /**
+     * 🔴 v17.10 — **والنسخةُ المنقولة تحمل عنوانَ القاعدة فعلاً.**
+     *    رفضُ أبل 2.1(a) الحقيقيُّ كان حزمةً بُنيت بـ`SUPABASE_URL = ""`
+     *    (متغيّرُ بيئةٍ موجودٌ وفارغٌ يغلب `.env` عند Parcel) — فترمي عند
+     *    الاستيراد ولا يُركَّب رياكت. و`check-built-env.js` يحرس `dist`،
+     *    وهذا يحرس **ما يدخل الحزمةَ المرفوعةَ للمتجرين** — فلو انحرفت
+     *    خطوةُ النقل يوماً لم تمرّ حزمةٌ ميّتةٌ إلى جهاز مستخدم.
+     * 🪤 ويُقرأ العنوانُ من `dist/index.html` المنقولِ نفسِه لا من اصطلاح.
+     */
+    const wantHost = (() => {
+        try { return new URL(require('./lib/parcelEnv').read('SUPABASE_URL')).hostname; }
+        catch { return ''; }
+    })();
+    if (!wantHost) { console.error(`❌ ${rel}: تعذّر تحديدُ عنوان القاعدة المتوقَّع`); bad = 1; }
+    else {
+        const entries = [...html.matchAll(/<script[^>]+src=["']?\/?([A-Za-z0-9_.-]+\.[a-f0-9]{8}\.js)/g)].map(m => m[1]);
+        const hit = entries.some(e => {
+            const f = path.join(dir, e);
+            return fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes(wantHost);
+        });
+        if (!hit) {
+            console.error(`❌ ${rel}: حزمُ الدخول لا تحمل «${wantHost}» — حزمةٌ بلا قاعدة`);
+            console.error(`   فُحصت: ${entries.join(' · ') || '(لا حزم)'}`);
+            bad = 1;
+        } else { console.log(`   ✓ ${path.basename(path.dirname(dir))}: القاعدة ${wantHost} داخل الحزمة`); }
+    }
+
     // عقدٌ صريح: صفرُ خريطةِ مصدرٍ، وحجمٌ معقولٌ لحزمةِ متجر.
     let maps = 0, total = 0;
     const walk2 = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {

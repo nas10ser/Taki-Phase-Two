@@ -82,9 +82,22 @@ jobs:
       - name: بناءُ الواجهة
         env:
           TAKI_NATIVE_BUILD: '1'
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          # 🔴 **لا تُمرَّر هنا `SUPABASE_URL` ولا `SUPABASE_ANON_KEY` مباشرةً.**
+          #    `${{ vars.X }}` لمتغيّرٍ غيرِ مضبوطٍ يُنتج **سلسلةً فارغة**،
+          #    والمتغيّرُ يصير **موجوداً وفارغاً** — و`dotenv` (الذي يقرؤه
+          #    Parcel) **لا يدهس متغيّراً موجوداً ولو كان فارغاً**. فتُبنى
+          #    الحزمةُ بـ`SUPABASE_URL = ""` ويرمي `supabaseClient` عند
+          #    الاستيراد، فلا يُركَّب رياكت ⇒ «مؤشّرٌ يدور بلا نهاية».
+          #    وهو **سببُ رفضِ أبل 2.1(a)** — قِيس بالتنفيذ: بمتغيّرٍ فارغ
+          #    يُخرج Parcel `const u = ""`، وبلا متغيّرٍ يُخرج قيمةَ `.env`.
+          V_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          V_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
         run: |
+          set -euo pipefail
+          # يُصدَّر غيرُ الفارغ وحده؛ وإلّا يبقى المتغيّرُ **غائباً** فيقرأ
+          # Parcel القيمةَ من `.env` التي يكتبها `native-env.js`.
+          if [ -n "${V_SUPABASE_URL:-}" ];      then export SUPABASE_URL="$V_SUPABASE_URL"; fi
+          if [ -n "${V_SUPABASE_ANON_KEY:-}" ]; then export SUPABASE_ANON_KEY="$V_SUPABASE_ANON_KEY"; fi
           node scripts/native-env.js
           npm run build
 

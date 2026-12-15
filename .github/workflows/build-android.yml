@@ -49,9 +49,17 @@ jobs:
         env:
           TAKI_NATIVE_BUILD: '1'
           # 🪤 والقيمُ من `scripts/native-env.js` — عامّةٌ بطبيعتها، انظر شرحَه.
-          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          # 🔴 **ولا يُمرَّر أيٌّ منهما مباشرةً**: `${{ vars.X }}` لمتغيّرٍ غيرِ
+          #    مضبوطٍ يُنتج سلسلةً فارغة، والمتغيّرُ يصير **موجوداً وفارغاً**،
+          #    و`dotenv` لا يدهس موجوداً ولو كان فارغاً ⇒ تُبنى الحزمةُ بـ
+          #    `SUPABASE_URL = ""` ويرمي `supabaseClient` عند الاستيراد.
+          #    (سببُ رفضِ أبل 2.1(a) — مقيسٌ بالتنفيذ.)
+          V_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          V_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
         run: |
+          set -euo pipefail
+          if [ -n "${V_SUPABASE_URL:-}" ];      then export SUPABASE_URL="$V_SUPABASE_URL"; fi
+          if [ -n "${V_SUPABASE_ANON_KEY:-}" ]; then export SUPABASE_ANON_KEY="$V_SUPABASE_ANON_KEY"; fi
           node scripts/native-env.js
           npm run build
 
