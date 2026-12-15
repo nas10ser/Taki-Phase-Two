@@ -44,15 +44,61 @@ const problems = [];
 
 // ── المصدر الوحيد ───────────────────────────────────────────────────────────
 const cfg = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'));
+
+/**
+ * 🔴 v17.06 — **سياسةُ التطبيق هي سياسةُ القاعدة العامّة `/(.*)`، لا آخرُ ما
+ *    يُصادَف.** كان هذا الملفُّ يأخذ **آخر** `Content-Security-Policy` في
+ *    `vercel.json` ويُسمّيها «سياسةَ الإنتاج» — فلمّا احتاجت صفحةُ جسرِ
+ *    التحقّق سياسةً خاصّةً بمسارها صار الحارسُ يقيس **الصفحةَ الخطأ**:
+ *    اتّهم `frame-ancestors` فيها بأنها «عنوانُ تطويرٍ في سياسة الإنتاج»،
+ *    وطالب سياسةَ صفحةٍ واحدةٍ بأن تحوي مضيفاتِ الموقع كلِّه.
+ *    ⇒ **أُعيد تعريفُ ما يقيسه، ولم يُضعَّف**: القاعدةُ العامّة تُقاس كما
+ *    كانت بالضبط، والسياساتُ الخاصّةُ بمسارٍ تُقاس بعقدها هي (أدناه).
+ */
+const GLOBAL_SOURCE = '/(.*)';
+const perPath = [];          // { source, policy }
 let policy = null;
 for (const e of cfg.headers || []) {
     for (const h of e.headers || []) {
-        if (String(h.key).toLowerCase() === 'content-security-policy') policy = String(h.value);
+        if (String(h.key).toLowerCase() !== 'content-security-policy') continue;
+        if (e.source === GLOBAL_SOURCE) policy = String(h.value);
+        else perPath.push({ source: String(e.source), policy: String(h.value) });
     }
 }
 if (!policy) {
-    console.error('\n❌ لا توجد Content-Security-Policy في vercel.json — وهي المصدر الوحيد.\n');
+    console.error(`\n❌ لا توجد Content-Security-Policy على القاعدة العامّة «${GLOBAL_SOURCE}» في vercel.json.\n`);
     process.exit(1);
+}
+
+/**
+ * ── سياساتٌ خاصّةٌ بمسارٍ واحد ────────────────────────────────────────────
+ * كلُّ واحدةٍ **مُعلَنةٌ هنا بسببٍ مكتوب**، ولها عقدُها الخاصّ. ومسارٌ يحمل
+ * سياسةً غيرَ مُعلَنةٍ هنا يُفشل البناء — فلا تتكاثر السياساتُ بصمت.
+ */
+const PER_PATH_ALLOWED = {
+    '/turnstile-bridge.html':
+        'جسرُ التحقّق لتطبيقَي المتجرين (v17.06): Turnstile يرفض المفتاحَ على مضيف ' +
+        '`localhost` بـ110200 (قِيس)، فالودجت تُحمَّل في إطارٍ على نطاقنا. ' +
+        'ويلزمها `frame-ancestors` يسمح بأصل التطبيق — والقاعدةُ العامّة `DENY`.',
+};
+for (const { source, policy: pp } of perPath) {
+    if (!PER_PATH_ALLOWED[source]) {
+        problems.push(`سياسةُ أمانٍ على المسار «${source}» غيرُ مُعلَنةٍ في PER_PATH_ALLOWED — تُعلَن بسببٍ مكتوب أو تُحذف.`);
+        continue;
+    }
+    // عقدُ السياسات الخاصّة: لا تنفيذَ نصّيّ، ولا تخفيفَ للسكربت، ولزومُ تقييدِ التأطير.
+    if (/script-src[^;]*'unsafe-(eval|inline)'/.test(pp)) {
+        problems.push(`«${source}»: تخفيفٌ في script-src — ممنوعٌ في أيّ سياسةٍ عندنا.`);
+    }
+    if (!/frame-ancestors/.test(pp)) {
+        problems.push(`«${source}»: بلا frame-ancestors — ومسارٌ له سياسةٌ خاصّةٌ إنّما أُفرد لأجل التأطير.`);
+    }
+    // و`localhost` مسموحٌ هنا **في frame-ancestors وحدها**: أصلُ التطبيق محلّيٌّ
+    // بطبيعته، أمّا في script/connect/frame-src فهو العيبُ الذي يحرسه الفحص ②.
+    const nonAncestors = pp.replace(/frame-ancestors[^;]*/g, '');
+    for (const m of nonAncestors.match(/\S*(?:localhost|127\.0\.0\.1)\S*/gi) || []) {
+        problems.push(`«${source}»: عنوانُ تطويرٍ خارج frame-ancestors: ${m}`);
+    }
 }
 
 // ── ١) لا نسخة ثانية ────────────────────────────────────────────────────────

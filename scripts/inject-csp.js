@@ -78,7 +78,13 @@ function stripPreviewHost(pol) {
 /** يقرأ السياسة من مصدرها الوحيد. */
 function policyFromVercelJson() {
     const cfg = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'));
+    // 🔴 v17.06 — **القاعدةُ العامّة بالاسم، لا «أوّلُ ما يُصادَف».** صار في
+    //    `vercel.json` سياسةٌ ثانيةٌ خاصّةٌ بمسار `/turnstile-bridge.html`،
+    //    وكان هذا السطرُ يُرجع أوّلَ سياسةٍ يجدها — صحيحةً اليومَ بالصدفة
+    //    (القاعدةُ العامّة أوّلاً) وخاطئةً غداً لو أُضيفت سياسةُ مسارٍ قبلها.
+    //    فتُحقَن في `index.html` سياسةُ صفحةٍ واحدة ⇒ موقعٌ محجوبٌ عن نفسه.
     for (const entry of cfg.headers || []) {
+        if (entry.source !== '/(.*)') continue;
         for (const h of entry.headers || []) {
             if (String(h.key).toLowerCase() === 'content-security-policy') return String(h.value);
         }
