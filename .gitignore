@@ -58,3 +58,10 @@ ios/App/Pods/
 ios/DerivedData/
 ios/App/App.xcodeproj/project.xcworkspace/xcuserdata/
 ios/App/App.xcodeproj/xcuserdata/
+
+# ════ صورُ المتجرين — ٥١ م.ب تُرفع إلى أبل وقوقل لا إلى git ════
+# 🔴 المستودعُ عامّ، وهذه صورٌ **مولَّدةٌ قابلةٌ لإعادة الإنتاج**. ودخولُها
+#    التاريخَ يبقى فيه أبداً ويُثقل كلَّ استنساخ. تبقى على جهاز ناصر،
+#    وتُرفع من لوحة أبل/قوقل.
+taki_store_assets_complete/
+taki_store_assets*/
