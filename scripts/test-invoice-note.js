@@ -65,7 +65,7 @@ const DATA = {
     quantity: 1,
     unitPrice: 11,
     buyerName: 'Nass',
-    buyerPhone: '0591173715',
+    buyerPhone: '0512345678',
     fulfillment: 'pickup',
     paymentMethod: 'cod',
     paidOnline: false,

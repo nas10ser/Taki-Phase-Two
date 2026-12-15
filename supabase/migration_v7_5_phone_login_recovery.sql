@@ -12,7 +12,7 @@
 --   so these accounts cannot log in even though the number
 --   "exists in Supabase".
 --
---   Symptom: a real number like 0591173715 visible in the
+--   Symptom: a real number like 05XXXXXXXX visible in the
 --   Supabase Auth dashboard returns "account not found" on
 --   the website.
 --
@@ -112,4 +112,4 @@ GRANT EXECUTE ON FUNCTION public.find_email_by_phone(TEXT) TO anon, authenticate
 -- ---------- Verification ----------
 -- After running, this should return a real email for the
 -- complaining number:
---   SELECT public.find_email_by_phone('0591173715');
+--   SELECT public.find_email_by_phone('05XXXXXXXX');
