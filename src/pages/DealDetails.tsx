@@ -27,8 +27,9 @@ import BottomNav from '../components/BottomNav';
 import BarcodeVisual from '../utils/BarcodeVisual';
 import { useBranchPhones } from '../hooks/useBranchPhones';
 import BranchContactRow from '../components/BranchContactRow';
-import { normalizeArabicNumerals, openExternalUrl, resolveDealLocation, isDealComingSoon, formatComingSoonRemaining, dealLifespanStart, getLovedBadge, getDistance, storeAvatar, waLink } from '../utils/helpers';
-import { getShopStatus, statusPill, todayHoursLabel, weekHoursLines, fmtDuration, fmtClock, CLOSING_SOON_MIN } from '../utils/workingHours';
+import { normalizeArabicNumerals, openExternalUrl, resolveDealLocation, isDealComingSoon, formatComingSoonRemaining, dealLifespanStart, getLovedBadge, getDistance, storeAvatar, waLink  } from '../utils/helpers';
+import { settledOrTimeout, unknownResultText } from '../utils/stuckGuard';
+import { getShopStatus, fmtDuration, CLOSING_SOON_MIN } from '../utils/workingHours';
 import { dealWindowState } from '../utils/dealWindow';
 import { ShopHoursCard, DealWindowNote } from '../components/DealHours';
 import { thumbUrl, imgFallback, hideBrokenImg, heroUrl, heroSrcSet, HERO_SIZES } from '../utils/thumb';
@@ -167,9 +168,9 @@ const DealDetails: React.FC = () => {
 
     const history = useHistory();
     const {
-        deals, user, addRating, updateRating, addReply, toggleRatingLike, removeRating, updateDeal, language, toggleFollowMerchant, followedMerchants,
+        deals, user, addRating, updateRating, addReply, toggleRatingLike, removeRating, language, toggleFollowMerchant, followedMerchants,
         favorites, toggleFavorite, customAlert, customConfirm, bookings, acknowledgeBooking, completeBooking: ctxCompleteBooking,
-        storeProfiles, liveLocation, requestLiveLocation, ingestDeals, darkMode, platformSettings, homeCity
+        storeProfiles, liveLocation, requestLiveLocation, ingestDeals, darkMode, homeCity
     } = useApp();
     const { bookDeal, isBooked } = useBooking();
 
@@ -1637,14 +1638,12 @@ const DealDetails: React.FC = () => {
             }
         }
 
-        // bookDeal in AppContext: persists to Supabase and notifies both parties.
-        // v13.11 — نمرّر نية الدفع: إن كان وضع التاجر «عند الاستلام» فالنية cod دائماً،
-        // وإلا اختيار المشتري (payChoice). يُخفي زر «ادفع الآن» عن حجوزات COD.
-        // v14.06 — التوصيل يفرض نيّة الدفع حين يحدّدها التاجر («بطاقة فقط» ⇒
-        // إلكتروني إلزاماً، و«عند الاستلام فقط» ⇒ نقداً) — نفس ما يفرضه حارس القاعدة،
-        // فلا تختلف الواجهة عن الخادم.
-        // v14.08 — لا نُرسل طلب توصيل وعرض السعر لهذا الفرع/العنوان ما زال في
-        // الطريق: النتيجة قد تقلبه إلى «خارج النطاق» فيرفضه الخادم بعد الإرسال.
+        // `bookDeal` يُثبت في جدة ويُبلّغ الطرفين.
+        // v13.11/v14.06 — نيّةُ الدفع تتبع وضعَ التاجر (عند الاستلام ⇒ cod)،
+        // والتوصيلُ يفرضها حين يحدّدها — **نفسُ ما يفرضه حارسُ القاعدة** فلا
+        // تختلف الواجهةُ عن الخادم.
+        // v14.08 — ولا يُرسَل طلبٌ وعرضُ سعر التوصيل ما زال في الطريق: نتيجتُه
+        // قد تقلبه إلى «خارج النطاق» فيرفضه الخادمُ بعد الإرسال.
         if (fulfillment === 'delivery' && dlvLoading) {
             customAlert(isRTL
                 ? '⏳ جاري التحقق من نطاق التوصيل لهذا الفرع — أعد المحاولة بعد لحظة.'
@@ -1679,10 +1678,14 @@ const DealDetails: React.FC = () => {
             isDelivery ? 'delivery' : 'pickup',
             isDelivery ? buyerAddress : null);
 
-        // v14.28 — ننتظر ردّ جدة قبل أن نقول شيئاً. قبله كانت الشاشة تُعلن
-        // «✅ تم تأكيد الحجز» وتنتقل، ثم يصل الرفض (نفاد مخزون، تجاوز حدّ،
-        // حارس توصيل) فيظهر **في صفحة أخرى** ويختفي الطلب من القائمة.
-        const res = await newBooking.settled;
+        // v14.28 — يُنتظر ردُّ جدة قبل أيّ إعلان: قبله كانت الشاشة تقول «تمّ»
+        // وتنتقل، ثمّ يصل الرفضُ في صفحةٍ أخرى ويختفي الطلب.
+        // 🔴 v17.09 — وبسقفٍ زمنيّ؛ الشرحُ في `utils/stuckGuard.ts`.
+        const res = await settledOrTimeout(newBooking.settled, 25000);
+        if (!res) {   // نتيجةٌ مجهولة — لا تُسمّى فشلاً، فقد يكون الحجزُ تمّ
+            setBookingSubmitting(false);
+            setBookingError(unknownResultText(isRTL, 'حجوزاتي', 'My bookings')); return;
+        }
         setBookingSubmitting(false);
         if (!res.ok) {
             // السبب يظهر داخل ورقة الحجز نفسها، والورقة ما زالت مفتوحة،
@@ -1692,10 +1695,7 @@ const DealDetails: React.FC = () => {
         }
         setShowBookingModal(false);
 
-        // v13.14 — خصم المخزون صار ذرّياً بالكامل في القاعدة (تريغر يقفل صف
-        // العرض ويرفض عند النفاد) + خصم محلي تفاؤلي داخل bookDeal نفسه.
-        // استدعاء updateDealStock من هنا (قراءة-ثم-كتابة من العميل) أُزيل —
-        // كان يفسد المخزون تحت التزامن العالي (ملايين الحجوزات المتزامنة).
+        // v13.14 — خصمُ المخزون ذرّيٌّ في القاعدة؛ ولا قراءةَ-ثمّ-كتابةٍ من العميل.
 
         // v12.81 — المشتري اختار الدفع الإلكتروني: الحجز يبقى كما هو، ثم
         // نفتح صفحة الدفع المستضافة على حساب تاجر هذا العرض مباشرة.

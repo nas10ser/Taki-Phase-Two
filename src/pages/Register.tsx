@@ -7,6 +7,7 @@ import { validationService } from '../services/validationService';
 import { authService, MIN_AGE } from '../services/authService';
 import { supabase } from '../services/supabaseClient';
 import { normalizeArabicNumerals, maskEmail } from '../utils/helpers';
+import { watchSlow } from '../utils/stuckGuard';
 import { isTelegramMiniApp, loginViaTelegram } from '../services/telegramMiniApp';
 import TurnstileWidget, { preloadTurnstile } from '../components/TurnstileWidget';
 import SignupDemographics, { type Gender, type AgeBand } from '../components/auth/SignupDemographics';
@@ -623,15 +624,16 @@ const Register: React.FC = () => {
             setLoading(true);
 
             // Attempt DB checks if possible
+            // 🪤 وتُسابَق هذه أيضاً: تعلُّقُها يحبس الزرَّ قبل أن يبدأ التسجيل.
             try {
-                const isEmailUsed = await authService.checkEmailExists(trimmedEmail);
+                const isEmailUsed = await withTimeout(authService.checkEmailExists(trimmedEmail), 8000);
                 if (isEmailUsed) {
                     setLoading(false);
                     setEmailError(t('الايميل مسجل مسبقا', 'Email is already registered'));
                     return;
                 }
 
-                const isPhoneUsed = await authService.checkPhoneExists(normalizedPhone);
+                const isPhoneUsed = await withTimeout(authService.checkPhoneExists(normalizedPhone), 8000);
                 if (isPhoneUsed) {
                     setLoading(false);
                     setPhoneError(t('الجوال مسجل مسبقا', 'Phone is already registered'));
@@ -659,7 +661,18 @@ const Register: React.FC = () => {
                 gender: gender || null, age_band: ageBand || null,  // v16.39 — اختياريان؛ قائمةُ السماح في `handle_new_user`
             };
 
+            // 🔴 v17.09 — زرُّ التسجيل كان يبقى على «جاري المعالجة» إلى الأبد
+            //    على اتّصالٍ لا يردّ — وهي شاشةُ مراجعِ أبل. والشرحُ كاملاً في
+            //    `utils/stuckGuard.ts`. ونجاحٌ متأخّرٌ لا يُرمى، والرمزُ يُجدَّد.
+            let signupTimedOut = false;
+            const stopSignupWatch = watchSlow(20000, () => {
+                signupTimedOut = true; setLoading(false); renewCaptcha();
+                customAlert(t('⚠️ الشبكة بطيئة جداً. تأكد من الإنترنت وحاول مرة أخرى.',
+                              '⚠️ Network is too slow. Check your internet and try again.'));
+            });
             const response = await authService.signUpWithEmail(trimmedEmail, password, userData, captchaToken);
+            stopSignupWatch();
+            if (signupTimedOut && (!response || response.error)) return;
 
             setLoading(false);
 
@@ -835,7 +848,6 @@ const Register: React.FC = () => {
         } else if (hasSpaces) {
             immediateError = t('⚠️ لا يمكن أن يحتوي على مسافات', '⚠️ No spaces allowed');
         } else if (rawVal.length > 0) {
-            const isPotentialPhone = /^\d+$/.test(rawVal.trim());
             if (mode === 'login') {
                 // Remove format errors during login to avoid 'invalid email' confusion
                 immediateError = '';
@@ -1004,14 +1016,6 @@ const Register: React.FC = () => {
         </div>
     );
 
-    const handleModeSwitch = (newMode: typeof mode) => {
-        setMode(newMode);
-        setEmailError('');
-        setPhoneError('');
-        setEmailChecking(false);
-        setPhoneChecking(false);
-    };
-
     if (mode === 'landing') {
         return (
             <div style={commonContainerStyle}>
@@ -1133,13 +1137,6 @@ const Register: React.FC = () => {
         const emailExistsError = emailError === t('الايميل مسجل مسبقا', 'Email is already registered') || emailError === t('⚠️ البريد الإلكتروني مسجل مسبقاً لدينا، الرجاء تسجيل الدخول', '⚠️ Email already registered, please log in');
         const isEmailAvailableState = isEmailFormatValid && !emailChecking && !emailExistsError;
 
-        let emailBoxColor = 'rgba(80, 80, 90, 0.3)';
-        if (email.length > 0) {
-            if (emailError) { emailBoxColor = '#ef4444'; }
-            else if (emailChecking) { emailBoxColor = '#f59e0b'; }
-            else if (isEmailFormatValid && isEmailAvailableState) { emailBoxColor = 'var(--accent)'; }
-        }
-
         // Phone Validation
         const isPhoneFormatValid = phone.length === 10 && phone.startsWith('05') && validationService.isValidPhone(phone);
         const phoneExistsError = phoneError === t('الجوال مسجل مسبقا', 'Phone is already registered') || phoneError === t('⚠️ رقم الجوال مسجل مسبقاً لدينا، نرجو تسجيل الدخول', '⚠️ Phone already registered, please log in');
@@ -1147,7 +1144,6 @@ const Register: React.FC = () => {
 
         // Submit logic
         const isPhoneInEmailValid = isLogin && email.length >= 10 && /^\d+$/.test(email);
-        const isEmailOrPhoneValid = isLogin ? (isEmailFormatValid || isPhoneInEmailValid) : (isEmailFormatValid && isPhoneFormatValid);
 
         const hasCriticalError = isLogin
             ? (emailError.includes('جاري') || emailError.includes('checking') || (email.length > 0 && !!emailError && !emailError.includes('مسجل') && !emailError.includes('registered') && !/^\d+$/.test(email)))
