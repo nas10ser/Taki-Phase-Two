@@ -132,6 +132,23 @@ export const CONSENT_EVENT = 'taki:consent-recorded';
 let lastRecordedVersion: string | null = null;
 export const consentRecordedFor = (version: string): boolean => lastRecordedVersion === version;
 
+/**
+ * عنوانُ عودةِ المصادقة الخارجيّة — يختلف بين الويب والتطبيق (v17.06).
+ * • الويب: أصلُ الصفحة كما هو.
+ * • التطبيق: المخطَّطُ المخصَّص `net.takisa.app://auth/callback` — لأن
+ *   `capacitor://localhost` و`https://localhost` عنوانان **محلّيّان** لا
+ *   يبلغهما مزوّدٌ خارجيّ ولا يقبلهما GoTrue.
+ * 🪤 ويُحمَّل ثابتُ المخطَّط بـ`await import` لا ساكناً: الاستيرادُ الساكن
+ *    يُدخل جسرَ المنصّتين في حزمة دخولِ كلّ زائرٍ على الويب (درسُ v15.58).
+ */
+async function oauthRedirectTo(): Promise<string> {
+    try {
+        if (!(globalThis as any).Capacitor?.isNativePlatform?.()) return window.location.origin;
+        const { NATIVE_AUTH_REDIRECT } = await import('../native/capacitor');
+        return NATIVE_AUTH_REDIRECT;
+    } catch { return window.location.origin; }
+}
+
 export const authService = {
     // Current memory-only profile for synchronous checks
     _profile: null as UserProfile | null,
@@ -465,11 +482,21 @@ export const authService = {
     // "provider is not enabled" / config errors and surface a friendly
     // Arabic message instead of letting Supabase navigate the user away
     // to a black JSON error page on supabase.co.
+    //
+    // 🔴 v17.06 — **عنوانُ العودة داخل التطبيق ليس `window.location.origin`.**
+    //    هناك هو `capacitor://localhost` (آيفون) أو `https://localhost`
+    //    (أندرويد) — عنوانٌ لا يبلغه مزوّدٌ خارجيّ ولا يقبله GoTrue، فالعودةُ
+    //    تضيع بلا جلسةٍ وبلا رسالة. والصحيحُ `net.takisa.app://auth/callback`،
+    //    وهو **مبنيٌّ وجاهزٌ منذ v15.81** (`appUrlOpen` ← `consumeNativeAuthReturn`)
+    //    لكنّ `NATIVE_AUTH_REDIRECT` كان **مُعرَّفاً ولا يُستعمل في موضعٍ واحد**
+    //    (قِيس: صفرُ مرجعٍ خارج تعريفه).
+    // 🪤 ويُحمَّل الثابتُ **ديناميكياً**: استيرادُ `native/capacitor` ساكناً
+    //    يُدخل إضافاتِ المنصّتين في حزمة دخولِ كلّ زائرٍ على الويب.
     signInWithApple: async () => {
         const result = await supabase.auth.signInWithOAuth({
             provider: 'apple',
             options: {
-                redirectTo: window.location.origin,
+                redirectTo: await oauthRedirectTo(),
                 skipBrowserRedirect: true,
             }
         });
@@ -483,7 +510,7 @@ export const authService = {
         const result = await supabase.auth.signInWithOAuth({
             provider: 'google',
             options: {
-                redirectTo: window.location.origin,
+                redirectTo: await oauthRedirectTo(),
                 skipBrowserRedirect: true,
                 queryParams: {
                     access_type: 'offline',

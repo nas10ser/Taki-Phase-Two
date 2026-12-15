@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>التحقّق — تاكي</title>
+<!--
+  turnstile-bridge.html — **جسرُ التحقّق لتطبيقَي المتجرين** (v17.06)
+  ═════════════════════════════════════════════════════════════════════════
+  🔴 **المشكلةُ المقيسة.** Cloudflare Turnstile يرفض المفتاحَ على أيّ مضيفٍ
+     غيرِ مُدرَج، وصفحةُ التطبيق تعمل على `capacitor://localhost` (آيفون) أو
+     `https://localhost` (أندرويد) ⇒ المضيفُ `localhost`. قِيس بمتصفّحٍ
+     حقيقيّ على `http://localhost` بمفتاحِ الإنتاج: **`110200` ثلاثَ مرّات
+     وصفرُ رمز**. وبمفتاح الاختبار الرسميّ على **نفس** المضيف: **رمزٌ صدر** —
+     فالمسبارُ سليمٌ والرفضُ خاصٌّ بالنطاق.
+     ومقيسٌ أيضاً أن GoTrue على جدة يرفض **أربعةَ** مساراتٍ بلا رمز
+     (`token` · `signup` · `recover` · `resend` · `otp` · `magiclink`):
+     `captcha protection: request disallowed (no captcha_token found)`.
+     ⇒ **الدخولُ والتسجيلُ كانا مستحيلَين داخل التطبيق**، وما يراه المستخدم
+     «انتهت صلاحية التحقّق… أعد المحاولة» — وإعادةُ المحاولة لا تنجح أبداً.
+
+  ── ولماذا جسرٌ ولا يُضاف `localhost` إلى المفتاح ─────────────────────────
+     وثيقةُ Cloudflare تقول نصّاً: «Cloudflare recommends that sitekeys used
+     in production do not allow local domains (`localhost` or `127.0.0.1`)».
+     فإضافتُه تُضعف الحارسَ على **الموقع كلِّه** لأجل التطبيق. وهذه الصفحةُ
+     تُحمَّل داخل إطارٍ من التطبيق، ومضيفُها `www.takisa.net` — مُدرَجٌ أصلاً
+     ويعمل منذ سبتمبر. فالحارسُ يبقى كما هو، والتطبيقُ يستعمله على نطاقه.
+
+  🪤 ولا تُقيَّد `frame-ancestors` بـ`capacitor://localhost`: مطابقةُ مخطَّطٍ
+     مخصَّصٍ في CSP غيرُ مضمونةٍ في WebKit، وقيدٌ لا يُطابِق **يحجب التطبيق
+     عن نفسه** — وهو العيبُ الذي نُصلحه بثوبٍ آخر. والانكشافُ صفرٌ عملياً:
+     الرمزُ **مربوطٌ بمضيف `www.takisa.net`** و**يُستهلك مرّةً واحدة**،
+     وأيُّ أحدٍ يستطيع نيلَ مثلِه من صفحةِ تسجيلِنا العامّة نفسِها. أي أن
+     تأطيرَ هذه الصفحة **لا يمنح قدرةً جديدة**.
+  🪤 و`targetOrigin: '*'` لنفس السبب: أصلُ الأبِ قد يصل `null` من مخطَّطٍ
+     مخصَّص، فاشتراطُ أصلٍ بعينه يُسقط الجسرَ صامتاً على آيفون وحده.
+  🪤 و`noindex`: صفحةٌ تقنيّةٌ لا محتوى فيها، وفهرستُها تُلوّث نتائجَ البحث.
+-->
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body { display: flex; align-items: center; justify-content: center;
+         min-height: 64px; font-family: system-ui, -apple-system, sans-serif; }
+  #err { display: none; font-size: .82rem; font-weight: 700; color: #b91c1c;
+         text-align: center; padding: 6px 10px; line-height: 1.7; }
+</style>
+</head>
+<body>
+<div id="box"></div>
+<div id="err"></div>
+<script src="/turnstile-bridge.js" defer></script>
+</body>
+</html>

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { lazyBoundary } from '../utils/lazyBoundary';
 
 /**
  * Cloudflare Turnstile — the bot check in front of registration.
@@ -93,7 +94,33 @@ interface Props {
     resetSignal?: number;
 }
 
+/**
+ * 🔴 v17.06 — **داخل التطبيق لا تعمل هذه الودجت إطلاقاً.** مضيفُ صفحةِ
+ *    التطبيق `localhost`، وCloudflare يرفض مفتاحَ الإنتاج عليه بـ`110200`
+ *    (قِيس)، وGoTrue يرفض كلَّ مسارِ مصادقةٍ بلا رمز ⇒ **دخولٌ مستحيل**.
+ *    فالتطبيقُ يُحوَّل إلى `TurnstileBridge` — إطارٌ على `www.takisa.net`
+ *    حيث المفتاحُ مُدرَجٌ ويعمل. **والويبُ لا يُمَسّ.**
+ * 🪤 ويُحمَّل الجسرُ كسولاً: الويبُ لا يحتاجه، وحزمةُ الدخول عند سقفها.
+ * 🪤 والشرطُ `Capacitor.isNativePlatform()` يحقنه الجسرُ الأصليُّ وحده —
+ *    فلا يصير مفتاحاً يمكن قلبُه من المتصفّح.
+ */
+const NativeBridge = lazyBoundary<Props>(
+    () => import('./TurnstileBridge'),
+    <div style={{ minHeight: 72 }} />,
+);
+
+const isNativeApp = (): boolean => {
+    try { return !!(globalThis as any).Capacitor?.isNativePlatform?.(); } catch { return false; }
+};
+
 const TurnstileWidget: React.FC<Props> = ({ onToken, isRTL = true, resetSignal = 0 }) => {
+    if (isNativeApp()) {
+        return <NativeBridge onToken={onToken} isRTL={isRTL} resetSignal={resetSignal} />;
+    }
+    return <TurnstileWebWidget onToken={onToken} isRTL={isRTL} resetSignal={resetSignal} />;
+};
+
+const TurnstileWebWidget: React.FC<Props> = ({ onToken, isRTL = true, resetSignal = 0 }) => {
     const holder = useRef<HTMLDivElement | null>(null);
     const widgetId = useRef<string | null>(null);
     // Keep the latest callback without re-rendering the widget on every parent

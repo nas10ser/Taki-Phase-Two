@@ -21,6 +21,7 @@ const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
 const NATIVE_ORIGINS = "capacitor://localhost https://localhost";
+const BRIDGE_ORIGIN = "https://www.takisa.net";   // جسرُ التحقّق — v17.06
 
 if (!fs.existsSync(path.join(ROOT, 'dist', 'index.html'))) {
     console.error('❌ لا يوجد dist/index.html — شغّل `npm run build` أوّلاً.');
@@ -83,6 +84,12 @@ for (const rel of targets) {
     const csp = m[1]
         .replace(/default-src ([^;]+)/, `default-src $1 ${NATIVE_ORIGINS}`)
         .replace(/connect-src ([^;]+)/, `connect-src $1 ${NATIVE_ORIGINS}`)
+        // 🔴 v17.06 — **جسرُ التحقّق**: مضيفُ صفحةِ التطبيق `localhost`،
+        //    وCloudflare يرفض مفتاحَ الإنتاج عليه بـ`110200` (قِيس) ⇒ كان
+        //    الدخولُ والتسجيلُ **مستحيلَين داخل التطبيق**. فالودجت تُحمَّل في
+        //    إطارٍ على `https://www.takisa.net/turnstile-bridge.html` — مضيفٌ
+        //    مُدرَجٌ ويعمل. ويلزم ذلك فتحُ `frame-src` له في نسخة التطبيق وحدها.
+        .replace(/frame-src ([^;]+)/, `frame-src $1 ${BRIDGE_ORIGIN}`)
         // 🪤 و`upgrade-insecure-requests` تُسقط من نسخة التطبيق: لا طلبَ
         //    غيرَ مشفّرٍ عندنا أصلاً، وبعضُ إصدارات WebKit تعاملها معاملةً
         //    غريبةً مع المخطّطات المخصّصة فتحجب مواردَ التطبيق عن نفسه.
@@ -103,7 +110,8 @@ for (const rel of targets) {
     if (!fs.existsSync(p)) continue;
     const html = fs.readFileSync(p, 'utf8');
     const csp = (html.match(/Content-Security-Policy" content="([^"]+)"/i) || [])[1] || '';
-    for (const need of ['capacitor://localhost', 'https://localhost', "connect-src 'self'"]) {
+    for (const need of ['capacitor://localhost', 'https://localhost', "connect-src 'self'",
+                        `frame-src 'self'`, BRIDGE_ORIGIN]) {
         if (!csp.includes(need)) { console.error(`❌ ${rel}: ناقصٌ «${need}»`); bad = 1; }
     }
     if (csp.includes('upgrade-insecure-requests')) {

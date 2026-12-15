@@ -38,6 +38,8 @@ if (!fs.existsSync(DIST)) {
 /** ملفات لا يعمل الموقع بلا بعضها: غيابُها خطأٌ يُفشل البناء. */
 const REQUIRED_FILES = ['robots.txt', 'og-image.png', 'logo192.png', 'logo512.png',
     'offline.html', 'apple-touch-icon.png', 'logo-mark.png',
+    // v17.06 — جسرُ التحقّق لتطبيقَي المتجرين (انظر `turnstile-bridge.html`).
+    'turnstile-bridge.html', 'turnstile-bridge.js',
     // v15.50 — علامةُ ٥١٢ لشاشة الدخول. والإدراجُ هنا **هو** الحارس: السطرُ
     // ٥٤ يُفشل البناءَ عند غيابها، وبلا الإدراج تُنشر الصفحةُ بصورةٍ ٤٠٤.
     'logo-mark.webp',
