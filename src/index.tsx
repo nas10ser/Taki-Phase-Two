@@ -9,12 +9,30 @@ import { looksLikeTelegram, ensureTelegramSdk, initTelegramMiniApp } from './ser
 // Error monitoring — no-op until SENTRY_DSN is configured (see services/sentry.ts).
 initSentry();
 
-// One-time initialization: clear old data on shape changes
+// ═══════════════════════════════════════════════════════════════════════════
+// التهيئةُ لمرّةٍ واحدة — **محروسةٌ، ورميتُها لا تمنع التصيير** (v17.06)
+// 🔴 **هنا كان سببُ رفضِ أبل الثاني** (٨ ديسمبر ٢٠٢٦، البند 2.1(a):
+//    «the activity indicator spun indefinitely and content was not loaded»).
+//    كانت هذه الكتلةُ عاريةً من `try`، وتقع **قبل `createRoot` بسطرين**.
+//    و`localStorage` يرمي `SecurityError` **عند القراءة نفسِها** حين يُحجب
+//    التخزين — فتتوقّف الوحدةُ هنا، ولا يُنادى `root.render` أبداً، ويبقى
+//    هيكلُ الإقلاع `#taki-boot` (وهو **داخل `#root`**) إلى الأبد.
+//    `ErrorBoundary` لا يمسك هذا: هو يحرس ما **بعد** التركيب لا ما قبله.
+// ── والقياس الذي أثبته ────────────────────────────────────────────────────
+//    شُغِّلت حزمةُ التطبيق (`ios/App/App/public`) على خادمٍ ثابت وعُطِّل
+//    التخزين، فتجمّدت على `#taki-boot` بالضبط، وأثرُ الخطأ أشار إلى
+//    `TAKI.0b3b3b51.js:47:118558` = هذا السطرُ حرفياً. وشجرةُ الاستيراد
+//    كلُّها نجت — فكان هذا الموضعَ الوحيد.
+// 🪤 ولا يُحوَّل الحرسُ إلى «تخطَّ التهيئة»: الغرضُ أن تُنفَّذ **إن أمكن**
+//    وأن يمضيَ الإقلاعُ **إن تعذّرت**.
+// ═══════════════════════════════════════════════════════════════════════════
 const INIT_KEY = 'taki_initialized_v8';
-if (!localStorage.getItem(INIT_KEY)) {
-    localStorage.clear();
-    localStorage.setItem(INIT_KEY, 'true');
-}
+try {
+    if (!localStorage.getItem(INIT_KEY)) {
+        localStorage.clear();
+        localStorage.setItem(INIT_KEY, 'true');
+    }
+} catch { /* تخزينٌ محجوبٌ أو ممتلئ — التطبيق يعمل بلا تهيئةٍ لمرّةٍ واحدة */ }
 
 const container = document.getElementById('root');
 const root = createRoot(container!);
@@ -71,10 +89,25 @@ if (wantsTgLink) { try { sessionStorage.setItem('taki_tglink', '1'); } catch { /
 //    مسارُ الربط (`?tglink=1`) يُصيّر فوراً ثمّ تقرأ صفحةُ «حسابي»
 //    `isTelegramMiniApp()` **متزامنةً** — فلو لم يُنتظر السكربتُ هنا لقرأت
 //    `undefined` على جهازٍ هو داخل تيليجرام فعلاً، فيصمت زرُّ الربط بلا خطأ.
-if (looksLikeTelegram()) {
-    const safety = new Promise((res) => setTimeout(res, 4000));
-    const boot = ensureTelegramSdk().then(() => (wantsTgLink ? null : initTelegramMiniApp()));
-    Promise.race([boot, safety]).finally(renderApp);
-} else {
-    renderApp();
-}
+// 🔴 v17.06 — **التصييرُ يقع مرّةً واحدةً ولا يُلغى أبداً.** كان فرعُ
+//    تيليجرام يعلّق `renderApp` على `Promise.race(...).finally(...)`، فأيُّ
+//    رميةٍ **متزامنة** داخل `ensureTelegramSdk()` (قبل أن يُبنى الوعد) تمنع
+//    التصييرَ كلَّه — وهي نفسُ عائلةِ العطب الذي رفضت أبل من أجله.
+//    اليوم: التصييرُ مضمونٌ بمؤقّتٍ ثانٍ مستقلّ، وكلُّ نداءٍ تالٍ لا أثرَ له.
+let rendered = false;
+const renderOnce = () => {
+    if (rendered) return;
+    rendered = true;
+    try { renderApp(); } catch (e) { console.error('render failed', e); }
+};
+// شبكةُ أمانٍ مطلقة: مهما جرى في السطور التالية، تُركَّب الشجرةُ خلال ثانيتين.
+setTimeout(renderOnce, 2000);
+try {
+    if (looksLikeTelegram()) {
+        const safety = new Promise((res) => setTimeout(res, 4000));
+        const boot = ensureTelegramSdk().then(() => (wantsTgLink ? null : initTelegramMiniApp()));
+        Promise.race([boot, safety]).finally(renderOnce);
+    } else {
+        renderOnce();
+    }
+} catch { renderOnce(); }

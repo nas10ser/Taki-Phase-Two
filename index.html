@@ -401,6 +401,13 @@
     </main>
   </noscript>
 
+  <!-- 🔴 v17.06 — **أوّلُ سكربتٍ يعمل، وعمداً.** حارسُ الإقلاع: إن بقي
+       `#taki-boot` على الشاشة بعد مهلةٍ قصيرة، يستبدله بلوحةٍ **تفاعليّة**
+       فيها زرُّ إعادةِ محاولةٍ ونصُّ الخطأ — بدل «مؤشّرٍ يدور إلى الأبد»
+       وهو نصُّ رفضِ أبل في ٨ ديسمبر ٢٠٢٦ (البند 2.1(a)).
+       🪤 ولا يُكتب مضمّناً هنا: `script-src 'self'` بلا `'unsafe-inline'`
+          تحجب السكربتَ المضمّنَ **صامتةً**. -->
+  <script type="module" src="./src/boot-watchdog.ts"></script>
   <script type="module" src="./src/sw-cleanup.ts"></script>
   <script type="module" src="./src/index.tsx"></script>
 </body>

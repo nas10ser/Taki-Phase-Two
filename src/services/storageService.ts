@@ -3,6 +3,7 @@ import { supabase } from './supabaseClient';
 import { logger } from '../utils/logger';
 import { compressImage, THUMB, HERO } from '../utils/imageCompression';
 import { markThumbed } from '../utils/thumb';
+import { lsGet, lsSet, lsRemove, lsClear, lsGetJson } from '../utils/safeStorage';
 
 /**
  * سقف الرفع وصيغه — v14.71.
@@ -74,26 +75,20 @@ export const storageService = {
     lastBlockReason: null as 'nsfw' | 'too_big' | 'bad_type' | 'timeout' | null,
 
     get: <T>(key: keyof typeof CONFIG.STORAGE_KEYS): T | null => {
-        const stored = localStorage.getItem(CONFIG.STORAGE_KEYS[key]);
-        if (!stored) return null;
-        try {
-            return JSON.parse(stored) as T;
-        } catch {
-            return null;
-        }
+        return lsGetJson<T>(CONFIG.STORAGE_KEYS[key]);
     },
 
     set: <T>(key: keyof typeof CONFIG.STORAGE_KEYS, value: T): void => {
-        localStorage.setItem(CONFIG.STORAGE_KEYS[key], JSON.stringify(value));
+        lsSet(CONFIG.STORAGE_KEYS[key], JSON.stringify(value));
     },
 
     remove: (key: keyof typeof CONFIG.STORAGE_KEYS): void => {
-        localStorage.removeItem(CONFIG.STORAGE_KEYS[key]);
+        lsRemove(CONFIG.STORAGE_KEYS[key]);
     },
 
     // Sensitive Data Handling (Obfuscation as a placeholder for real Encryption)
     getSecure: <T>(key: keyof typeof CONFIG.STORAGE_KEYS): T | null => {
-        const stored = localStorage.getItem(CONFIG.STORAGE_KEYS[key]);
+        const stored = lsGet(CONFIG.STORAGE_KEYS[key]);
         if (!stored) return null;
         try {
             const decoded = atob(stored);
@@ -105,11 +100,11 @@ export const storageService = {
 
     setSecure: <T>(key: keyof typeof CONFIG.STORAGE_KEYS, value: T): void => {
         const encoded = btoa(JSON.stringify(value));
-        localStorage.setItem(CONFIG.STORAGE_KEYS[key], encoded);
+        lsSet(CONFIG.STORAGE_KEYS[key], encoded);
     },
 
     clear: (): void => {
-        localStorage.clear();
+        lsClear();
     },
 
     /**

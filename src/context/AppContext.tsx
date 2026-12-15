@@ -5,7 +5,7 @@ import { readRememberedFix, rememberFix, forgetFix, isFreshFix } from '../utils/
 import { PlatformSettings, defaultPlatformSettings, applyPlatformSetting, applySeasonSkin, fetchPlatformSettingRows, invalidatePlatformSettings } from './platformSettings';
 import { getDistance, normalizeArabicNumerals, generateBarcode, getCurrentPositionSafe, Sponsor } from '../utils/helpers';
 import { arCount, DAYS, PIECES } from '../utils/arPlural'; import { minutesOrLongerGen } from '../utils/bookingHold';
-import { storageService } from '../services/storageService';
+import { lsGet, lsSet, lsRemove } from '../utils/safeStorage';
 import { dealRepository, DEALS_PAGE_SIZE, type DealCursor } from '../repositories/dealRepository';
 import { userRepository, mapUserRowToProfile } from '../repositories/userRepository';
 import { authService, UserProfile } from '../services/authService';
@@ -643,17 +643,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
     });
 
-    // Admin "view as" — lets an admin preview the app as a buyer or
-    // seller without changing their actual role. Only meaningful when
-    // user.userType === 'admin'; ignored otherwise.
+    // Admin "view as" — preview as buyer/seller without changing the role.
+    // 🔴 v17.06 — مُهيّئُ `useState` هذا بعينه أسقط الشجرةَ إلى `ErrorBoundary`
+    //    حين يُحجب التخزين (رفضُ أبل ٨ ديسمبر). التفصيلُ في `utils/safeStorage.ts`.
     const [viewAs, setViewAsState] = useState<'buyer' | 'seller' | null>(() => {
-        const stored = localStorage.getItem('TAKI_VIEW_AS');
+        const stored = lsGet('TAKI_VIEW_AS');
         return stored === 'buyer' || stored === 'seller' ? stored : null;
     });
     const setViewAs = useCallback((role: 'buyer' | 'seller' | null) => {
         setViewAsState(role);
-        if (role) localStorage.setItem('TAKI_VIEW_AS', role);
-        else localStorage.removeItem('TAKI_VIEW_AS');
+        if (role) lsSet('TAKI_VIEW_AS', role);
+        else lsRemove('TAKI_VIEW_AS');
     }, []);
 
     // Apply dark mode class to document + persist preference
@@ -1155,7 +1155,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
     }, [loading]);
 
-    // Removing all storageService effect calls to comply with "No Local Storage" request
 
 
     const setTopLocation = useCallback((loc: TopLocation) => {

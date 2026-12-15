@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient';
 import { CONFIG } from '../config';
+import { lsRemove, lsKeys } from '../utils/safeStorage';
 
 export interface UserProfile {
     id: string;
@@ -204,10 +205,12 @@ export const authService = {
         lastRecordedVersion = null;
         // Clear local cache IMMEDIATELY
         authService._profile = null;
-        localStorage.removeItem('supabase.auth.token');
-        Object.keys(localStorage).forEach(key => {
+        lsRemove('supabase.auth.token');
+        // 🪤 و`Object.keys(localStorage)` ترمي هي أيضاً حين يُحجب التخزين —
+        //    فالمفاتيحُ تُقرأ داخل `try` لا خارجه (v17.06).
+        lsKeys().forEach(key => {
             if (key.startsWith('sb-') || key.includes('auth-token')) {
-                localStorage.removeItem(key);
+                lsRemove(key);
             }
         });
 
@@ -228,7 +231,7 @@ export const authService = {
             console.error('Delete Account Error', e);
         }
         authService._profile = null;
-        localStorage.removeItem('supabase.auth.token');
+        lsRemove('supabase.auth.token');
         await purgePrivateCache();
     },
 

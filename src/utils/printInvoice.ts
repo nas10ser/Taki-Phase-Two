@@ -648,11 +648,19 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
     printBtn.onclick = () => {
         try {
             iframe.contentWindow?.focus();
-            // المسارُ الذي يعمل على iOS أوّلاً، ثمّ القياسيُّ لبقيّة المنصّات.
-            const ok = isIOS
-                ? !!iframe.contentWindow?.document?.execCommand('print', false, undefined)
-                : false;
-            if (!ok) iframe.contentWindow?.print();
+            // 🔴 v17.06 — **`print()` يُنادى دائماً**، ولا يُشترط بنتيجةِ
+            //    `execCommand`. بلاغُ ناصر: «بالأوّل كان يظهر معلومات الطباعة
+            //    الآن لا يظهر شيء» — وهو انحدارٌ من v17.05: جعلتُ النداءَ
+            //    مشروطاً بـ`!ok`، و`execCommand('print')` **تُعيد `true` داخل
+            //    WKWebView وهي لا تطبع شيئاً** — فصار الشرطُ يبتلع المسارَ
+            //    الوحيد الذي كان يعمل.
+            // 🪤 والقاعدةُ: لا يُستبدل مسارٌ **يعمل** بمسارٍ مُفترَض؛ يُضاف
+            //    الثاني بعده لا مكانَه.
+            iframe.contentWindow?.print();
+            if (isIOS) {
+                // محاولةٌ إضافيّةٌ لا بديلة — وبعض إصدارات iOS تستجيب لها وحدها.
+                try { iframe.contentWindow?.document?.execCommand('print', false, undefined); } catch { /* تُتجاهل */ }
+            }
         } catch {
             hint(L('لم تبدأ الطباعة على هذا الجهاز — استعمل «📤 فتح للطباعة».',
                    'Printing did not start here — use “📤 Open to print”.'));
