@@ -28,6 +28,7 @@ import {
     operatorVatIsRegistered,
     operatorIdentityLd,
     operatorIdentityLabels,
+    operatorRegistryLabel,
 } from '../../shared/operatorIdentity';
 
 export interface OperatorIdentity {
@@ -61,6 +62,9 @@ let inflight: Promise<OperatorIdentityState> | null = null;
 
 /** تسمياتُ البيان — تمريرٌ مباشرٌ لمصدرها الوحيد. */
 export const identityLabels = (lang: string) => operatorIdentityLabels(lang);
+/** تسميةُ الرقم بحسب شكله («FL-» وثيقةُ عملٍ حرّ · عشرةُ أرقامٍ سجلٌّ تجاريّ). */
+export const registryLabel = (id: { registryNumber: string }, lang: string) =>
+    operatorRegistryLabel(id, lang);
 
 /**
  * 🪤 يُحقن البيانُ في عقدةِ `Organization` **لحظياً** لا وقتَ البناء.

@@ -246,9 +246,37 @@ const gateBeforeSink = () => {
      *    النمطَ. أي أنّ الحارسَ كان يَقيس شكلَ السطر لا الترتيبَ المقصود —
      *    وهو عينُ فخّ «نافذةٌ أرضاها حارسٌ بعد المصرف». كُسِر فصُحّح.
      */
-    const firstReturn = src.search(/\breturn\b/);
-    if (firstReturn >= 0 && firstReturn < gate) {
-        fail(rel, 'البوّابةُ **بعد** أوّل `return` — تُعرض اللافتةُ الفارغةُ ثمّ تُمنع');
+    /**
+     * 🔄 v17.05 — صار للمكوّن **بوّابتان** لا واحدة (أمرُ ناصر: «أضف رقم وثيقة
+     *    العمل في الفوتر»). والمعنى المحروسُ لم يتغيّر — **لا يُصيَّر صفٌّ بلا
+     *    قيمة** — لكنّ وسيلتَه اختلفت بين السطحين:
+     *      · سطرُ التذييل: يُرشّح الصفوفَ (`shown`) ويردّ `null` إن لم يبقَ شيء.
+     *      · البطاقةُ الكاملة (الصفحاتُ القانونيّة): تبقى على `!complete`.
+     *    فالفحصُ يقيس **أن لكلّ سطحٍ بوّابتَه قبل تصييره**، لا أن تسبق بوّابةٌ
+     *    واحدةٌ أوّلَ `return` في الملفّ.
+     * 🪤 ولا يُلغى الفحصُ لأن شكلَ الكود تغيّر: ذاك يُسقط حارساً قائماً بحجّة
+     *    إعادة تنظيم. يُعاد تعريفُ ما يُقاس، ويُكسر بعده.
+     */
+    const lineAt = src.search(/variant === 'line'/);
+    if (lineAt < 0) {
+        fail(rel, 'سطحُ `line` اختفى — التذييلُ بلا بيانِ هويّة');
+        return;
+    }
+    const lineGate = src.search(/if\s*\(\s*!\s*shown\.length\s*\)\s*return\s+null\s*;/);
+    if (lineGate < 0 || lineGate < lineAt) {
+        fail(rel, 'سطرُ التذييل بلا بوّابةِ `if (!shown.length) return null;` بعد فرعه');
+        return;
+    }
+    const lineReturn = src.indexOf('return (', lineAt);
+    if (lineReturn >= 0 && lineReturn < lineGate) {
+        fail(rel, 'بوّابةُ سطر التذييل **بعد** تصييره — يُعرض ثمّ يُمنع');
+    }
+    if (gate < lineGate) {
+        fail(rel, 'بوّابةُ البطاقة قبل فرع السطر — تكتم سطرَ التذييل أيضاً');
+    }
+    const cardReturn = src.indexOf('return (', gate);
+    if (cardReturn >= 0 && cardReturn < gate) {
+        fail(rel, 'بوّابةُ البطاقة **بعد** تصييرها');
     }
 };
 

@@ -102,7 +102,8 @@ const SiteFooter: React.FC = () => {
                 🪤 والنمطُ ثابتٌ واحدٌ (`itemStyle`) لا منسوخٌ ثلاثاً: نسخةٌ ثالثة
                    تنحرف عن أختيها عند أوّل تعديل، وهذا بعينه ما وقع. */}
             <nav aria-label={t('روابط الموقع', 'Site links')}
-                style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px', justifyContent: 'center' }}>
+                style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center',
+                         gap: '8px 18px', justifyContent: 'center' }}>
                 {links.map(([to, ar, en]) => (
                     <Link key={to} to={to} style={itemStyle}>{t(ar, en)}</Link>
                 ))}
@@ -112,7 +113,16 @@ const SiteFooter: React.FC = () => {
                        تصميماً. وبوضعهما في غلافٍ واحد يضعهما المتصفّحُ معاً حيث
                        يتّسعان ⇒ **٣ / ٣ / ٢**. والفجوةُ داخل الغلاف هي الفجوةُ
                        نفسُها (18px) فلا يُرى الغلافُ إطلاقاً. */
-                    <span style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px' }}>
+                    /* 🔴 v17.05 (بلاغُ ناصر: «عدّل التنسيق حقّها») — `nowrap` لا
+                       `wrap`: الغلافُ أُضيف في v16.81 ليمنع «شكواي» أن تقع
+                       وحدَها في سطر، لكنه كان يلتفّ **داخلياً** فينكسر الزوجُ
+                       إلى سطرين مزاحَين داخل سطر التذييل — وهو ما يُرى خطأً
+                       في التنسيق. وبـ`nowrap` يبقيان وحدةً واحدةً ينقلها
+                       المتصفّحُ كاملةً حيث تتّسع.
+                       🪤 و`alignItems: center` لازمةٌ لأن أحدَهما `<button>`
+                          والآخرَ `<a>`: محاذاتُهما الافتراضيّةُ تختلف فيعلو
+                          أحدُهما على الآخر بضعةَ بكسلات. */
+                    <span style={{ display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: '8px 18px' }}>
                         <button type="button" onClick={() => setShowComplaint(true)}
                             style={{ ...itemStyle, background: 'none', border: 'none', padding: 0,
                                      cursor: 'pointer', fontFamily: 'inherit', lineHeight: 'inherit' }}>

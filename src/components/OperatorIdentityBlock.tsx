@@ -20,7 +20,7 @@
  */
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { useOperatorIdentity, identityLabels } from '../data/operatorIdentity';
+import { useOperatorIdentity, identityLabels, registryLabel } from '../data/operatorIdentity';
 
 interface Props {
     /**
@@ -36,17 +36,25 @@ const OperatorIdentityBlock: React.FC<Props> = ({ variant = 'card' }) => {
     const isRTL = language === 'ar';
     const L = identityLabels(isRTL ? 'ar' : 'en');
 
-    // 🔴 البوّابةُ الوحيدة. وتشمل `loading` ضمناً (`complete` تبدأ `false`).
-    if (!id.complete) return null;
-
-    const rows: Array<[string, string]> = [
+    const all: Array<[string, string]> = [
         [L.legalName, id.legalName],
-        [L.registry, id.registryNumber],
+        [registryLabel(id, isRTL ? 'ar' : 'en'), id.registryNumber],
         [L.address, id.nationalAddress],
     ];
-    if (id.vatRegistered) rows.splice(2, 0, [L.vat, id.vatNumber]);
+    if (id.vatRegistered) all.splice(2, 0, [L.vat, id.vatNumber]);
+    /**
+     * 🔴 v17.05 (أمرُ ناصر: «أضف رقم وثيقة العمل في الفوتر») — **سطرُ التذييل
+     *    يعرض ما وُجد**، لا «الكلّ أو لا شيء». والقاعدةُ الأصليّة (v15.81) كانت
+     *    تمنع **لافتةً فارغة**: «السجل التجاري: » معلّقةً بلا قيمة — وذاك يُمنع
+     *    بترشيح الصفوف لا بكتم البيان كلِّه. فصفٌّ له قيمةٌ إفصاحٌ تامّ، وغيابُ
+     *    اسمٍ لم يُدخَل بعدُ لا يُبطل رقماً أُدخل.
+     * 🪤 و**البطاقةُ الكاملة والبياناتُ المنظّمة تبقيان مشروطتين بالاكتمال**:
+     *    هويّةٌ ناقصةٌ في `Organization` تصل محرّكاتِ البحث وتبقى فيها.
+     */
+    const shown = all.filter(([, v]) => String(v || '').trim());
 
     if (variant === 'line') {
+        if (!shown.length) return null;
         return (
             <p
                 dir={isRTL ? 'rtl' : 'ltr'}
@@ -55,7 +63,7 @@ const OperatorIdentityBlock: React.FC<Props> = ({ variant = 'card' }) => {
                     lineHeight: 1.7, color: 'var(--text-secondary)',
                 }}
             >
-                {rows.map(([label, value], i) => (
+                {shown.map(([label, value], i) => (
                     <React.Fragment key={label}>
                         {i > 0 && <span aria-hidden="true"> · </span>}
                         <span>
@@ -66,6 +74,11 @@ const OperatorIdentityBlock: React.FC<Props> = ({ variant = 'card' }) => {
             </p>
         );
     }
+
+    // 🔴 والبطاقةُ الكاملة تبقى على «الكلّ أو لا شيء»: صفحةٌ قانونيّةٌ تعرض
+    //    بطاقةَ هويّةٍ ناقصةً أسوأُ من صفحةٍ لا تعرضها (درس v15.81).
+    if (!id.complete) return null;
+    const rows = all;
 
     return (
         <div

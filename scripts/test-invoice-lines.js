@@ -109,5 +109,33 @@ const drift = buildBookingInvoice({ ...ORDER, deal: { ...DEAL, variants: [
 ] } }, true);
 ck('سعرٌ بُدِّل بعد البيع ⇒ تُكتم أسعارُ الأسطر', drift.linePricesTrusted === false, `trusted=${drift.linePricesTrusted}`);
 
+// ── زرُّ «اطبع الآن» (v17.05) ────────────────────────────────────────────
+// 🔴 بلاغُ ناصر: «في الإيصال الطباعة لا تعمل». و`iframe.contentWindow.print()`
+//    **لا يطبع شيئاً على iOS Safari** — سلوكُ منصّةٍ موثَّق لا عيبٌ في كودنا،
+//    وكان الاستدعاءُ ملفوفاً بـ`catch` فارغ ⇒ لا طباعةَ ولا رسالة، فيضغط
+//    التاجرُ مرّاتٍ ويظنّ التطبيق معطوباً.
+// 🪤 **ولا أستطيع اختبارَ طباعةِ آيفون من هنا.** فما يُفحص هو ما يُقاس:
+//    وجودُ المسار الذي يعمل هناك · ومخرجٌ ثانٍ مضمون · وألّا يبقى الفشلُ صامتاً.
+{
+    const src = fs.readFileSync(path.join(ROOT, 'src/utils/printInvoice.ts'), 'utf8');
+    const code = src.replace(/(^[ \t]*|\{)\/\*[\s\S]*?\*\//gm, '$1').replace(/^[ \t]*\/\/[^\n]*$/gm, '');
+
+    ck('مسارُ iOS موجود (execCommand)', /execCommand\('print'/.test(code),
+        'بدونه يبقى الزرُّ ميّتاً على آيفون');
+    ck('وآيباد يُميَّز رغم إبلاغه أنه ماك',
+        /maxTouchPoints/.test(code) && /Mac/.test(code),
+        'iPadOS 13+ يُبلّغ عن نفسه ماكنتوشاً');
+    ck('ومخرجٌ ثانٍ: فتحُ نسخةٍ في المتصفّح',
+        /createObjectURL/.test(code) && /window\.open/.test(code),
+        'على آيفون يطبع النظامُ من المتصفّح («مشاركة ← طباعة»)');
+    ck('ويُحرَّر العنوانُ عند الإغلاق (لا تسريبَ ذاكرة)',
+        /revokeObjectURL/.test(code));
+    ck('ولا يبقى فشلُ الطباعة صامتاً',
+        /printBtn\.onclick[\s\S]{0,420}?catch[\s\S]{0,120}?hint\(/.test(code),
+        'الزرُّ القديم كان يبتلع الخطأ في catch فارغ');
+    ck('والرسالةُ تقول ماذا يفعل بدلاً منه',
+        /فتح للطباعة/.test(src) && /Open to print/.test(src));
+}
+
 console.log(`\n${fail ? '❌' : '✅'} ${pass} ناجحاً · ${fail} فاشلاً\n`);
 process.exit(fail ? 1 : 0);

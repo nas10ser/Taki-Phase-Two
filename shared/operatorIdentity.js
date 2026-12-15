@@ -130,6 +130,20 @@ function operatorIdentityIsComplete(id) {
     return operatorIdentityGaps(id).length === 0;
 }
 
+/**
+ * تسميةُ الرقم **بحسب شكله** (v17.05) — لا «السجل التجاري / وثيقة العمل الحر»
+ * معاً. الشرطةُ المائلة تُجبر القارئَ أن يحزر أيَّهما نحن، والوثيقتان نظامان
+ * مختلفان: `FL-` بادئةُ وثيقةِ العمل الحرّ، والسجلُّ التجاريُّ عشرةُ أرقام.
+ * 🪤 وما لا يُعرف شكلُه يبقى بالتسمية الجامعة — لا نُسمّي ما لا نعرف.
+ */
+function operatorRegistryLabel(id, lang) {
+    const ar = lang !== 'en';
+    const n = String((id || {}).registryNumber || '').trim().toUpperCase();
+    if (/^FL[-\s]?\d{6,}$/.test(n)) return ar ? 'وثيقة العمل الحر' : 'Freelance document';
+    if (/^\d{10}$/.test(n)) return ar ? 'السجل التجاري' : 'Commercial register';
+    return ar ? 'السجل التجاري / وثيقة العمل الحر' : 'Commercial register / freelance document';
+}
+
 /** هل المنصّة مسجَّلةٌ في ضريبة القيمة المضافة فعلاً (رقمٌ موجود)؟ */
 function operatorVatIsRegistered(id) {
     return !!String((id || {}).vatNumber || '').trim();
@@ -223,6 +237,7 @@ module.exports = {
     emptyOperatorIdentity,
     operatorIdentityGaps,
     operatorIdentityIsComplete,
+    operatorRegistryLabel,
     operatorVatIsRegistered,
     operatorIdentityLabels,
     operatorIdentityLine,

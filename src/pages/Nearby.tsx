@@ -714,7 +714,11 @@ const Nearby: React.FC = () => {
                                                         ? (isRTL ? `يبدأ من ${fromPrice} ر.س` : `From ${fromPrice} SAR`)
                                                         : `${deal.discountedPrice} ${isRTL ? 'ر.س' : 'SAR'}`}
                                                 </span>
-                                                <span style={{ color: 'var(--text-muted)', textDecoration: 'line-through', fontSize: '0.75rem' }}>{deal.originalPrice}</span>
+                                                {/* 🗑 v17.05 (بلاغُ ناصر) — سقط السعرُ السابق المشطوب.
+                                                    قاعدةُ ناصر ١١ تمنع أيَّ ادّعاءِ سعر، **والشطبُ منها**:
+                                                    هو مقارنةُ «قبل/بعد» بصريّةً بلا كلمة. وكان يظهر على
+                                                    كلّ بطاقةٍ في «حولي» وحدها — أمّا `DealCard` فأسقطته
+                                                    في v16.79 ولم تُمسّ هذه الشاشةُ لأنها تبني بطاقتها بنفسها. */}
                                                 {vs.length > 0 && (
                                                     <span style={{ fontSize: '0.75rem', fontWeight: 900, color: 'var(--primary)', background: 'var(--primary-light)', borderRadius: 999, padding: '2px 7px' }}>
                                                         🧬 {isRTL ? `${vs.length} خيارات` : `${vs.length} versions`}

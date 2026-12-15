@@ -134,5 +134,32 @@ for (const name of ['TEMPLATE_AR', 'TEMPLATE_EN']) {
         m ? `وُجدت: «${(m[1].match(TEMPLATE_WORDS) || [''])[0]}»` : `لم يُعثر على ${name}`);
 }
 
+// 🔴 v17.05 (بلاغُ ناصر) — **والشطبُ ادّعاءُ سعرٍ بلا كلمة.**
+//    «لا زال التخفيض يظهر في صفحة حولي، وقد اتفقنا أن يُحذف أيُّ شيءٍ يتعلّق
+//    بالتخفيض من كامل الموقع — **يشمل الشطب**». وكان في ثلاثة مواضع:
+//    بطاقةُ «حولي» (سعرٌ سابقٌ مشطوبٌ على كلّ عرض) · صفحةُ الاشتراك (مشطوبٌ
+//    **وشارةُ «وفّر N٪»** حمراء يراها كلُّ تاجر) · ولوحةُ الأدمن (تكرارٌ).
+// 🪤 **ومداه `src` كلُّه، لا مدى الفحص أعلاه**: ذاك يستثني `pages/admin`
+//    و`components/admin` و`Subscription.tsx` عمداً (تسعيرُ اشتراكنا لا
+//    ادّعاءُ سعرِ منتج) — ولذلك لم يُمسك «وفّر N٪» سنةً كاملة. وأمرُ ناصر
+//    هنا **كامل الموقع** بلا استثناء.
+// 🪤 و`DealCard` أسقطت الشطبَ في v16.79 ولم تُمسّ «حولي» لأنها تبني بطاقتها
+//    بنفسها — وهذا سببُ وجود هذا الفحص: **الصنفُ يُمسح لا الموضع**.
+{
+    const { walk: walkAll } = require('./lib/walk');
+    const offenders = [];
+    for (const rel of walkAll(root, ['src'], /\.(ts|tsx)$/)) {
+        if (rel.includes('node_modules')) continue;
+        const t = strip(fs.readFileSync(path.join(root, rel), 'utf8'), rel);
+        if (/line-through|lineThrough/.test(t)) offenders.push(rel);
+    }
+    ck('لا سعرَ مشطوبٍ في أيّ شاشة', offenders.length === 0, `في: ${offenders.join(' · ')}`);
+
+    const sub = strip(fs.readFileSync(path.join(root, 'src/pages/Subscription.tsx'), 'utf8'), 'x.tsx');
+    ck('ولا شارةَ «وفّر N٪» في صفحة الاشتراك',
+        !/وفّر \$\{|Save \$\{/.test(sub),
+        'كانت على الصفحة التي يراها كلُّ تاجرٍ قبل الاشتراك');
+}
+
 console.log(`\n${fail ? '❌' : '✅'} نصُّنا: ${pass} ناجحاً · ${fail} فاشلاً`);
 process.exit(fail ? 1 : 0);

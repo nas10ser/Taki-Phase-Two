@@ -486,6 +486,18 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
     const rtl = data.isRTL;
     const L = (ar: string, en: string) => (rtl ? ar : en);
 
+    let blobUrl = '';
+
+    /**
+     * 🔴 سطرُ رسالةٍ داخل الشريط — لا `alert`.
+     * الزرُّ القديم كان يبتلع الخطأ في `catch` فارغ: إن لم تبدأ الطباعة
+     * لم يحدث **شيء** ولم يُقَل شيء، فيضغط التاجرُ مرّاتٍ ويظنّ التطبيق معطوباً.
+     * وهو بعينه بلاغُ ناصر. وأيُّ فشلٍ هنا يقول ما يفعله بدلاً منه.
+     */
+    const note = document.createElement('div');
+    note.style.cssText = 'display:none;padding:10px 14px;background:#7f1d1d;color:#fff;font-size:13px;font-weight:800;text-align:center;';
+    const hint = (msg: string) => { note.textContent = msg; note.style.display = 'block'; };
+
     const overlay = document.createElement('div');
     overlay.dir = rtl ? 'rtl' : 'ltr';
     overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#f8fafc;display:flex;flex-direction:column;';
@@ -501,7 +513,21 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
     backBtn.type = 'button';
     backBtn.textContent = L('← عودة للتطبيق', '← Back to app');
     backBtn.style.cssText = 'font-size:15px;font-weight:800;padding:12px 22px;border-radius:12px;border:1px solid #cbd5e1;background:#f1f5f9;color:#0f172a;cursor:pointer;';
+    /**
+     * 🔴 v17.05 (بلاغُ ناصر: «في الإيصال الطباعة لا تعمل») — مخرجٌ ثانٍ مضمون.
+     * `iframe.contentWindow.print()` **لا يطبع شيئاً على iOS Safari** — سلوكٌ
+     * موثَّقٌ للمنصّة لا عيبٌ في كودنا، ولذلك كان الزرُّ يبدو ميّتاً بلا أيّ
+     * رسالة. والمسارُ الذي يعمل هناك هو `execCommand('print')` داخل مستند
+     * الإطار (يُجرَّب أوّلاً على iOS)، وإن لم يفلح فالفتحُ في المتصفّح حيث
+     * يملك النظامُ زرَّ طباعةٍ خاصّاً به («مشاركة ← طباعة»).
+     * 🪤 ولا يُترك الفشلُ صامتاً: الزرُّ القديم كان `catch { }` فارغاً.
+     */
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.textContent = L('📤 فتح للطباعة', '📤 Open to print');
+    openBtn.style.cssText = 'font-size:15px;font-weight:800;padding:12px 18px;border-radius:12px;border:1px solid #334155;background:#1e293b;color:#fff;cursor:pointer;';
     bar.appendChild(printBtn);
+    bar.appendChild(openBtn);
     bar.appendChild(backBtn);
 
     const iframe = document.createElement('iframe');
@@ -509,6 +535,7 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
     iframe.setAttribute('title', L('فاتورة الطلب', 'Order invoice'));
 
     overlay.appendChild(bar);
+    overlay.appendChild(note);
     overlay.appendChild(iframe);
     document.body.appendChild(overlay);
     // امنع تمرير التطبيق خلف الطبقة
@@ -523,6 +550,7 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
         document.removeEventListener('keydown', onKey);
         document.body.style.overflow = prevBodyOverflow;
         try { document.body.removeChild(overlay); } catch { /* ignore */ }
+        if (blobUrl) { try { URL.revokeObjectURL(blobUrl); } catch { /* ignore */ } }
     };
     // Esc يُغلق أيضاً (ديسكتوب). لا نلمس سجل المتصفح حتى لا نتضارب مع الراوتر.
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
@@ -588,14 +616,46 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
 
     if (closed) return;   // أُغلقت الطبقة أثناء الانتظار — لا تكتب في iframe مُزال
 
+    const html = buildHtml(data);
     const doc = iframe.contentWindow?.document;
-    if (doc) { doc.open(); doc.write(buildHtml(data)); doc.close(); }
+    if (doc) { doc.open(); doc.write(html); doc.close(); }
 
     printBtn.disabled = false;
     printBtn.textContent = L('🖨 اطبع الآن', '🖨 Print now');
     printBtn.style.background = '#10b981';
     printBtn.style.cursor = 'pointer';
+
+    /**
+     * 🪤 و«آيباد» يُبلّغ عن نفسه **ماكنتوشاً** منذ iPadOS 13، فلا يكفي
+     *    `/iPhone|iPad/`. المميِّز المعتمد: ماكٌّ يملك أكثر من نقطة لمس.
+     */
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
+        || (/Mac/.test(navigator.userAgent) && (navigator.maxTouchPoints || 0) > 1);
+
+    /** يفتح نسخةً مستقلّةً في المتصفّح — هناك يطبعها النظامُ بأدواته. */
+    const openForPrint = () => {
+        try {
+            if (!blobUrl) blobUrl = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+            const w = window.open(blobUrl, '_blank');
+            if (!w) throw new Error('blocked');
+        } catch {
+            hint(L('تعذّر الفتح — اسمح بالنوافذ المنبثقة ثم أعد المحاولة.',
+                   'Could not open — allow pop-ups and try again.'));
+        }
+    };
+    openBtn.onclick = openForPrint;
+
     printBtn.onclick = () => {
-        try { iframe.contentWindow?.focus(); iframe.contentWindow?.print(); } catch { /* ignore */ }
+        try {
+            iframe.contentWindow?.focus();
+            // المسارُ الذي يعمل على iOS أوّلاً، ثمّ القياسيُّ لبقيّة المنصّات.
+            const ok = isIOS
+                ? !!iframe.contentWindow?.document?.execCommand('print', false, undefined)
+                : false;
+            if (!ok) iframe.contentWindow?.print();
+        } catch {
+            hint(L('لم تبدأ الطباعة على هذا الجهاز — استعمل «📤 فتح للطباعة».',
+                   'Printing did not start here — use “📤 Open to print”.'));
+        }
     };
 };

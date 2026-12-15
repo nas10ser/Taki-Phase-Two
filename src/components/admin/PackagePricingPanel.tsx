@@ -269,9 +269,9 @@ const PackagePricingPanel: React.FC<{ onSaved?: () => void }> = ({ onSaved }) =>
                                         </div>
                                         <div className="mt-2 text-[11px] font-bold" style={{ color: '#b45309' }}>
                                             السعر الفعلي: {eff.toLocaleString('ar-SA')} ر.س / شهر
-                                            {p.discount > 0 && (
-                                                <span className="text-[var(--text-secondary)] line-through font-normal mr-2">{p.price.toLocaleString('ar-SA')}</span>
-                                            )}
+                                            {/* 🗑 v17.05 — سقط السعرُ المشطوب: تكرارٌ لا لزوم له
+                                                (السعرُ الخام في حقله القابل للتحرير فوقَه مباشرةً)،
+                                                والشطبُ ممنوعٌ في كلّ الموقع بأمر ناصر. */}
                                         </div>
                                     </div>
                                 );

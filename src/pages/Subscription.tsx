@@ -435,12 +435,10 @@ const Subscription: React.FC = () => {
                                     <span className="text-[2.6rem] leading-none font-black" style={{ color: '#b45309' }}>{nf(eff)}</span>
                                     <span className="text-[var(--text-secondary)] font-bold mb-1 text-sm">{t('ر.س / شهرياً', 'SAR / month')}</span>
                                 </div>
-                                {p.discount > 0 && (
-                                    <div className="mt-2 flex items-center gap-2">
-                                        <span className="text-xs text-[var(--text-secondary)] line-through">{nf(p.price)} {t('ر.س', 'SAR')}</span>
-                                        <span className="text-xs font-extrabold bg-red-500 text-white px-2 py-0.5 rounded-full">{t(`وفّر ${p.discount}%`, `Save ${p.discount}%`)}</span>
-                                    </div>
-                                )}
+                                {/* 🗑 v17.05 (بلاغُ ناصر: «يشمل الشطب») — سقط السطرُ كلُّه:
+                                    سعرٌ سابقٌ مشطوب **وشارةُ «وفّر N٪»** حمراء. وهما أظهرُ
+                                    ادّعاءَي سعرٍ في الموقع، وكانا على الصفحة التي يراها
+                                    كلُّ تاجرٍ قبل الاشتراك. والسعرُ المدفوعُ وحده يبقى. */}
 
                                 <div className="mt-4 pt-4 border-t border-amber-300/40 space-y-2.5">
                                     <Feature>{t('عروض وحجوزات غير محدودة', 'Unlimited deals and bookings')}</Feature>
