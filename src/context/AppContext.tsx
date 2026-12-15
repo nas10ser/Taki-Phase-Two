@@ -4,6 +4,7 @@ import { Deal, getLocation, CITIES, replaceLocations, Location as GeoLocation, f
 import { readRememberedFix, rememberFix, forgetFix, isFreshFix } from '../utils/geoMemory';
 import { PlatformSettings, defaultPlatformSettings, applyPlatformSetting, applySeasonSkin, fetchPlatformSettingRows, invalidatePlatformSettings } from './platformSettings';
 import { getDistance, normalizeArabicNumerals, generateBarcode, getCurrentPositionSafe, Sponsor } from '../utils/helpers';
+import { startLiveWatch as startWatch, stopLiveWatch as stopWatch, WatchHandle } from '../utils/liveWatch';
 import { arCount, DAYS, PIECES } from '../utils/arPlural'; import { minutesOrLongerGen } from '../utils/bookingHold';
 import { lsGet, lsSet, lsRemove } from '../utils/safeStorage';
 import { dealRepository, DEALS_PAGE_SIZE, type DealCursor } from '../repositories/dealRepository';
@@ -1466,7 +1467,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     useEffect(() => { liveUserRef.current = user; }, [user]);
     const checkAlertsRef = useRef(checkMarketingAlerts);
     useEffect(() => { checkAlertsRef.current = checkMarketingAlerts; }, [checkMarketingAlerts]);
-    const liveWatchRef = useRef<number | null>(null);
+    const liveWatchRef = useRef<WatchHandle | null>(null);
     const lastLiveRef = useRef<{ lat: number; lng: number } | null>(null);
     const lastSaveRef = useRef<{ lat: number; lng: number; at: number } | null>(null);
     const liveAlertedRef = useRef(false);
@@ -1510,12 +1511,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         try { await supabase.from('users').update({ lat, lng }).eq('id', u.id); } catch { /* best-effort */ }
     }, []);
 
+    // 🔴 v17.11 — عبر `utils/liveWatch`: داخل التطبيق تُستعمل إضافةُ النظام
+    //    فيظهر اسمُ **التطبيق** في سؤال الإذن. كان النداءُ هنا مباشراً على
+    //    `navigator.geolocation`، فيقرأ المستخدم «"localhost" would like to
+    //    use your current location» — بلاغُ ناصر، وتجربةٌ تعدّها أبل رديئة.
     const startLiveWatch = useCallback(() => {
         if (liveWatchRef.current != null) return;
-        if (!('geolocation' in navigator) || !navigator.geolocation.watchPosition) return;
-        liveWatchRef.current = navigator.geolocation.watchPosition(
-            pos => {
-                const lat = pos.coords.latitude, lng = pos.coords.longitude;
+        liveWatchRef.current = startWatch({
+            onPosition: (lat, lng) => {
                 const prev = lastLiveRef.current;
                 const moved = prev ? getDistance(prev.lat, prev.lng, lat, lng) * 1000 : Infinity;
                 if (!prev || moved >= 8) { lastLiveRef.current = { lat, lng }; setLiveLocation({ lat, lng }); }
@@ -1527,12 +1530,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 persistLiveLocation(lat, lng);
                 if (!liveAlertedRef.current) { liveAlertedRef.current = true; checkAlertsRef.current?.(lat, lng); }
             },
-            (err) => {
-                // A real permission DENIAL (code 1) must surface so the CTA
-                // comes back and the persisted "on" flag is cleared. Other
-                // codes (position unavailable / timeout) are transient — keep
-                // the last known fix and keep tracking. v12.08
-                if (err && err.code === 1) {
+            onError: (denied) => {
+                // الرفضُ الصريحُ وحده يُظهر الزرَّ ثانيةً ويمسح العلامةَ
+                // المحفوظة؛ وما عداه عابرٌ فيُحتفظ بآخر موقعٍ ويستمرّ التتبّع.
+                if (denied) {
                     setLocationPermission('denied');
                     setLocationIsFresh(false);
                     // سحب الإذن قرار صريح من المستخدم — ننسى الموقع المحفوظ
@@ -1544,12 +1545,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     stopLiveWatch();
                 }
             },
-            { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
-        );
+        });
     }, [persistLiveLocation]);
 
     const stopLiveWatch = useCallback(() => {
-        if (liveWatchRef.current != null) { navigator.geolocation.clearWatch(liveWatchRef.current); liveWatchRef.current = null; }
+        if (liveWatchRef.current != null) { stopWatch(liveWatchRef.current); liveWatchRef.current = null; }
     }, []);
 
     // Explicit "enable my location" — fires the browser prompt on a user gesture

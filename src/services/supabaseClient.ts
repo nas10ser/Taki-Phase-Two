@@ -23,11 +23,47 @@ export const supabaseConfig = {
 // the deal-save error toast. A simple in-tab promise queue avoids it
 // entirely without weakening security (cross-tab coordination still works
 // through localStorage events).
+/**
+ * 🔴 **v17.11 — والقفلُ لا يحبس أبداً** (بلاغُ ناصر على TestFlight: «سجّلتُ
+ *    خروجاً ثمّ دخولاً فيعلّق ويقول الشبكة ضعيفة رغم أنها سريعة جداً»).
+ *
+ *    كان الطابورُ وعداً واحداً لا يُعاد ضبطُه، و`_acquireTimeout` **مُهمَلاً
+ *    بالكامل** (اسمُه نفسُه يبدأ بشرطةٍ سفليّة). فأيُّ عمليةِ مصادقةٍ **تتعلّق**
+ *    — لا تنجح ولا تفشل — تحبس **كلَّ** ما بعدها إلى الأبد، ومنه `signIn`
+ *    التالي. فتظهر مهلةُ الدخول (١٠ ثوانٍ) وتقول «الشبكة بطيئة» — وهي بريئة.
+ *
+ *    القياسُ بالتنفيذ على نسخةٍ من الكود القديم: عمليةٌ معلّقةٌ ثمّ دخولٌ
+ *    بعدها ⇒ **الدخولُ لم يبدأ بعد ٢٠٠٠ م.ث**. وبهذا الإصلاح يبدأ عند السقف.
+ *
+ * 🪤 والتسلسلُ يبقى (هو سببُ وجود القفل: منعُ «another request stole it»)،
+ *    لكنه **مسقوفٌ**: ننتظر الطابورَ بقدر `acquireTimeout`، فإن لم يتحرّر
+ *    مضينا **واستبدلنا الطابورَ** — فلا تبقى عمليةٌ ميّتةٌ تحبس من بعدها.
+ * 🪤 و`acquireTimeout` قد تصل `0` أو `-1` (تعني «بلا انتظار» أو «إلى الأبد»
+ *    عند supabase-js) — وكلاهما يُسقَّف هنا: **لا انتظارَ بلا نهاية عندنا**.
+ */
+const LOCK_WAIT_CAP_MS = 8000;
 let authQueue: Promise<unknown> = Promise.resolve();
-const inTabLock = async <T,>(_name: string, _acquireTimeout: number, fn: () => Promise<T>): Promise<T> => {
-    const run = authQueue.then(() => fn());
-    authQueue = run.catch(() => undefined);
-    return run;
+const inTabLock = async <T,>(_name: string, acquireTimeout: number, fn: () => Promise<T>): Promise<T> => {
+    const cap = acquireTimeout > 0 ? Math.min(acquireTimeout, LOCK_WAIT_CAP_MS) : LOCK_WAIT_CAP_MS;
+    // 🪤 **الحجزُ متزامنٌ، والانتظارُ مسقوف.** أوّلُ صيغةٍ كتبتُها حجزت
+    //    الموضعَ **بعد** `await` — ونداءان في نفس الدورة يقرآن الطابورَ
+    //    القديمَ فيعملان **معاً**، وهو عينُ ما وُجد القفلُ ليمنعه. قِيس
+    //    بالتنفيذ فظهر «بدأ بعد صفر م.ث» حيث يجب أن ينتظر.
+    const prev = authQueue;
+    let release!: () => void;
+    authQueue = new Promise<void>((r) => { release = r; });
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        await Promise.race([
+            prev.then(() => undefined, () => undefined),
+            new Promise<void>((res) => { timer = setTimeout(res, cap); }),
+        ]);
+    } finally { if (timer) clearTimeout(timer); }
+
+    // والتحريرُ في `finally`: عمليةٌ ترمي لا تحبس من بعدها. وعمليةٌ **تتعلّق**
+    // لا تحبس أيضاً — لأن من بعدها ينتظر بسقفٍ لا إلى الأبد.
+    try { return await fn(); } finally { release(); }
 };
 
 // v13.58 — الجلسة تُحفظ بمفتاح ثابت ('sb-taki-auth') لا يتغيّر بتغيّر الخادم،

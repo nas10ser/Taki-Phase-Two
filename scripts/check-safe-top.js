@@ -87,4 +87,43 @@ check('ولا ينكمش داخل flex (`flexShrink: 0`)', /flexShrink:\s*0/.tes
     'قِيس بلا هذا: عرضُ الزرّ ٢٧ بكسل بدل ٤٤');
 
 console.log(`\n${fail ? '❌' : '✅'} الحشوُ العلويُّ الآمن: ${pass} ناجحاً · ${fail} فاشلاً`);
+// ═══════════════════════════════════════════════════════════════════════════
+// v17.11 — **شريطُ حالةِ التطبيق بلونِ الرأس**
+// 🔴 بلاغُ ناصر على TestFlight: «أريد الخطّ العلويّ نفسَ اللون وليس غامقاً».
+//    قِيس: `StatusBar.setBackgroundColor` كان `#0f172a` بينما تدرّجُ الرأس
+//    يبدأ `#1e293b` — فيُرى على أندرويد شريطٌ **أغمق** فوق الرأس مباشرةً.
+// 🪤 **ولا يُقاس `theme-color` هنا**: أمرُ ناصر (١٣ نوفمبر) يفصل بينهما —
+//    `theme-color` يلوّن شريطَ **المتصفّح وأنت على الموقع** فيتبع خلفيّةَ
+//    الموقع، وهذا يلوّن شريطَ **نظامِ التطبيق** فيتبع الرأس. وخلطُهما يُعيد
+//    عيباً سبق أن رفضه. (`check-brand-color.js` يحرس ذاك الفصل، وقد أمسك
+//    محاولتي الأولى هنا — وهو المقصود.)
+// 🪤 ولا يُكتب اللونُ رقماً هنا: المصدرُ أوّلُ لونٍ في `--header-gradient`،
+//    ورقمٌ في حارسٍ يتعفّن عند أوّل تغييرِ هويّة.
+// ═══════════════════════════════════════════════════════════════════════════
+{
+    const fs2 = require('fs');
+    const path2 = require('path');
+    const R2 = (...p) => path2.join(__dirname, '..', ...p);
+    const css = fs2.readFileSync(R2('src/styles.css'), 'utf8');
+    const grad = /--header-gradient:\s*linear-gradient\([^,]+,\s*(#[0-9a-fA-F]{6}|var\(--primary\))/.exec(css);
+    let headerTop = grad ? grad[1] : '';
+    if (headerTop === 'var(--primary)') {
+        const prim = /--primary:\s*(#[0-9a-fA-F]{6})/.exec(css);
+        headerTop = prim ? prim[1] : '';
+    }
+    const nat = /setBackgroundColor\(\{\s*color:\s*'(#[0-9a-fA-F]{6})'/.exec(fs2.readFileSync(R2('src/native/capacitor.ts'), 'utf8'));
+    const want = headerTop.toLowerCase();
+    const probs = [];
+    if (!want) probs.push('تعذّر قراءةُ أوّل لونٍ في `--header-gradient` — يُراجَع الحارس');
+    if (!nat) probs.push('لا لونَ شريطِ حالةٍ في `native/capacitor.ts`');
+    else if (nat[1].toLowerCase() !== want) probs.push(`شريطُ التطبيق «${nat[1]}» لا يطابق أعلى الرأس «${want}»`);
+    if (probs.length) {
+        console.error('\n❌ شريطُ حالةِ التطبيق: لونٌ لا يطابق الرأس');
+        for (const p of probs) console.error('   • ' + p);
+        console.error('\n   لماذا يهمّ: شريطٌ أغمقُ فوق الرأس مباشرةً يُرى خطّاً غريباً أعلى كلّ شاشة.\n');
+        process.exit(1);
+    }
+    console.log(`✓ شريطُ حالةِ التطبيق بلون الرأس: ${want}`);
+}
+
 process.exit(fail ? 1 : 0);

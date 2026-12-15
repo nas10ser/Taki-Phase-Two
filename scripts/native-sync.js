@@ -96,6 +96,27 @@ for (const rel of targets) {
         .replace(/;?\s*upgrade-insecure-requests/, '');
 
     html = html.replace(m[0], `<meta http-equiv="Content-Security-Policy" content="${csp}"`);
+
+    /**
+     * 🔴 v17.11 — **تكبيرُ النقرتين يُطفأ في نسخة التطبيق وحدها.**
+     *    بلاغُ ناصر على TestFlight: «عند النقر مرّتين تكبر الصفحة وعند محاولة
+     *    تصغيرها لا تصغر فتبقى كبيرة». و`touch-action: manipulation` موجودةٌ
+     *    على `html` منذ زمن، لكنها تمنع **النقرَ المزدوج** لا **تكبيرَ منفذ
+     *    العرض**: فإن كبر المقياسُ بأيّ طريق، لم يعد للمستخدم طريقٌ للرجوع.
+     * 🪤 و`user-scalable=no` **يحترمها WKWebView** خلافاً لسفاري الذي يتجاهلها
+     *    منذ iOS 10 — ولذلك تُحقن هنا، في النسخة المنقولة، **لا في الويب**:
+     *    زائرُ الموقع يبقى قادراً على التكبير (حقُّ وصول)، والتطبيقُ يتصرّف
+     *    كتطبيقٍ أصليّ لا كصفحةٍ تتزحزح تحت الإصبع.
+     */
+    const vp = html.match(/<meta\s+name=["']?viewport["']?\s+content="([^"]+)"/i);
+    if (!vp) {
+        console.error(`❌ ${rel}: لا وسمَ منفذِ عرض — البناءُ ليس المتوقَّع.`);
+        process.exit(1);
+    }
+    if (!/user-scalable/.test(vp[1])) {
+        const vpNew = `${vp[1]}, maximum-scale=1.0, user-scalable=no`;
+        html = html.replace(vp[0], `<meta name="viewport" content="${vpNew}"`);
+    }
     fs.writeFileSync(p, html);
     patched++;
     console.log(`   ✓ ${rel}`);
@@ -116,6 +137,9 @@ for (const rel of targets) {
     }
     if (csp.includes('upgrade-insecure-requests')) {
         console.error(`❌ ${rel}: لم تُسقط upgrade-insecure-requests`); bad = 1;
+    }
+    if (!/user-scalable=no/.test(html)) {
+        console.error(`❌ ${rel}: منفذُ العرض بلا user-scalable=no — يعود تكبيرُ النقرتين`); bad = 1;
     }
     // وحزمةُ الواجهة نفسُها وصلت؟ (ملفٌّ فارغٌ يمرّ بلا هذا الفحص)
     const dir = path.dirname(p);

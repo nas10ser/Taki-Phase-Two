@@ -84,7 +84,10 @@ export async function initNative(opts: {
         if (StatusBar) {
             await withTimeout(StatusBar.setStyle({ style: Style.Dark }));
             if (nativePlatform() === 'android') {
-                await withTimeout(StatusBar.setBackgroundColor({ color: '#0f172a' }));
+                // 🔴 v17.11 — **نفسُ بداية تدرّج الرأس** `#1e293b`، لا لونٌ
+                //    أغمقُ منه. كان `#0f172a` فيُرى شريطٌ داكنٌ فوق الرأس
+                //    مباشرةً (بلاغُ ناصر). ويطابق `theme-color` في `index.html`.
+                await withTimeout(StatusBar.setBackgroundColor({ color: '#1e293b' }));
             }
         }
     } catch { /* شريطُ حالةٍ غيرُ مضبوط لا يمنع التطبيق */ }

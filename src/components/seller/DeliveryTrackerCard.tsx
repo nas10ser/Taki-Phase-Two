@@ -30,6 +30,7 @@
  * (أكثر من دقيقتين) وأطفأت `live` بينما المندوب واقف على إشارة فحسب.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { startSharedWatch, stopSharedWatch, geolocationAvailable, WatchHandle } from '../../utils/liveWatch';
 import { supabase } from '../../services/supabaseClient';
 import { GeoError, geoErrorMessage } from '../../utils/helpers';
 import { arCount, SECONDS, MINUTES, HOURS } from '../../utils/arPlural';
@@ -132,7 +133,7 @@ const DeliveryTrackerCard: React.FC<Props> = ({ barcode, fulfillment, bookingSta
 
     // مراجع لا حالات: المتتبّع والمؤقّت يجب أن يُقتلا من داخل ردود نداءٍ لا
     // ترى آخر حالة React (خطأ الموقع مثلاً يقع بعد إعادة الرسم بلحظات).
-    const watchIdRef = useRef<number | null>(null);
+    const watchIdRef = useRef<WatchHandle | null>(null);
     const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const lastFixRef = useRef<Fix | null>(null);
     const lastSentAtRef = useRef(0);
@@ -151,7 +152,7 @@ const DeliveryTrackerCard: React.FC<Props> = ({ barcode, fulfillment, bookingSta
      */
     const stopWatcher = useCallback(() => {
         if (watchIdRef.current != null) {
-            try { navigator.geolocation.clearWatch(watchIdRef.current); } catch { /* المتصفّح أغلقه قبلنا */ }
+            try { stopSharedWatch(watchIdRef.current); } catch { /* أُغلق قبلنا */ }
             watchIdRef.current = null;
         }
         if (timerRef.current != null) { clearInterval(timerRef.current); timerRef.current = null; }
@@ -266,22 +267,25 @@ const DeliveryTrackerCard: React.FC<Props> = ({ barcode, fulfillment, bookingSta
      */
     const startWatcher = useCallback((): boolean => {
         if (watchIdRef.current != null) return true;
-        if (typeof navigator === 'undefined' || !navigator.geolocation || !navigator.geolocation.watchPosition) {
+        if (!geolocationAvailable()) {
             const msg = geoErrorMessage(new GeoError('unsupported'), isRTL);
             setNote({ ok: false, text: msg });
             onAlert(msg);
             return false;
         }
         try {
-            watchIdRef.current = navigator.geolocation.watchPosition(
-                pos => {
-                    const lat = num(pos.coords.latitude), lng = num(pos.coords.longitude);
+            // 🔴 v17.11 — داخل التطبيق تُستعمل إضافةُ النظام فيظهر اسمُ التطبيق
+            //    في سؤال الإذن لا «localhost» (بلاغُ ناصر). والشرحُ في
+            //    `utils/liveWatch.ts`، والسلوكُ على الويب كما كان.
+            watchIdRef.current = startSharedWatch(
+                (lat0, lng0, extra) => {
+                    const lat = num(lat0), lng = num(lng0);
                     if (lat == null || lng == null) return;
-                    const spd = num(pos.coords.speed);
+                    const spd = num(extra?.speed);
                     lastFixRef.current = {
                         lat, lng,
-                        accuracy: num(pos.coords.accuracy),
-                        heading: num(pos.coords.heading),
+                        accuracy: num(extra?.accuracy),
+                        heading: num(extra?.heading),
                         // م/ث → كم/س. القيم السالبة تعني «غير متاح» على بعض الأجهزة.
                         speedKmh: spd != null && spd >= 0 ? Math.round(spd * 3.6 * 100) / 100 : null,
                     };
@@ -299,7 +303,6 @@ const DeliveryTrackerCard: React.FC<Props> = ({ barcode, fulfillment, bookingSta
                         void revertToPreparing();
                     }
                 },
-                { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 },
             );
         } catch {
             const msg = geoErrorMessage(new GeoError('unavailable'), isRTL);
