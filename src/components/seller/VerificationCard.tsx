@@ -240,24 +240,31 @@ const VerificationCard: React.FC = () => {
         setBusy(true);
         // السجلُّ التجاريُّ بلا تاريخٍ دائماً — والخادمُ يُهمله أيضاً، فلا يُرسَل.
         const res = await verificationRepository.submit(kind as DocKind, n, nm, rule === 'none' ? null : (expiry || null));
+        // 🔴 **ونجاحُ الطلب وحده ليس نجاحَ العمليّة.** الطلبُ يصل، ثمّ قد يسقط
+        //    رفعُ الصورة — وكانت الشاشةُ تعرض التحذيرَ **وبشرى «وصلنا طلبك»
+        //    معاً** (كلاهما مُصيَّرٌ في آنٍ واحد)، فيقرأ التاجرُ الأخضرَ ويمضي،
+        //    ويبقى الطلبُ بلا مستندٍ فيُرفض بلا أن يفهم لماذا.
+        let docFailed = false;
         if (needsDoc && res.ok && res.id && userId && docFile) {
-            // 🪤 ويُبلَّغ فشلُ المرفق ولا يُبتلع: الطلبُ وصل، لكنّ المراجعَ بلا
-            //    مستند — فالصمتُ هنا يُنتج طلباً يُرفض بلا أن يفهم التاجرُ لماذا.
             const up = await verificationRepository.uploadDoc(userId, res.id, docFile);
             if (!up.ok || !up.path) {
-                setErr(t('وصل طلبُك، لكن تعذّر رفعُ الصورة — افتح الطلب وأعد إرفاقها.',
-                         'Your request arrived, but the image could not upload — reopen and attach it again.'));
+                docFailed = true;
+                // 🪤 ويُقال له ما **تملكه الشاشةُ فعلاً**: حالةُ «قيد المراجعة»
+                //    لا تعرض النموذجَ، فزرُّ السحب هو المخرجُ الوحيد الموجود.
+                setErr(t('وصل طلبُك، لكن تعذّر رفعُ الصورة — اسحب الطلب وأرسله من جديد مع الصورة.',
+                         'Your request arrived, but the image could not upload — withdraw it and send again with the image.'));
             } else {
                 const link = await verificationRepository.setDoc(nid.trim(), up.path);
                 if (!link.ok) {
-                    setErr(t('وصل طلبُك، لكن تعذّر ربطُ الصورة — أعد المحاولة.',
-                             'Your request arrived, but the image could not be linked — try again.'));
+                    docFailed = true;
+                    setErr(t('وصل طلبُك، لكن تعذّر ربطُ الصورة — اسحب الطلب وأرسله من جديد.',
+                             'Your request arrived, but the image could not be linked — withdraw it and send again.'));
                 }
             }
         }
         const ok = await became(v => v.hasOpen, res,
             'تعذّر إرسال الطلب — حاول مرّة أخرى.', 'Could not submit — please try again.');
-        if (ok) setNote(t('وصلنا طلبك.', 'We have your request.'));
+        if (ok && !docFailed) setNote(t('وصلنا طلبك.', 'We have your request.'));
     };
 
     const withdraw = async () => {
@@ -458,8 +465,14 @@ const VerificationCard: React.FC = () => {
             )}
 
             <div style={{ ...HINT, marginTop: 14 }}>
-                {t(`⏳ نراجع الطلب خلال ${slaAr} عادةً، ويصلك إشعارٌ بالنتيجة. ولا نطلب صورة الوثيقة — الرقم والاسم فقط.`,
-                    `⏳ We usually review within ${slaEn} and notify you either way. We never ask for a scan — only the number and the name.`)}
+                {/* 🔴 **والنصُّ يتبع الكود.** كان هنا «ولا نطلب صورة الوثيقة — الرقم
+                    والاسم فقط» وصار كذباً على السجل التجاريّ لحظةَ طلبِنا صورتَه
+                    (v17.18). الوعدُ يبقى صادقاً حيث ما زال يُنفَّذ، لا أكثر. */}
+                {needsDoc
+                    ? t(`⏳ نراجع الطلب خلال ${slaAr} عادةً، ويصلك إشعارٌ بالنتيجة. وصورةُ السجل وهويّةُ المالك لا يراهما إلا فريقُ المراجعة.`,
+                        `⏳ We usually review within ${slaEn} and notify you either way. The register image and owner ID are seen only by our review team.`)
+                    : t(`⏳ نراجع الطلب خلال ${slaAr} عادةً، ويصلك إشعارٌ بالنتيجة. ولا نطلب صورة الوثيقة — الرقم والاسم فقط.`,
+                        `⏳ We usually review within ${slaEn} and notify you either way. We never ask for a scan — only the number and the name.`)}
             </div>
             {feedback}
             <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>

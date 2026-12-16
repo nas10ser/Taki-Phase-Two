@@ -28,6 +28,7 @@ import {
     REJECT_REASONS, kindLabel, registryUrl, registryMeta, sameName, fmtDate,
 } from './verificationStatus';
 import type { RejectCode } from './verificationStatus';
+import { openExternalUrl } from '../../../utils/helpers';
 import { verificationRepository } from '../../../repositories/verificationRepository';
 import type { AdminVerificationRow } from '../../../repositories/verificationRepository';
 
@@ -81,7 +82,11 @@ const DocLink: React.FC<{ path: string }> = ({ path }) => {
         const url = await verificationRepository.docUrl(path);
         setBusy(false);
         if (!url) { setErr('تعذّر فتح الصورة — حدّث الصفحة وأعد المحاولة.'); return; }
-        window.open(url, '_blank', 'noopener');
+        // 🔴 **لا `window.open` هنا**: التطبيقُ المثبَّت (آيفون/أندرويد) يحجبها
+        //    **بصمت** — بلا خطأ وبلا نافذة، فيبدو الزرُّ ميّتاً على جهاز ناصر
+        //    وهو مَن يراجع الطلبات. و`openExternalUrl` تُفوّض إلى مُعالج
+        //    النظام بنقرةِ وسمٍ برمجيّة (الطريقةُ المعتمدة في الموقع كلّه).
+        openExternalUrl(url);
     };
     return (
         <div style={{ display: 'grid', gap: 4 }}>

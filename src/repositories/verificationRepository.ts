@@ -372,12 +372,18 @@ export const verificationRepository = {
      *    فالرفضُ عند الرفع لا عند القراءة. والدالّةُ تُعيد فحصَه لأن الربطَ
      *    يكتب في جدولٍ آخر.
      */
+    /**
+     * 🔴 المقطعُ الأوّلُ من المسار **هويّةُ الحساب** (`auth.uid()`) لا معرّفَ
+     *    متجر: سياسةُ التخزين تقرأ `split_part(name,'/',1)` وتقارنه بها.
+     *    وكان الاسمُ `storeId` فيدعو منادياً لاحقاً إلى تمرير معرّف المتجر —
+     *    فيُرفض الرفعُ بـRLS بلا سببٍ ظاهر.
+     */
     uploadDoc: async (
-        storeId: string, verId: string, file: File,
+        ownerUid: string, verId: string, file: File,
     ): Promise<{ ok: boolean; path?: string; error?: string }> => {
         const ext = file.type === 'application/pdf' ? 'pdf'
             : (file.type.split('/')[1] || 'jpg').toLowerCase();
-        const path = `${storeId}/${verId}/${crypto.randomUUID()}.${ext}`;
+        const path = `${ownerUid}/${verId}/${crypto.randomUUID()}.${ext}`;
         const { error } = await supabase.storage.from('verifications').upload(path, file, {
             cacheControl: '3600', upsert: false, contentType: file.type || 'image/jpeg',
         });
