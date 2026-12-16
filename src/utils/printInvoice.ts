@@ -519,6 +519,21 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
      * ⇒ الآن: الورقةُ تُرسم **فوراً** بما في اليد، والزرُّ يعمل من اللحظة
      *    الأولى، وإثراءُ البيانات يُسابَق بسقفٍ زمنيّ ثمّ يُعاد الرسم.
      */
+    /**
+     * رسالةُ فشلٍ **عند الفشل وحده** — لا سطرَ دائمٌ في الشريط (أمرُ ناصر:
+     * «لماذا أضفتَ سطر فتح للطباعة؟»). والصمتُ هو ما جعل بلاغَ الطباعة
+     * يتكرّر أربعَ مرّات، فلا يُترك الفشلُ بلا كلمة.
+     */
+    let hintEl: HTMLDivElement | null = null;
+    const hintBar = (msg: string) => {
+        if (!hintEl) {
+            hintEl = document.createElement('div');
+            hintEl.style.cssText = 'padding:10px 14px;background:#7f1d1d;color:#fff;font-size:13px;font-weight:800;text-align:center;';
+            bar.insertAdjacentElement('afterend', hintEl);
+        }
+        hintEl.textContent = msg;
+    };
+
     const printBtn = document.createElement('button');
     printBtn.type = 'button';
     printBtn.textContent = L('🖨 اطبع الآن', '🖨 Print now');
@@ -597,6 +612,36 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
      *    وإلّا بقي الغلافُ في المستند فظهر في الطباعة التالية مرّتين.
      */
     const PRINT_ROOT = 'taki-print-root';
+    const isNativeApp = (): boolean => {
+        try { return !!(globalThis as { Capacitor?: { isNativePlatform?: () => boolean } })
+            .Capacitor?.isNativePlatform?.(); } catch { return false; }
+    };
+    /**
+     * 🔴 **v17.16 — داخل التطبيق لا تُطبع الصفحةُ بجافاسكربت إطلاقاً.**
+     *    `WKWebView` **يتجاهل `window.print()` بصمت** — سلوكُ WebKit موثَّقٌ
+     *    في بلاغاتِ Capacitor وCordova معاً، لا عيبٌ في كودنا. ولذلك دار
+     *    البلاغُ أربعَ مرّات: النداءُ يصل كلَّ مرّةٍ ولا شيءَ يحدث.
+     *    والطريقُ الوحيدُ على آيفون هو `UIPrintInteractionController` —
+     *    وهو ما تغلّفه `@rdlabo/capacitor-printer` بـ`viewPrintFormatter()`
+     *    (وعلى أندرويد `PrintManager` + `createPrintDocumentAdapter`).
+     *    قُرئ كودُها الأصليُّ قبل تبنّيها، لا وصفُها.
+     * 🪤 وتُحمَّل **ديناميكياً** فلا تدخل حزمةَ زائر الويب.
+     * 🪤 ولا يبقى الفشلُ صامتاً: رسالةٌ في الشريط تقول ما حدث — فالصمتُ هو
+     *    ما جعل هذا البلاغَ يتكرّر.
+     */
+    const nativePrint = async (): Promise<void> => {
+        const root = document.documentElement;
+        root.classList.add('taki-printing');
+        try {
+            const { Printer } = await import('@rdlabo/capacitor-printer');
+            await Printer.printWebView({ name: `TAKI-${data.barcode || 'invoice'}` });
+        } catch (e) {
+            const m = String((e as { message?: string })?.message || e || '');
+            if (!/cancel/i.test(m)) {
+                hintBar(L('تعذّر فتحُ الطابعة على هذا الجهاز.', 'Could not open the printer on this device.'));
+            }
+        } finally { root.classList.remove('taki-printing'); }
+    };
     const printFromTopWindow = (): boolean => {
         try {
             const html = buildHtml(data);
@@ -613,12 +658,21 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
 
             const style = document.createElement('style');
             style.id = PRINT_ROOT + '-css';
-            style.textContent =
-                '#' + PRINT_ROOT + '{display:none}' +
-                '@media print{html,body{background:#fff!important;margin:0!important}' +
+            // 🪤 **قاعدتان لا واحدة**: `@media print` للمتصفّح، وصنفٌ صريحٌ
+            //    `html.taki-printing` **بلا وسيط** للطابع الأصليّ — فلا نُراهن
+            //    على أن `viewPrintFormatter` يطبّق أنماطَ وسيط الطباعة.
+            const onlyInvoice =
                 'body>*{display:none!important}' +
-                '#' + PRINT_ROOT + '{display:block!important}' +
-                scoped + '}';
+                '#' + PRINT_ROOT + '{display:block!important}';
+            const scopedNative = scoped.replace(/(^|\})\s*#/g, '$1html.taki-printing #');
+            style.textContent =
+                '#' + PRINT_ROOT + '{display:none}'
+                + '@media print{html,body{background:#fff!important;margin:0!important}'
+                + onlyInvoice + scoped + '}'
+                + 'html.taki-printing,html.taki-printing body{background:#fff!important;margin:0!important}'
+                + 'html.taki-printing body>*{display:none!important}'
+                + 'html.taki-printing #' + PRINT_ROOT + '{display:block!important}'
+                + scopedNative;
 
             const root = document.createElement('div');
             root.id = PRINT_ROOT;
@@ -635,6 +689,7 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
             };
             window.addEventListener('afterprint', clean);
             setTimeout(clean, 60000);
+            if (isNativeApp()) { void nativePrint(); return true; }
             window.print();
             return true;
         } catch { return false; }

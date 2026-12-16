@@ -1,6 +1,6 @@
 {
   "name": "TAKI",
-  "version": "17.15.0",
+  "version": "17.16.0",
   "description": "TAKI — discount booking platform (React 18 + Parcel 2 + Supabase, Node 24)",
   "browserslist": "> 0.5%, last 2 versions, not dead",
   "scripts": {
@@ -54,6 +54,7 @@
     "@capacitor/share": "^8.0.3",
     "@capacitor/splash-screen": "^8.0.2",
     "@capacitor/status-bar": "^8.0.4",
+    "@rdlabo/capacitor-printer": "^8.0.1",
     "@sentry/react": "^8.55.2",
     "@supabase/supabase-js": "^2.45.0",
     "@tensorflow/tfjs": "^4.22.0",

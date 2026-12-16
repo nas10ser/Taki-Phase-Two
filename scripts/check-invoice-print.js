@@ -45,7 +45,13 @@ if (iFn === -1) { console.error('\n✗ البناء متوقّف.'); process.exi
 const body = src.slice(iFn);
 
 const at = (re) => { const m = re.exec(body); return m ? m.index : -1; };
-const iAwait   = at(/\bawait\s+/);
+/**
+ * 🪤 **الانتظارُ المقصودُ هو انتظارُ الشبكة على المسار الرئيسيّ** — لا أيُّ
+ *    `await` في الملفّ. فبعد v17.16 صارت `nativePrint` دالّةً متداخلةً فيها
+ *    `await`، وتُعرَّف قبل إسنادِ المعالج — فظنّ الحارسُ أن المعالجَ «بعد
+ *    الانتظار» وأسقط كوداً سليماً. المرساةُ الصحيحة: نداءاتُ القاعدة نفسُها.
+ */
+const iAwait   = at(/\bawait\s+(supabase\.rpc|qrFromTlv)\(/);
 const iWrite   = at(/\.write\(/);
 const iOnclick = at(/printBtn\.onclick\s*=/);
 
@@ -78,6 +84,29 @@ check('④ المسارُ الأوّل يطبع من النافذة نفسِها
 check('④ب ونداؤه غيرُ مشروط',
     !!mTop && !/if\s*\([^)]*\)\s*\{?[^}]*window\.print\(\)/.test(mTop[0]),
     'شرطٌ على الطباعة يُعيد عطبَ v17.05');
+/**
+ * ⑤ **وداخل التطبيق لا يُعتمد على جافاسكربت إطلاقاً.**
+ * 🔴 `WKWebView` يتجاهل `window.print()` **بصمت** (سلوكُ WebKit موثَّقٌ في
+ *    بلاغاتِ Capacitor وCordova) — ولذلك تكرّر بلاغُ ناصر أربعَ مرّات:
+ *    النداءُ يصل كلَّ مرّةٍ ولا شيءَ يحدث. الطريقُ الوحيد
+ *    `UIPrintInteractionController`، وتغلّفه `@rdlabo/capacitor-printer`.
+ * 🪤 ولا يُراهَن على `@media print` في الطابع الأصليّ: يلزم صنفٌ صريحٌ
+ *    (`html.taki-printing`) يُخفي ما عدا الفاتورة **بلا وسيط**.
+ * 🪤 ولا يُترك الفشلُ صامتاً — الصمتُ هو ما كرّر البلاغ.
+ */
+check('⑤ التطبيقُ يستعمل الطابعَ الأصليّ',
+    /Printer\.printWebView\(/.test(body) && /@rdlabo\/capacitor-printer/.test(body),
+    '`window.print()` وحدها لا تطبع شيئاً داخل WKWebView');
+check('⑤ب ويُحمَّل ديناميكياً فلا يُثقل الويب',
+    /await import\(\s*'@rdlabo\/capacitor-printer'\s*\)/.test(body),
+    'استيرادٌ ساكنٌ يُدخل إضافةَ المنصّتين في حزمة كلّ زائر');
+check('⑤ج وإخفاءُ ما عدا الفاتورة لا يعتمد على وسيط الطباعة',
+    /html\.taki-printing body>\*\{display:none!important\}/.test(body),
+    'الطابعُ الأصليُّ قد لا يطبّق `@media print` — فتُطبع الشاشةُ كلُّها');
+check('⑤د ولا يبقى فشلُ الطباعة صامتاً',
+    /catch[\s\S]{0,200}?hintBar\(/.test(body),
+    'الصمتُ هو ما جعل البلاغَ يتكرّر أربعَ مرّات');
+
 const mClick = /printBtn\.onclick\s*=\s*\(\)\s*=>\s*\{([\s\S]*?)\n {4}\};/.exec(body);
 check('④ج والإطارُ ارتدادٌ بعده لا بديلٌ عنه',
     !!mClick && /printFromTopWindow\(\)/.test(mClick[1])
