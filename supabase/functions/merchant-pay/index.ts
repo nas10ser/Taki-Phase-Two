@@ -5,7 +5,7 @@
  *   POST ?op=create   إنشاء دفعة مستضافة على حساب التاجر → { url }
  *   POST ?op=verify   «اختبار الاتصال» من بطاقة التاجر → يختم verified_at
  *   POST ?op=confirm  تأكيد server→server بمبادرة العميل (شبكة أمان للـwebhook)
- *   GET  ?op=page     صفحة وسيطة موقّعة HMAC (payfort/hyperpay/sim)
+ *   GET  ?op=page     صفحة وسيطة موقّعة HMAC (payfort/hyperpay)
  *   ANY  ?op=webhook  إشعارات المزودين خادم→خادم (توقيع لكل مزود)
  *   ANY  ?op=return   عودة متصفح المشتري → تأكيد خادمي ثم تحويل للموقع
  *   POST ?op=refund   استرداد بنقرة واحدة من لوحة التاجر (v14.96)
@@ -13,7 +13,9 @@
  * v12.82 — تحصينات: مفاتيح المزودين بيد ناصر (enabled_pay_providers)،
  * أثر تدقيق لكل رابط دفع (activity_log مع قناة المصدر web/telegram/whatsapp)،
  * ومسار البوت يتحقق أن الهوية مستخدم حقيقي في القاعدة.
- * v12.83 — المزود السابع 'sim': محاكاة دفع كاملة بلا أموال (رمز موقّع خادمياً).
+ * 🔴 v17.17 — أُسقط المزوّدُ التجريبيُّ `sim` نهائياً (أمرُ ناصر قبل الرفع
+ *    للمتجر): كان يختم الطلبَ «مدفوعاً» بلا أن يمرّ ريال، فوجودُه في حزمةٍ
+ *    منشورةٍ خطرٌ لا فائدةَ تقابله.
  * v14.96 — استرداد فعليّ: التاجر يردّ مال المشتري بنقرة، والمال يخرج من بوابة
  * التاجر نفسها (تاكي لا تحتفظ بريال، فلا تستطيع أن تردّ ما لا تملك).
  *
@@ -487,7 +489,7 @@ Deno.serve(async (req: Request) => {
             });
         }
 
-        // ──────── الصفحة الوسيطة الموقعة (payfort نموذج / hyperpay ودجت / sim محاكاة) ────────
+        // ──────── الصفحة الوسيطة الموقعة (payfort نموذج / hyperpay ودجت) ────────
         if (op === 'page' && req.method === 'GET') {
             const provider = url.searchParams.get('provider') || '';
             const barcode = url.searchParams.get('barcode') || '';
@@ -572,19 +574,7 @@ Deno.serve(async (req: Request) => {
 
             // مرجع التأكيد لكل مزود — والاستعلام نفسه خادمي دائماً
             let ref = String(booking.payment_ref || '');
-            if (provider === 'sim') {
-                /**
-                 * الوضع التجريبي: الرمزُ الموقَّع بمفتاح الخادم هو «تأكيد
-                 * المزوّد» — **ولا ارتدادَ إلى `payment_ref` هنا أبداً**.
-                 * والتوقيعُ `HMAC-SHA256` بمفتاح `service_role` (لا يصل
-                 * المتصفّحَ إطلاقاً) على `simpay|<الطلب>|<الانتهاء>|<الهللات>`:
-                 * يُثبت أن الصفحةَ نحن أنشأناها، لهذا الطلب بعينه، وبهذا المبلغ،
-                 * وقبل انتهاء نصف الساعة. فلا يُختم طلبٌ بفتح رابط العودة.
-                 * 🔴 وقفلٌ ثانٍ لا بديلٌ عنه: القاعدة ترفض `sim` + `paid` خارج
-                 *    المختبر (`SIM_NOT_ALLOWED`) — ونقرأ ردَّها الآن.
-                 */
-                ref = url.searchParams.get('simref') || '';
-            } else if (provider === 'hyperpay') {
+            if (provider === 'hyperpay') {
                 // مسارٌ خارج النمط ⇒ وقوفٌ هنا، لا تمريرٌ إلى المهايئ
                 const rp = url.searchParams.get('resourcePath') || '';
                 if (rp && !HYPERPAY_RP_OK.test(rp)) return back(false);

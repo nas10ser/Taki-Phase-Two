@@ -48,12 +48,13 @@ interface ProviderDef {
     webhookLabel?: TxT;
     extras?: ExtraField[];
     hasTestMode?: boolean;
-    /** v12.83 — الوضع التجريبي: لا مفاتيح من التاجر إطلاقاً (سر داخلي يُولَّد تلقائياً) */
-    noKeys?: boolean;
 }
 
 const PROVIDERS: ProviderDef[] = [
-    { id: 'sim', name: { ar: '🧪 الوضع التجريبي — محاكاة دفع (بدون أموال حقيقية)', en: '🧪 Test mode — simulated payments (no real money)' }, secretLabel: { ar: '', en: '' }, noKeys: true },
+    // 🔴 v17.17 — **أُسقط المزوّدُ التجريبيُّ `sim`** (أمرُ ناصر قبل الرفع
+    //    للمتجر). كان يُعرض هنا للاختيار، ويختم الطلبَ «مدفوعاً» بلا أن
+    //    يمرّ ريال. والقاعدةُ ترفضه منذ v15.45، لكنّ بقاءَه **معروضاً**
+    //    في تطبيقٍ منشورٍ خيارٌ لا ينبغي أن يراه أحد.
     { id: 'moyasar', name: { ar: 'ميسر Moyasar', en: 'Moyasar' }, pubLabel: { ar: 'المفتاح العام (pk_...)', en: 'Publishable key (pk_…)' }, secretLabel: { ar: 'المفتاح السري (sk_...)', en: 'Secret key (sk_…)' }, webhookLabel: { ar: 'الرمز السري للإشعارات Webhook Secret (اختياري)', en: 'Webhook secret (optional)' } },
     { id: 'tap', name: { ar: 'تاب Tap', en: 'Tap' }, secretLabel: { ar: 'المفتاح السري (sk_...)', en: 'Secret key (sk_…)' } },
     { id: 'paytabs', name: { ar: 'بيتابس PayTabs', en: 'PayTabs' }, secretLabel: { ar: 'مفتاح الخادم Server Key', en: 'Server key' }, extras: [{ k: 'profile_id', label: { ar: 'رقم الملف Profile ID', en: 'Profile ID' } }] },
@@ -364,34 +365,13 @@ const GatewayCard: React.FC<{ userId: string; isRTL: boolean; onAlert: (msg: str
                             </div>
 
                             {/* الحقول — المفاتيح السرية كتابة فقط */}
-                            {/* v12.83 — المحاكاة بلا مفاتيح: شرح بدل الحقول */}
-                            {def.noKeys && (
-                                <div style={{ background: 'rgba(245, 158, 11, 0.1)', border: '1px dashed rgba(245, 158, 11, 0.5)', borderRadius: 14, padding: '12px 14px', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.8 }}>
-                                    {isRTL ? (
-                                        <>🧪 <b>وضع تجريبي كامل:</b> لا يحتاج أي مفاتيح أو حساب بنكي — كل خطوات الدفع تعمل
-                                        (صفحة دفع، تأكيد، سجل، إشعارات) لكن <b>لا يُخصم أي ريال حقيقي</b>، وكل الرسائل
-                                        تصرّح أنها محاكاة.
-                                        {' '}<b>⛔ وهو موقوف على المنصّة الحيّة (v15.45):</b> لأنه يختم الطلب «مدفوعاً»
-                                        بلا أن يمرّ ريال، فأيّ زائر كان يستطيع الشراء مجّاناً. يعمل على قاعدة التجربة
-                                        وحدها، واختياره هنا سيُرفض. اربط بوابة حقيقية (ميسر · تاب · باي‑تابس).</>
-                                    ) : (
-                                        <>🧪 <b>Full test mode:</b> no keys and no bank account needed — every payment step works
-                                        (checkout page, confirmation, history, notifications) but <b>no real money is charged</b>, and every
-                                        message says it is a simulation.
-                                        {' '}<b>⛔ It is switched off on the live platform (v15.45):</b> it stamps an order “paid”
-                                        without a single riyal moving, so any visitor could buy for free. It works on the test
-                                        database only, and choosing it here will be refused. Connect a real gateway
-                                        (Moyasar · Tap · PayTabs).</>
-                                    )}
-                                </div>
-                            )}
-                            {!def.noKeys && def.pubLabel && (
+                            {def.pubLabel && (
                                 <div>
                                     <label style={labelStyle}>{L(def.pubLabel)}</label>
                                     <input style={inputStyle} value={pub} onChange={e => setPub(e.target.value)} placeholder="pk_..." autoComplete="off" />
                                 </div>
                             )}
-                            {!def.noKeys && (
+                            {(
                             <div>
                                 <label style={labelStyle}>{L(def.secretLabel)}{t(' — كتابة فقط، يُخزَّن مشفّراً ولا يظهر مرة أخرى', ' — write-only, stored encrypted and never shown again')}</label>
                                 <input
@@ -486,7 +466,7 @@ const GatewayCard: React.FC<{ userId: string; isRTL: boolean; onAlert: (msg: str
                             )}
 
                             {/* رابط الإشعارات للصقه في لوحة المزود (لا webhooks في المحاكاة) */}
-                            {gw?.has_secret && provider !== 'sim' && (
+                            {gw?.has_secret && (
                                 <div style={{ background: 'var(--body-bg)', border: '1px dashed var(--border-color)', borderRadius: 12, padding: '10px 12px' }}>
                                     <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-secondary)', marginBottom: 6 }}>
                                         🔔 {t('رابط إشعارات الدفع (Webhook) — الصقه في إعدادات حسابك لدى', 'Payment webhook URL — paste it into your account settings at')} {L(def.name)}:

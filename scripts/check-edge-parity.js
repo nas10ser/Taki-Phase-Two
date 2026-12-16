@@ -127,9 +127,19 @@ for (let i = ADP.indexOf('async confirmPayment('); i >= 0; i = ADP.indexOf('asyn
     const b = bodyAfter(ADP, i);
     if (!/amount/i.test(b)) mute.push(`#${confirms} (طول ${b.length})`);
 }
-check(`وكلُّ confirmPayment يذكر المبلغ في جسمِه (${confirms} مهايئاً)`,
-    confirms >= 7 && mute.length === 0,
-    mute.length ? `صامتٌ عن المبلغ: ${mute.join(' · ')}` : `عددُ المهايئات ${confirms} — أقلُّ من المعروف`);
+/**
+ * 🪤 **والعددُ يُقرأ من السجلّ لا يُكتب رقماً.** كان الشرطُ `>= 7` حرفياً،
+ *    فلمّا أُسقط المزوّدُ التجريبيُّ `sim` **عمداً** في v17.17 (أمرُ ناصر قبل
+ *    الرفع للمتجر) سقط البناءُ على إصلاحٍ صحيح. والعقدُ الحقيقيُّ ليس «سبعة»
+ *    بل: **لكلّ مزوّدٍ مسجَّلٍ مهايئٌ، وكلُّ مهايئٍ يقول كم** — فإسقاطٌ صامتٌ
+ *    لمهايئٍ ما زال مسجَّلاً يبقى ممنوعاً، وإسقاطٌ مقصودٌ للاثنين معاً يمرّ.
+ */
+const regLine = (/export const ADAPTERS[^\n]*\{([^}]*)\}/.exec(ADP) || [])[1] || '';
+const registered = regLine.split(',').map((x) => x.trim()).filter(Boolean).length;
+check(`وكلُّ confirmPayment يذكر المبلغ في جسمِه (${confirms} مهايئاً · ${registered} مسجَّلاً)`,
+    registered > 0 && confirms === registered && mute.length === 0,
+    mute.length ? `صامتٌ عن المبلغ: ${mute.join(' · ')}`
+                : `المهايئاتُ ${confirms} والمسجَّلون ${registered} — لا يتطابقان`);
 
 // ═══════════ ٤) ومسارُ العودة لا يختار المنادي مزوّدَه ═══════════
 const retAt = IDX.indexOf("op === 'return'");
