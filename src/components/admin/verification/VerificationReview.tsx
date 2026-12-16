@@ -68,6 +68,34 @@ const Line: React.FC<{ label: string; children: React.ReactNode }> = ({ label, c
     </div>
 );
 
+/**
+ * صورةُ السجل — **رابطٌ موقَّتٌ يُطلب عند الضغط لا عند العرض** (v17.18).
+ * 🪤 المستودعُ خاصّ، والرابطُ الموقَّع صالحٌ ساعةً. وطلبُه لكلّ صفٍّ عند
+ *    الرسم يُنتج عشراتِ النداءات لطابورٍ قد لا يُفتح منه إلّا واحد.
+ */
+const DocLink: React.FC<{ path: string }> = ({ path }) => {
+    const [busy, setBusy] = React.useState(false);
+    const [err, setErr] = React.useState('');
+    const open = async () => {
+        setErr(''); setBusy(true);
+        const url = await verificationRepository.docUrl(path);
+        setBusy(false);
+        if (!url) { setErr('تعذّر فتح الصورة — حدّث الصفحة وأعد المحاولة.'); return; }
+        window.open(url, '_blank', 'noopener');
+    };
+    return (
+        <div style={{ display: 'grid', gap: 4 }}>
+            <button type="button" onClick={open} disabled={busy}
+                style={{ justifySelf: 'start', padding: '7px 14px', borderRadius: 10, border: '1px solid var(--adm-line)',
+                         background: 'var(--adm-bg-2)', color: 'var(--adm-fg)', fontWeight: 800, fontSize: '.78rem',
+                         cursor: busy ? 'progress' : 'pointer' }}>
+                {busy ? '⏳ يُفتح…' : '📄 صورة السجل'}
+            </button>
+            {err && <span style={{ fontSize: '.72rem', color: '#dc2626', fontWeight: 700 }}>{err}</span>}
+        </div>
+    );
+};
+
 export const VerificationReview: React.FC<{
     row: AdminVerificationRow;
     /** بعد أي قرارٍ ناجح — يُعيد المنادي جلبَ الطابور والعدّادات. */
@@ -178,6 +206,22 @@ export const VerificationReview: React.FC<{
                     </AdmPill>
                 )}
                 {row.docExpiry && <Line label="تاريخ الانتهاء كما كتبه التاجر">{row.docExpiry}</Line>}
+
+                {/* 🔴 v17.18 (أمرُ ناصر) — هويّةُ المالك وصورةُ السجل.
+                    🪤 والهويّةُ **ليست** `cr_national` (رقمُ المنشأة ٧٠٠ الذي
+                       يأتي من واثق) — هذه هويّةُ من يدّعي ملكيّةَ السجل. */}
+                {row.ownerNid && (
+                    <div style={{ display: 'grid', gap: 3 }}>
+                        <span style={meta}>هوية المالك</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                            <span dir="ltr" style={{ ...strong, fontVariantNumeric: 'tabular-nums', letterSpacing: '.03em' }}>
+                                {row.ownerNid}
+                            </span>
+                            <CopyButton value={row.ownerNid} label="الهوية" size="xs" />
+                        </div>
+                    </div>
+                )}
+                {row.docPath && <DocLink path={row.docPath} />}
                 <div style={{ fontSize: '.76rem', lineHeight: 1.8, color: 'var(--adm-fg-2)', fontWeight: 600 }}>
                     {reg.howAr}
                 </div>

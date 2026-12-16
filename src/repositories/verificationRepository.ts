@@ -105,6 +105,10 @@ export interface AdminVerificationRow {
     dupNumber: boolean;
     /** الاسم المكتوب يطابق اسم المتجر (بعد التطبيع العربي على الخادم). */
     nameMatches: boolean;
+    /** v17.18 — هويّةُ **المالك** (لا رقمُ المنشأة ٧٠٠): للتحقّق من ملكيّة السجل. */
+    ownerNid: string | null;
+    /** v17.18 — مسارُ صورة السجل في مستودع `verifications` الخاصّ. */
+    docPath: string | null;
 }
 
 /**
@@ -319,6 +323,8 @@ const mapAdminRow = (r: any): AdminVerificationRow => ({
     decidedAt: r.decided_at ?? null,
     dupNumber: r.dup_number === true,
     nameMatches: r.name_matches === true,
+    ownerNid: r.owner_nid ?? null,
+    docPath: r.doc_path ?? null,
 });
 
 export const verificationRepository = {
@@ -354,6 +360,49 @@ export const verificationRepository = {
         //    فمن يفحص `error` وحده يرى «نجاحاً» لطلبٍ لم يُحفظ (الأزرار الصامتة).
         if (!d.ok) return { ok: false, error: d.error || 'FAILED' };
         return { ok: true, id: d.id };
+    },
+
+    /**
+     * رفعُ صورة السجل ثمّ ربطُها بالطلب — **نفسُ نمط الشكاوى المُثبَت**
+     * (إنشاء ⇐ رفع ⇐ ربط)، فلا تُمسّ `merchant_submit_verification` الكبيرة
+     * بمعاملٍ جديد يُنشئ حِملاً ثانياً ويُسكت المنادي (درس v14.25).
+     *
+     * 🪤 والمسارُ `<store_id>/<ver_id>/<uuid>.<ext>` **جزءٌ من الحماية**: سياسةُ
+     *    التخزين تقرأ أوّلَ مقطعٍ منه وترفض الكتابةَ خارج مجلّد صاحبها —
+     *    فالرفضُ عند الرفع لا عند القراءة. والدالّةُ تُعيد فحصَه لأن الربطَ
+     *    يكتب في جدولٍ آخر.
+     */
+    uploadDoc: async (
+        storeId: string, verId: string, file: File,
+    ): Promise<{ ok: boolean; path?: string; error?: string }> => {
+        const ext = file.type === 'application/pdf' ? 'pdf'
+            : (file.type.split('/')[1] || 'jpg').toLowerCase();
+        const path = `${storeId}/${verId}/${crypto.randomUUID()}.${ext}`;
+        const { error } = await supabase.storage.from('verifications').upload(path, file, {
+            cacheControl: '3600', upsert: false, contentType: file.type || 'image/jpeg',
+        });
+        if (error) { logger.warn('verification doc upload:', error.message); return { ok: false, error: error.message }; }
+        return { ok: true, path };
+    },
+
+    /** يربط الهويّةَ والمسارَ بالطلب المفتوح. */
+    setDoc: async (ownerNid: string, docPath: string): Promise<{ ok: boolean; error?: string }> => {
+        const { data, error } = await supabase.rpc('merchant_set_verification_doc', {
+            p_owner_nid: ownerNid.trim(), p_doc_path: docPath,
+        });
+        if (error) { logger.warn('merchant_set_verification_doc:', error.message); return { ok: false, error: 'FAILED' }; }
+        const d: any = data || {};
+        if (!d.ok) return { ok: false, error: d.error || 'FAILED' };
+        return { ok: true };
+    },
+
+    /** رابطٌ موقّتٌ لعرض المستند في لوحة الأدمن — ساعةٌ تكفي لمراجعةٍ ولا تُشارَك. */
+    docUrl: async (path: string): Promise<string | null> => {
+        try {
+            const { data, error } = await supabase.storage.from('verifications').createSignedUrl(path, 3600);
+            if (error || !data?.signedUrl) return null;
+            return data.signedUrl;
+        } catch { return null; }
     },
 
     /** سحبُ الطلب المفتوح قبل البتّ فيه. */

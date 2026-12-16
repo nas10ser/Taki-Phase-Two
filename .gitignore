@@ -69,3 +69,4 @@ taki_store_assets*/
 # مسبارُ الطباعة: المصدرُ يُحفظ والمُخرَجُ لا
 printprobe/dist/
 .parcel-cache-probe/
+crprobe/dist/

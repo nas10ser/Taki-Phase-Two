@@ -30,6 +30,7 @@
  * 🪤 ورقمُ الساعات لا يُصاغ يدوياً («٦ ساعة» / «1 hours») — `holdLabelGen` وحده.
  */
 import React, { useCallback, useEffect, useState } from 'react';
+import { isValidSaudiNid, prepareCrDoc, CR_DOC_PICK } from '../../utils/crDoc';
 import { useHistory } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { normalizeArabicNumerals } from '../../utils/helpers';
@@ -118,6 +119,8 @@ const VerificationCard: React.FC = () => {
     const [kind, setKind] = useState<DocKind | ''>('');
     const [num, setNum] = useState('');
     const [legal, setLegal] = useState('');
+    const [nid, setNid] = useState('');          // v17.18 — هويّةُ المالك (سجل تجاريّ)
+    const [docFile, setDocFile] = useState<File | null>(null);
     const [expiry, setExpiry] = useState('');
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState('');
@@ -201,6 +204,15 @@ const VerificationCard: React.FC = () => {
         return false;
     };
 
+    /**
+     * 🔴 v17.18 (أمرُ ناصر) — **هويّةُ المالك وصورةُ السجل** مع طلب السجل
+     *    التجاريّ. الهويّةُ تُثبت مَن يملك السجلَّ (واثق تتحقّق بها)، والصورةُ
+     *    تصل لوحةَ الأدمن. وهما للسجل التجاريّ وحده — بقيّةُ الوثائق كما كانت.
+     * 🪤 والصورةُ تُضغط **قبل** الرفع (`utils/crDoc.ts`): مستندٌ يُقرأ لا صورةٌ
+     *    تُزيَّن — ١٦٠٠ بكسل بجودة ٠٫٧٥ فيبقى النصُّ مقروءاً والحجمُ مئاتِ
+     *    الكيلوبايتات. والسقفُ يُقاس **بعد** الضغط لا قبله.
+     */
+    const needsDoc = kind === 'cr';
     const submit = async () => {
         setErr(''); setNote('');
         const n = num.trim(), nm = legal.trim();
@@ -218,9 +230,31 @@ const VerificationCard: React.FC = () => {
         if (rule !== 'none' && expiry && expiry <= new Date().toISOString().slice(0, 10)) {
             setErr(submitErrorText('EXPIRY_PAST', isRTL) || ''); return;
         }
+        if (needsDoc && !isValidSaudiNid(nid)) {
+            setErr(t('اكتب رقمَ الهويّة أو الإقامة — عشرةُ أرقامٍ تبدأ بـ١ أو ٢.',
+                     'Enter the national ID or Iqama — 10 digits starting with 1 or 2.')); return;
+        }
+        if (needsDoc && !docFile) {
+            setErr(t('أرفق صورةً واضحةً من السجل التجاريّ.', 'Attach a clear photo of the commercial register.')); return;
+        }
         setBusy(true);
         // السجلُّ التجاريُّ بلا تاريخٍ دائماً — والخادمُ يُهمله أيضاً، فلا يُرسَل.
         const res = await verificationRepository.submit(kind as DocKind, n, nm, rule === 'none' ? null : (expiry || null));
+        if (needsDoc && res.ok && res.id && userId && docFile) {
+            // 🪤 ويُبلَّغ فشلُ المرفق ولا يُبتلع: الطلبُ وصل، لكنّ المراجعَ بلا
+            //    مستند — فالصمتُ هنا يُنتج طلباً يُرفض بلا أن يفهم التاجرُ لماذا.
+            const up = await verificationRepository.uploadDoc(userId, res.id, docFile);
+            if (!up.ok || !up.path) {
+                setErr(t('وصل طلبُك، لكن تعذّر رفعُ الصورة — افتح الطلب وأعد إرفاقها.',
+                         'Your request arrived, but the image could not upload — reopen and attach it again.'));
+            } else {
+                const link = await verificationRepository.setDoc(nid.trim(), up.path);
+                if (!link.ok) {
+                    setErr(t('وصل طلبُك، لكن تعذّر ربطُ الصورة — أعد المحاولة.',
+                             'Your request arrived, but the image could not be linked — try again.'));
+                }
+            }
+        }
         const ok = await became(v => v.hasOpen, res,
             'تعذّر إرسال الطلب — حاول مرّة أخرى.', 'Could not submit — please try again.');
         if (ok) setNote(t('وصلنا طلبك.', 'We have your request.'));
@@ -356,6 +390,44 @@ const VerificationCard: React.FC = () => {
             <input value={legal} aria-label={t('الاسم النظامي', 'Legal name')}
                 onChange={e => setLegal(e.target.value.slice(0, 160))} style={INP} />
             <div style={HINT}>{t('اكتبه كما هو في السجل بالضبط — اختلافُ حرفٍ واحد يؤخّر المراجعة.', 'Write it exactly as in the registry — one differing letter delays the review.')}</div>
+
+            {/* 🔴 v17.18 (أمرُ ناصر) — للسجل التجاريّ وحده: هويّةُ المالك وصورةُ
+                السجل. الهويّةُ تُثبت الملكيّة، والصورةُ تصل لوحةَ الأدمن. */}
+            {needsDoc && (
+                <>
+                    <div style={LBL}>{t('٤) رقم الهوية أو الإقامة (مالك السجل)', '4) National ID or Iqama (CR owner)')}</div>
+                    <input value={nid} inputMode="numeric" aria-label={t('رقم الهوية', 'National ID')}
+                        onChange={e => setNid(normalizeArabicNumerals(e.target.value).replace(/[^0-9]/g, '').slice(0, 10))}
+                        style={{ ...INP, direction: 'ltr', textAlign: isRTL ? 'right' : 'left', fontVariantNumeric: 'tabular-nums' }} />
+                    <div style={HINT}>
+                        {nid && !isValidSaudiNid(nid)
+                            ? t('عشرةُ أرقامٍ تبدأ بـ١ (هوية) أو ٢ (إقامة).', 'Ten digits starting with 1 (ID) or 2 (Iqama).')
+                            : t('يُستعمل للتحقّق من ملكيّتك للسجل — ولا يظهر لأحدٍ غير الإدارة.',
+                                'Used to verify your ownership of the register — visible to administration only.')}
+                    </div>
+
+                    <div style={LBL}>{t('٥) صورة السجل التجاري', '5) Commercial register image')}</div>
+                    <input type="file" accept={CR_DOC_PICK} aria-label={t('صورة السجل', 'Register image')}
+                        onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) { setDocFile(null); return; }
+                            setErr('');
+                            // 🪤 الضغطُ **قبل** الرفع: السقفُ يُقاس بعده لا قبله،
+                            //    فصورةُ هاتفٍ ٨ م.ب تمرّ لأنها تصل مضغوطة.
+                            const r = await prepareCrDoc(f, isRTL);
+                            if (!r.ok) { setDocFile(null); setErr(r.error); return; }
+                            setDocFile(r.file);
+                        }}
+                        style={{ ...INP, padding: 8 }} />
+                    <div style={HINT}>
+                        {docFile
+                            ? t(`جاهزة — ${(docFile.size / 1024).toFixed(0)} كيلوبايت بعد الضغط.`,
+                                `Ready — ${(docFile.size / 1024).toFixed(0)} KB after compression.`)
+                            : t('صورةٌ واضحةٌ أو PDF. تُصغَّر تلقائياً قبل الرفع فلا تشغل مساحة.',
+                                'A clear photo or a PDF. It is shrunk automatically before upload.')}
+                    </div>
+                </>
+            )}
 
             {expiryRule !== 'none' && (
                 <>

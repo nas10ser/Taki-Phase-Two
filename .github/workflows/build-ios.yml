@@ -64,30 +64,58 @@ jobs:
       #    بدّلت المنصّةُ اختيارَها، بينما النسخةُ المطلوبةُ موجودةٌ بجواره.
       # 🪤 ويُطبع الخطأُ `::error` لا `echo`: سجلُّ الخطوة يحتاج توكنَ إدارةٍ
       #    لقراءته، والتنويهاتُ تُقرأ بلا توكن — ولولا ذلك لما عرفتُ السبب.
-      - name: اختيارُ Xcode الذي تشترطه أبل وإثباتُه
+      # 🔴 **يختار ما يملك منصّةَ iOS فعلاً — لا أحدثَ رقمٍ وحده** (v17.18).
+      #    درسٌ مدفوعُ الثمن مرّتين متتاليتين على نفس الخطوة:
+      #    ① `17.16.0` سقط لأن الحارسَ كان **يُثبت ولا يختار**، ومنصّةُ GitHub
+      #       بدّلت افتراضَها إلى Xcode أقدمَ من ٢٦.
+      #    ② ثمّ `17.17.0` سقط **بسبب إصلاحي**: اخترتُ أحدثَ Xcode رقماً،
+      #       فإذا هو بلا منصّةِ iOS مثبّتة ⇒ `iOS 26.0 Platform Not Installed`
+      #       على ملفَّي الـstoryboard، بعد أن مرّت كلُّ الخطوات قبله.
+      #    ⇒ المعيارُ ليس الرقمَ بل **وجودُ `iphoneos` في `-showsdks`**:
+      #       يُجرَّب المرشّحون من الأحدث، ويُقبل أوّلُ من يملكها فعلاً.
+      # 🪤 ويُطبع كلُّ شيءٍ `::error`/`::notice` لا `echo`: سجلُّ الخطوة يحتاج
+      #    توكنَ إدارةٍ لقراءته، والتنويهاتُ تُقرأ بلا توكن — وهي وحدها ما
+      #    أظهر لي `Platform Not Installed`.
+      - name: اختيارُ Xcode الذي تشترطه أبل **ويملك منصّةَ iOS**
         run: |
           set -euo pipefail
-          echo "النسخُ المتاحةُ على المنصّة:"; ls -d /Applications/Xcode*.app 2>/dev/null || true
-          BEST=""; BESTV=0
+          echo "النسخُ المتاحة:"; ls -d /Applications/Xcode*.app 2>/dev/null || true
+
+          # المرشّحون: كلُّ Xcode نسختُه الكبرى ≥ ٢٦، مرتَّبين تنازلياً.
+          CANDS=""
           for app in /Applications/Xcode*.app; do
             [ -d "$app" ] || continue
             V=$(/usr/bin/defaults read "$app/Contents/Info" CFBundleShortVersionString 2>/dev/null | cut -d. -f1) || continue
             case "$V" in ''|*[!0-9]*) continue;; esac
-            if [ "$V" -ge 26 ] && [ "$V" -gt "$BESTV" ]; then BESTV="$V"; BEST="$app"; fi
+            [ "$V" -ge 26 ] && CANDS="$CANDS$V|$app"$'\n'
           done
-          if [ -n "$BEST" ]; then
-            echo "اختيرت: $BEST (الكبرى $BESTV)"
-            sudo xcode-select -s "$BEST/Contents/Developer"
-          fi
-          xcodebuild -version
-          MAJOR=$(xcodebuild -version | head -1 | sed -E 's/Xcode ([0-9]+).*/\1/')
-          echo "نسخةُ Xcode الكبرى بعد الاختيار: $MAJOR"
-          # 🔴 عقدٌ صريح: أقلُّ من ٢٦ يعني أن الرفعةَ سترفضها أبل آلياً.
-          if [ "$MAJOR" -lt 26 ]; then
-            echo "::error title=iOS::Xcode $MAJOR أقدمُ من شرط أبل (٢٦)، ولا نسخةَ ٢٦ فأعلى على المنصّة. يُراجَع runs-on."
+          CANDS=$(printf '%s' "$CANDS" | sort -rn -t'|' -k1 | sed '/^$/d')
+
+          PICKED=""
+          while IFS='|' read -r V APP; do
+            [ -n "${APP:-}" ] || continue
+            sudo xcode-select -s "$APP/Contents/Developer"
+            if xcodebuild -showsdks 2>/dev/null | grep -qi 'iphoneos'; then
+              PICKED="$APP"; echo "::notice title=iOS::اختيرت $APP (الكبرى $V) — منصّةُ iOS مثبّتة."
+              break
+            fi
+            echo "::notice title=iOS::$APP (الكبرى $V) بلا منصّةِ iOS — يُجرَّب التالي."
+          done <<< "$CANDS"
+
+          if [ -z "$PICKED" ]; then
+            echo "::error title=iOS::لا Xcode ٢٦ فأعلى يملك منصّةَ iOS على هذه المنصّة. المتاح: $(ls -d /Applications/Xcode*.app 2>/dev/null | tr '\n' ' ')"
             exit 1
           fi
-          xcodebuild -showsdks | grep -i "iOS" || true
+
+          xcodebuild -version
+          MAJOR=$(xcodebuild -version | head -1 | sed -E 's/Xcode ([0-9]+).*/\1/')
+          if [ "$MAJOR" -lt 26 ]; then
+            echo "::error title=iOS::Xcode $MAJOR أقدمُ من شرط أبل (٢٦)."
+            exit 1
+          fi
+          # 🔴 عقدٌ صريح: وجودُ SDK هو ما يمنع «Platform Not Installed» بعد ساعةٍ من البناء.
+          xcodebuild -showsdks | grep -i "iphoneos" || {
+            echo "::error title=iOS::لا iphoneos SDK بعد الاختيار — يُراجَع runs-on."; exit 1; }
 
       - uses: actions/setup-node@v4
         with:
