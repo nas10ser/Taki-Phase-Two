@@ -144,7 +144,17 @@ async function main() {
         soft('⚠️', `حالةُ الحزمة ${BUILD_NO} عند أبل: ${state} — لا تُسند. راجع بريدَ أبل.`);
     }
 
-    // ④ الإسناد
+    // ④ الإسناد — **وللمجموعةِ الخارجيّة وحدها**
+    // 🔴 المجموعةُ الداخليّةُ لا تُسنَد إليها حزمةٌ أصلاً، وأبل تردّ ٤٢٢:
+    //    «Cannot add internal group to a build». ومختبِروها يستلمون **كلَّ**
+    //    حزمةٍ تلقائياً بمجرّد انتهاء المعالجة.
+    // 🪤 وهذا مُثبَتٌ في مشروعنا لا منقولٌ عن وثيقة: ناصر استلم ١٧٫٠٦ على
+    //    TestFlight **قبل أن توجد هذه الخطوة إطلاقاً**. فكان النداءُ زائداً
+    //    منذ كُتب، وأوّلُ تشغيلٍ حقيقيٍّ هو ما كشفه (v17.18).
+    if (pick.attributes?.isInternalGroup === true) {
+        soft('✅', `الحزمة ${BUILD_NO} (${pkgVer}) جاهزةٌ ومعالَجة — ومختبِرو «${pick.attributes?.name}» الداخليّون يستلمونها تلقائياً بلا إسناد.`);
+    }
+
     const res = await call('POST', `/v1/betaGroups/${pick.id}/relationships/builds`,
         { data: [{ type: 'builds', id: build.id }] });
     if (res.status === 204 || res.status === 200 || res.status === 201) {

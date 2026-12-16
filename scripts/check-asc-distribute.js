@@ -79,6 +79,20 @@ if (wfRaw) {
         'انتظارُ معالجةِ أبل بلا سقفٍ يُعلّق الوظيفة');
 }
 
+// 🔴 والمجموعةُ الداخليّةُ لا تُسنَد إليها حزمة: أبل تردّ ٤٢٢ «Cannot add
+//    internal group to a build»، ومختبِروها يستلمون كلَّ حزمةٍ تلقائياً.
+//    (قِيس على تشغيلٍ حقيقيّ في v17.18، وأُثبت بأن ناصر استلم ١٧٫٠٦ قبل
+//    وجود هذه الخطوة أصلاً.)
+{
+    const src = fs.readFileSync(R('scripts/asc-distribute-build.js'), 'utf8');
+    const body = src.replace(/(^[ \t]*|\{)\/\*[\s\S]*?\*\//gm, '$1').replace(/^[ \t]*\/\/[^\n]*$/gm, '');
+    const iIn = body.indexOf("pick.attributes?.isInternalGroup === true");
+    const iPost = body.indexOf("relationships/builds`,");
+    check('③ والداخليّةُ لا تُسنَد — تُستثنى قبل النداء',
+        iIn > 0 && iPost > iIn,
+        'أبل تردّ 422 للمجموعة الداخليّة — والنداءُ زائدٌ أصلاً');
+}
+
 for (const l of ok) console.log('✓ ' + l);
 for (const l of bad) console.log('✗ ' + l);
 if (bad.length) {
