@@ -230,7 +230,12 @@ const Bookings: React.FC = () => {
                 try { payload = await (error as any).context?.json?.(); } catch { /* non-JSON */ }
             }
             if (payload?.url) {
-                window.location.href = payload.url;
+                // 🔴 متصفّحُ النظام — انظر utils/openPayment.ts (آبل/سامسونج باي)
+                const { openPaymentUrl } = await import('../utils/openPayment');
+                if (await openPaymentUrl(String(payload.url), barcode)) {
+                    refreshBookings(); reloadActive(); reloadPast();
+                    customAlert(isRTL ? '✅ تم الدفع بنجاح' : '✅ Payment completed');
+                }
                 return;
             }
             if (payload?.error === 'ALREADY_PAID') {

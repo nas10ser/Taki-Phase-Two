@@ -1120,9 +1120,9 @@ const DealDetails: React.FC = () => {
                 if (error) {
                     try { payload = await (error as any).context?.json?.(); } catch { /* non-JSON */ }
                 }
-                if (payload?.url) {
-                    window.location.href = payload.url;
-                    return;
+                if (payload?.url) {   // متصفّحُ النظام لا عارضُ التطبيق — utils/openPayment.ts
+                    const paid = await (await import('../utils/openPayment')).openPaymentUrl(String(payload.url), barcode);
+                    history.push(`/bookings?paid=${paid ? 1 : 0}&barcode=${encodeURIComponent(barcode)}`); return;
                 }
                 if (payload?.error === 'BOOKING_NOT_FOUND') {
                     await sleep(900);

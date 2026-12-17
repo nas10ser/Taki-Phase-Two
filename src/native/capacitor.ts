@@ -251,6 +251,23 @@ export async function openExternal(url: string): Promise<boolean> {
     } catch { return false; }
 }
 
+/** إغلاقُ المتصفّح الداخليّ بعد أن يتمّ الدفع — فلا يبقى التاجرُ في ورقةٍ انتهت. */
+export async function closeExternal(): Promise<void> {
+    try {
+        const { Browser } = await import('@capacitor/browser');
+        await Browser.close();
+    } catch { /* مغلقٌ أصلاً */ }
+}
+
+/** يُبلّغ حين يُغلق المستخدمُ المتصفّحَ الداخليّ بنفسه. يُرجع دالّةَ إلغاء. */
+export async function onExternalClosed(cb: () => void): Promise<() => void> {
+    try {
+        const { Browser } = await import('@capacitor/browser');
+        const h = await Browser.addListener('browserFinished', cb);
+        return () => { try { void h.remove(); } catch { /* ignore */ } };
+    } catch { return () => { /* لا مستمعَ */ }; }
+}
+
 /** مشاركةٌ أصليّة (ورقةُ المشاركة في النظام) بدل نسخِ الرابط. */
 export async function shareNative(title: string, text: string, url: string): Promise<boolean> {
     if (!isNative()) return false;

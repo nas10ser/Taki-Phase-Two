@@ -79,6 +79,12 @@ const ERRORS: Record<string, TxT> = {
     // لا بابٌ واحد: الحفظ (v15.31) و«اختبار الاتصال» و«تفعيل البوابة».
     SIM_NOT_ALLOWED: { ar: 'مزود «المحاكاة» للاختبار الداخلي فقط ولا يُحصّل مالاً — اختر مزوّدك الحقيقي (ميسر/تاب/باي‑تابس)', en: '“Simulation” is for internal testing only and collects no money — pick your real provider (Moyasar/Tap/PayTabs)' },
     SELLER_ONLY: { ar: 'هذه الخاصية لحسابات المتاجر فقط', en: 'This feature is for merchant accounts only' },
+    // 🔴 v17.21 (بلاغُ ناصر): كان الحفظُ يقبل «إلكترونيّ» بلا مفاتيح، فتقول
+    //    الشاشةُ شيئاً والحجزُ يفعل غيرَه. القاعدةُ ترفضه الآن، وهذا نصُّه.
+    ONLINE_NEEDS_KEYS: {
+        ar: 'أضف مفاتيح بوّابتك أوّلاً (المفتاح العامّ والسرّيّ) — الدفعُ الإلكترونيّ لا يعمل بدونها',
+        en: 'Add your gateway keys first (publishable and secret) — online payment cannot work without them',
+    },
 };
 const errMsg = (e: unknown, isRTL: boolean): string => {
     const raw = String((e as { message?: string })?.message || e || '');
@@ -434,13 +440,20 @@ const GatewayCard: React.FC<{ userId: string; isRTL: boolean; onAlert: (msg: str
                                         {MODES.map(m => {
                                             const active = gw.payment_modes === m.id;
                                             const needsGateway = m.id !== 'cod' && (!gw.verified_at || !gw.is_enabled);
+                                            // 🔴 نفسُ شرطِ القاعدة حرفاً (v17.21): مفتاحٌ سرّيٌّ حيٌّ **و**عامٌّ
+                                            //    محفوظ. وبلا هذا كان الزرُّ يُحفظ ثمّ لا يظهر خيارُ الدفع
+                                            //    عند الحجز — إعدادٌ يكذب على التاجر.
+                                            const keysMissing = m.id !== 'cod'
+                                                && !(gw.has_secret && String(gw.publishable_key || '').trim());
                                             return (
-                                                <button key={m.id} type="button" onClick={() => setMode(m.id)}
+                                                <button key={m.id} type="button" disabled={keysMissing}
+                                                    onClick={() => { if (!keysMissing) setMode(m.id); }}
                                                     style={{
                                                         display: 'flex', alignItems: 'center', gap: 10, padding: '11px 14px', borderRadius: 12,
                                                         border: active ? '1.5px solid var(--primary)' : '1.5px solid var(--border-color)',
                                                         background: active ? 'var(--notif-unread-bg)' : 'var(--body-bg)',
-                                                        cursor: 'pointer', textAlign: isRTL ? 'right' : 'left', fontFamily: 'inherit', width: '100%',
+                                                        cursor: keysMissing ? 'not-allowed' : 'pointer', opacity: keysMissing ? 0.55 : 1,
+                                                        textAlign: isRTL ? 'right' : 'left', fontFamily: 'inherit', width: '100%',
                                                     }}>
                                                     <span style={{
                                                         width: 20, height: 20, borderRadius: '50%', flexShrink: 0,
@@ -449,7 +462,10 @@ const GatewayCard: React.FC<{ userId: string; isRTL: boolean; onAlert: (msg: str
                                                     <span style={{ flex: 1 }}>
                                                         <span style={{ display: 'block', fontWeight: 900, fontSize: '0.82rem', color: 'var(--text-primary)' }}>{L(m.label)}</span>
                                                         <span style={{ display: 'block', fontWeight: 700, fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                                                            {L(m.hint)}{needsGateway ? t(' — يتطلب بوابة مفعّلة ومختبرة', ' — requires an enabled, tested gateway') : ''}
+                                                            {L(m.hint)}
+                                                            {keysMissing
+                                                                ? t(' — أضف مفاتيح بوّابتك أوّلاً', ' — add your gateway keys first')
+                                                                : (needsGateway ? t(' — يتطلب بوابة مفعّلة ومختبرة', ' — requires an enabled, tested gateway') : '')}
                                                         </span>
                                                     </span>
                                                 </button>
@@ -462,6 +478,22 @@ const GatewayCard: React.FC<{ userId: string; isRTL: boolean; onAlert: (msg: str
                                                    'If your gateway fails for any reason, your products fall back to pay-on-pickup automatically instead of blocking bookings.')}
                                         </p>
                                     )}
+                                </div>
+                            )}
+
+                            {/* 🔴 v17.21 (أمرُ ناصر): آبل/سامسونج باي **لا نُشغّلهما من هنا**.
+                                صفحةُ ميسر المستضافة تدعمهما أصلاً، ولا معاملَ في واجهتها
+                                يختار الطرق — تُفعَّل من لوحة التاجر عند ميسر. فنقول له أين
+                                بالضبط بدل أن نَعِد بما لا نملكه. */}
+                            {gw?.has_secret && gw?.provider === 'moyasar' && (
+                                <div style={{ background: 'var(--body-bg)', border: '1px dashed var(--border-color)', borderRadius: 12, padding: '10px 12px' }}>
+                                    <div style={{ fontWeight: 900, fontSize: '0.78rem', color: 'var(--text-primary)', marginBottom: 4 }}>
+                                        {t(' Apple Pay وسامسونج باي ومدى وSTC Pay', ' Apple Pay, Samsung Pay, mada and STC Pay')}
+                                    </div>
+                                    <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--text-secondary)', lineHeight: 1.7 }}>
+                                        {t('صفحةُ الدفع عند ميسر تعرضها كلَّها — وتُفعَّل من لوحة ميسر لا من هنا: الإعدادات ← طرق الدفع. ولآبل باي خطوتان إضافيّتان عندهم: اطلب الشهادة (CSR) وارفعها، ووثّق نطاق متجرك. ولا تعمل بمفاتيح الاختبار.',
+                                            'Moyasar’s payment page shows them all — switch them on in the Moyasar dashboard, not here: Settings → Payment methods. Apple Pay needs two extra steps there: request and upload the certificate (CSR), and verify your domain. They do not work with test keys.')}
+                                    </div>
                                 </div>
                             )}
 
