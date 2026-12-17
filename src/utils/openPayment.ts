@@ -42,13 +42,17 @@ const isPaid = async (barcode: string): Promise<boolean> => {
 
 /**
  * يفتح صفحةَ الدفع ويتابع نتيجتَها.
- * @returns `true` إن ثبت الدفعُ قبل الإغلاق — و`false` فيما عدا ذلك.
+ * 🔴 **و«غادرنا الصفحة» حالةٌ ثالثةٌ لا `false`**: على الويب ننتقل بالعنوان،
+ *    والمنادي لو تابع بـ`history.push` بعدها زاحم انتقالاً جارياً فأجهضه
+ *    أو أومض بصفحةٍ أخرى. (عيبٌ أدخلتُه في v17.21 وأمسكه تدقيقُ اليوم.)
  */
-export async function openPaymentUrl(url: string, barcode: string): Promise<boolean> {
-    if (!isNative()) { window.location.href = url; return false; }
+export type PayOutcome = 'paid' | 'closed' | 'navigated';
+
+export async function openPaymentUrl(url: string, barcode: string): Promise<PayOutcome> {
+    if (!isNative()) { window.location.href = url; return 'navigated'; }
 
     const { openExternal, closeExternal, onExternalClosed } = await import('../native/capacitor');
-    if (!(await openExternal(url))) { window.location.href = url; return false; }
+    if (!(await openExternal(url))) { window.location.href = url; return 'navigated'; }
 
     let closed = false;
     const stop = await onExternalClosed(() => { closed = true; });
@@ -57,9 +61,9 @@ export async function openPaymentUrl(url: string, barcode: string): Promise<bool
         while (!closed && Date.now() < until) {
             await new Promise((r) => setTimeout(r, POLL_MS));
             if (closed) break;
-            if (await isPaid(barcode)) { await closeExternal(); return true; }
+            if (await isPaid(barcode)) { await closeExternal(); return 'paid'; }
         }
         // أغلقها بنفسه: قد يكون دفع ثمّ أغلق قبل أن نقرأ — نسأل مرّةً أخيرة.
-        return closed ? await isPaid(barcode) : false;
+        return closed && (await isPaid(barcode)) ? 'paid' : 'closed';
     } finally { stop(); }
 }

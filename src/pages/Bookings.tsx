@@ -232,7 +232,7 @@ const Bookings: React.FC = () => {
             if (payload?.url) {
                 // 🔴 متصفّحُ النظام — انظر utils/openPayment.ts (آبل/سامسونج باي)
                 const { openPaymentUrl } = await import('../utils/openPayment');
-                if (await openPaymentUrl(String(payload.url), barcode)) {
+                if (await openPaymentUrl(String(payload.url), barcode) === 'paid') {
                     refreshBookings(); reloadActive(); reloadPast();
                     customAlert(isRTL ? '✅ تم الدفع بنجاح' : '✅ Payment completed');
                 }

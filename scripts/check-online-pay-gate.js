@@ -89,10 +89,32 @@ if (op) {
         /closeExternal\(\)/.test(op),
         'ورقةٌ تبقى مفتوحةً بعد الدفع تُربك المشتري');
     // 🪤 ويُستعمل فعلاً: إعلانٌ بلا استعمالٍ سقفٌ على الورق.
+    // 🔴 و«غادرنا الصفحة» حالةٌ ثالثة: على الويب ننتقل بالعنوان، فلو تابع
+    //    المنادي بـ`history.push` زاحم انتقالاً جارياً. (عيبٌ أُدخل في
+    //    v17.21 وأمسكه تدقيقُ v17.22 — ولا يعود.)
+    // 🪤 ويُقاس **مسارُ الويب نفسُه**: الكلمةُ ترد مراتٍ، فنمطٌ عليها وحدها
+    //    لا يستطيع السقوط (جُرّب فمرّ — ثمّ ثُبّت).
+    check('⑤ب و«غادرنا» حالةٌ مستقلّةٌ لا false',
+        /export type PayOutcome = 'paid' \| 'closed' \| 'navigated'/.test(op)
+        && (op.match(/window\.location\.href = url; return 'navigated';/g) || []).length === 2,
+        'قيمةٌ منطقيّةٌ تخلط «لم يُدفع» بـ«غادرنا» فيُزاحَم الانتقال');
     check('④ج وللاستطلاع سقفٌ لا يدور للأبد',
         /const MAX_MS/.test(op) && /Date\.now\(\) \+ MAX_MS/.test(op)
         && /Date\.now\(\) < until/.test(op),
         'استطلاعٌ بلا سقفٍ يأكل البطاريةَ والشبكة');
+}
+
+{
+    const dd = read('src/pages/DealDetails.tsx') || '';
+    const i = dd.indexOf("openPaymentUrl(String(payload.url)");
+    const seg = i < 0 ? '' : dd.slice(i, i + 420);
+    check('⑤ج والمنادي يقف عند «غادرنا» قبل أيّ تنقّل',
+        /if \(r === 'navigated'\) return;/.test(seg)
+        && seg.indexOf("'navigated'") < seg.indexOf('history.push'),
+        'دفعةُ تاريخٍ بعد انتقالٍ جارٍ تُجهضه أو تُومض بصفحةٍ أخرى');
+    check('⑤د ولا يسقط التنفيذُ إلى حلقة إعادة المحاولة',
+        /history\.push\([^\n]*\); return;/.test(seg),
+        'سقوطٌ إلى ما بعده يُعيد نداءَ الدفع خمسَ مرّات');
 }
 
 for (const f of ['src/pages/DealDetails.tsx', 'src/pages/Bookings.tsx']) {
