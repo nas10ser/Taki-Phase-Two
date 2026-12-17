@@ -130,11 +130,14 @@ export const HoldHoursCard: React.FC<{ only?: 'pickup' | 'delivery' }> = ({ only
         marginTop: 4, lineHeight: 1.7,
     };
 
+    // 🔴 أمرُ ناصر (١٧ ديسمبر): «كم تنتظر مشتري الاستلام؟» غيرُ سليمةٍ لغويّاً
+    //    — «مشتري» مضافٌ بلا وجهٍ صحيح، والسؤالُ يقرأ كأن المتجرَ ينتظر شخصاً
+    //    اسمُه «مشتري الاستلام». والصيغةُ الصحيحة تسأل عن **مدّة الحجز**.
     const title = only === 'delivery'
-        ? (isRTL ? '⏳ كم تنتظر مشتري التوصيل؟' : '⏳ How long do you wait for a delivery buyer?')
+        ? (isRTL ? '⏳ كم مدّة الحجز لمشتري التوصيل؟' : '⏳ How long is the hold for a delivery buyer?')
         : only === 'pickup'
-            ? (isRTL ? '⏳ كم تنتظر مشتري الاستلام؟' : '⏳ How long do you wait for a pickup buyer?')
-            : (isRTL ? '⏳ كم تنتظر المشتري؟' : '⏳ How long do you wait for the buyer?');
+            ? (isRTL ? '⏳ كم مدّة الحجز لمشتري الاستلام؟' : '⏳ How long is the hold for a pickup buyer?')
+            : (isRTL ? '⏳ كم مدّة الحجز للمشتري؟' : '⏳ How long is the hold for the buyer?');
 
     if (failed) {
         return (
@@ -170,8 +173,8 @@ export const HoldHoursCard: React.FC<{ only?: 'pickup' | 'delivery' }> = ({ only
                    المديرُ السقفَ تحتها، والسطرُ الذي يذكر المدى تحته مباشرة. */}
             <div style={hint}>
                 {isRTL
-                    ? 'المشتري يحجز، فتُحجز الكمّية باسمه ولا يشتريها غيره. وإن لم يستلم خلال المدّة التي تكتبها هنا، يُلغى طلبه وحده وترجع الكمّية للبيع.'
-                    : 'When a buyer books, the quantity is held in his name and nobody else can buy it. If he does not collect within the window you set here, his order cancels itself and the quantity goes back on sale.'}
+                    ? 'عند حجز المشتري لمنتج تُحجز الكمّية باسمه ولا يشتريها غيره. وفي حال عدم حضوره خلال المدّة التي تحدّدها هنا، يُلغى الحجز تلقائياً وتعود لك الكمّية مرّةً أخرى.'
+                    : 'When a buyer books a product the quantity is held in their name and nobody else can buy it. If they do not show up within the window you set here, the hold is cancelled automatically and the quantity returns to you.'}
             </div>
             <div style={hint}>
                 {isRTL

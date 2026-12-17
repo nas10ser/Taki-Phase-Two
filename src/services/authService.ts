@@ -1,4 +1,6 @@
 import { supabase } from './supabaseClient';
+import { markLogoutStarted, awaitPendingLogout } from './authGate';
+import { markLogoutAsked, markSignedIn, isStaleSignOut } from '../context/staleSignOut';
 import { CONFIG } from '../config';
 import { lsRemove, lsKeys } from '../utils/safeStorage';
 
@@ -231,12 +233,19 @@ export const authService = {
             }
         });
 
-        try {
-            await supabase.auth.signOut();
-        } catch (e) {
-            console.error('Signout Error', e);
-        }
-        await purgePrivateCache();
+        // 🔴 يُسجَّل الخروجُ ليعرفه الدخولُ التالي وينتظره — الشرحُ كاملاً في
+        //    `authGate.ts`. بلا هذا ينقلب الترتيبُ فتُمسح الجلسةُ الجديدة.
+        markLogoutAsked();
+        const out = (async () => {
+            try {
+                await supabase.auth.signOut();
+            } catch (e) {
+                console.error('Signout Error', e);
+            }
+            await purgePrivateCache();
+        })();
+        markLogoutStarted(out);
+        await out;
     },
 
     deleteAccount: async (): Promise<void> => {
@@ -251,6 +260,11 @@ export const authService = {
         lsRemove('supabase.auth.token');
         await purgePrivateCache();
     },
+
+    // 🔴 حرّاسُ «الخروجِ المتأخّر» تمرّ من هنا (v17.20): `AppContext` يستورد
+    //    `authService` أصلاً، والسقّافةُ تمنع نموَّه — والمنطقُ في
+    //    `context/staleSignOut.ts` ويُختبر بالتنفيذ هناك.
+    markSignedIn, isStaleSignOut,
 
     isAuthenticated: (): boolean => {
         return authService.getUser() !== null;
@@ -395,6 +409,10 @@ export const authService = {
     },
 
     signInWithPassword: async (identifier: string, password: string, type: 'phone' | 'email', captchaToken?: string) => {
+        // 🔴 **لا دخولَ فوق خروجٍ لم ينتهِ** (v17.20): `signOut` تمسح الجلسةَ
+        //    وتبثّ `SIGNED_OUT` **بعد** نداء الشبكة، فلو بدأ الدخولُ قبلها
+        //    مسحت الجلسةَ الجديدة. الشرحُ والقياسُ في `authGate.ts`.
+        await awaitPendingLogout();
         const opts = captchaToken ? { captchaToken } : undefined;
         if (type === 'phone') {
             // Normalize phone: digits only, strip 966/00966 country code

@@ -426,13 +426,15 @@ const VerificationCard: React.FC = () => {
                             setDocFile(r.file);
                         }}
                         style={{ ...INP, padding: 8 }} />
-                    <div style={HINT}>
-                        {docFile
-                            ? t(`جاهزة — ${(docFile.size / 1024).toFixed(0)} كيلوبايت بعد الضغط.`,
-                                `Ready — ${(docFile.size / 1024).toFixed(0)} KB after compression.`)
-                            : t('صورةٌ واضحةٌ أو PDF. تُصغَّر تلقائياً قبل الرفع فلا تشغل مساحة.',
-                                'A clear photo or a PDF. It is shrunk automatically before upload.')}
-                    </div>
+                    {/* 🔴 أمرُ ناصر (١٧ ديسمبر): يبقى تأكيدُ الحجم بعد الاختيار
+                        وحدَه — وشرحُ «تُصغَّر تلقائياً» حُذف. الشاشةُ تقول ما
+                        **حدث** لا ما سيحدث. */}
+                    {docFile && (
+                        <div style={HINT}>
+                            {t(`جاهزة — ${(docFile.size / 1024).toFixed(0)} كيلوبايت بعد الضغط.`,
+                                `Ready — ${(docFile.size / 1024).toFixed(0)} KB after compression.`)}
+                        </div>
+                    )}
                 </>
             )}
 
@@ -457,20 +459,14 @@ const VerificationCard: React.FC = () => {
                     </div>
                 </>
             )}
-            {expiryRule === 'none' && (
-                <div style={{ ...HINT, marginTop: 14 }}>
-                    {t('ℹ️ لا تاريخ انتهاء للسجل التجاري — ألغاه نظام السجل التجاري الجديد واكتفى بالتأكيد السنوي للبيانات، ونحن نتابع تأكيدك السنوي ونُنبّهك قبل موعده.',
-                        'ℹ️ A commercial registration has no expiry date — the new Saudi commercial-registration system replaced it with an annual data confirmation, which we track and remind you about.')}
-                </div>
-            )}
 
             <div style={{ ...HINT, marginTop: 14 }}>
                 {/* 🔴 **والنصُّ يتبع الكود.** كان هنا «ولا نطلب صورة الوثيقة — الرقم
                     والاسم فقط» وصار كذباً على السجل التجاريّ لحظةَ طلبِنا صورتَه
                     (v17.18). الوعدُ يبقى صادقاً حيث ما زال يُنفَّذ، لا أكثر. */}
                 {needsDoc
-                    ? t(`⏳ نراجع الطلب خلال ${slaAr} عادةً، ويصلك إشعارٌ بالنتيجة. وصورةُ السجل وهويّةُ المالك لا يراهما إلا فريقُ المراجعة.`,
-                        `⏳ We usually review within ${slaEn} and notify you either way. The register image and owner ID are seen only by our review team.`)
+                    ? t(`⏳ نراجع الطلب خلال ${slaAr} عادةً، ويصلك إشعارٌ بالنتيجة.`,
+                        `⏳ We usually review within ${slaEn} and notify you either way.`)
                     : t(`⏳ نراجع الطلب خلال ${slaAr} عادةً، ويصلك إشعارٌ بالنتيجة. ولا نطلب صورة الوثيقة — الرقم والاسم فقط.`,
                         `⏳ We usually review within ${slaEn} and notify you either way. We never ask for a scan — only the number and the name.`)}
             </div>

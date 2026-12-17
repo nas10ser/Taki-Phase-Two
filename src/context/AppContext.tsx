@@ -950,7 +950,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                         //    ليسا تبدّلاً: التفريغُ فيهما يمحو طلباً **طائراً**
                         //    فيُعاد فتحُه (قِيس: دفعةُ الإعدادات مرّتين بفارق
                         //    ٩٣ م.ث لزائرٍ مجهولٍ لا هويّةَ له أصلاً).
-                        const nextUid = session?.user?.id || null;
+                        const nextUid = session?.user?.id || null; if (nextUid) authService.markSignedIn();
                         if (nextUid !== lastAuthUidRef.current) {
                             lastAuthUidRef.current = nextUid; clearAsyncMemo();
                         }
@@ -958,6 +958,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                         // left `user` populated until a full reload, so the UI
                         // showed the previous account on a guest session.
                         if (event === 'SIGNED_OUT' || (!session?.user && event !== 'INITIAL_SESSION')) {
+                            if (authService.isStaleSignOut()) return;  // context/staleSignOut.ts
                             // v11.16: drop impersonation state too. Note this
                             // ALSO fires when the admin gracefully stops
                             // impersonating — but `stopImpersonating` already
@@ -968,8 +969,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                                 localStorage.removeItem('TAKI_IMPERSONATION_SESSION');
                             } catch {}
                             setImpersonating(null);
-                            setUser(null);
-                            authService.setUser(null as any);
+                            setUser(null); authService.setUser(null as any);
                             setBookings([]);
                             setNotifications([]);
                             setFavorites([]);

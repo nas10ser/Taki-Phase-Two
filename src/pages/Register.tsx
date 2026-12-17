@@ -516,8 +516,8 @@ const Register: React.FC = () => {
         // RPC + dummy-email in parallel so this should rarely fire.
         let timedOut = false;
         const timeoutHandle = setTimeout(() => {
-            timedOut = true;
-            setLoading(false);
+            if (authService.isAuthenticated()) { timedOut = true; setLoading(false); return; }  // لا «شبكةٌ بطيئة» لمن دخل — services/authGate.ts
+            timedOut = true; setLoading(false);
             // 🔴 v15.89 — تُجدَّد الكابتشا: الطلبُ المعلّق قد يكون أنفق الرمز،
             //    فالمحاولةُ التالية تفشل بسبب مهلتِنا لا بسبب المستخدم.
             renewCaptcha();

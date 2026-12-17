@@ -338,7 +338,13 @@ export const buildHtml = (d: InvoiceData): string => {
   .btns { text-align: center; margin: 16px 0; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
   .btns button { font-size: 15px; font-weight: 800; padding: 12px 22px; border-radius: 12px; border: none; background: #10b981; color: #fff; cursor: pointer; }
   .btns button.back { background: #f1f5f9; color: #0f172a; border: 1px solid #cbd5e1; }
-  @media print { .btns { display: none; } body { padding: 0; } }
+  /* 🔴 **ورقةُ إيصالٍ لا A4** (أمرُ ناصر ١٧ ديسمبر: «أريدها تطبع كالفواتير
+     التي في المطاعم والمقاهي — أتكلّم عن حجم الورقة»). ٨٠ملم هو عرضُ بَكَرة
+     الإيصالات القياسيّة، و«auto» يجعل الطولَ بطول الفاتورة فلا صفحةٌ فارغةٌ
+     بعدها. 🪤 والباركود «max-width:100%» فينكمش معها ويبقى ممسوحاً.
+     🪤 ولا شَوْلة مائلة هنا: هذه الكتلة داخل قالبٍ نصّيّ في TS. */
+  @page { size: 80mm auto; margin: 4mm; }
+  @media print { .btns { display: none; } body { padding: 0; } .invoice { max-width: 100%; } }
 </style>
 </head>
 <body>
@@ -629,9 +635,42 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
      * 🪤 ولا يبقى الفشلُ صامتاً: رسالةٌ في الشريط تقول ما حدث — فالصمتُ هو
      *    ما جعل هذا البلاغَ يتكرّر.
      */
-    const nativePrint = async (): Promise<void> => {
+    /**
+     * 🔴 **v17.20 — الإخفاءُ بأنماطٍ مضمّنة لا بصنفٍ على `<html>`** (بلاغُ ناصر
+     *    الخامس: «عند النقر على بورتريت أو لاندسكيب يطبع الموقعَ كاملاً»).
+     *
+     *    السببُ مقروءٌ في مصدر الملحق لا مستنتَج:
+     *    `printWebView` تُمرّر **`webView.viewPrintFormatter()`** إلى
+     *    `UIPrintInteractionController` — وهو مُنسّقٌ **حيّ** مربوطٌ بالـ
+     *    WKWebView. فكلّما بدّل المستخدمُ الاتّجاهَ أو الورقةَ أعادت iOS
+     *    **ترقيمَ الصفحات من الصفحة الحيّة** مرّةً أخرى. فأيُّ إخفاءٍ يعتمد
+     *    على ورقةِ أنماطٍ أو صنفٍ قد يسقط بين تمريرةٍ وأخرى ⇒ يُطبع التطبيقُ
+     *    كلُّه (قِيس عند ناصر: أوّلُ معاينةٍ «صفحة ١ من ١» صحيحة، وبعد تبديل
+     *    الاتّجاه «١ من ١٩» وفيها ترويسةُ اللوحة وزرّا الطبقة).
+     *
+     *    ⇒ تُخفى أشقّاءُ جذرِ الطباعة بنمطٍ **مضمَّنٍ `!important`** يُسجَّل
+     *      ويُعاد كما كان. المضمَّنُ المهمّ لا تهزمه ورقةُ أنماطٍ ولا يزول
+     *      بإزالة صنف، فلا تملك تمريرةٌ لاحقةٌ أن تُظهر شيئاً.
+     * 🪤 ولا يُنظَّف شيءٌ على `afterprint` في هذا المسار: الحدثُ قد يصل بعد
+     *    أوّل تمريرةٍ والورقةُ ما زالت مفتوحة. التنظيفُ عند استقرار الوعد وحده
+     *    (والملحقُ يستقرّ في `completionHandler` أي بعد الإغلاق فعلاً).
+     */
+    const hideSiblings = (keep: HTMLElement): (() => void) => {
+        const touched: Array<[HTMLElement, string | null]> = [];
+        Array.from(document.body.children).forEach((el) => {
+            if (el === keep || !(el instanceof HTMLElement)) return;
+            touched.push([el, el.getAttribute('style')]);
+            el.style.setProperty('display', 'none', 'important');
+        });
+        return () => touched.forEach(([el, prev]) => {
+            if (prev === null) el.removeAttribute('style'); else el.setAttribute('style', prev);
+        });
+    };
+
+    const nativePrint = async (keep: HTMLElement, done: () => void): Promise<void> => {
         const root = document.documentElement;
         root.classList.add('taki-printing');
+        const restore = hideSiblings(keep);
         try {
             const { Printer } = await import('@rdlabo/capacitor-printer');
             await Printer.printWebView({ name: `TAKI-${data.barcode || 'invoice'}` });
@@ -640,7 +679,7 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
             if (!/cancel/i.test(m)) {
                 hintBar(L('تعذّر فتحُ الطابعة على هذا الجهاز.', 'Could not open the printer on this device.'));
             }
-        } finally { root.classList.remove('taki-printing'); }
+        } finally { restore(); root.classList.remove('taki-printing'); done(); }
     };
     const printFromTopWindow = (): boolean => {
         try {
@@ -667,11 +706,15 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
             const scopedNative = scoped.replace(/(^|\})\s*#/g, '$1html.taki-printing #');
             style.textContent =
                 '#' + PRINT_ROOT + '{display:none}'
+                + '@page{size:80mm auto;margin:4mm}'
                 + '@media print{html,body{background:#fff!important;margin:0!important}'
-                + onlyInvoice + scoped + '}'
+                + onlyInvoice + scoped
+                + '#' + PRINT_ROOT + ',#' + PRINT_ROOT + ' .invoice{max-width:100%!important}}'
                 + 'html.taki-printing,html.taki-printing body{background:#fff!important;margin:0!important}'
                 + 'html.taki-printing body>*{display:none!important}'
-                + 'html.taki-printing #' + PRINT_ROOT + '{display:block!important}'
+                + 'html.taki-printing #' + PRINT_ROOT + '{display:block!important;'
+                + 'width:80mm!important;max-width:80mm!important;margin:0 auto!important}'
+                + 'html.taki-printing #' + PRINT_ROOT + ' .invoice{max-width:100%!important}'
                 + scopedNative;
 
             const root = document.createElement('div');
@@ -687,9 +730,15 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
                 window.removeEventListener('afterprint', clean);
                 style.remove(); root.remove();
             };
+            // 🪤 التنظيفُ على `afterprint` للمتصفّح وحده — انظر الشرحَ فوق
+            //    `nativePrint`: داخل التطبيق يُنظَّف عند استقرار وعدِ الملحق.
+            if (isNativeApp()) {
+                setTimeout(clean, 300000);
+                void nativePrint(root, clean);
+                return true;
+            }
             window.addEventListener('afterprint', clean);
             setTimeout(clean, 60000);
-            if (isNativeApp()) { void nativePrint(); return true; }
             window.print();
             return true;
         } catch { return false; }
