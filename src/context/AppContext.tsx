@@ -1074,12 +1074,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                                     const wantsRestore = await customConfirmRef.current(
                                         `هذا الحساب محذوف وسيُمحى نهائياً خلال ${arCount(daysLeft, DAYS, true)}. هل تريد استرجاعه الآن؟`
                                     );
-                                    if (wantsRestore) {
+                                    if (wantsRestore) { let isEn = false; try { isEn = localStorage.getItem('taki_lang') === 'en'; } catch { /* العربيّةُ افتراضاً */ }
                                         const { data: restored, error: restoreErr } = await supabase.rpc('restore_my_account');
                                         if (!restoreErr && restored) {
-                                            await customAlertRef.current('✅ تم استرجاع حسابك بنجاح');
+                                            await customAlertRef.current(isEn ? '✅ Your account was restored.' : '✅ تم استرجاع حسابك بنجاح');
                                         } else {
-                                            await customAlertRef.current('❌ تعذّر استرجاع الحساب — انتهت فترة السماح');
+                                            await customAlertRef.current(isEn ? '❌ Could not restore — the grace period has ended.' : '❌ تعذّر استرجاع الحساب — انتهت فترة السماح');
                                         }
                                     } else {
                                         // User declined — sign them back out so the deletion stands.

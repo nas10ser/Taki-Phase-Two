@@ -67,6 +67,7 @@ export const VerifyLock: React.FC<{
     note?: string;
     children: React.ReactNode;
 }> = ({ locked, note, children }) => {
+    const { language } = useApp();   // النصُّ الافتراضيُّ بلغةِ الواجهة (v17.22)
     const holder = React.useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -92,7 +93,9 @@ export const VerifyLock: React.FC<{
                 }}
             >
                 <span aria-hidden="true" style={{ fontSize: '1.1rem' }}>🔒</span>
-                <span>{note || 'تُفتح هذه الأقسام بعد توثيق متجرك — وبطاقة التوثيق أعلى الصفحة.'}</span>
+                <span>{note || (language === 'ar'
+                    ? 'تُفتح هذه الأقسام بعد توثيق متجرك — وبطاقة التوثيق أعلى الصفحة.'
+                    : 'These sections unlock once your store is verified — the verification card is at the top of the page.')}</span>
             </div>
             <div
                 ref={holder}

@@ -843,8 +843,18 @@ export const getRegion = (id: string): Region | undefined => REGIONS.find(r => r
  */
 export const replaceLocations = (next: Location[]): void => {
     if (!Array.isArray(next) || next.length === 0) return;
+    // 🔴 **v17.22 — لا يُمحى اسمٌ إنجليزيٌّ موجودٌ بصفٍّ لا يحمله** (بلاغُ ناصر
+    //    ١٧ ديسمبر: «أسماءُ المدن في اللغة الإنجليزيّة بالعربي»). القائمةُ
+    //    المحزومة كاملةٌ ٢٣٤/٢٣٤، وصفوفُ القاعدة ١٤٧/٢٣٥ فقط — وكان الاستبدالُ
+    //    يمسح الكلَّ ويضع الناقصَ مكانه، فتعود ٨٨ سوقاً إلى العربيّة في واجهةٍ
+    //    إنجليزيّة. القاعدةُ تبقى المصدرَ (أسماءُ المواقع تُدار من اللوحة)،
+    //    لكنّ حقلاً **فارغاً** لا يهدم حقلاً مملوءاً.
+    const prevEn = new Map(LOCATIONS.map(l => [l.id, l.nameEn]));
+    const merged = next.map(l => (
+        (l.nameEn && String(l.nameEn).trim()) ? l : { ...l, nameEn: prevEn.get(l.id) }
+    ));
     LOCATIONS.length = 0;
-    LOCATIONS.push(...next);
+    LOCATIONS.push(...merged);
 };
 
 // Localized display name for a geography item (region/city/mall). Falls back to the

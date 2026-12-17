@@ -27,7 +27,7 @@ import BottomNav from '../components/BottomNav';
 import BarcodeVisual from '../utils/BarcodeVisual';
 import { useBranchPhones } from '../hooks/useBranchPhones';
 import BranchContactRow from '../components/BranchContactRow';
-import { normalizeArabicNumerals, openExternalUrl, resolveDealLocation, isDealComingSoon, formatComingSoonRemaining, dealLifespanStart, getLovedBadge, getDistance, storeAvatar, waLink  } from '../utils/helpers';
+import { locLabel, normalizeArabicNumerals, openExternalUrl, resolveDealLocation, isDealComingSoon, formatComingSoonRemaining, dealLifespanStart, getLovedBadge, getDistance, storeAvatar, waLink  } from '../utils/helpers';
 import { settledOrTimeout, unknownResultText } from '../utils/stuckGuard';
 import { getShopStatus, fmtDuration, CLOSING_SOON_MIN } from '../utils/workingHours';
 import { dealWindowState } from '../utils/dealWindow';
@@ -1610,8 +1610,8 @@ const DealDetails: React.FC = () => {
         // v12.91 — العرض متعدد المواقع: حارس مخزون الفرع المختار (per_location).
         if (perLocationQty && activeLoc && typeof activeLoc.quantity === 'number' && selectedQuantity > activeLoc.quantity) {
             customAlert(isRTL
-                ? `⛔ المتاح في «${activeLoc.name || 'هذا الفرع'}» ${activeLoc.quantity} فقط — قلّل الكمية أو اختر فرعاً آخر.`
-                : `⛔ Only ${activeLoc.quantity} available at "${activeLoc.name || 'this branch'}".`);
+                ? `⛔ المتاح في «${locLabel(activeLoc, true) || 'هذا الفرع'}» ${activeLoc.quantity} فقط — قلّل الكمية أو اختر فرعاً آخر.`
+                : `⛔ Only ${activeLoc.quantity} available at "${locLabel(activeLoc, false) || 'this branch'}".`);
             return;
         }
 
@@ -1631,8 +1631,8 @@ const DealDetails: React.FC = () => {
                     // v14.09 — `fmtKm` هو نفسه المنسّق الذي كان معرَّفاً هنا حرفياً:
                     // نسختان من قاعدة عرضٍ واحدة تفترقان يوماً، فوُحِّدتا.
                     const ok = await customConfirm(isRTL
-                        ? `⚠️ «${activeLoc.name || 'هذا الفرع'}» (${fmtKm(d)}) ليس الأقرب لك.\nالأقرب هو «${nearest.name || 'فرع'}» على بعد ${fmtKm(nearest.distance)}.\n\nهل تريد الحجز من «${activeLoc.name || 'هذا الفرع'}» رغم ذلك؟`
-                        : `⚠️ "${activeLoc.name || 'this branch'}" (${fmtKm(d)}) is not the closest to you.\nNearest is "${nearest.name || 'branch'}" at ${fmtKm(nearest.distance)}.\n\nBook from "${activeLoc.name || 'this branch'}" anyway?`);
+                        ? `⚠️ «${locLabel(activeLoc, true) || 'هذا الفرع'}» (${fmtKm(d)}) ليس الأقرب لك.\nالأقرب هو «${locLabel(nearest, true) || 'فرع'}» على بعد ${fmtKm(nearest.distance)}.\n\nهل تريد الحجز من «${locLabel(activeLoc, true) || 'هذا الفرع'}» رغم ذلك؟`
+                        : `⚠️ "${locLabel(activeLoc, false) || 'this branch'}" (${fmtKm(d)}) is not the closest to you.\nNearest is "${locLabel(nearest, false) || 'branch'}" at ${fmtKm(nearest.distance)}.\n\nBook from "${locLabel(activeLoc, false) || 'this branch'}" anyway?`);
                     if (!ok) return;
                 }
             }
@@ -2158,7 +2158,7 @@ const DealDetails: React.FC = () => {
                                 // v12.91 — كمية الفرع المختار عند «كمية لكل موقع»
                                 if (perLocationQty && activeLoc && typeof activeLoc.quantity === 'number') {
                                     return activeLoc.quantity > 0
-                                        ? (isRTL ? `${activeLoc.quantity} متبقي في ${activeLoc.name || 'الفرع'}` : `${activeLoc.quantity} left at ${activeLoc.name || 'branch'}`)
+                                        ? (isRTL ? `${activeLoc.quantity} متبقي في ${locLabel(activeLoc, true) || 'الفرع'}` : `${activeLoc.quantity} left at ${locLabel(activeLoc, false) || 'branch'}`)
                                         : (isRTL ? 'نفذت في هذا الفرع' : 'Sold out here');
                                 }
                                 if (deal.quantity === 'unlimited') return isRTL ? 'كمية لا محدودة' : 'Unlimited quantity';
@@ -2214,7 +2214,7 @@ const DealDetails: React.FC = () => {
                                             </div>
                                             <div style={{ flex: 1, minWidth: 0 }}>
                                                 <div style={{ fontWeight: 900, fontSize: '0.9rem', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                                    {l.name || (isRTL ? 'فرع' : 'Branch')}
+                                                    {locLabel(l, isRTL) || (isRTL ? 'فرع' : 'Branch')}
                                                     {isNearest && <span style={{ fontSize: '0.75rem', fontWeight: 900, color: '#fff', background: 'var(--primary)', padding: '2px 8px', borderRadius: 999 }}>{isRTL ? '📍 الأقرب' : '📍 Nearest'}</span>}
                                                 </div>
                                                 <div style={{ fontSize: '0.75rem', fontWeight: 800, marginTop: 2, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>

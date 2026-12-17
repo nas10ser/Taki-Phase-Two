@@ -558,6 +558,10 @@ export const toHijri = (dateStr: string): string => {
  * Creates a bilingual text helper function.
  * @param isRTL Whether the current language is Arabic
  */
+// 🔗 اسمُ الموقع بلغةِ الواجهة — المنطقُ في `geoLabel.ts` ويُختبر هناك
+//    بالتنفيذ. ويُصدَّر من هنا لأن الشاشاتِ تستورد `helpers` أصلاً.
+export { locLabel } from './geoLabel';
+
 export const createT = (isRTL: boolean) => (ar: string, en: string): string => isRTL ? ar : en;
 
 // PWA standalone (iOS Safari add-to-homescreen, Android TWA) blocks `window.open`
