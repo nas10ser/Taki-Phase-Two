@@ -28,8 +28,33 @@ const done = new Map<string, Entry<any>>();
 /** يُفرَّغ عند الخروج/الدخول: الجوابُ قد يعتمد على هويّة السائل. */
 export const clearAsyncMemo = (): void => { live.clear(); done.clear(); };
 
-/** يُبطل مفتاحاً بعينه — بعد حفظٍ يجب أن يسري أثرُه فوراً. */
+/**
+ * يُبطل مفتاحاً بعينه — بعد حفظٍ يجب أن يسري أثرُه فوراً.
+ * ويُسقط معه أيَّ طلبٍ طائرٍ بدأ قبل الحفظ: يُحسم بعدها **صامتاً** (انظر `fly`).
+ */
 export const invalidateAsyncMemo = (key: string): void => { done.delete(key); live.delete(key); };
+
+/**
+ * يُسجّل طلباً طائراً لمفتاحه، ويحفظ جوابَه عند الحسم.
+ *
+ * 🔴 v17.24 — **طلبٌ أُسقط لا يكتب جوابَه.** كان كلُّ طلبٍ يكتب في `done`
+ *    ويحذف من `live` عند حسمه بلا سؤال. فطلبٌ بدأ **قبل** الحفظ (حمولةُ صفحة
+ *    المتجر البطيئة) ثمّ أُبطل، كان يُحسم **بعد** القراءة الطازجة فيكتب
+ *    فوقها الرقمَ القديم — ويُقدَّم دقيقةً كاملة لكلّ سائل. (قِيس بالتنفيذ:
+ *    طازجٌ ٦ ⇐ ٥ بعد ١٠٠ م.ث.) وحذفُه من `live` كان يحذف الطلبَ **الأحدث**
+ *    الذي حلّ مكانه. ومثلُه بعد `clearAsyncMemo` عند تبديل الحساب: جوابُ
+ *    الهويّة السابقة كان سيُخزَّن للهويّة الجديدة.
+ * ⇒ يكتب ويحذف **ما دام هو الطائرَ المسجَّلَ لمفتاحه**؛ والإبطالُ والتفريغُ
+ *   يُسقطانه من السجلّ. ومن انضمّ إليه قبل ذلك يستلم جوابَه كما هو — والمنادي
+ *   هو من يحكم أيُّ الجوابين أحدث.
+ */
+const fly = <T>(key: string, p: Promise<T>): Promise<T> => {
+    const flight: Promise<T> = p
+        .then((v) => { if (live.get(key) === flight) done.set(key, { at: Date.now(), value: v }); return v; })
+        .finally(() => { if (live.get(key) === flight) live.delete(key); });
+    live.set(key, flight);
+    return flight;
+};
 
 /**
  * يزرع جواباً **جُلب مع غيره** في نداءٍ واحد، فيصير سؤالُ المكوّنِ عنه
@@ -56,10 +81,7 @@ export const primeAsyncMemo = <T>(key: string, value: T): void => {
  */
 export const reserveAsyncMemo = <T>(key: string, p: Promise<T>): void => {
     if (live.has(key) || done.has(key)) return;
-    const wrapped = p
-        .then((v) => { done.set(key, { at: Date.now(), value: v }); return v; })
-        .finally(() => { live.delete(key); });
-    live.set(key, wrapped);
+    void fly(key, p);
 };
 
 export const memoAsync = <T>(key: string, ttlMs: number, run: () => Promise<T>): Promise<T> => {
@@ -67,11 +89,7 @@ export const memoAsync = <T>(key: string, ttlMs: number, run: () => Promise<T>):
     if (hit && Date.now() - hit.at < ttlMs) return Promise.resolve(hit.value as T);
     const flying = live.get(key);
     if (flying) return flying as Promise<T>;
-    const p = run()
-        .then((v) => { done.set(key, { at: Date.now(), value: v }); return v; })
-        .finally(() => { live.delete(key); });
-    live.set(key, p);
-    return p;
+    return fly(key, run());
 };
 
 export default memoAsync;
