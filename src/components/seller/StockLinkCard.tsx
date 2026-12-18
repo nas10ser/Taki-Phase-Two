@@ -378,7 +378,7 @@ export const StockLinkCard: React.FC = () => {
                                 ⚙️ {t('متقدّم — لمن عنده مبرمج (اختياريّ تماماً)', 'Advanced — if you have a developer (fully optional)')}
                             </summary>
                             <div style={{ fontSize: '0.73rem', lineHeight: 1.9, color: 'var(--text-secondary)', margin: '6px 0' }}>
-                                {t('هنا الاتجاهُ المعاكس: إن كان نظامك يستطيع أن **يستقبل**، ضع عنواناً نُرسل إليه كلّ بيعٍ وإرجاعٍ فوراً وموقَّعاً. ',
+                                {t('هنا الاتجاهُ المعاكس: إن كان نظامك يستطيع أن يستقبل، ضع عنواناً نُرسل إليه كلّ بيعٍ وإرجاعٍ فوراً وموقَّعاً. ',
                                    'This is the reverse direction: if your system can RECEIVE, give a URL and we post every sale and return to it, signed. ')}
                                 <strong style={{ color: 'var(--text-primary)' }}>
                                     {t('واتركه فارغاً إن لم تفهم ما هو — لا ينقص الربطَ شيئاً.',

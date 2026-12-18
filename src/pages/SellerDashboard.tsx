@@ -1223,8 +1223,8 @@ const SellerDashboard: React.FC = () => {
 
                 if (branchOutcome === 'cap') {
                     const goUpgrade = await customConfirm(isRTL
-                        ? `📍 **لم يُحفظ الموقع** — باقتك تسمح بـ${maxLocations === 1 ? 'موقع واحد' : `${maxLocations} مواقع`} وقد اكتملت.\n\nودبّوس متجرك على الخريطة **لم يتحرّك** أيضاً: لا نُحرّك النقطة التي تُنشر للعالم إلى مكانٍ لا يقابله موقعٌ محفوظ.\n\n• «موافق» = ترقية الباقة الآن.\n• «إلغاء» = أحذف موقعاً من القائمة أعلاه ثم أعيد الحفظ.`
-                        : `📍 **Location not saved** — your plan allows ${maxLocations} location(s) and they are all used.\n\nYour map pin did NOT move either: we never move the pin we publish to a place with no saved location behind it.\n\n• OK = upgrade now.\n• Cancel = delete one of the saved locations above and save again.`);
+                        ? `📍 لم يُحفظ الموقع — باقتك تسمح بـ${maxLocations === 1 ? 'موقع واحد' : `${maxLocations} مواقع`} وقد اكتملت.\n\nودبّوس متجرك على الخريطة لم يتحرّك أيضاً: لا نُحرّك النقطة التي تُنشر للعالم إلى مكانٍ لا يقابله موقعٌ محفوظ.\n\n• «موافق» = ترقية الباقة الآن.\n• «إلغاء» = أحذف موقعاً من القائمة أعلاه ثم أعيد الحفظ.`
+                        : `📍 Location not saved — your plan allows ${maxLocations} location(s) and they are all used.\n\nYour map pin did NOT move either: we never move the pin we publish to a place with no saved location behind it.\n\n• OK = upgrade now.\n• Cancel = delete one of the saved locations above and save again.`);
                     if (goUpgrade) history.push('/subscription');
                 } else if (branchOutcome === 'dup') {
                     await customAlert(isRTL

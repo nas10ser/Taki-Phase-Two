@@ -123,12 +123,12 @@ export const RefundButton: React.FC<{
         if (!isOpenOrder) {
             restock = await customConfirm(isRTL
                 ? '📦 رجعت البضاعة إلى مخزونك؟ (أي: هل تعود الكمّية أم تبقى ناقصة؟)\n\n'
-                  + '• **نعم** — استعدتَ القطعة، فتعود إلى مخزونك فوراً.\n'
-                  + '• **لا** — تركتَها للمشتري (هديةً أو لعيبٍ فيها) وردَدتَ المال فقط.\n\n'
+                  + '• «موافق»: استعدتَ القطعة، فتعود إلى مخزونك فوراً.\n'
+                  + '• «إلغاء»: تركتَها للمشتري (هديةً أو لعيبٍ فيها) وردَدتَ المال فقط — ولا يُلغي هذا الردَّ نفسَه.\n\n'
                   + 'جوابُك يخصّ هذا الطلب وحده، ولا يغيّر شيئاً في طلباتك الأخرى.'
                 : '📦 Did the goods come back to your stock?\n\n'
-                  + '• **Yes** — you got the item back, so it returns to your stock now.\n'
-                  + '• **No** — you left it with the buyer (a gift, or it was faulty) and refunded the money only.\n\n'
+                  + '• OK: you got the item back, so it returns to your stock now.\n'
+                  + '• Cancel: you left it with the buyer (a gift, or it was faulty) and refunded the money only — this does not cancel the refund itself.\n\n'
                   + 'This answer applies to this order only.');
         }
 
@@ -172,7 +172,7 @@ export const RefundButton: React.FC<{
             if (res.error === 'REFUND_OUTCOME_UNKNOWN') {
                 await customAlert(isRTL
                     ? '⚠️ لم تصلنا نتيجةٌ مؤكّدة من بوّابتك.\n\n'
-                      + 'قد يكون المبلغ خرج فعلاً وقد لا يكون — ولذلك **لا تُعِد المحاولة هنا** '
+                      + 'قد يكون المبلغ خرج فعلاً وقد لا يكون — ولذلك لا تُعِد المحاولة هنا '
                       + 'ولا تردّ المبلغ من لوحة مزوّدك قبل التأكّد، حتى لا يُخصم مرّتين.\n\n'
                       + 'افتح سجلّ العمليات عند مزوّد الدفع وابحث عن الطلب ' + barcode + '، '
                       + 'ثمّ راسل دعم تاكي بالنتيجة ليُغلق الطلب على حالته الصحيحة.'
@@ -199,7 +199,7 @@ export const RefundButton: React.FC<{
         const settleNote = res.settleFailed
             ? (isRTL
                 ? '\n\n⚠️ خرج المبلغ من بوّابتك، لكن تسجيله عندنا تعثّر — قد يتأخّر ظهور '
-                  + 'الإشعار الدائن وإشعار المشتري. **لا تُعِد الردّ**، وأبلغ دعم تاكي برقم الطلب.'
+                  + 'الإشعار الدائن وإشعار المشتري. لا تُعِد الردّ، وأبلغ دعم تاكي برقم الطلب.'
                 : '\n\n⚠️ The money left your gateway, but recording it here failed — the credit note '
                   + 'and the buyer\'s notification may lag. Do NOT refund again; tell TAKI support the order number.')
             : '';

@@ -46,7 +46,7 @@ export const REFUND_REASONS: Record<string, Reason> = {
 
     // ── الشبكةُ والمعدّل ──────────────────────────────────────────────────
     RATE_LIMITED: { ar: 'محاولات كثيرة في وقت قصير — انتظر دقيقة ثمّ أعِد المحاولة.', en: 'Too many attempts — wait a minute and try again.' },
-    NETWORK: { ar: 'تعذّر الوصول للخادم. الطلب **لم يُنفَّذ**؛ تحقّق من اتصالك وأعِد المحاولة.', en: 'Could not reach the server. The refund was NOT executed; check your connection and retry.' },
+    NETWORK: { ar: 'تعذّر الوصول للخادم. الطلب لم يُنفَّذ؛ تحقّق من اتصالك وأعِد المحاولة.', en: 'Could not reach the server. The refund was NOT executed; check your connection and retry.' },
 };
 
 /**

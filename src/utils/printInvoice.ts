@@ -338,7 +338,7 @@ export const buildHtml = (d: InvoiceData): string => {
   .btns { text-align: center; margin: 16px 0; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
   .btns button { font-size: 15px; font-weight: 800; padding: 12px 22px; border-radius: 12px; border: none; background: #10b981; color: #fff; cursor: pointer; }
   .btns button.back { background: #f1f5f9; color: #0f172a; border: 1px solid #cbd5e1; }
-  /* 🔴 **ورقةُ إيصالٍ لا A4** (أمرُ ناصر ١٧ ديسمبر: «أريدها تطبع كالفواتير
+  /* 🔴 ورقةُ إيصالٍ لا A4 (أمرُ ناصر ١٧ ديسمبر: «أريدها تطبع كالفواتير
      التي في المطاعم والمقاهي — أتكلّم عن حجم الورقة»). ٨٠ملم هو عرضُ بَكَرة
      الإيصالات القياسيّة، و«auto» يجعل الطولَ بطول الفاتورة فلا صفحةٌ فارغةٌ
      بعدها. 🪤 والباركود «max-width:100%» فينكمش معها ويبقى ممسوحاً.

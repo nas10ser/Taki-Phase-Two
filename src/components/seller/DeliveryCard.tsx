@@ -545,7 +545,7 @@ const DeliveryCard: React.FC<Props> = ({ userId, isRTL, onAlert }) => {
             if (error) throw error;
             hydrate(data as Settings);
             onAlert(enabled
-                ? t('✅ تم حفظ إعدادات التوصيل. التوصيل يظهر للمشتري **فقط** إذا كان عنوانه داخل نطاق رسمته لفرعه.',
+                ? t('✅ تم حفظ إعدادات التوصيل. التوصيل يظهر للمشتري فقط إذا كان عنوانه داخل نطاق رسمته لفرعه.',
                     '✅ Delivery settings saved. Delivery appears to a buyer ONLY if their address falls inside a zone drawn for that branch.')
                 : t('⏸ خدمة التوصيل موقوفة — كل الطلبات استلام من المتجر.',
                     '⏸ Delivery is off — all orders are store pickup.'));
@@ -1283,7 +1283,7 @@ const DeliveryCard: React.FC<Props> = ({ userId, isRTL, onAlert }) => {
                     <div style={{ borderTop: '1px dashed var(--border-color)', paddingTop: 14 }}>
                         <div style={sectionTitle}>🗺️ {t('نطاقات التوصيل — ارسمها بيدك لكل فرع', 'Delivery zones — draw them per branch')}</div>
                         <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 700, lineHeight: 1.7, marginBottom: 10 }}>
-                            {t('لكل فرع نطاقه. المشتري يرى «التوصيل» فقط إذا وقع عنوانه داخل نطاق فعّال **للفرع الذي يحجز منه** — فلا يُوصَّل طلب فرع الرياض إلى حيٍّ في الدمام.',
+                            {t('لكل فرع نطاقه. المشتري يرى «التوصيل» فقط إذا وقع عنوانه داخل نطاق فعّال للفرع الذي يحجز منه — فلا يُوصَّل طلب فرع الرياض إلى حيٍّ في الدمام.',
                                'Each branch has its own zones. A buyer sees “Delivery” only if their address falls inside an active zone of the branch they order from.')}
                         </div>
 

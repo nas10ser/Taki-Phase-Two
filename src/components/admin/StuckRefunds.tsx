@@ -66,8 +66,8 @@ export const StuckRefunds: React.FC = () => {
     const decide = async (r: StuckRow, outcome: 'refunded' | 'failed') => {
         const money = r.amount != null ? `${r.amount} ر.س` : 'المبلغ';
         const head = outcome === 'refunded'
-            ? `تؤكّد أن ${money} **خرج فعلاً** من حساب التاجر إلى المشتري؟`
-            : `تؤكّد أن ${money} **لم يخرج** من حساب التاجر؟`;
+            ? `تؤكّد أن ${money} خرج فعلاً من حساب التاجر إلى المشتري؟`
+            : `تؤكّد أن ${money} لم يخرج من حساب التاجر؟`;
         const tail = outcome === 'refunded'
             ? '\n\nسيُغلق الطلب مُردّاً، وتعود الكمّية للبيع، ويصل المشتري إشعارٌ بأن مبلغه رُدّ.'
             : '\n\nسيُحرَّر القفل فيستطيع التاجر إعادة المحاولة. ولو كان المال قد خرج فعلاً، فإعادةُ المحاولة تُخرجه مرّة ثانية.';

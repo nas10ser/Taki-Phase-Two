@@ -157,7 +157,7 @@ export const SystemHealthCard: React.FC = () => {
                 والجوابُ أنّ البريد **بريدُ فشلٍ** لا بريدُ فحص. وبلا قولها
                 يبقى الصمتُ ملتبساً كلَّ مرّة. */}
             <div style={{ fontSize: '.72rem', lineHeight: 1.9, color: 'var(--adm-fg-3)', marginTop: 10 }}>
-                ℹ️ {t('بريدُ جيتهب يصل عند **الفشل فقط** — فلا رسالةَ تعني أنّ كل شيء سليم. وهذه البطاقةُ هي الإشارةُ الإيجابيّة: تُحدَّث كل دقيقة، ويكتب الخادمُ نبضَه كل عشر دقائق.',
+                ℹ️ {t('بريدُ جيتهب يصل عند الفشل فقط — فلا رسالةَ تعني أنّ كل شيء سليم. وهذه البطاقةُ هي الإشارةُ الإيجابيّة: تُحدَّث كل دقيقة، ويكتب الخادمُ نبضَه كل عشر دقائق.',
                       'GitHub emails you on failure only — no email means all is well. This card is the positive signal: it refreshes every minute, and the server writes its heartbeat every ten.')}
             </div>
         </AdmCard>

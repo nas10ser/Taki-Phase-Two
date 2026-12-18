@@ -45,13 +45,13 @@ interface Policy { mode: Mode; sla_hours: number; vacation: boolean; show_badge:
 const KIND_NOTES: Record<DocKind, string> = {
     cr: 'الأشهرُ بين المحلّات والمؤسسات. لا تاريخَ انتهاءٍ له — ألغاه نظامُ السجل التجاري الجديد واكتفى بالتأكيد السنويّ، ونحن نتابعه عبر واثق.',
     business_sa: 'منشأةٌ مسجّلةٌ في المركز السعودي للأعمال — أسرعُ طريقٍ إن كان رقمُ التاجر جاهزاً.',
-    freelance: 'البائعُ الفردُ بائعٌ نظاميّ. وهذه الوثيقةُ **تنتهي صلاحيتُها**، فنُلزم التاجرَ بتاريخها ونُنبّهه قبله ليُجدّد.',
+    freelance: 'البائعُ الفردُ بائعٌ نظاميّ. وهذه الوثيقةُ تنتهي صلاحيتُها، فنُلزم التاجرَ بتاريخها ونُنبّهه قبله ليُجدّد.',
 };
 
 const MODES: { id: Mode; label: string; hint: string }[] = [
     { id: 'off', label: '⚪️ مُطفأ', hint: 'لا شيء يظهر للتاجر ولا شيء يُمنع. الحالة الحالية قبل أن تبدأ.' },
-    { id: 'advisory', label: '🟡 نصيحة', hint: 'تظهر بطاقة التوثيق ويصلك الطلب — **والنشر مفتوح تماماً**. ابدأ هنا أسبوعاً على الأقلّ.' },
-    { id: 'required', label: '🔴 إلزام', hint: 'لا يُنشر عرضٌ **جديد** إلا من متجرٍ موثّق. والعروض الحيّة لا تتوقّف.' },
+    { id: 'advisory', label: '🟡 نصيحة', hint: 'تظهر بطاقة التوثيق ويصلك الطلب — والنشر مفتوح تماماً. ابدأ هنا أسبوعاً على الأقلّ.' },
+    { id: 'required', label: '🔴 إلزام', hint: 'لا يُنشر عرضٌ جديد إلا من متجرٍ موثّق. والعروض الحيّة لا تتوقّف.' },
 ];
 
 export const VerificationPolicyCard: React.FC = () => {
@@ -308,7 +308,7 @@ export const VerificationPolicyCard: React.FC = () => {
                                 {m.label}{on ? ' — الحالي' : ''}
                             </div>
                             <div style={{ fontSize: '.73rem', lineHeight: 1.85, color: 'var(--adm-fg-3)', marginTop: 5 }}>
-                                {m.hint.replace(/\*\*/g, '')}
+                                {m.hint}
                             </div>
                         </button>
                     );

@@ -7856,8 +7856,8 @@
     "en": "\n🚚 The delivery window is {0} — it stops the moment the courier departs, and a card-paid order is never auto-cancelled."
   },
   "rf_paid_cannot_cancel": {
-    "ar": "\n💳 *هذا الطلب مدفوع إلكترونياً\\.*\nلا يُلغى بضغطة: المال ذهب لحساب التاجر مباشرة \\(تاكي لا تمرّ بها الأموال\\)\\. المسار الصحيح **طلب إلغاء واسترداد** يصل التاجر، والقرار له وفق سياسته المعلنة\\.",
-    "en": "\n💳 *This order was paid online\\.*\nIt cannot be cancelled with one tap: the money went straight to the merchant's account\\. The correct path is a **cancellation and refund request**; the decision is the merchant's under their published policy\\."
+    "ar": "\n💳 *هذا الطلب مدفوع إلكترونياً\\.*\nلا يُلغى بضغطة: المال ذهب لحساب التاجر مباشرة \\(تاكي لا تمرّ بها الأموال\\)\\. المسار الصحيح *طلب إلغاء واسترداد* يصل التاجر، والقرار له وفق سياسته المعلنة\\.",
+    "en": "\n💳 *This order was paid online\\.*\nIt cannot be cancelled with one tap: the money went straight to the merchant's account\\. The correct path is a *cancellation and refund request*; the decision is the merchant's under their published policy\\."
   },
   "rf_request_btn": {
     "ar": "↩️ طلب إلغاء واسترداد",
