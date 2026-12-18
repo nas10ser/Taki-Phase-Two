@@ -17,8 +17,13 @@ import { logger } from '../utils/logger';
 
 export type RefundStatus = 'requested' | 'declined' | 'approved' | 'refunded' | 'withdrawn';
 
-/** مفتاحُ ذاكرة سياسة المتجر — واحدٌ للقراءة والإبطال (ويطابقه حجزُ صفحة المتجر). */
-const policiesKey = (storeId: string): string => `store_policies:${storeId}`;
+/**
+ * مفتاحُ ذاكرة سياسة المتجر — **مصدرٌ واحد** (v17.25): به يقرأ `storePolicies`،
+ * وبه يحجز `useStorePage` جوابَ الحمولة، وبه يُبطَل بعد الحفظ.
+ * 🪤 كان هنا دالّةٌ داخليّةٌ والحجزُ ينسخ نصَّها — فـ«يطابقه الحجز» وعدٌ في تعليق،
+ *    أمسكه `check-store-page.js` (الحجزُ والقراءةُ بالتعبير نفسِه، لا بنسختين).
+ */
+export const storePoliciesKey = (storeId: string): string => `store_policies:${storeId}`;
 
 /**
  * v14.97 — حالةُ **التنفيذ** على صفّ الحجز نفسه، لا حالةُ الطلب أعلاه.
@@ -156,10 +161,10 @@ export const refundRepository = {
      *    اختياراً حفظه التاجرُ للتوّ من البطاقة الأخرى.
      */
     storePolicies: async (storeId: string, opts: { fresh?: boolean } = {}): Promise<StorePoliciesResult> => {
-        if (opts.fresh) invalidateAsyncMemo(policiesKey(storeId));
+        if (opts.fresh) invalidateAsyncMemo(storePoliciesKey(storeId));
         try {
             const { data, error } = await memoAsync<{ data: any; error: any }>(
-                policiesKey(storeId), 60_000,
+                storePoliciesKey(storeId), 60_000,
                 async () => await supabase.rpc('store_policies', { p_store_id: storeId }));
             if (error) { logger.warn('store_policies:', error.message); return { ok: false }; }
             const d: any = data || {};
@@ -196,7 +201,7 @@ export const refundRepository = {
         // 🔴 v17.24 — والحفظُ يُبطل ذاكرةَ السياسة **أيّاً كانت النتيجة** (خطأُ
         //    نقلٍ لا يعني أن الكتابة لم تقع): قارئٌ بعده — بطاقةٌ تُفتح، صفحةُ
         //    المتجر — كان يرى ما قبل الحفظ دقيقةً كاملة.
-        invalidateAsyncMemo(policiesKey(storeId));
+        invalidateAsyncMemo(storePoliciesKey(storeId));
         if (error) return { ok: false, error: error.message };
         const d: any = data || {};
         return d.ok ? { ok: true }
@@ -287,7 +292,7 @@ export const refundRepository = {
         const { data, error } = await supabase.rpc('merchant_set_policies', {
             p_refund_policy: refundPolicy || null, p_store_terms: storeTerms || null,
         });
-        invalidateAsyncMemo(policiesKey(storeId));
+        invalidateAsyncMemo(storePoliciesKey(storeId));
         if (error) return { ok: false, error: error.message };
         const d: any = data || {};
         return d.ok ? { ok: true } : { ok: false, error: d.error || 'FAILED' };

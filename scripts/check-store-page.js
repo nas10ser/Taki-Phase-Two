@@ -53,12 +53,22 @@ const keys = [
     ['store_is_verified', 'src/repositories/verificationRepository.ts'],
     ['store_follower_count', 'src/repositories/userRepository.ts'],
 ];
+// 🔴 v17.24 — والمفتاحُ إمّا حرفيٌّ يتكرّر في الموضعين، وإمّا **دالّةُ مفتاحٍ**
+//    يُصدّرها المنادي فيقرأ بها ويحجز بها الخطّاف (`followerCountKey`) — وهي
+//    الأمتن: نسختان نصّيّتان تنحرفان بصمت. ويُشترط أن يكون المفتاحُ **الوسيطَ
+//    الأوّلَ لـ`memoAsync` نفسِه** لا نصّاً في أيّ موضعٍ من الملفّ: تعريفُ
+//    الدالّة يحمل النصَّ حرفياً، فالبحثُ عنه وحده يمرّ ولو قرأ المنادي بغيره.
+const LIT = (k) => '`' + k + ':\\$\\{storeId\\}`';
 for (const [k, file] of keys) {
     const caller = strip(R(file));
-    const used = new RegExp('`' + k + ':\\$\\{storeId\\}`').test(caller);
-    const held = new RegExp('reserveAsyncMemo\\(\\s*`' + k + ':\\$\\{storeId\\}`').test(hook);
-    check(`«${k}» يُحجز بنفس مفتاح منادِيه`, used && held,
-        `المنادي=${used} · الحجز=${held} — ومفتاحٌ مخالفٌ يُنتج نداءً زائداً بلا خطأ`);
+    const fn = new RegExp('export const (\\w+) = \\(storeId: string\\)(?:: string)? => ' + LIT(k) + ';').exec(caller);
+    const keyExpr = fn ? fn[1] + '\\(storeId\\)' : LIT(k);
+    const used = new RegExp('memoAsync(?:<[^>]*>)?\\(\\s*' + keyExpr + '\\s*,').test(caller);
+    const held = new RegExp('reserveAsyncMemo\\(\\s*' + keyExpr + '\\s*,').test(hook);
+    const imported = !fn || new RegExp("import \\{[^}]*\\b" + fn[1] + "\\b[^}]*\\} from '\\.\\./repositories/"
+        + path.basename(file, '.ts') + "'").test(hook);
+    check(`«${k}» يُحجز بنفس مفتاح منادِيه${fn ? ` (${fn[1]})` : ''}`, used && held && imported,
+        `المنادي=${used} · الحجز=${held}${fn ? ` · الاستيراد=${imported}` : ''} — ومفتاحٌ مخالفٌ يُنتج نداءً زائداً بلا خطأ`);
 }
 check('والحجزُ يقع أثناء التصيير (useMemo) لا في أثرٍ',
     /useMemo\(\s*\n?\s*\(\)\s*=>\s*\(storeId \? startStorePage\(storeId\)/.test(hook)

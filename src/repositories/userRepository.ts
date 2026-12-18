@@ -1,6 +1,6 @@
 import { UserProfile, authService } from '../services/authService';
 import { matchesPublicly } from '../utils/storePrivacy';
-import { memoAsync } from '../utils/memoAsync';
+import { memoAsync, invalidateAsyncMemo } from '../utils/memoAsync';
 import { supabase } from '../services/supabaseClient';
 import { logger } from '../utils/logger';
 import { withTimeout } from '../utils/helpers';
@@ -78,6 +78,14 @@ const queueFavorite = (dealId: string, task: () => Promise<boolean>): Promise<bo
     next.finally(() => { if (favQueue.get(dealId) === next) favQueue.delete(dealId); });
     return next;
 };
+
+/**
+ * مفتاحُ ذاكرة «عدد المتابعين» — **مصدرٌ واحد** (v17.24): به يقرأ
+ * `getFollowerCount`، وبه يحجز `useStorePage` جوابَ الحمولة، وبه يُبطَل بعد
+ * الحفظ. 🪤 ثلاثُ نسخٍ نصّيّةٍ لمفتاحٍ واحد تنحرف بصمت: مخالفةٌ في الحجز
+ * تُنتج نداءً زائداً، ومخالفةٌ في الإبطال تُبقي الرقمَ القديم — بلا خطأٍ ظاهر.
+ */
+export const followerCountKey = (storeId: string): string => `store_follower_count:${storeId}`;
 
 export const userRepository = {
     getCurrentUser: async (): Promise<UserProfile | null> => {
@@ -323,7 +331,7 @@ export const userRepository = {
         // under-count. The RPC counts buyers who follow this store safely.
         try {
             const { data, error } = await memoAsync<{ data: any; error: any }>(
-                `store_follower_count:${storeId}`, 60_000,
+                followerCountKey(storeId), 60_000,
                 async () => await supabase.rpc('store_follower_count', { p_store_id: storeId }));
             if (error) throw error;
             return Number(data) || 0;
@@ -331,6 +339,23 @@ export const userRepository = {
             console.warn('Follower count fetch failed:', e);
             return 0;
         }
+    },
+
+    /**
+     * 🔴 v17.24 — عددُ المتابعين **بعد** أن تلتزم كتابةُ المتابعة، لا قبلها.
+     * كانت صفحةُ المتجر تسأل عند انقلاب `isFollowed` — والانقلابُ تفاؤليٌّ يقع
+     * **قبل** أن يصل الحفظُ إلى القاعدة، والجوابُ مخزَّنٌ دقيقةً أصلاً ولا شيء
+     * يُبطله ⇒ بقيت الشارةُ على الرقم القديم حتى تُفتح الصفحةُ بعد دقيقة.
+     * فالترتيبُ هنا هو العقد: ① حسمُ الكتابة ② إبطالُ المخزَّن ③ السؤال.
+     * 🪤 حسمُها **نجاحاً أو فشلاً**: الخادمُ هو الحقيقة في الحالين، والحجبُ
+     *    يُسقط المتابعةَ بمشغّلٍ على القاعدة ولو فشل حفظُ الواجهة بعده.
+     *    وهذه الدالّةُ لا تُبلّغ عن الفشل: على من أطلق الكتابةَ أن ينتظرها
+     *    بنفسه، فيصلَ فشلُها المراقبةَ كما كان.
+     */
+    followerCountAfter: async (storeId: string, write: PromiseLike<unknown>): Promise<number> => {
+        await Promise.resolve(write).then(() => undefined, () => undefined);
+        invalidateAsyncMemo(followerCountKey(storeId));
+        return userRepository.getFollowerCount(storeId);
     },
 
     /**

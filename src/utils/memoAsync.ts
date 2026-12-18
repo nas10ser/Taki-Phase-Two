@@ -19,12 +19,8 @@
  * 🪤 و**الفشلُ لا يُخزَّن**: خطأُ شبكةٍ عابر كان سيُجمَّد دقيقةً كاملة.
  * 🪤 والمفتاحُ يشمل كلَّ ما يُغيّر الجواب (المعرّف وأيُّ وسيط) — ومفتاحٌ
  *    ناقصٌ يُسلّم جوابَ متجرٍ لمتجرٍ آخر، وهو أخطر من كلّ ما سبق.
- * 🔴 v17.24 — و**الإبطالُ يُبطل الطائرَ أيضاً**: كان الطلبُ الذي أُبطل وهو في
- *    الطريق يكتب جوابَه القديم في الذاكرة حين يصل، ويطرد الطلبَ الأحدث من
- *    `live` (قِيس: إبطالٌ ثمّ قراءةٌ طازجة «new» ثمّ وصولُ القديم ⇒ الذاكرةُ
- *    «old» دقيقةً كاملة). فلا يكتب ولا يحذف إلّا **صاحبُ الخانة الحاليّ**
- *    (`live.get(key) === p`) — والسائلُ الأقدمُ يستلم جوابَه كما سأل.
- * 🔴 v17.24 — و«الفشلُ لا يُخزَّن» كان وعداً لا يُنفَّذ: نداءُ سوبابيس **لا يرمي**
+ * 🔴 v17.24 — و**الإبطالُ يُبطل الطائرَ أيضاً**: انظر `fly`.
+ * 🔴 v17.25 — و«الفشلُ لا يُخزَّن» كان وعداً لا يُنفَّذ: نداءُ سوبابيس **لا يرمي**
  *    عند الخطأ، بل يُرجع `{ data: null, error }` قيمةً عاديّة — فكانت الذاكرةُ
  *    تحفظ الخطأَ جواباً دقيقةً كاملة (قِيس: قراءةُ سياسة المتجر الطازجةُ تفشل مرّةً
  *    فتبقى بطاقةُ المهلة «تعذّر الجلب» وإن عاد الخادم). وثلاثةُ منادين نسوا الرمي،
@@ -43,8 +39,34 @@ const done = new Map<string, Entry<any>>();
 /** يُفرَّغ عند الخروج/الدخول: الجوابُ قد يعتمد على هويّة السائل. */
 export const clearAsyncMemo = (): void => { live.clear(); done.clear(); };
 
-/** يُبطل مفتاحاً بعينه — بعد حفظٍ يجب أن يسري أثرُه فوراً. */
+/**
+ * يُبطل مفتاحاً بعينه — بعد حفظٍ يجب أن يسري أثرُه فوراً.
+ * ويُسقط معه أيَّ طلبٍ طائرٍ بدأ قبل الحفظ: يُحسم بعدها **صامتاً** (انظر `fly`).
+ */
 export const invalidateAsyncMemo = (key: string): void => { done.delete(key); live.delete(key); };
+
+/**
+ * يُسجّل طلباً طائراً لمفتاحه، ويحفظ جوابَه عند الحسم.
+ *
+ * 🔴 v17.24 — **طلبٌ أُسقط لا يكتب جوابَه.** كان كلُّ طلبٍ يكتب في `done`
+ *    ويحذف من `live` عند حسمه بلا سؤال. فطلبٌ بدأ **قبل** الحفظ (حمولةُ صفحة
+ *    المتجر البطيئة) ثمّ أُبطل، كان يُحسم **بعد** القراءة الطازجة فيكتب
+ *    فوقها الرقمَ القديم — ويُقدَّم دقيقةً كاملة لكلّ سائل. (قِيس بالتنفيذ:
+ *    طازجٌ ٦ ⇐ ٥ بعد ١٠٠ م.ث.) وحذفُه من `live` كان يحذف الطلبَ **الأحدث**
+ *    الذي حلّ مكانه. ومثلُه بعد `clearAsyncMemo` عند تبديل الحساب: جوابُ
+ *    الهويّة السابقة كان سيُخزَّن للهويّة الجديدة.
+ * ⇒ يكتب ويحذف **ما دام هو الطائرَ المسجَّلَ لمفتاحه**؛ والإبطالُ والتفريغُ
+ *   يُسقطانه من السجلّ. ومن انضمّ إليه قبل ذلك يستلم جوابَه كما هو — والمنادي
+ *   هو من يحكم أيُّ الجوابين أحدث.
+ * 🔴 v17.25 — ولا يكتب **جواباً فاشلاً** (`failed` — السببُ في الترويسة).
+ */
+const fly = <T>(key: string, p: Promise<T>): Promise<T> => {
+    const flight: Promise<T> = p
+        .then((v) => { if (live.get(key) === flight && !failed(v)) done.set(key, { at: Date.now(), value: v }); return v; })
+        .finally(() => { if (live.get(key) === flight) live.delete(key); });
+    live.set(key, flight);
+    return flight;
+};
 
 /**
  * يزرع جواباً **جُلب مع غيره** في نداءٍ واحد، فيصير سؤالُ المكوّنِ عنه
@@ -71,13 +93,9 @@ export const primeAsyncMemo = <T>(key: string, value: T): void => {
  */
 export const reserveAsyncMemo = <T>(key: string, p: Promise<T>): void => {
     if (live.has(key) || done.has(key)) return;
-    const wrapped: Promise<T> = p
-        .then((v) => { if (live.get(key) === wrapped && !failed(v)) done.set(key, { at: Date.now(), value: v }); return v; })
-        .finally(() => { if (live.get(key) === wrapped) live.delete(key); });
-    live.set(key, wrapped);
     // 🪤 حجزٌ لم ينضمّ إليه أحدٌ ثمّ رُفض ⇒ «رفضٌ بلا معالج» في الكونسول (وفي Sentry).
-    //    والمنضمّون يستلمون `wrapped` نفسَه، فيرون الرفضَ كما هو.
-    void wrapped.catch(() => undefined);
+    //    والمنضمّون يستلمون الطائرَ نفسَه من `live`، فيرون الرفضَ كما هو.
+    void fly(key, p).catch(() => undefined);
 };
 
 export const memoAsync = <T>(key: string, ttlMs: number, run: () => Promise<T>): Promise<T> => {
@@ -85,11 +103,7 @@ export const memoAsync = <T>(key: string, ttlMs: number, run: () => Promise<T>):
     if (hit && Date.now() - hit.at < ttlMs) return Promise.resolve(hit.value as T);
     const flying = live.get(key);
     if (flying) return flying as Promise<T>;
-    const p: Promise<T> = run()
-        .then((v) => { if (live.get(key) === p && !failed(v)) done.set(key, { at: Date.now(), value: v }); return v; })
-        .finally(() => { if (live.get(key) === p) live.delete(key); });
-    live.set(key, p);
-    return p;
+    return fly(key, run());
 };
 
 export default memoAsync;

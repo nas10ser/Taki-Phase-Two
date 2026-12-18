@@ -25,6 +25,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
 import { reserveAsyncMemo } from '../utils/memoAsync';
+import { followerCountKey } from '../repositories/userRepository';
+import { storePoliciesKey } from '../repositories/refundRepository';
 import { branchFromRow } from '../repositories/branchRepository';
 import type { StoreBranch } from '../repositories/branchRepository';
 
@@ -52,7 +54,9 @@ const EMPTY: StorePageData = {
  */
 const inflight = new Map<string, Promise<any>>();
 
-const startStorePage = (storeId: string): Promise<any> => {
+// مُصدَّرةٌ ليُشغّلها `scripts/test-follower-count.js` كما هي — فالحجزُ المُختبَر
+// هو الحجزُ الذي يُشحن، لا نسخةٌ منه.
+export const startStorePage = (storeId: string): Promise<any> => {
     const hit = inflight.get(storeId);
     if (hit) return hit;
     // 🪤 ومُنشئُ سوبابيس «شبيهُ وعد» (`PromiseLike`) لا وعدٌ كامل: بلا
@@ -64,13 +68,13 @@ const startStorePage = (storeId: string): Promise<any> => {
     void p.catch(() => undefined).finally(() => { inflight.delete(storeId); });
 
     const fall = async (fn: string): Promise<any> => await supabase.rpc(fn, { p_store_id: storeId });
-    reserveAsyncMemo(`store_policies:${storeId}`,
+    reserveAsyncMemo(storePoliciesKey(storeId),
         p.then((r: any) => ({ data: r.policies ?? null, error: null }))
          .catch(() => fall('store_policies')));
     reserveAsyncMemo(`store_is_verified:${storeId}`,
         p.then((r: any) => ({ data: r.verified === true, error: null }))
          .catch(() => fall('store_is_verified')));
-    reserveAsyncMemo(`store_follower_count:${storeId}`,
+    reserveAsyncMemo(followerCountKey(storeId),
         p.then((r: any) => ({ data: Number(r.followers) || 0, error: null }))
          .catch(() => fall('store_follower_count')));
     return p;

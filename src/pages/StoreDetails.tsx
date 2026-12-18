@@ -115,15 +115,28 @@ const StoreDetails: React.FC = () => {
     const [followerCount, setFollowerCount] = useState<number | null>(null);
     const avatarInputRef = useRef<HTMLInputElement>(null);
 
-    // Real follower count from the database. Updates whenever this user
-    // follows / unfollows so the badge reflects reality immediately.
+    /**
+     * 🔴 v17.24 — شارةُ «👥» تُقاس **بعد** أن تلتزم كتابةُ المتابعة.
+     * كان هذا الأثرُ معلَّقاً على `[id, isFollowed]`، و`isFollowed` ينقلب
+     * **تفاؤلياً** قبل أن يصل الحفظُ إلى القاعدة، والجوابُ مخزَّنٌ دقيقةً أصلاً
+     * — فبقي الرقمُ القديم حتى تُفتح الصفحةُ بعد دقيقة.
+     * (قِيس بالتنفيذ: حجزُ ٥ ⇐ الخادمُ ٦ ⇐ القراءةُ ٥؛ والقراءةُ عند الانقلاب ٥.)
+     * ⇒ من يكتب يُسلّم وعدَ كتابته هنا، والأثرُ ينتظره ثمّ يُبطل ثمّ يسأل
+     *   (`followerCountAfter`). ونقضُ الأثر يُسقط قراءةَ الفتح إن عادت متأخّرةً،
+     *   فلا تكتب الرقمَ القديم فوق الجديد.
+     * 🪤 والوعدُ موسومٌ بمتجره: كتابةٌ تُحسم بعد الانتقال إلى متجرٍ آخر لا تضع
+     *    رقمَها على صفحته.
+     */
+    const [followWrite, setFollowWrite] = useState<{ store: string; done: Promise<unknown> } | null>(null);
     useEffect(() => {
         let cancelled = false;
-        userRepository.getFollowerCount(id).then(c => {
-            if (!cancelled) setFollowerCount(c);
-        });
+        const after = followWrite?.store === id ? followWrite.done : null;
+        const read: Promise<number> = after
+            ? userRepository.followerCountAfter(id, after)
+            : userRepository.getFollowerCount(id);
+        void read.then((c) => { if (!cancelled) setFollowerCount(c); });
         return () => { cancelled = true; };
-    }, [id, isFollowed]);
+    }, [id, followWrite]);
 
     // v12.38 — «المحلل الذكي»: سجّل زيارة صفحة المتجر (مرة لكل متجر في الجلسة؛
     // القاعدة تمنع التكرار خلال ٣٠ دقيقة أيضاً). صامتة تماماً ولا تعطل شيئاً،
@@ -195,11 +208,15 @@ const StoreDetails: React.FC = () => {
     const [activeReplyId, setActiveReplyId] = useState<string | null>(null);
     const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
 
-    const toggleFollow = () => {
-        toggleFollowMerchant(id);
+    const toggleFollow = async () => {
+        const write = toggleFollowMerchant(id);
+        setFollowWrite({ store: id, done: write });
         if (!isFollowed) {
              customAlert(isRTL ? 'سيصلك تنبيه بأحدث عروض هذا المحل 🔔' : 'You will be notified of new deals from this store 🔔');
         }
+        // 🪤 الأثرُ أعلاه ينتظر الكتابةَ بصمت (يقيس في الحالين)، فيُنتظر هنا ثانيةً
+        //    كي يبقى فشلُ الحفظ ظاهراً للمراقبة كما كان قبل v17.24.
+        await write;
     };
 
     /**
@@ -227,7 +244,11 @@ const StoreDetails: React.FC = () => {
                 customAlert('⚠️ ' + (isRTL ? 'تعذّر الحظر — أعد المحاولة.' : 'Could not block — try again.'));
                 return;
             }
-            await toggleBlockMerchant(id);
+            const write = toggleBlockMerchant(id);
+            // v17.24 — الحجبُ يُسقط المتابعة (هنا وفي مشغّل المرآة على القاعدة)،
+            // فتُقاس الشارةُ بعد حفظه كما بعد إلغاء المتابعة تماماً.
+            if (isFollowed) setFollowWrite({ store: id, done: write });
+            await write;
             customAlert(isRTL
                 ? '🚫 تم حظر المتجر. لن تظهر لك عروضه ولا تنبيهاته، ولن تتبادلا رسائل.'
                 : '🚫 Store blocked. Its deals and alerts are hidden, and messages are closed.');
