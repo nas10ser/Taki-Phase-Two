@@ -23,7 +23,7 @@ const norm = (s: string): string =>
      .trim();
 
 /**
- * جملةُ القاعدة: التكرارُ اليوميّ مع «بالأيام» و«بالتاريخ» وحدهما (v17.24).
+ * جملةُ القاعدة: التكرارُ اليوميّ مع «بالأيام» و«بالتاريخ» وحدهما (v17.25).
  * مصدرٌ واحدٌ لموضعين: رسالةُ رفض الحفظ أدناه، وما يظهر مكانَ حقل التكرار في
  * نموذج المنتج (`DailyWindowsField`) حين يختار التاجر نظاماً آخر.
  * 🪤 هنا لا في `dealWindow.ts`: هذا الملفّ في حزمة الدخول (يستورده AppContext)،
@@ -80,7 +80,7 @@ export function publishErrorMessage(msg: string, isRTL: boolean): string | null 
             : '⛔ Your account is suspended, so deals cannot be published or edited.\n\nContact TAKI support from “My account → Support” to ask for a review.';
     }
 
-    // ── التكرارُ اليوميّ مع «بالأيام» و«بالتاريخ» وحدهما (v17.24 · أمرُ ناصر) ──
+    // ── التكرارُ اليوميّ مع «بالأيام» و«بالتاريخ» وحدهما (v17.25 · أمرُ ناصر) ──
     // 🪤 يُطابَق بالرمز أو بجملةِ هذا الحارس بعينها — لا بـ«التكرار اليومي»
     //    وحدها: رسائلُ `bad_daily_windows` تحملها أيضاً، ولكلٍّ منها نصُّه الصحيح.
     //    و`windows_vs_hours` رمزُ v16.85 للحالة نفسِها مع «بالساعات».

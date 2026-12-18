@@ -323,7 +323,7 @@ const SellerDashboard: React.FC = () => {
     // v14.69 — الانتقال إلى خطوة الإعداد من المسار المرشد.
     // 🪤 بطاقات الإعداد لا توجد في الـDOM إلا داخل تبويب «إضافة عرض»، فالتمرير
     //    قبل تبديل التبويب يمرّر إلى لا شيء. نبدّل أولاً ثم نبحث عن المِرساة.
-    // v17.24 — القفزةُ نفسُها في `utils/anchorJump.ts` (تنتظر الهدف · تُظهر عنوانه
+    // v17.25 — القفزةُ نفسُها في `utils/anchorJump.ts` (تنتظر الهدف · تُظهر عنوانه
     //    تحت الترويسة · تُعيد التصويب حين تدفعه بطاقةٌ كسولة فوقه)، وتمريرةُ v12.93
     //    أدناه تسأل `anchorJumpLive()` أوّلاً: كانت تقع بعد ٢٢٠ م.ث فتقطع القفزة —
     //    قِيس: من تبويب «الطلبات» بقيت البطاقةُ خارج الشاشة كلُّها.
@@ -365,7 +365,7 @@ const SellerDashboard: React.FC = () => {
     // خريطة Leaflet والصور. الحل: تمرير فوري بعد الرسم + تمريرة متابعة قصيرة.
     React.useEffect(() => {
         const toTop = () => {
-            if (anchorJumpLive() && view === 'form') return;   // v17.24 — قفزةُ المسار المرشد تملك التمرير
+            if (anchorJumpLive() && view === 'form') return;   // v17.25 — قفزةُ المسار المرشد تملك التمرير
             try { window.scrollTo({ top: 0, behavior: 'auto' }); } catch { window.scrollTo(0, 0); }
         };
         const raf = requestAnimationFrame(toTop);
@@ -2590,7 +2590,7 @@ const SellerDashboard: React.FC = () => {
             expiresInMinutes: calcExpiryMinutes(),
             expiryType,
             expiryDate: expiryType === 'date' ? (expiryGregorian || undefined) : undefined,
-            dailyWindows: windowsOn && windowsAllowed(expiryType) ? buildDailyWindows(winShifts) : null,  // v17.24 — «بالأيام»/«بالتاريخ» وحدهما
+            dailyWindows: windowsOn && windowsAllowed(expiryType) ? buildDailyWindows(winShifts) : null,  // v17.25 — «بالأيام»/«بالتاريخ» وحدهما
             quantity: effQuantity,
             initialQuantity: effQuantity,
             ratings: existingDeal ? existingDeal.ratings : [],
@@ -3943,7 +3943,7 @@ const SellerDashboard: React.FC = () => {
                             )}
                         </div>
 
-                        <DailyWindowsField  /* v17.24 (أمرُ ناصر) — مع «بالأيام» و«بالتاريخ» وحدهما، ومع غيرهما يقول السبب */
+                        <DailyWindowsField  /* v17.25 (أمرُ ناصر) — مع «بالأيام» و«بالتاريخ» وحدهما، ومع غيرهما يقول السبب */
                             allowed={windowsAllowed(expiryType)} isRTL={isRTL}
                             enabled={windowsOn}
                             shifts={winShifts}
@@ -3971,7 +3971,7 @@ const SellerDashboard: React.FC = () => {
                                 <input type="tel" style={{ ...fieldInputStyle, opacity: isUnlimited ? 0.5 : 1 }} value={isUnlimited ? '' : quantity} disabled={isUnlimited} placeholder={isRTL ? 'مثال: 50' : 'e.g. 50'} onChange={e => {
                                     const val = normalizeArabicNumerals(e.target.value).replace(/\D/g, '');
                                     setQuantity(val === '' ? '' : Number(val));
-                                    if (!isUnlimited && val && expiryType === 'hours') setExpiryType('stock'); // v17.24 — لا يقلب «بالأيام/بالتاريخ»: كان يُخفي التكرارَ ويُسقط التاريخ
+                                    if (!isUnlimited && val && expiryType === 'hours') setExpiryType('stock'); // v17.25 — لا يقلب «بالأيام/بالتاريخ»: كان يُخفي التكرارَ ويُسقط التاريخ
                                 }} />
                                 <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginTop: 6, lineHeight: 1.6 }}>
                                     💡 {isRTL ? 'اكتب ما عندك كاملاً — تاكي تطرح المحجوز وتعرض المتبقّي للمشترين، فحفظُك لا يُعيد قطعةً محجوزة إلى البيع. منتج بشكل واحد؟ اكتب كميته هنا وتجاهل «أنواع المنتج». والكمية إلزامية فقط مع الانتهاء «بالكمية».' : 'Enter your FULL stock — TAKI subtracts open holds and shows buyers what is left, so saving never resells a held unit. One-form product? Just enter its quantity here. Required only with “by stock” expiry.'}

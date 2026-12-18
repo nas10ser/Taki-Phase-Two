@@ -322,7 +322,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             guestFavorites.clear();
         }
         const f = await userRepository.getFavorites();
-        if (!isCurrent()) return;   // حسابٌ خرج أثناء الجلب لا تُرسم مفضلتُه (v17.24)
+        if (!isCurrent()) return;   // حسابٌ خرج أثناء الجلب لا تُرسم مفضلتُه (v17.25)
         setFavorites(f);
         favoritesRef.current = f;
         writeSnapshot('fav_' + uid, f);
@@ -939,7 +939,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         // SECURITY: Removed window.appContextSetters debug backdoor
 
-        // 🔴 v17.24 — المستمعُ **متزامن** والتحميلُ الثقيلُ بعد الحدث
+        // 🔴 v17.25 — المستمعُ **متزامن** والتحميلُ الثقيلُ بعد الحدث
         //    (`context/authListener.ts`): المستمعُ القديم كان `async` ينادي
         //    المكتبةَ وهي ممسكةٌ بقفل المصادقة ⇒ قفلٌ ميّتٌ عند الدخول بالجوّال
         //    يحبس كلَّ طلبٍ بعده (بلاغُ ناصر: «يعلّق في الدخول الثاني»).
@@ -953,7 +953,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     onSignedOut: () => {
                         // والتنكّرُ يُمحى أيضاً: `stopImpersonating` تستعيد جلسةَ
                         // المدير **قبل** أن يصل هذا، فلا يقع هنا إلّا خروجٌ حقيقيّ.
-                        // 🔴 v17.24 — ونسخةُ المدير تُبطَل لا تُنسى (والشبكةُ بعد الحدث).
+                        // 🔴 v17.25 — ونسخةُ المدير تُبطَل لا تُنسى (والشبكةُ بعد الحدث).
                         dropImpersonationBackup();
                         setImpersonating(null);
                         setUser(null); authService.setUser(null as any);
@@ -1603,7 +1603,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // outgoing account's data while authService.logout() round-trips. The
         // SIGNED_OUT listener also clears, but doing it here closes the gap
         // between click and Supabase responding.
-        // 🔴 v17.24 — ونسخةُ جلسة المدير (التنكّر) لا تُمحى هنا: `authService.logout`
+        // 🔴 v17.25 — ونسخةُ جلسة المدير (التنكّر) لا تُمحى هنا: `authService.logout`
         //    يقرؤها قبل المحو ليُبطلها على الخادم — محوُها أوّلاً كان يتركها حيّة.
         setImpersonating(null);
         setUser(null);

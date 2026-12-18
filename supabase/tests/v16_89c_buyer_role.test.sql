@@ -77,7 +77,7 @@ BEGIN
         discount_percentage,images,description,created_at,expires_in_minutes,quantity,status,expiry_type,daily_windows)
     VALUES ('33333333-3333-4333-8333-333333333333','11111111-1111-4111-8111-111111111111',
         'متجر','منتج','food',10,10,0,ARRAY[]::text[],'',
-        (EXTRACT(epoch FROM now())*1000)::bigint - 7200000, 60, 100, 'active', 'duration',  -- v17.24: التكرارُ مع «بالأيام»/«بالتاريخ» وحدهما
+        (EXTRACT(epoch FROM now())*1000)::bigint - 7200000, 60, 100, 'active', 'duration',  -- v17.25: التكرارُ مع «بالأيام»/«بالتاريخ» وحدهما
         jsonb_build_object('enabled',true,'days',(SELECT jsonb_object_agg(d::text,
           jsonb_build_array(jsonb_build_array('00:00','24:00'))) FROM generate_series(0,6) d)));
 END $f$;

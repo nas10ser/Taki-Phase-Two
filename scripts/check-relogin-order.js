@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * check-relogin-order.js — **الدخولُ الثاني** (v17.20 · أُعيد بناؤه v17.24)
+ * check-relogin-order.js — **الدخولُ الثاني** (v17.20 · أُعيد بناؤه v17.25)
  * ═══════════════════════════════════════════════════════════════════════════
  * بلاغُ ناصر: «خروجٌ ثمّ دخولٌ بحسابٍ آخر ثمّ خروجٌ ثمّ دخولٌ بالحساب الأوّل
  * ⇒ يعلّق الموقع». الجذرُ قفلُ مصادقةٍ ميّت (`src/context/authListener.ts`)،
@@ -62,7 +62,7 @@ if (svc) {
     check('②ج ويُبطَل على الخادم بلا انتظار',
         /\n\s*void revokeSessions\(\[tokens, adminBackup\]\);/.test(svc),
         'بلا إبطالٍ يبقى رمزُ التحديث صالحاً بعد الخروج · والانتظارُ يؤخّر الدخولَ التالي');
-    // v17.24 — ونسخةُ جلسة المدير (التنكّر) تُقرأ قبل المسح وتُبطَل معها.
+    // v17.25 — ونسخةُ جلسة المدير (التنكّر) تُقرأ قبل المسح وتُبطَل معها.
     const iBak = svc.indexOf('const adminBackup = takeImpersonationBackup()', iOut);
     check('②ج١ ونسخةُ المدير تُقرأ قبل المسح وتُبطَل معه',
         iBak > iOut && iBak < iWipe,
@@ -88,7 +88,7 @@ const walk = (dir) => fs.readdirSync(R(dir), { withFileTypes: true }).flatMap((e
 const asyncListeners = walk('src').filter((f) => /onAuthStateChange\(\s*async\b/.test(read(f)));
 check('③ ولا مستمعَ مصادقةٍ async في أيّ ملفّ', asyncListeners.length === 0,
     `في: ${asyncListeners.join(' · ')} — المكتبةُ تنتظره ممسكةً بالقفل`);
-// ②هـ v17.24 — كلُّ `auth.signOut(` يكتب نطاقَه: افتراضُ auth-js `global` فيُخرج صاحبَ
+// ②هـ v17.25 — كلُّ `auth.signOut(` يكتب نطاقَه: افتراضُ auth-js `global` فيُخرج صاحبَ
 //    الجلسة من **كلّ أجهزته** — ووقع مرّةً فعلاً (العودةُ الفاشلة من التنكّر أخرجت التاجر).
 const scopeless = walk('src').flatMap((f) =>
     (read(f).match(/\.auth\.signOut\((?!\s*\{\s*scope:\s*'(?:local|global|others)'\s*\}\s*\))[^)]*\)/g) || [])
@@ -117,7 +117,7 @@ if (lis) {
 check('⑤ب ولا حدسَ «خروجٍ متأخّر» في أيّ ملفّ',
     !fs.existsSync(R('src/context/staleSignOut.ts'))
         && walk('src').every((f) => !/isStaleSignOut|markLogoutAsked/.test(read(f))),
-    'أُثبت بالتنفيذ أنه يُنتج «دخولاً شبحاً» (v17.24)');
+    'أُثبت بالتنفيذ أنه يُنتج «دخولاً شبحاً» (v17.25)');
 
 // ④ ─────────────────────────────────────────────────────────────────────────
 const ctx = read('src/context/AppContext.tsx');

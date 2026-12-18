@@ -23,9 +23,9 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const OUT  = path.join(ROOT, 'node_modules', '.cache-deal-window');
 const SRC  = path.join(ROOT, 'src', 'utils', 'dealWindow.ts');
-// v17.24 — ومُترجِمُ أخطاء الحفظ: يُقاس عقدُه مع رسالة حارس القاعدة بالتشغيل
+// v17.25 — ومُترجِمُ أخطاء الحفظ: يُقاس عقدُه مع رسالة حارس القاعدة بالتشغيل
 const PE   = path.join(ROOT, 'src', 'utils', 'publishError.ts');
-const MIG  = path.join(ROOT, 'supabase', 'migrations', 'v17_24_windows_days_or_date.sql');
+const MIG  = path.join(ROOT, 'supabase', 'migrations', 'v17_25_windows_days_or_date.sql');
 const MIG85 = path.join(ROOT, 'supabase', 'migrations', 'v16_85_windows_not_with_hours.sql');
 
 const mk = (shifts) => {
@@ -112,7 +112,7 @@ for (const [shifts, shouldFail, why] of [
     if (!!err !== shouldFail) { console.error(`❌ المدقّق: «${why}» ⇒ ${err || 'مقبول'}`); bad++; }
 }
 
-// ⑤ التكرارُ مع «بالأيام» و«بالتاريخ» وحدهما (v17.24 · أمرُ ناصر) — يُنفَّذ لا يُقرأ.
+// ⑤ التكرارُ مع «بالأيام» و«بالتاريخ» وحدهما (v17.25 · أمرُ ناصر) — يُنفَّذ لا يُقرأ.
 //    🪤 قائمةُ سماح: أيُّ نوعٍ يُضاف لاحقاً يبقى بلا تكرارٍ حتى يُقرَّر عمداً.
 for (const [t, want] of [
     ['duration', true], ['date', true],
@@ -137,20 +137,20 @@ const guardMsg = (file, hint) => {
     const m = fn.match(new RegExp(`RAISE EXCEPTION '([^']+)'\\s*USING ERRCODE = 'P0001', HINT = '${hint}'`));
     return m ? m[1] : null;
 };
-const msg24 = guardMsg(MIG, 'windows_need_days_or_date');
+const msg25 = guardMsg(MIG, 'windows_need_days_or_date');
 const msg85 = guardMsg(MIG85, 'windows_vs_hours');
 const WANT_AR = /التكرار اليوميّ يعمل مع الانتهاء «بالأيام» أو «بالتاريخ» فقط/;
 const WANT_EN = /Daily repeat works only with “By Days” or “By Date”/;
 if (!pe || typeof pe.publishErrorMessage !== 'function') {
     console.error('❌ publishError.ts لم يُترجَم — عقدُ الرسالة غيرُ مقيس'); bad++;
-} else if (!msg24 || !msg85) {
-    console.error(`❌ لم تُقرأ رسالةُ الحارس من الهجرة (v17.24: ${!!msg24} · v16.85: ${!!msg85})`); bad++;
+} else if (!msg25 || !msg85) {
+    console.error(`❌ لم تُقرأ رسالةُ الحارس من الهجرة (v17.25: ${!!msg25} · v16.85: ${!!msg85})`); bad++;
 } else {
     for (const [why, raw, rtl, want] of [
-        ['رسالةُ v17.24 مع مفتاحها',             `P0001 ${msg24} windows_need_days_or_date`, true,  WANT_AR],
-        ['رسالةُ v17.24 وحدها (ضاع المفتاح)',    `P0001 ${msg24} `,                         true,  WANT_AR],
+        ['رسالةُ v17.25 مع مفتاحها',             `P0001 ${msg25} windows_need_days_or_date`, true,  WANT_AR],
+        ['رسالةُ v17.25 وحدها (ضاع المفتاح)',    `P0001 ${msg25} `,                         true,  WANT_AR],
         ['المفتاحُ وحده (نصٌّ لا يُعرف)',          'P0001 rejected windows_need_days_or_date', true,  WANT_AR],
-        ['رسالةُ v17.24 بالإنجليزيّة',            `P0001 ${msg24} windows_need_days_or_date`, false, WANT_EN],
+        ['رسالةُ v17.25 بالإنجليزيّة',            `P0001 ${msg25} windows_need_days_or_date`, false, WANT_EN],
         ['خادمٌ على v16.85 بعدُ',                  `P0001 ${msg85} windows_vs_hours`,          true,  WANT_AR],
     ]) {
         checked++;
@@ -172,7 +172,7 @@ if (!pe || typeof pe.publishErrorMessage !== 'function') {
     checked++;
     if (retries.length < 3) { console.error(`❌ أنماطُ إعادة المحاولة: وُجد ${retries.length} والمعروف ٣ — المرساةُ ضاعت`); bad++; }
     for (const re of retries) {
-        if (re.test(msg24)) { console.error(`❌ رسالةُ الحارس تُطلق إعادةَ المحاولة ${re} فيُحفظ العرضُ ناقصاً`); bad++; }
+        if (re.test(msg25)) { console.error(`❌ رسالةُ الحارس تُطلق إعادةَ المحاولة ${re} فيُحفظ العرضُ ناقصاً`); bad++; }
     }
 }
 

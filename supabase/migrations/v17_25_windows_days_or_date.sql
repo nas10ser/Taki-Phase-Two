@@ -1,6 +1,6 @@
 \set ON_ERROR_STOP on
 -- ═══════════════════════════════════════════════════════════════════════════
--- v17.24 — التكرارُ اليوميّ مع «بالأيام» و«بالتاريخ» وحدهما (أمرُ ناصر)
+-- v17.25 — التكرارُ اليوميّ مع «بالأيام» و«بالتاريخ» وحدهما (أمرُ ناصر)
 -- ═══════════════════════════════════════════════════════════════════════════
 -- أمرُه حرفياً (١٧ ديسمبر ٢٠٢٦): «اذا حدد بالكميه ووضع تكرار يومي كم يوم راح
 -- يتكرر والى متى وبعدها يتوقف لذذلك الغها من الكميه واجعلها بالايام
@@ -60,13 +60,13 @@ BEGIN
        OR NOT EXISTS (SELECT 1 FROM pg_attribute
                        WHERE attrelid = 'public.deals'::regclass
                          AND attname = 'daily_windows' AND NOT attisdropped) THEN
-        RAISE EXCEPTION '🔴 v17.24: عمودُ daily_windows غيرُ موجود — v16.83 لم تُطبَّق. لم يتغيّر شيء.';
+        RAISE EXCEPTION '🔴 v17.25: عمودُ daily_windows غيرُ موجود — v16.83 لم تُطبَّق. لم يتغيّر شيء.';
     END IF;
     IF to_regprocedure('public.taki_valid_daily_windows(jsonb)') IS NULL THEN
-        RAISE EXCEPTION '🔴 v17.24: مدقّقُ النوافذ taki_valid_daily_windows غيرُ موجود. لم يتغيّر شيء.';
+        RAISE EXCEPTION '🔴 v17.25: مدقّقُ النوافذ taki_valid_daily_windows غيرُ موجود. لم يتغيّر شيء.';
     END IF;
     IF v_fn IS NULL THEN
-        RAISE EXCEPTION '🔴 v17.24: دالّةُ الحارس tr_guard_deal_daily_windows غيرُ موجودة. لم يتغيّر شيء.';
+        RAISE EXCEPTION '🔴 v17.25: دالّةُ الحارس tr_guard_deal_daily_windows غيرُ موجودة. لم يتغيّر شيء.';
     END IF;
 
     -- المشغّلُ موصولٌ مرّةً واحدة، مُفعَّل، قبل الكتابة، على كلّ تحديث (بلا «OF»)
@@ -75,20 +75,20 @@ BEGIN
      WHERE t.tgrelid = 'public.deals'::regclass AND NOT t.tgisinternal
        AND t.tgfoid = v_fn AND t.tgenabled IN ('O', 'A');
     IF v_n <> 1 THEN
-        RAISE EXCEPTION '🔴 v17.24: الحارسُ موصولٌ بالعروض % مرّة (المطلوب ١ مُفعَّلة). لم يتغيّر شيء.', v_n;
+        RAISE EXCEPTION '🔴 v17.25: الحارسُ موصولٌ بالعروض % مرّة (المطلوب ١ مُفعَّلة). لم يتغيّر شيء.', v_n;
     END IF;
     IF position('BEFORE INSERT OR UPDATE ON public.deals FOR EACH ROW' IN v_trg) = 0 THEN
-        RAISE EXCEPTION '🔴 v17.24: شكلُ المشغّل تغيّر: %. لم يتغيّر شيء.', v_trg;
+        RAISE EXCEPTION '🔴 v17.25: شكلُ المشغّل تغيّر: %. لم يتغيّر شيء.', v_trg;
     END IF;
 
     -- النصُّ الحيّ يشبه v16.83/v16.85 (أو هذه الهجرةَ نفسَها إن أُعيدت)
     v_def := pg_get_functiondef(v_fn);
     IF position('taki_valid_daily_windows' IN v_def) = 0
        OR position('bad_daily_windows' IN v_def) = 0 THEN
-        RAISE EXCEPTION '🔴 v17.24: النصُّ الحيّ للحارس لا يشبه ما بُنيت عليه الهجرة. لم يتغيّر شيء.';
+        RAISE EXCEPTION '🔴 v17.25: النصُّ الحيّ للحارس لا يشبه ما بُنيت عليه الهجرة. لم يتغيّر شيء.';
     END IF;
     RAISE NOTICE 'ℹ️ الحارسُ الحيّ قبل التغيير: %',
-        CASE WHEN position('windows_need_days_or_date' IN v_def) > 0 THEN 'v17.24 (إعادةُ تشغيل)'
+        CASE WHEN position('windows_need_days_or_date' IN v_def) > 0 THEN 'v17.25 (إعادةُ تشغيل)'
              WHEN position('windows_vs_hours'          IN v_def) > 0 THEN 'v16.85'
              ELSE 'v16.83' END;
 END
@@ -109,7 +109,7 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_locks
                     WHERE locktype = 'relation' AND relation = 'public.deals'::regclass
                       AND pid = pg_backend_pid() AND mode = 'ShareRowExclusiveLock' AND granted) THEN
-        RAISE EXCEPTION '🔴 v17.24: قفلُ الكتابة على العروض غيرُ ممسوك — العدُّ بلا قيمة. لم يتغيّر شيء.';
+        RAISE EXCEPTION '🔴 v17.25: قفلُ الكتابة على العروض غيرُ ممسوك — العدُّ بلا قيمة. لم يتغيّر شيء.';
     END IF;
 
     SELECT count(*),
@@ -122,7 +122,7 @@ BEGIN
        AND d.expiry_type IS DISTINCT FROM 'duration'
        AND d.expiry_type IS DISTINCT FROM 'date';
     IF v_n > 0 THEN
-        RAISE EXCEPTION E'🔴 v17.24: عروضٌ قائمةٌ بتكرارٍ يوميٍّ مع غير «بالأيام»/«بالتاريخ» (العدد: %).\nالحارسُ الجديد كان سيمنع إيقافَها وتجديدَها من الموقع، وتعديلُها كان سيُسقط أوقاتَها بصمت — والقرارُ فيها لصاحبها. لم يتغيّر شيء:\n   %', v_n, v_list;
+        RAISE EXCEPTION E'🔴 v17.25: عروضٌ قائمةٌ بتكرارٍ يوميٍّ مع غير «بالأيام»/«بالتاريخ» (العدد: %).\nالحارسُ الجديد كان سيمنع إيقافَها وتجديدَها من الموقع، وتعديلُها كان سيُسقط أوقاتَها بصمت — والقرارُ فيها لصاحبها. لم يتغيّر شيء:\n   %', v_n, v_list;
     END IF;
     RAISE NOTICE '✅ صفرُ عرضٍ قائمٍ يخالف القاعدةَ الجديدة';
 END
@@ -149,7 +149,7 @@ BEGIN
         RAISE EXCEPTION '%', v_err USING ERRCODE = 'P0001', HINT = 'bad_daily_windows';
     END IF;
 
-    -- v17.24 (أمرُ ناصر): «بالأيام» و«بالتاريخ» وحدهما — والباقي ومنه NULL مرفوض
+    -- v17.25 (أمرُ ناصر): «بالأيام» و«بالتاريخ» وحدهما — والباقي ومنه NULL مرفوض
     IF COALESCE((NEW.daily_windows->>'enabled')::boolean, false)
        AND NEW.expiry_type IS DISTINCT FROM 'duration'
        AND NEW.expiry_type IS DISTINCT FROM 'date' THEN
@@ -162,7 +162,7 @@ END
 $fn$;
 
 -- ⑤ اختبارٌ ذاتيّ على الجدول الحقيقيّ — في نفس المعاملة
---    🪤 كتاباتُ الاختبار داخل كتلةٍ فرعيّة تُمحى برفعٍ أخير مقصود (`T1724`)
+--    🪤 كتاباتُ الاختبار داخل كتلةٍ فرعيّة تُمحى برفعٍ أخير مقصود (`T1725`)
 --    تمسكه الكتلةُ نفسُها، والنتائجُ باقيةٌ في المتغيّرات. ثمّ إن فشلت حالةٌ
 --    رُفع خطأٌ **لا يمسكه أحد** ⇒ تُجهَض المعاملةُ كلُّها ومعها الحارسُ الجديد،
 --    و`COMMIT` بعدها يصير `ROLLBACK` حتى لو أُسقط `ON_ERROR_STOP`.
@@ -192,7 +192,7 @@ DECLARE
 BEGIN
     SELECT rolsuper INTO v_super FROM pg_roles WHERE rolname = current_user;
 
-    BEGIN   -- ← كلُّ كتابةٍ هنا تُمحى عند `T1724` في آخرها
+    BEGIN   -- ← كلُّ كتابةٍ هنا تُمحى عند `T1725` في آخرها
         -- متجرٌ حقيقيّ يقبل الحارسُ نشرَه اليوم (وإلّا رُفض الإدراجُ لسببٍ آخر).
         -- النشطُ أوّلاً، ثمّ أيُّ متجرٍ له عرض — فلا تتوقّف الهجرةُ لأن كلَّ
         -- العروض موقوفةٌ لحظةَ التشغيل.
@@ -202,7 +202,7 @@ BEGIN
          ORDER BY (d.status = 'active') DESC, d.created_at DESC
          LIMIT 1;
         IF v_store IS NULL THEN
-            RAISE EXCEPTION '🔴 v17.24: لا متجرَ صالحاً للاختبار — كان سيُتخطّى بصمت. لم يتغيّر شيء.';
+            RAISE EXCEPTION '🔴 v17.25: لا متجرَ صالحاً للاختبار — كان سيُتخطّى بصمت. لم يتغيّر شيء.';
         END IF;
 
         v_ins := 'INSERT INTO public.deals (id, store_id, shop_name, item_name, category, '
@@ -327,8 +327,8 @@ BEGIN
         END;
         v_ran := v_ran + 1;
 
-        RAISE EXCEPTION USING ERRCODE = 'T1724', MESSAGE = 'v17.24: محوُ كتاباتِ الاختبار';
-    EXCEPTION WHEN SQLSTATE 'T1724' THEN
+        RAISE EXCEPTION USING ERRCODE = 'T1725', MESSAGE = 'v17.25: محوُ كتاباتِ الاختبار';
+    EXCEPTION WHEN SQLSTATE 'T1725' THEN
         NULL;   -- مُحيت كلُّ كتابةٍ في الكتلة، والنتائجُ باقيةٌ في المتغيّرات
     END;
 
@@ -344,7 +344,7 @@ BEGIN
     END IF;
 
     IF array_length(v_bad, 1) > 0 THEN
-        RAISE EXCEPTION E'🔴 v17.24: الاختبارُ الذاتيّ فشل — لم يتغيّر شيء:\n❌ %', array_to_string(v_bad, E'\n❌ ');
+        RAISE EXCEPTION E'🔴 v17.25: الاختبارُ الذاتيّ فشل — لم يتغيّر شيء:\n❌ %', array_to_string(v_bad, E'\n❌ ');
     END IF;
     RAISE NOTICE '✅ الاختبارُ الذاتيّ: % حالةً كلُّها كما يُتوقَّع · صفرُ بقايا', v_ran;
 END
@@ -358,26 +358,26 @@ BEGIN
     -- تُجرَّد التعليقات قبل الفحص: حارسٌ يمسك تعليقَه ليس حارساً
     v_body := regexp_replace(v_def, '--[^\n]*', '', 'g');
     IF position('windows_need_days_or_date' IN v_body) = 0 THEN
-        RAISE EXCEPTION '🔴 v17.24: المفتاحُ الجديد غيرُ موجودٍ في الدالّة الحيّة';
+        RAISE EXCEPTION '🔴 v17.25: المفتاحُ الجديد غيرُ موجودٍ في الدالّة الحيّة';
     END IF;
     IF v_body !~ 'expiry_type\s+IS\s+DISTINCT\s+FROM\s+''duration'''
        OR v_body !~ 'expiry_type\s+IS\s+DISTINCT\s+FROM\s+''date''' THEN
-        RAISE EXCEPTION '🔴 v17.24: قائمةُ السماح (duration/date) غيرُ موجودة';
+        RAISE EXCEPTION '🔴 v17.25: قائمةُ السماح (duration/date) غيرُ موجودة';
     END IF;
     IF v_body ~* '\mNOT\s+IN\M' THEN
-        RAISE EXCEPTION '🔴 v17.24: «NOT IN» في الحارس — يُمرّر NULL';
+        RAISE EXCEPTION '🔴 v17.25: «NOT IN» في الحارس — يُمرّر NULL';
     END IF;
     IF position('bad_daily_windows' IN v_body) = 0
        OR position('taki_valid_daily_windows' IN v_body) = 0 THEN
-        RAISE EXCEPTION '🔴 v17.24: مدقّقُ الشكل سقط من الحارس';
+        RAISE EXCEPTION '🔴 v17.25: مدقّقُ الشكل سقط من الحارس';
     END IF;
     IF v_body !~ 'daily_windows\s+IS\s+NOT\s+DISTINCT\s+FROM\s+OLD\.daily_windows'
        OR v_body !~ 'expiry_type\s+IS\s+NOT\s+DISTINCT\s+FROM\s+OLD\.expiry_type' THEN
-        RAISE EXCEPTION '🔴 v17.24: الخروجُ المبكّر على الحقلين معاً سقط';
+        RAISE EXCEPTION '🔴 v17.25: الخروجُ المبكّر على الحقلين معاً سقط';
     END IF;
     SELECT count(*) INTO v_left FROM public.deals WHERE id LIKE 'TESTWD-%';
     IF v_left <> 0 THEN
-        RAISE EXCEPTION '🔴 v17.24: عروضٌ تجريبيّةٌ باقية: %', v_left;
+        RAISE EXCEPTION '🔴 v17.25: عروضٌ تجريبيّةٌ باقية: %', v_left;
     END IF;
     SELECT count(*) INTO v_left
       FROM public.deals
@@ -385,7 +385,7 @@ BEGIN
        AND expiry_type IS DISTINCT FROM 'duration'
        AND expiry_type IS DISTINCT FROM 'date';
     IF v_left <> 0 THEN
-        RAISE EXCEPTION '🔴 v17.24: عروضٌ تخالف القاعدةَ قبل الالتزام: %', v_left;
+        RAISE EXCEPTION '🔴 v17.25: عروضٌ تخالف القاعدةَ قبل الالتزام: %', v_left;
     END IF;
     RAISE NOTICE '✅ الحارسُ الحيّ: قائمةُ سماح · مدقّقُ الشكل أوّلاً · خروجٌ مبكّرٌ على الحقلين · صفرُ بقايا · صفرُ مخالف';
 END
