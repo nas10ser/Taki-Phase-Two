@@ -28,13 +28,22 @@
  *    يرتدّ اختيارُ التاجر وكلتاهما تقول «حُفظت» (أمسكته المراجعة وأعادت
  *    إنتاجه؛ وذاكرةُ الدقيقة في `storePolicies` تُكرّره حتى بلا فتحٍ متزامن).
  *    ⇒ النصفُ المخفيّ يُقرأ من الخادم **لحظةَ الحفظ**، والحفظُ يُبطل الذاكرة.
+ * 🔴 v17.26 — **و«1.30» كانت تُحفظ ١٫٣ ساعة** (ساعةٌ وثماني عشرةَ دقيقة) و«2.45» ساعتين
+ *    وسبعاً وعشرين دقيقة، بلا كلمة (أمسكته المراجعة): لوحةُ الأرقام بلا نقطتين رأسيّتين،
+ *    فمن قصد ساعةً ونصفاً كتبها كالساعة الحائطيّة — والقاعدةُ تفحص المدى وحده. فالحقلان
+ *    بأرباع الساعة كبطاقة المدير (`HOLD_HOUR_STEP` · السببُ عنده)، والرسالةُ نصٌّ واحدٌ
+ *    للبطاقتين (`holdStepReason`). وما لم يُمسّ يمرّ كما حُفظ، والنصفُ المخفيُّ كذلك:
+ *    مهلةٌ قديمةٌ خارج الأرباع لا تقفل حفظَ غيرها.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { refundRepository } from '../../repositories/refundRepository';
 // v17.25 — المدى («بين ساعة واحدة وساعتين») وقراءةُ الحقل صارتا دالّتين مختبَرتين:
 // كان «بين» يُصاغ في موضعين ويُصحَّح في أحدهما، و«١٫٥» يُحفظ **١** بصمت.
-import { holdLabel, holdRangeLabel, parseHoldHours } from '../../utils/bookingHold';
+// v17.26 — والخطوةُ ورسالتُها من هناك أيضاً: نصٌّ واحدٌ لبطاقة المدير وهذه.
+import {
+    holdLabel, holdRangeLabel, parseHoldHours, HOLD_HOUR_STEP, onHoldStep, holdStepReason,
+} from '../../utils/bookingHold';
 
 /** القيمةُ المقروءة نصّاً للحقل والمحفوظ: `null` ⇒ فارغ («اتبع افتراضي تاكي»). */
 const asField = (v: number | null): string => (v == null ? '' : String(v));
@@ -97,6 +106,13 @@ export const HoldHoursCard: React.FC<{ only?: 'pickup' | 'delivery' }> = ({ only
         if (p0 === undefined || d0 === undefined) {
             await customAlert(isRTL ? 'اكتب رقم ساعات صحيحاً، أو اترك الحقل فارغاً لتتبع افتراضي تاكي.'
                                    : 'Enter a valid number of hours, or leave it empty to follow the TAKI default.');
+            return;
+        }
+        // 🔴 v17.26 — أرباعُ الساعة (السببُ في الترويسة)، لما كُتب وحده: حقلٌ نصُّه نصُّ المحفوظ لم يُمسّ.
+        const offStep = (x: number | null, typed: string, was: string): boolean =>
+            x != null && typed !== was && !onHoldStep(x, HOLD_HOUR_STEP);
+        if (offStep(p0, pickup, saved.p) || offStep(d0, delivery, saved.d)) {
+            await customAlert(isRTL ? `المهلة تُضبط ${holdStepReason(true)}` : `The window is set ${holdStepReason(false)}`);
             return;
         }
         setBusy(true);

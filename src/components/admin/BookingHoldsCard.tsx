@@ -16,14 +16,36 @@
  *    على طلبٍ حقيقيّ. فلكلّ حقلٍ وحدتُه ومداه نصّاً.
  * 🪤 ولا تُرسم الحقولُ قبل وصول قيمها: افتراضٌ معروضٌ ثمّ حفظٌ = كتابةُ رقمٍ
  *    افتراضيّ فوق رقمٍ حقيقيّ (درسُ لوحة الأدوات نفسِها).
+ *
+ * 🔴 v17.26 — **«1,5» كانت تُحفظ ١٥ ساعة.** الحقلُ كان `type="number"`، والمتصفّحُ
+ *    يُرشّح ما يُكتب **قبل** أن يصل الكود (قِيس في v17.25، Chromium 158 بثلاث لغات
+ *    وبلوحة جوّال): الفاصلةُ تسقط فـ«1,5» ⇒ «15»، والأرقامُ الهنديّة و«٫» لا تدخل
+ *    أصلاً. فتغييرُ القارئ وحده لا يُصلح شيئاً — العلاجُ **نوعُ الحقل**: نصٌّ بلوحة
+ *    أرقام (`inputMode="decimal"`) يقرؤه `parseHoldHours`، القارئُ الصارمُ نفسُه الذي
+ *    تستعمله بطاقةُ التاجر: رقمٌ نظيفٌ أو رفضٌ برسالة، لا تخمين.
+ * 🪤 وسماتُ `min`/`max`/`step` **لم تفرض شيئاً قطّ** على ما يُكتب: خارج نموذجٍ يُرسَل
+ *    تُقيّد أزرارَ الزيادة وحدها وتضبط أعلامَ الصلاحية (قِيس v17.26، Chrome 158:
+ *    «99999» تحت سقفٍ ٨٧٦٠ تصل كما هي، و«1.3» بخطوةِ واحدٍ كذلك). والمدى كان فحصاً
+ *    صريحاً قبل v17.26 وبقي؛ **الجديدُ فحصُ الخطوة**: أرباعُ الساعة (`HOLD_HOUR_STEP`،
+ *    والسببُ عنده) — والدقائقُ أعدادٌ صحيحة. ولكلّ رفضٍ رسالةٌ تقول السبب.
+ * 🔴 v17.26 (المراجعة) — **ما لم يُمسّ يُكتب كما قُرئ، بلا فحص.** الحفظُ يكتب الحقولَ
+ *    الستّة معاً، فقيمةٌ محفوظةٌ خارج قاعدة الحقل — ربعٌ لم يُفرض قبل اليوم، أو مدىً
+ *    تقبله القاعدةُ أوسعَ من البطاقة (أرضيّةٌ حتى ربع ساعة · ختمٌ حتى يوم) — كانت إمّا
+ *    تقفل حفظَ **أيّ** حقلٍ آخر برسالةٍ تلوم ما لم يكتبه المدير، وإمّا (عيبٌ أقدم)
+ *    تُستبدل بالافتراض عند التحميل فيُكتب الافتراضُ فوقها — وهو بعينه «افتراضٌ فوق رقمٍ
+ *    حقيقيّ» الذي تمنعه هذه الترويسة. ⇒ الفحصُ لما كُتب وحده، والشاذُّ يُعرض كما هو
+ *    ومعه سطرٌ يقول لماذا، والغائبُ وحده افتراض.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../../services/supabaseClient';
 import { writePlatformSetting } from '../../services/platformSettingWrite';
 import { useApp } from '../../context/AppContext';
-import { normalizeArabicNumerals } from '../../utils/helpers';
 // v15.50 — كلُّ عبارةِ ساعاتٍ أو دقائقَ من هنا وحده (قاعدةُ v14.92).
-import { holdLabel, minutesLabel, minutesLabelGen } from '../../utils/bookingHold';
+// v17.26 — وقراءةُ الحقل كذلك: قارئٌ واحدٌ للبطاقتين (التاجر · المدير).
+import {
+    holdLabel, holdRangeLabel, minutesLabel, minutesLabelGen, parseHoldHours,
+    HOLD_HOUR_STEP, onHoldStep, holdStepReason,
+} from '../../utils/bookingHold';
 import { AdmSection, AdmSkeleton, AdmError, AdmButton } from './ui';
 
 type Key = 'minHold' | 'pickup' | 'delivery' | 'safety' | 'maxHold' | 'selfClose';
@@ -35,6 +57,7 @@ interface FieldDef {
     unit: 'h' | 'min';
     min: number;
     max: number;
+    /** v17.26 — تُفحص بعد القراءة (`onHoldStep`)، ولا يفرضها المتصفّح: الحقلُ نصّيّ. */
     step: number;
     hint: string;
 }
@@ -42,21 +65,49 @@ interface FieldDef {
 const FIELDS: readonly FieldDef[] = [
     // 🔴 v15.50 (أمرُ ناصر) — «أقلّ مدّةٍ يضعها التاجر ساعة»، وقابلةً لضبطه.
     //    وكانت ٠٫٢٥ مكتوبةً في خمسة أجسامٍ على القاعدة وأربعةِ مواضعَ هنا.
-    { key: 'minHold', icon: '⏱', label: 'أقلّ ما يختاره التاجر', unit: 'h', min: 1, max: 8760, step: 1,
+    { key: 'minHold', icon: '⏱', label: 'أقلّ ما يختاره التاجر', unit: 'h', min: 1, max: 8760, step: HOLD_HOUR_STEP,
       hint: 'أرضيّتُك على اختيار التاجر. مهلةٌ أقصر من ساعةٍ تُلغي طلبات عملاءٍ في الطريق إلى المتجر، فهذا هو الحدُّ الذي لا ينزل تحته. والقاعدةُ تفرضه، فلا يُكتب رقمُه في أيّ نصّ.' },
-    { key: 'pickup', icon: '🏪', label: 'استلام من المتجر', unit: 'h', min: 1, max: 8760, step: 1,
+    { key: 'pickup', icon: '🏪', label: 'استلام من المتجر', unit: 'h', min: 1, max: 8760, step: HOLD_HOUR_STEP,
       hint: 'افتراضُ المنصّة. المخزون محبوس طوال المهلة، فالإطالة تعني بيعاً أقلّ. ويجوز للتاجر اختيار مهلةٍ أخرى من لوحته.' },
-    { key: 'delivery', icon: '🚚', label: 'توصيل إلى العنوان', unit: 'h', min: 1, max: 8760, step: 1,
+    { key: 'delivery', icon: '🚚', label: 'توصيل إلى العنوان', unit: 'h', min: 1, max: 8760, step: HOLD_HOUR_STEP,
       hint: 'افتراضُ المنصّة. التجهيز والطريق، وتتوقّف المهلة بمجرّد انطلاق المندوب. ويجوز للتاجر تغييرها.' },
-    { key: 'safety', icon: '🛟', label: 'شبكة أمان الطلب المنطلق', unit: 'h', min: 1, max: 8760, step: 1,
+    { key: 'safety', icon: '🛟', label: 'شبكة أمان الطلب المنطلق', unit: 'h', min: 1, max: 8760, step: HOLD_HOUR_STEP,
       hint: 'حدٌّ أقصى لطلبٍ انطلق مندوبه ولم يُغلقه التاجر — كي لا يُحبس المخزون للأبد. لا يملك التاجر تغييرها.' },
-    { key: 'maxHold', icon: '🚧', label: 'أقصى ما يختاره التاجر', unit: 'h', min: 1, max: 8760, step: 1,
+    { key: 'maxHold', icon: '🚧', label: 'أقصى ما يختاره التاجر', unit: 'h', min: 1, max: 8760, step: HOLD_HOUR_STEP,
       hint: 'سقفُك على اختيار التاجر. مهلةُ أسبوعٍ تُجمّد مخزوناً وتُفرّغ العرض، فهذا هو الحدّ الذي لا يتجاوزه.' },
     // 🪤 والسقفُ ١٢٠ لا ١٤٤٠: مهلةُ الحجز نفسُها ساعتان افتراضاً، فرقمٌ أكبر
     //    منها يُقفل الميزةَ على المنصّة كلّها بلا أن يقول أحدٌ شيئاً.
+    // 🪤 v17.26 — وكانت «**تأكيد التاجر**» في التلميح نجمتين حرفيّتين على الشاشة:
+    //    التلميحُ نصٌّ خامّ لا Markdown.
     { key: 'selfClose', icon: '✅', label: 'قبل الختم بلا كود', unit: 'min', min: 0, max: 120, step: 1,
-      hint: 'بالدقائق، ويجب أن تبقى أقصرَ من أقصر مهلةِ حجزٍ يستطيع التاجرُ اختيارها (الصفُّ الأوّل أعلاه). و٠ تعني بلا مهلة: الزرُّ يُفتح فوراً. كم بعد **تأكيد التاجر** لاستلام الطلب قبل أن يظهر «استلمت طلبي» للمشتري و«تم التسليم بدون كود» للتاجر. وإن لم يؤكّد التاجر، يُفتح الزرّ في آخر هذه المدّة من المهلة كي لا يبقى المشتري بلا مخرج. ومسحُ الكود فوريٌّ دائماً. و٠ تُعطّل المهلة.' },
+      hint: 'بالدقائق، ويجب أن تبقى أقصرَ من أقصر مهلةِ حجزٍ يستطيع التاجرُ اختيارها (الصفُّ الأوّل أعلاه). و٠ تعني بلا مهلة: الزرُّ يُفتح فوراً. كم بعد تأكيد التاجر لاستلام الطلب قبل أن يظهر «استلمت طلبي» للمشتري و«تم التسليم بدون كود» للتاجر. وإن لم يؤكّد التاجر، يُفتح الزرّ في آخر هذه المدّة من المهلة كي لا يبقى المشتري بلا مخرج. ومسحُ الكود فوريٌّ دائماً. و٠ تُعطّل المهلة.' },
 ];
+
+/**
+ * v17.26 — بماذا يخالف `x` قاعدةَ الحقل: المدى ثمّ الخطوة، أو `null`. مصدرٌ واحدٌ لرسالة
+ * الحفظ ولسطر «المحفوظُ الآن…» تحت الحقل، فلا يحكمان بقاعدتين.
+ */
+type RuleBreak = 'range' | 'step' | null;
+const ruleBreak = (f: FieldDef, x: number): RuleBreak =>
+    x < f.min || x > f.max ? 'range' : onHoldStep(x, f.step) ? null : 'step';
+
+/**
+ * v17.26 — رسائلُ الرفض: تقول السببَ لا الحكمَ وحده، **وبوحدة الحقل** — كانت رسالةُ ما لا
+ * يُقرأ واحدةً للستّة، فتنصح حقلَ الدقائق بكتابة الكسر ثمّ يرفضه فحصُ الخطوة بعدها.
+ * 🪤 و«بين» تجرّ (درسُ v17.25): `holdRangeLabel` و`minutesLabelGen` لا الصيغتان المرفوعتان.
+ */
+const unreadableMessage = (f: FieldDef): string => (f.unit === 'h'
+    ? `⚠️ «${f.label}»: اكتب رقماً واضحاً — الكسرُ بنقطةٍ أو فاصلة، وبلا فاصلةٍ للآلاف.`
+    : `⚠️ «${f.label}»: اكتب عدداً صحيحاً من الدقائق.`);
+const breakMessage = (f: FieldDef, why: Exclude<RuleBreak, null>): string => (why === 'range'
+    ? `⚠️ «${f.label}» يجب أن تكون ${f.unit === 'h' ? holdRangeLabel(f.min, f.max, true)
+        : `بين ${minutesLabelGen(f.min, true)} و${minutesLabelGen(f.max, true)}`}.`
+    : f.unit === 'h' ? `⚠️ «${f.label}» تُضبط ${holdStepReason(true)}`
+        : `⚠️ «${f.label}» عددٌ صحيحٌ من الدقائق، بلا كسر.`);
+/** v17.26 — سطرُ القيمة المحفوظة التي تخالف القاعدة ولم تُمسّ: لا رقمَ فيه، والقيمةُ في الحقل. */
+const storedNote = (f: FieldDef, why: Exclude<RuleBreak, null>): string =>
+    `⚠️ المحفوظُ الآن ${why === 'range' ? 'خارج مدى هذا الحقل'
+        : f.unit === 'h' ? 'ليس بالساعة وأرباعها' : 'ليس عدداً صحيحاً من الدقائق'}، ويبقى كما هو ما لم تكتب غيره.`;
 
 const DEFAULTS: Record<Key, number> = { minHold: 1, pickup: 2, delivery: 6, safety: 72, maxHold: 72, selfClose: 10 };
 const JSON_KEY: Record<Key, string> = {
@@ -68,6 +119,8 @@ const JSON_KEY: Record<Key, string> = {
 export const BookingHoldsCard: React.FC = () => {
     const { customAlert, customConfirm } = useApp();
     const [vals, setVals] = useState<Record<Key, string> | null>(null);
+    // 🔴 v17.26 (المراجعة) — المحفوظُ كما قُرئ: حقلٌ نصُّه نصُّ قيمته لم يُمسّ، فيُكتب كما هو.
+    const [stored, setStored] = useState<Record<Key, number> | null>(null);
     // 🪤 ويُحتفظ بالصفّ كما هو: الحفظُ يستبدل الكائنَ كلَّه، فأيُّ مفتاحٍ
     //    يضيفه إصدارٌ لاحق كان يُمحى بصمت عند أوّل حفظٍ للمدير.
     const [rawValue, setRawValue] = useState<Record<string, unknown>>({});
@@ -83,27 +136,47 @@ export const BookingHoldsCard: React.FC = () => {
         const v = (data?.value ?? {}) as any;
         setRawValue(v && typeof v === 'object' ? v : {});
         const next = {} as Record<Key, string>;
+        const nums = {} as Record<Key, number>;
         for (const f of FIELDS) {
             const raw = v[JSON_KEY[f.key]];
             const n = typeof raw === 'number' ? raw : parseFloat(String(raw ?? ''));
-            next[f.key] = String(Number.isFinite(n) && n >= f.min && n <= f.max ? n : DEFAULTS[f.key]);
+            // 🔴 v17.26 (المراجعة) — المحفوظُ يُعرض كما هو ولو خالف قاعدةَ الحقل (السببُ في
+            //    الترويسة)، والغائبُ وحده يُعرض افتراضاً.
+            nums[f.key] = Number.isFinite(n) ? n : DEFAULTS[f.key];
+            next[f.key] = String(nums[f.key]);
         }
-        setVals(next); setLoading(false);
+        setVals(next); setStored(nums); setLoading(false);
     }, []);
     useEffect(() => { load(); }, [load]);
 
+    // v17.26 — يُحفظ ما كُتب كما هو («١٫٥» تبقى «١٫٥» تحت يد المدير)، والقراءةُ عند الحفظ.
     const set = (k: Key, raw: string) =>
-        setVals(prev => (prev ? { ...prev, [k]: normalizeArabicNumerals(raw) } : prev));
+        setVals(prev => (prev ? { ...prev, [k]: raw } : prev));
+
+    // v17.26 (المراجعة) — حقلٌ لم يُمسّ: نصُّه نصُّ ما قُرئ (أو ما كُتب في آخر حفظ).
+    const untouched = (k: Key): boolean => !!vals && !!stored && vals[k] === String(stored[k]);
+    // ومحفوظٌ يخالف القاعدةَ ولم يُمسّ: سطرٌ تحت الحقل يقول لماذا — يُقال ولا يُستبدل.
+    const noteFor = (f: FieldDef): string | null => {
+        const why = stored && untouched(f.key) ? ruleBreak(f, stored[f.key]) : null;
+        return why && storedNote(f, why);
+    };
 
     const save = async () => {
-        if (!vals) return;
+        if (!vals || !stored) return;
         const n = {} as Record<Key, number>;
         for (const f of FIELDS) {
-            const x = parseFloat(normalizeArabicNumerals(vals[f.key]));
-            if (!Number.isFinite(x) || x < f.min || x > f.max) {
-                await customAlert(`⚠️ «${f.label}» يجب أن تكون بين `
-                    + `${f.unit === 'h' ? holdLabel(f.min, true) : minutesLabel(f.min, true)} و`
-                    + `${f.unit === 'h' ? holdLabel(f.max, true) : minutesLabel(f.max, true)}.`);
+            // 🔴 v17.26 (المراجعة) — ما لم يُمسّ يُكتب كما قُرئ، بلا فحص (السببُ في الترويسة).
+            if (untouched(f.key)) { n[f.key] = stored[f.key]; continue; }
+            // 🔴 v17.26 — رقمٌ نظيفٌ أو رفض (السببُ في الترويسة): كان `parseFloat` يقف عند
+            //    «٫» و«,» فـ«١٫٥» ⇒ ١، والحقلُ نفسُه كان يُحوّل «1,5» إلى «15» قبله.
+            const x = parseHoldHours(vals[f.key]);
+            if (x == null) {   // فارغ (`null`) أو غيرُ مقروء (`undefined`)
+                await customAlert(unreadableMessage(f));
+                return;
+            }
+            const why = ruleBreak(f, x);
+            if (why) {
+                await customAlert(breakMessage(f, why));
                 return;
             }
             n[f.key] = x;
@@ -152,12 +225,16 @@ export const BookingHoldsCard: React.FC = () => {
         }, 'مهلة الحجز: الاستلام · التوصيل · شبكة الأمان · أرضيّة وسقف اختيار التاجر · مهلة الختم بلا كود');
         setSaving(false);
         if (e) { await customAlert('❌ ' + e); return; }
+        // 🔴 v17.26 (المراجعة) — المحفوظُ الآن ما كُتب: وإلّا عُدّ نصُّ القيمة **القديمة**
+        //    «لم يُمسّ» فكُتب بلا فحص لو أعاده المديرُ بيده بعد الحفظ.
+        setStored(n);
         // 🪤 v15.50 — كانت هذه السطورُ تصنع «${n} ساعة» بيدها، فتطبع «2 ساعة»
         //    مكان «ساعتان» و«6 ساعة» مكان «6 ساعات» و«10 دقيقة» مكان «10 دقائق»
         //    — ثلاثةُ أخطاءٍ نحويّة حيّة. والمحرّكُ واحدٌ (`arPlural`) بقاعدة v14.92.
         await customAlert(
             `✅ تم الحفظ — استلام ${holdLabel(n.pickup, true)} · توصيل ${holdLabel(n.delivery, true)} · شبكة أمان ${holdLabel(n.safety, true)}`
-            + `\nواختيارُ التاجر بين ${holdLabel(n.minHold, true)} و${holdLabel(n.maxHold, true)} · والختم بلا كود بعد ${minutesLabelGen(n.selfClose, true)} من تأكيد التاجر.`
+            // 🪤 v17.26 — و«بين» تجرّ (درسُ v17.25): كانت `holdLabel` فتقول «بين ساعتان» عند أرضيّةِ ساعتين.
+            + `\nواختيارُ التاجر ${holdRangeLabel(n.minHold, n.maxHold, true)} · والختم بلا كود بعد ${minutesLabelGen(n.selfClose, true)} من تأكيد التاجر.`
             + `\nيسري على الطلبات الجديدة فوراً.`);
     };
 
@@ -181,12 +258,15 @@ export const BookingHoldsCard: React.FC = () => {
                         <strong style={{ color: 'var(--adm-fg)' }}>والتاجر يملك تجاوز الاستلام والتوصيل</strong> من «سياسات متجري» — وما تضبطه هنا هو ما يسري على كل متجر لم يختر.
                     </p>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
-                        {FIELDS.map(f => (
+                        {FIELDS.map(f => { const note = noteFor(f); return (
                             <div key={f.key} style={{ padding: 12, borderRadius: 'var(--adm-r-sm)', border: '1px solid var(--adm-border)', background: 'var(--adm-surface-2)' }}>
                                 <div style={{ fontSize: '.84rem', fontWeight: 800, color: 'var(--adm-fg)', marginBottom: 7 }}>{f.icon} {f.label}</div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    {/* 🔴 v17.26 — نصٌّ لا `number` (السببُ في الترويسة): حقلُ الأرقام
+                                        يُسقط الفاصلةَ قبل أن يقرأ الكودُ شيئاً. والحدودُ تُفحص عند الحفظ. */}
                                     <input
-                                        type="number" min={f.min} max={f.max} step={f.step} inputMode="decimal" dir="ltr"
+                                        // v17.26 — الدقائقُ أعدادٌ صحيحة: لوحةٌ بلا زرّ كسر (`numeric`).
+                                        type="text" inputMode={f.unit === 'h' ? 'decimal' : 'numeric'} dir="ltr" autoComplete="off"
                                         value={vals[f.key]}
                                         onChange={(e) => set(f.key, e.target.value)}
                                         aria-label={f.label}
@@ -202,9 +282,14 @@ export const BookingHoldsCard: React.FC = () => {
                                         {f.unit === 'h' ? 'ساعة' : 'دقيقة'}
                                     </span>
                                 </div>
+                                {note && (
+                                    <div role="note" style={{ fontSize: '.7rem', lineHeight: 1.8, fontWeight: 800, color: 'var(--adm-warn-fg)', marginTop: 8 }}>
+                                        {note}
+                                    </div>
+                                )}
                                 <div style={{ fontSize: '.7rem', lineHeight: 1.8, color: 'var(--adm-fg-3)', marginTop: 8 }}>{f.hint}</div>
                             </div>
-                        ))}
+                        ); })}
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
                         <AdmButton variant="primary" onClick={save} disabled={saving}>

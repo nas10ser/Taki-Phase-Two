@@ -51,6 +51,12 @@ export interface AuthListenerSink {
     onSessionUser: (user: User) => void;
     /** التحميلُ الثقيل — يعمل **بعد** الحدث، ويسأل `isCurrent()` قبل كلّ كتابة. */
     hydrate: (user: User, isCurrent: () => boolean) => Promise<void> | void;
+    /**
+     * إقلاعٌ بلا مستخدم (`INITIAL_SESSION` بلا جلسة) — متزامن، بلا نداءٍ للمكتبة (v17.26).
+     * لإسقاط نسخة المدير اليتيمة (`dropOrphanImpersonationBackup`): المكتبةُ قد تمسح الجلسةَ
+     * عند الإقلاع **قبل** أن نشترك، فلا يصلنا `SIGNED_OUT` — والإقلاعُ هو آخرُ من يعلم.
+     */
+    onNoSessionAtBoot?: () => void;
     onError?: (e: unknown) => void;
     /** كيف يُؤجَّل التحميل — للاختبار وحده. الافتراضيّ `setTimeout(fn, 0)`. */
     defer?: (fn: () => void) => void;
@@ -89,7 +95,10 @@ export function createAuthListener(sink: AuthListenerSink): (event: AuthChangeEv
                 sink.onSignedOut();
                 return;
             }
-            if (!user) return;
+            if (!user) {
+                if (event === 'INITIAL_SESSION') sink.onNoSessionAtBoot?.();
+                return;
+            }
             sink.onSessionUser(user);
             // التحميلُ الثقيل عند دخولٍ صريح وحده، ومرّةً لكلّ معرّف:
             // `INITIAL_SESSION` يملكه الإقلاع · `TOKEN_REFRESHED`/`USER_UPDATED`

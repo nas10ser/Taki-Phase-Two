@@ -42,13 +42,16 @@ function load(fakeSupabase, nav, world) {
     }).outputText;
     const mod = { exports: {} };
     const req = (id) => {
-        if (id.includes('supabaseClient')) return { supabase: fakeSupabase, storedTokens: () => world.stored };
-        if (id.includes('authService')) return {
-            authService: { logout: async () => { world.calls.push('logout'); world.stored = null; } },
+        // v17.26 — `revokeSessions` انتقل إلى `supabaseClient` (يناديه مسارُ «التوكن مرفوض» هناك).
+        if (id.includes('supabaseClient')) return {
+            supabase: fakeSupabase, storedTokens: () => world.stored,
             revokeSessions: (list) => new Promise((res) => {
                 world.revokes.push(list.filter(Boolean).map((t) => t.access));
                 setTimeout(() => { world.revokeDone++; res(); }, 30);
             }),
+        };
+        if (id.includes('authService')) return {
+            authService: { logout: async () => { world.calls.push('logout'); world.stored = null; } },
         };
         return Module.createRequire(file)(id);
     };

@@ -1,5 +1,7 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, isAuthSessionMissingError } from '@supabase/supabase-js';
 import { logger } from '../utils/logger';
+import { lsGetJson, lsRemove } from '../utils/safeStorage';
+import { IMP_KEY } from '../utils/impersonationSession';
 
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
@@ -134,6 +136,11 @@ export interface StoredTokens {
     refresh: string | null;
     /** صاحبُ رمز الوصول (`sub`) **بلا تحقّق توقيع** — لمقارنةٍ محلّية وحدها. */
     uid?: string | null;
+    /**
+     * معرّفُ الجلسة (`session_id`) بلا تحقّق توقيع (v17.26). GoTrue يُبقيه عبر التجديد، فرمزٌ
+     * جديدٌ بالمعرّف نفسِه هو **الجلسةُ نفسُها** — وبمعرّفٍ آخر جلسةٌ أخرى (دخولٌ جديد).
+     */
+    sid?: string | null;
 }
 export const storedTokens = (): StoredTokens | null => {
     try {
@@ -142,13 +149,33 @@ export const storedTokens = (): StoredTokens | null => {
         const s = raw ? JSON.parse(raw) : null;
         const access = typeof s?.access_token === 'string' && s.access_token.split('.').length === 3 ? s.access_token : null;
         const refresh = typeof s?.refresh_token === 'string' && s.refresh_token.length > 0 ? s.refresh_token : null;
-        let uid: string | null = null;
+        let uid: string | null = null, sid: string | null = null;
         try {
-            const sub = access ? JSON.parse(atob(access.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub : null;
-            uid = typeof sub === 'string' && sub ? sub : null;
+            const claims = access ? JSON.parse(atob(access.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))) : null;
+            uid = typeof claims?.sub === 'string' && claims.sub ? claims.sub : null;
+            sid = typeof claims?.session_id === 'string' && claims.session_id ? claims.session_id : null;
         } catch { /* رمزٌ لا يُفكّ ⇒ لا هويّة، ومن يقارن يمتنع */ }
-        return access || refresh ? { access, refresh, uid } : null;
+        return access || refresh ? { access, refresh, uid, sid } : null;
     } catch { return null; }   // تخزينٌ محجوب أو صيغةٌ غريبة ⇒ لا رمز
+};
+
+/**
+ * رمزا جلسة المدير المحفوظان أثناء «الدخول كحسابٍ آخر» — يُقرآن ويُمحيان معاً.
+ * 🔴 v17.25 — كان الخروجُ يمحو هذه النسخة **بلا إبطال**: جلسةُ المدير تبقى حيّةً
+ *    على الخادم ورمزُها لا يحمله أحد (أو يحمله من سرقه). فكلُّ ماحٍ لها يُبطلها.
+ * 🪤 إلّا فحصَ الإقلاع في `AppContext` (الهدفُ ≠ الحساب الحاليّ): هناك قد تكون
+ *    النسخةُ **هي الجلسةَ الحاليّة** بعد عودةٍ ناجحة — فيمحوها ولا يُبطلها.
+ * 🪤 v17.26 — وانتقل من `authService.ts` إلى هنا: يمحوه مسارُ «التوكن مرفوض» أدناه مع
+ *    الجلسة، و`authService` يستورد هذا الملفّ — فبقاؤه هناك حلقةُ استيراد.
+ */
+export const takeImpersonationBackup = (): StoredTokens | null => {
+    const b = lsGetJson<{ adminAccessToken?: unknown; adminRefreshToken?: unknown }>(IMP_KEY);
+    lsRemove(IMP_KEY);
+    const access = typeof b?.adminAccessToken === 'string' && b.adminAccessToken.split('.').length === 3
+        ? b.adminAccessToken : null;
+    const refresh = typeof b?.adminRefreshToken === 'string' && b.adminRefreshToken.length > 0
+        ? b.adminRefreshToken : null;
+    return access || refresh ? { access, refresh } : null;
 };
 
 /**
@@ -194,22 +221,92 @@ const dropForeignSession = () => {
 };
 dropForeignSession();
 
+/** أصلُ الخادم: مسارُ «التوكن مرفوض» لا يحكم إلّا على ردٍّ منه (v17.26). */
+const SUPABASE_ORIGIN = (() => { try { return new URL(supabaseUrl).origin; } catch { return ''; } })();
+
+/**
+ * رمزا الجلسة المخزَّنة **إن كان رمزُ وصولها هو ما حمله هذا الطلبُ إلى PostgREST** — وإلّا `null` (v17.26).
+ * 🔴 فالحكمُ على **الرمز المرفوض** لا على ما في التخزين ساعةَ الردّ، ولا على أيّ ٤٠١:
+ *    • **PostgREST وحده** (`/rest/v1/`): ٤٠١ عنده تعني «رمزٌ رُفض» (`PGRST301`/`PGRST303`) لا غير.
+ *      أمّا دوالُّ الحافة فتكتب أجسامَها بنفسها — `telegram-auth` تردّ ٤٠١ «expired — reopen the app»
+ *      حين تقدُم بياناتُ تيليجرام، وكان النمطُ القديم (`expired`) يمسح بها جلسةً سليمة ويُبطلها
+ *      (قاسته المراجعة). والتخزينُ يردّ الرمزَ المرفوضَ بـ٤٠٠ لا ٤٠١ (قِيس على الإنتاج، ١٨ ديسمبر).
+ *    • **ورمزُ الطلب = رمزُ التخزين**: تجديدٌ أو دخولٌ وقع والطلبُ في الطريق يجعل المخزَّنَ أحدث
+ *      من المرفوض — ومسحُه حينها يُخرج صاحبَ جلسةٍ سليمة، ويُبطل الجديدةَ ويترك المرفوضة.
+ *      والزائرُ المجهولُ يحمل مفتاحَ `anon` رمزاً فلا يطابق شيئاً — فلا حلقةَ إعادة تحميلٍ له إن
+ *      رُفض المفتاحُ نفسُه.
+ * 🪤 وتخزينٌ محجوبٌ يرمي عند القراءة نفسِها (سفاري بحظر الكوكيز): `storedTokens` تُعيد `null`
+ *    فيصل الـ٤٠١ إلى منادِيه كما هو — وكان القديمُ يقرأ التخزينَ عارياً فيحوّله استثناءً (`status 0`).
+ */
+const rejectedSession = (input: RequestInfo | URL, init?: RequestInit): StoredTokens | null => {
+    try {
+        const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+        if (url.origin !== SUPABASE_ORIGIN || !url.pathname.startsWith('/rest/v1/')) return null;
+        const sent = new Headers(init?.headers ?? (typeof input === 'object' && 'headers' in input ? input.headers : undefined))
+            .get('Authorization');
+        const tokens = storedTokens();
+        return tokens?.access && sent === `Bearer ${tokens.access}` ? tokens : null;
+    } catch { return null; }
+};
+
 // شبكة أمان ثانية: لو رفض الخادم التوكن أثناء الاستخدام (منتهٍ أو غير صالح)،
 // امسح الجلسة وأعد التحميل مرة واحدة فقط بدل إظهار صفحات فارغة بلا تفسير.
+/**
+ * 🔴 v17.26 — **وما يُمسح يُبطَل أوّلاً.** كان هذا المسارُ يمسح الجلسةَ من الجهاز
+ *    ويُعيد التحميل **بلا إبطالها على الخادم** — فيبقى رمزُ تحديثها صالحاً في
+ *    `auth.sessions` حتى ينتهي عمرُه: جلسةٌ يتيمةٌ لا يحملها أحد، إلّا من سرقها قبل
+ *    المسح. وهو نقيضُ ما صار عليه الخروجُ العاديّ في v17.25.
+ *    ⇒ تُقرأ الجلسةُ المرفوضة (`rejectedSession` أعلاه) **قبل** المسح، ويُبطَل رمزاها
+ *    بـ`revokeSessions` (أسفل الملفّ)، ثمّ يُعاد التحميل.
+ * 🔴 **ونسخةُ المدير تُمحى وتُبطَل معها** (`takeImpersonationBackup`): الجهازُ أثناء «الدخول
+ *    كحسابٍ آخر» يحمل جلستين، ومسحُ الأولى وحدها كان يترك الثانيةَ حيّةً **ويُبقي شريطَ «رجوع
+ *    للمدير»** لأوّل من يدخل بعدها على هذا الجهاز — فيستعيد جلسةَ المدير (قاسته المراجعة).
+ * 🪤 والإبطالُ **يُنتظر بسقفٍ** (`REVOKE_WAIT_CAP_MS`): إعادةُ التحميل تُجهض كلَّ
+ *    طلبٍ طائر، فإبطالٌ لا يُنتظر لا يقع. والسقفُ يمنع خادماً بطيئاً من حبس الصفحة.
+ * 🪤 وهو **أفضلُ جهد**: ٤٠١ قد تعني جلسةً أُبطلت أصلاً، والرمزُ المرفوضُ يُرفض غالباً
+ *    عند الإبطال أيضاً (قِيس على الإنتاج: توقيعٌ مزوَّر ⇒ ٤٠١ من PostgREST و٤٠٣
+ *    `bad_jwt` من GoTrue) — فيُجدَّد برمز التحديث ثمّ يُبطَل. ولا يُكرَّر ولا يمنع
+ *    إعادةَ التحميل.
+ * 🪤 و**كلُّ فحصٍ يُعاد بعد `await`**: ردّان مرفوضان معاً كانا يجتازان فحصَ `recovering` الأوّل
+ *    كلاهما قبل أن يرفعه أحدُهما (فأُعيد التحميلُ مرّتين — عيبٌ أقدمُ من هذا الإصدار)، وجلسةٌ
+ *    أحدثُ قد تحلّ في التخزين أثناء قراءة الجسم.
+ * 🪤 **وما يعود في أثناء الانتظار يُمسح إن كان الجلسةَ نفسَها**: تجديدٌ كان طائراً (في هذا التبويب
+ *    أو غيره — التخزينُ مشترك) يكتبها ثانيةً، وقد أُبطلت الآن — فتُقلع الصفحةُ «داخلةً» ثمّ تُطرد
+ *    بلا مقدّمات حين ينتهي رمزُها. والمعيارُ معرّفُ الجلسة (`sid`): جلسةٌ **أخرى** (دخولٌ في تبويبٍ
+ *    آخر) لا تُمسّ.
+ * 🪤 ولا تمرّ هذه الطلباتُ بالمسار نفسِه في حلقة: GoTrue يرفض الرمزَ بـ٤٠٣ لا ٤٠١،
+ *    والتجديدُ (`refreshAccessTokenRaw`) يمرّ بـ`fetch` الخامّ، و`recovering` مرفوع.
+ * 🪤 وإن تعذّر المسحُ (تخزينٌ يرمي) فلا إعادةَ تحميل: الجلسةُ نفسُها ستُحمَّل ثانيةً
+ *    فتُرفض فيُعاد التحميل — حلقةٌ لا تنتهي. **ولا إبطال**: الجلسةُ باقيةٌ في الجهاز فليست
+ *    يتيمة — ما يُمسح يُبطَل، وما لا يُمسح لا يُبطَل.
+ * 🪤 **ويبقى سباقٌ ضيّقٌ واحدٌ لا يعالجه هذا المسار**: تجديدٌ طائرٌ (في تبويبٍ آخر غالباً) يكتب الجلسةَ **بعد** آخر
+ *    فحصٍ هنا (أي بعد طلب إعادة التحميل) — فتُقلع الصفحةُ بجلسةٍ أُبطلت تعمل حتى ينتهي رمزُ وصولها ثمّ
+ *    تُطرد. ومثلُه داخل تيليجرام (أقدمُ من v17.26): الدخولُ التلقائيُّ عند كلّ إقلاع مع هذا المسار حلقةُ
+ *    تحميلٍ إن رفض PostgREST رموزاً أصدرها GoTrue للتوّ (تدويرُ مفتاح). علاجُهما وسمٌ يعبر إعادةَ التحميل —
+ *    مهمّةٌ منفصلة (`progress.md`، v17.26 ③).
+ * والسلوكُ مقيسٌ بالتنفيذ: `test-auth-listener.js` (حالاتُ `recover-*` و`boot-*`).
+ */
 let recovering = false;
 const fetchWithAuthRecovery: typeof fetch = async (input, init) => {
     const res = await fetch(input, init);
-    if (res.status === 401 && !recovering && typeof window !== 'undefined'
-        && window.localStorage?.getItem(AUTH_STORAGE_KEY)) {
-        try {
-            const body = await res.clone().text();
-            if (/JWS|JWT|invalid.*token|expired/i.test(body)) {
-                recovering = true;
-                window.localStorage.removeItem(AUTH_STORAGE_KEY);
-                logger.log('🔄 التوكن مرفوض من الخادم — إعادة تحميل لتسجيل الدخول');
-                window.location.reload();
-            }
-        } catch { /* تجاهل */ }
+    if (res.status !== 401 || recovering || !rejectedSession(input, init)) return res;
+    let rejected = false;
+    try { rejected = /JWS|JWT/i.test(await res.clone().text()); }   // `PGRST301`/`PGRST303`: كلُّها تُسمّي الرمز
+    catch { /* جسمٌ لا يُقرأ ⇒ لا حكم */ }
+    const tokens = rejected && !recovering ? rejectedSession(input, init) : null;   // بعد `await`: يُعاد السؤال
+    if (!tokens) return res;
+    recovering = true;
+    try { window.localStorage.removeItem(AUTH_STORAGE_KEY); }
+    catch { return res; }                              // تخزينٌ محجوب — السببُ أعلاه
+    const adminBackup = takeImpersonationBackup();
+    logger.log('🔄 التوكن مرفوض من الخادم — إبطالُ الجلسة ثمّ إعادة تحميل لتسجيل الدخول');
+    try { await revokeSessions([tokens, adminBackup]); }
+    catch { /* لا يرمي أصلاً — والتحميلُ يقع على كلّ حال */ }
+    finally {
+        if (tokens.sid && storedTokens()?.sid === tokens.sid) {
+            try { window.localStorage.removeItem(AUTH_STORAGE_KEY); } catch { /* أفضلُ جهد */ }
+        }
+        window.location.reload();
     }
     return res;
 };
@@ -227,5 +324,60 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
         params: { eventsPerSecond: 10 }
     }
 });
+
+/**
+ * يُبطل جلسةَ **هذا الجهاز** على الخادم (`scope=local`) — بلا قفلٍ ولا انتظار (v17.25).
+ * ① بالرمز المخزَّن. ② فإن رفضه الخادمُ لأنه انتهى (`bad_jwt`) جُدِّد تجديداً
+ *    خامّاً لا يحفظ شيئاً ثمّ أُبطلت الجلسةُ برمزها الجديد: التجديدُ يُبقي
+ *    معرّفَ الجلسة نفسَه، وإبطالُها يُسقط كلَّ رموز تحديثها.
+ * 🪤 وبلا ②: جهازٌ نام حتى انتهى رمزُه ثمّ خرج صاحبُه — يُرفض الإبطالُ
+ *    (قِيس على الإنتاج: `bad_jwt` · 403) فتبقى الجلسةُ حيّةً على الخادم.
+ * 🔴 ويُجدَّد عند **أيّ** خطأٍ إلّا «الجلسةُ غيرُ موجودة» (أُبطلت أصلاً) — لا عند
+ *    `bad_jwt` وحده. فالمكتبةُ لا تقرأ رمزَ الخطأ الجديد (`{"code":"bad_jwt"}`)
+ *    إلّا من ترويسة `X-Supabase-Api-Version` في الردّ، والمتصفّحُ لا يُريها إلّا
+ *    إن سمح بها `access-control-expose-headers`. قِيس على الإنتاج أنها مسموحةٌ
+ *    اليوم؛ وأيُّ تعديلٍ لإعداد CORS غداً كان سيجعل الرمزَ `undefined` فيتوقّف
+ *    إبطالُ الجلسات المنتهية **بلا أيّ صوت**. وكلفةُ التوسعة طلبُ تجديدٍ زائدٌ
+ *    عند خطأ شبكةٍ يُفشل التجديدَ أيضاً.
+ * 🪤 ونداءُ الإدارة لا يمرّ بقفل المصادقة (`GoTrueAdminApi`)، والتجديدُ خامّ.
+ * 🪤 v17.26 — وانتقل من `authService.ts` إلى هنا: يناديه مسارُ «التوكن مرفوض»
+ *    أعلاه، و`authService` يستورد هذا الملفّ — فبقاؤه هناك حلقةُ استيراد.
+ */
+const revokeDeviceSession = async ({ access, refresh }: StoredTokens): Promise<void> => {
+    if (access) {
+        const { error } = await supabase.auth.admin.signOut(access, 'local');
+        if (!error || isAuthSessionMissingError(error)) return;
+    }
+    const fresh = refresh ? await refreshAccessTokenRaw(refresh) : null;
+    if (fresh) await supabase.auth.admin.signOut(fresh, 'local');
+};
+
+/**
+ * سقفُ انتظار الإبطال حين يليه انتقالُ صفحة: الانتقالُ يُجهض كلَّ طلبٍ طائر.
+ * 🪤 **وله أرضيّة** (`check-relogin-order.js` يرفض ما دون ٢٠٠٠): أطولُ سلسلةٍ ثلاثةُ أشواطٍ
+ *    متتالية إلى جدة — إبطالٌ يُرفض (`bad_jwt`) ثمّ تجديدٌ خامّ ثمّ إبطال — وأوّلُ بايتٍ من
+ *    جدة ١٣٥ م.ث مقيسة، فالسلسلةُ ~٤٠٠ م.ث على شبكةٍ جيّدة وأضعافُها على جوّالٍ ضعيف. سقفٌ
+ *    أقصرُ منها يقطع الإبطالَ قبل أن يبلغ الخادم — والاختباراتُ خضراء (أمسكته المراجعة: ١٠٠ م.ث
+ *    مرّت كلُّها حين كانت أشواطُ الخادم الوهميّ ١٥ م.ث؛ صارت ١٣٥ في حالات `recover-*`).
+ */
+export const REVOKE_WAIT_CAP_MS = 3000;
+
+/**
+ * يُبطل جلساتٍ يتخلّى عنها هذا الجهاز — كلٌّ مستقلّة، ولا يرمي أبداً (v17.25).
+ * والوعدُ المُرجَع مسقوفٌ: يُنتظر قبل انتقال صفحةٍ ولا يُعلّقه خادمٌ بطيء.
+ * ومنادوه: الخروجُ (`authService.logout`) · إسقاطُ نسخة المدير · العودةُ من
+ * التنكّر (`stopImpersonating`) · ومسارُ «التوكن مرفوض» أعلاه (v17.26).
+ */
+export const revokeSessions = (
+    list: Array<StoredTokens | null>, capMs = REVOKE_WAIT_CAP_MS,
+): Promise<void> => {
+    const all = Promise.all(list.filter((t): t is StoredTokens => !!t)
+        .map((t) => revokeDeviceSession(t).catch(() => undefined)));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([
+        all.then(() => undefined),
+        new Promise<void>((res) => { timer = setTimeout(res, capMs); }),
+    ]).finally(() => { if (timer) clearTimeout(timer); });
+};
 
 logger.log('🔗 Database Layer Initialized: Connected to Supabase');

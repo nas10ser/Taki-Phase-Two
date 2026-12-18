@@ -15,6 +15,11 @@
  *     بعد كلّ انتظارٍ وقبل كلّ كتابة.
  *  ⑤ و`SIGNED_OUT` يُحترم دائماً: لا حدسَ «خروجٍ متأخّر» (أُثبت أنه يُنتج دخولاً شبحاً).
  *  ⑥ ولا يُقال «الشبكة بطيئة» لمستخدمٍ ثبتت هويّتُه.
+ *  ⑦ (v17.26) والإقلاعُ بلا جلسة يُسقط نسخةَ المدير اليتيمة — في المستمع **وفي `AppContext`**
+ *     (الاختبارُ التنفيذيُّ يُشغّل نسخةً من المصبّ، فتوصيلُ المصبّ الحقيقيّ يُحرس هنا).
+ *  و②و–②ط (v17.26) مسارُ «التوكن مرفوض» في `supabaseClient.ts`: يحكم على ردّ PostgREST
+ *  وحده وعلى الرمز الذي حمله الطلب، ويُعيد السؤالَ بعد قراءة الجسم، ويمسح ثمّ يُبطل الجلستين
+ *  منتظَراً بسقفٍ له أرضيّة، ثمّ يُعيد التحميل.
  */
 const fs = require('fs');
 const path = require('path');
@@ -39,6 +44,9 @@ if (gate) {
         /p\.then\(\(\) => undefined, \(\) => undefined\)/.test(gate),
         'خروجٌ فشل يمنع الدخولَ — وهو أسوأُ من الخروج الفاشل نفسِه');
 }
+
+const walk = (dir) => fs.readdirSync(R(dir), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walk(path.join(dir, e.name)) : /\.(tsx?|jsx?)$/.test(e.name) ? [path.join(dir, e.name)] : []);
 
 // ② ─────────────────────────────────────────────────────────────────────────
 const svc = read('src/services/authService.ts');
@@ -67,8 +75,58 @@ if (svc) {
     check('②ج١ ونسخةُ المدير تُقرأ قبل المسح وتُبطَل معه',
         iBak > iOut && iBak < iWipe,
         'خروجٌ أثناء «الدخول كحسابٍ آخر» يترك جلسةَ المدير حيّةً على الخادم بلا حامل');
-    const iRv = svc.indexOf('const revokeDeviceSession = async');
-    const rv = iRv > 0 ? svc.slice(iRv, svc.indexOf('\n};', iRv)) : '';
+    // v17.26 — الإبطالُ انتقل إلى `supabaseClient.ts` (يناديه مسارُ «التوكن مرفوض» هناك).
+    const cli = read('src/services/supabaseClient.ts') || '';
+    const iRv = cli.indexOf('const revokeDeviceSession = async');
+    const rv = iRv > 0 ? cli.slice(iRv, cli.indexOf('\n};', iRv)) : '';
+    check('②ج٠ ودالّةُ الإبطال في `supabaseClient.ts` وحده — لا نسخةَ ثانيةً تنحرف',
+        iRv > 0 && !/const revokeDeviceSession\b|export const revokeSessions\b/.test(svc),
+        'نسختان من الإبطال تنحرفان: تُصلَح إحداهما وتبقى الأخرى');
+    // ②و v17.26 — ومسارُ «التوكن مرفوض» يُبطل ما يمسحه: الرمزان قبل المسح، والإبطالُ
+    //    مُنتظَرٌ قبل إعادة التحميل (التحميلُ يُجهض كلَّ طلبٍ طائر). والتنفيذُ يُقاس في
+    //    `test-auth-listener.js` (حالاتُ `recover-*`)؛ وهذا يمسك الترتيبَ في المصدر نفسِه.
+    const iRec = cli.indexOf('const fetchWithAuthRecovery');
+    const rec = iRec > 0 ? cli.slice(iRec, cli.indexOf('\n};', iRec)) : '';
+    const iT = rec.indexOf('const tokens = rejected && !recovering ? rejectedSession(input, init) : null');
+    const iW = rec.indexOf('removeItem(AUTH_STORAGE_KEY)');
+    const iB = rec.indexOf('const adminBackup = takeImpersonationBackup()');
+    const iR = rec.indexOf('await revokeSessions([tokens, adminBackup])');
+    const iL = rec.indexOf('window.location.reload()');
+    check('②و ومسارُ «التوكن مرفوض» يقرأ الرمزين قبل المسح، ويمحو نسخةَ المدير، ويُبطلهما منتظَراً قبل إعادة التحميل',
+        iT > 0 && iT < iW && iW < iB && iB < iR && iR < iL && !/refreshSession\(/.test(rec),
+        'مسحٌ بلا إبطالٍ يترك الجلسةَ يتيمةً حيّةً على الخادم · ونسخةُ المدير الباقية تُعيد شريطَ «رجوع للمدير» لمن يدخل بعدها · وإبطالٌ لا يُنتظر تُجهضه إعادةُ التحميل · و`refreshSession()` تُعيد الجلسةَ إلى التخزين');
+    // ②ز — الحكمُ على ردّ PostgREST وحده وعلى الرمز الذي حمله الطلب (AUTH-2 · AUTH-3 · TESTS-2).
+    const iRs = cli.indexOf('const rejectedSession');
+    const rs = iRs > 0 ? cli.slice(iRs, cli.indexOf('\n};', iRs)) : '';
+    const reSrc = (rec.match(/rejected = (\/[^\n]*?\/[a-z]*)\.test\(/) || [])[1] || '';
+    check('②ز والحكمُ على ردّ PostgREST وحده، وعلى الرمز الذي حمله الطلبُ نفسُه — وأوّلُ شرطٍ يسأله',
+        /url\.origin !== SUPABASE_ORIGIN \|\| !url\.pathname\.startsWith\('\/rest\/v1\/'\)/.test(rs)
+            && /sent === `Bearer \$\{tokens\.access\}`/.test(rs)
+            && /if \(res\.status !== 401 \|\| recovering \|\| !rejectedSession\(input, init\)\) return res;/.test(rec),
+        'ردُّ دالّة حافةٍ يمسح جلسةً سليمة (`telegram-auth`: «expired — reopen the app») · وجلسةٌ أحدثُ من الرمز المرفوض تُمسح وتُبطَل · وزائرٌ رُفض مفتاحُه يدخل حلقةَ إعادة تحميل');
+    check('②ز١ ونمطُ الرفض يُسمّي الرمز (`JWS`/`JWT`) — لا «expired» ولا «invalid»',
+        /JWT/.test(reSrc) && !/expired|invalid|unauthori/i.test(reSrc),
+        `النمط: ${reSrc || '(لم يُوجد)'} — كلمةٌ عامّة تمسح جلسةً بردٍّ لا يخصّ الرمز`);
+    const iAw = rec.indexOf('await res.clone().text()');
+    check('②ز٢ وبعد قراءة الجسم يُعاد السؤال (العلَمُ والرمز) قبل المسح',
+        iAw > 0 && iT > iAw && iT < iW,
+        'ردّان مرفوضان معاً يُعيدان التحميلَ مرّتين · وجلسةٌ حلّت أثناء القراءة تُمسح');
+    // ②ح — للسقف أرضيّة: ثلاثةُ أشواطٍ متتالية إلى جدة (~١٣٥ م.ث للواحد) قبل أن يبلغ الإبطالُ الخادم.
+    const cap = Number((cli.match(/export const REVOKE_WAIT_CAP_MS = (\d+);/) || [])[1]);
+    check('②ح وسقفُ انتظار الإبطال لا ينزل تحت ٢٠٠٠ م.ث',
+        Number.isFinite(cap) && cap >= 2000,
+        `REVOKE_WAIT_CAP_MS = ${cap} — سقفٌ أقصرُ من سلسلة الإبطال (رفضٌ ثمّ تجديدٌ ثمّ إبطال) يقطعها قبل الخادم، والاختباراتُ خضراء`);
+    // ②ط — ما يعود إلى التخزين أثناء الانتظار يُمسح إن كان الجلسةَ نفسَها (بمعرّفها) — وحدها.
+    const iF = rec.indexOf('finally', iR);
+    const iSid = rec.indexOf('storedTokens()?.sid === tokens.sid', iF);
+    check('②ط وما يعود أثناء الانتظار يُمسح قبل التحميل إن كان الجلسةَ نفسَها — بمعرّفها',
+        iF > iR && iSid > iF && iSid < iL,
+        'تجديدٌ طائرٌ يُعيد الجلسةَ المُبطَلة فتُقلع الصفحةُ «داخلة» ثمّ تُطرد · ومسحٌ بلا معرّفٍ يمحو دخولاً جديداً');
+    // ②ج٤ — قارئُ نسخة المدير واحدٌ (يناديه الخروجُ ومسارُ «التوكن مرفوض» والإسقاط).
+    const takers = walk('src').filter((f) => /const takeImpersonationBackup\b/.test(read(f)));
+    check('②ج٤ و`takeImpersonationBackup` تُعرَّف في `supabaseClient.ts` وحده',
+        takers.length === 1 && /supabaseClient\.ts$/.test(takers[0]),
+        `تُعرَّف في: ${takers.join(' · ') || '(لا مكان)'} — نسختان تنحرفان`);
     check('②ج٢ وبنطاق local وحده — بالرمز المخزَّن ثمّ بالمجدَّد',
         (rv.match(/admin\.signOut\((access|fresh), 'local'\)/g) || []).length === 2 && !/'global'/.test(rv),
         '`global` يُخرج كلَّ أجهزة الحساب');
@@ -83,8 +141,6 @@ if (svc) {
 }
 
 // ③ ─────────────────────────────────────────────────────────────────────────
-const walk = (dir) => fs.readdirSync(R(dir), { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? walk(path.join(dir, e.name)) : /\.(tsx?|jsx?)$/.test(e.name) ? [path.join(dir, e.name)] : []);
 const asyncListeners = walk('src').filter((f) => /onAuthStateChange\(\s*async\b/.test(read(f)));
 check('③ ولا مستمعَ مصادقةٍ async في أيّ ملفّ', asyncListeners.length === 0,
     `في: ${asyncListeners.join(' · ')} — المكتبةُ تنتظره ممسكةً بالقفل`);
@@ -165,6 +221,18 @@ if (reg) {
     check('⑥ ولا «شبكةٌ بطيئة» لمن ثبتت هويّتُه',
         /if \(authService\.isAuthenticated\(\)\) \{ timedOut = true; setLoading\(false\); return; \}/.test(reg),
         'تنبيهٌ فوق لوحةِ تاجرٍ داخلٍ — لقطةُ ناصر');
+}
+
+// ⑦ ─────────────────────────────────────────────────────────────────────────
+// v17.26 — المكتبةُ تمسح عند الإقلاع جلسةً رُفض تجديدُها **قبل** أن نشترك، فلا يصلنا `SIGNED_OUT`.
+if (lis && ctx) {
+    check('⑦ والمستمعُ ينادي `onNoSessionAtBoot` عند إقلاعٍ بلا جلسة وحده',
+        /if \(!user\) \{\s*if \(event === 'INITIAL_SESSION'\) sink\.onNoSessionAtBoot\?\.\(\);\s*return;\s*\}/.test(lis)
+            && (lis.match(/sink\.onNoSessionAtBoot\?\.\(\)/g) || []).length === 1,
+        'نسخةُ المدير تبقى حيّةً ويعود شريطُ «رجوع للمدير» لأوّل من يدخل بعدها على هذا الجهاز');
+    check('⑦ب و`AppContext` يوصله بـ`dropOrphanImpersonationBackup` ويطوي الشريط',
+        /onNoSessionAtBoot: \(\) => \{ if \(dropOrphanImpersonationBackup\(\)\) setImpersonating\(null\); \}/.test(ctx),
+        'المستمعُ ينادي ولا أحدَ يُسقط النسخة — والاختبارُ التنفيذيُّ يُشغّل نسخةً من المصبّ فلا يراه');
 }
 
 for (const l of ok) console.log('✓ ' + l);

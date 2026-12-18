@@ -30,6 +30,10 @@
  *      الكتابة لا قبلها · وردٌّ ضائعٌ بعد كتابةٍ وقعت يُبطل الذاكرةَ في الكاتبين ·
  *      وتفريغُ نصفٍ ثمّ حفظُ الآخر لا يُعيده رقماً · وقراءةٌ فاشلةٌ لا تُخزَّن فتعلق
  *      البطاقةُ على «تعذّر الجلب» · والنصفُ المخفيُّ خارج المدى يُسمّى هو وبطاقتُه.
+ *   ⑩ (v17.26، المراجعة) **أرباعُ الساعة كبطاقة المدير**: «1.30» و«2.45» كانتا تُحفظان
+ *      ١٫٣ و٢٫٤٥ ساعة بلا كلمة (لوحةُ الأرقام بلا نقطتين رأسيّتين) ⇒ رفضٌ بلغة الواجهة
+ *      ولا نداء · والقسمةُ تامّة · وما لم يُمسّ يمرّ كما حُفظ، والنصفُ المخفيُّ كذلك ·
+ *      وما كُتب يُفحص ولو طابق المحفوظَ الشاذَّ معنىً.
  * 🪤 والخادمُ الوهميُّ **أمينٌ للسلك** (أمسكت المراجعةُ ثلاثَ ثغراتٍ فيه): الوسائطُ
  *    تعبر `JSON` كما تعبر الشبكة (`undefined` يسقط فتردّ PostgREST بـ`PGRST202`
  *    لا بـ`null`) · ويفحص المدى كما تفحصه القاعدة (الاستلامُ أوّلاً) · ويُعيد
@@ -44,7 +48,11 @@
  *    يُنادي `require('react')`، وحلُّ الوحدات يصعد من موضع الملفّ.
  * 🪤 وكُسر قبل اعتماده (التفصيلُ في `progress.md`): «وإن لم…، سيُلغى» ⇒ ② ·
  *    `holdLabel` مكان `holdLabelGen` في المدى ⇒ ⑥ و⑦ · القراءةُ القديمة
- *    (`parseFloat` بعد الأرقام وحدها) ⇒ ⑥ و⑦ · حفظُ النصّ كما كُتب ⇒ ⑦.
+ *    (`parseFloat` بعد الأرقام وحدها) ⇒ ⑥ و⑦ · حفظُ النصّ كما كُتب ⇒ ⑦ ·
+ *    وفي v17.26: بلا فحص الخطوة ⇒ ⑩ · الفحصُ على ما لم يُمسّ أيضاً ⇒ ⑩ · رسالةٌ
+ *    عربيّةٌ للّغتين ⇒ ⑩ · بلا «،» ⇒ ⑥.
+ * 🪤 والمخرَجُ المؤقّت يُمسح عند **كلّ** خروج (`process.on('exit')`): خروجُ المهلة أو
+ *    حارسِ الاكتمال لا يمرّ بـ`finally`، فبقي مجلّدٌ يتيمٌ في `node_modules` (وُجد).
  */
 const fs = require('fs');
 const path = require('path');
@@ -66,6 +74,8 @@ try { ts = require(path.join(root, 'node_modules', 'typescript')); }
 catch (e) { console.log('  ✗ لا مترجم TypeScript — ' + e.message); process.exit(1); }
 
 const out = fs.mkdtempSync(path.join(root, 'node_modules', '.cache-taki-holdcard-'));
+// 🪤 يُمسح عند كلّ خروج (السببُ في الترويسة) — `rmSync` متزامنٌ فيعمل داخل `exit`.
+process.on('exit', () => { try { fs.rmSync(out, { recursive: true, force: true }); } catch { /* مخزنٌ مؤقّت */ } });
 const emit = (rel, js) => {
     const p = path.join(out, rel);
     fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -174,7 +184,9 @@ const PARSE = [['٣', 3], ['١٫٥', 1.5], ['1,5', 1.5], ['۲', 2], [' 2 ', 2], 
     ['NaN', undefined], ['Infinity', undefined], ['1e2', undefined],
     // ما يصحّ قراءتُه آلافاً ملتبسٌ (ثمانيةُ آلافٍ أم ٨٫٧٦؟) ⇒ رفضٌ لا تخمين؛ وما لا يصحّ آلافاً كسرٌ.
     ['8,760', undefined], ['1,000', undefined], ['٨٬٧٦٠', undefined], ['1,234,567', undefined],
-    ['12,25', 12.25], ['0,5', 0.5], ['0,250', 0.25]];
+    ['12,25', 12.25], ['0,5', 0.5], ['0,250', 0.25],
+    // v17.26 — والفاصلةُ العربيّة «،» كسرٌ كالأخريين، وتلتبس بالآلاف مثلَهما.
+    ['1،5', 1.5], ['١،٥', 1.5], ['12،25', 12.25], ['8،760', undefined], ['٨،٧٦٠', undefined]];
 const badParse = PARSE.filter(([raw, want]) => !Object.is(hold.parseHoldHours(raw), want));
 check(`قراءةُ الحقل: ${PARSE.length} مُدخلاً — رقمٌ نظيفٌ أو فراغٌ أو رفض`, badParse.length === 0,
     badParse.map(([raw, want]) => `«${raw}» ⇒ ${hold.parseHoldHours(raw)} (المتوقَّع ${want})`).join(' · '));
@@ -195,6 +207,12 @@ const find = (e, pred) => {
     if (pred(e)) return e;
     for (const k of kids(e)) { const r = find(k, pred); if (r) return r; }
     return null;
+};
+const findAll = (e, pred, acc = []) => {
+    if (!e || typeof e !== 'object') return acc;
+    if (pred(e)) acc.push(e);
+    for (const k of kids(e)) findAll(k, pred, acc);
+    return acc;
 };
 const textOf = (e) => (e == null || typeof e === 'boolean') ? []
     : (typeof e === 'string' || typeof e === 'number') ? [String(e)]
@@ -272,6 +290,7 @@ function mount(only, language, alerts) {
     return {
         load: async () => { render(); for (const fn of effects) fn(); await tick(); },   // التركيب ⇒ `load()`
         type: (v) => find(render(), (e) => e.type === 'input').props.onChange({ target: { value: v } }),
+        typeNth: (n, v) => findAll(render(), (e) => e.type === 'input')[n].props.onChange({ target: { value: v } }),
         save: async () => { await find(render(), (e) => e.type === 'button').props.onClick(); },
         view: () => {
             const tree = render();
@@ -279,6 +298,7 @@ function mount(only, language, alerts) {
             return {
                 lines: textOf(tree).map((t) => t.trim()).filter(Boolean),
                 input: inp ? inp.props.value : null,
+                inputs: findAll(tree, (e) => e.type === 'input').map((e) => e.props.value),
                 button: textOf(find(tree, (e) => e.type === 'button')).join(''),
             };
         },
@@ -461,10 +481,47 @@ async function interact({ only, language, typed, srv = {}, saveResult = null }) 
     check('واسما البطاقتين في التنبيه يطابقان عنوانيهما',
         deliverySrc.includes("🚚 {t('خدمة التوصيل', 'Delivery service')}")
             && policiesSrc.includes("'سياسة الاسترداد والاستبدال وشروط متجرك' : 'Your refund, exchange and store terms'"));
+
+    // ⑩ v17.26 — أرباعُ الساعة كبطاقة المدير (السببُ عند `HOLD_HOUR_STEP` في bookingHold.ts)
+    const STEP_AR = `المهلة تُضبط ${hold.holdStepReason(true)}`;
+    const STEP_EN = `The window is set ${hold.holdStepReason(false)}`;
+    const q1 = await interact({ only: 'pickup', language: 'ar', typed: '1.30' });
+    check('⑩ «1.30» في الاستلام ⇒ رسالةُ الأرباع ولا يُرسَل شيء (كانت تُحفظ ١٫٣ ساعة)',
+        q1.calls.length === 0 && q1.alerts[0] === STEP_AR, `أُرسل: ${JSON.stringify(q1.calls)} · التنبيه: «${q1.alerts[0]}»`);
+    const q2 = await interact({ only: 'delivery', language: 'en', typed: '2.45', srv: { max: 72 } });
+    check('⑩ و«2.45» في التوصيل بالإنجليزيّة ⇒ رسالتُها بالإنجليزيّة ولا يُرسَل شيء',
+        q2.calls.length === 0 && q2.alerts[0] === STEP_EN, `أُرسل: ${JSON.stringify(q2.calls)} · التنبيه: «${q2.alerts[0]}»`);
+    const q3 = await interact({ only: 'pickup', language: 'ar', typed: '١٫٢٥' });
+    check('⑩ و«١٫٢٥» ربعٌ ⇒ يُرسَل ١٫٢٥', JSON.stringify(q3.calls) === '[[1.25,null]]' && (q3.alerts[0] || '').startsWith('✅'),
+        `أُرسل: ${JSON.stringify(q3.calls)} · التنبيه: «${q3.alerts[0]}»`);
+    const q4 = await interact({ only: 'pickup', language: 'ar', typed: '1.2500000001' });
+    check('⑩ و«1.2500000001» تقارب الربعَ ولا تساويه ⇒ رفض (القسمةُ تامّة)',
+        q4.calls.length === 0 && q4.alerts[0] === STEP_AR, `أُرسل: ${JSON.stringify(q4.calls)} · التنبيه: «${q4.alerts[0]}»`);
+    // ما لم يُمسّ يمرّ كما حُفظ: البطاقةُ بالحقلين (بلا `only`) — استلامٌ محفوظٌ ١٫٣ وحفظُ التوصيل وحده
+    resetServer({ p: 1.3, d: null, max: 72 });
+    const alQ = [];
+    const BQ = mount(undefined, 'ar', alQ);
+    await BQ.load();
+    const shownQ = BQ.view().inputs;
+    BQ.typeNth(1, '2'); await BQ.save();
+    check('⑩ ومحفوظٌ قديمٌ خارج الأرباع لم يُمسّ لا يقفل حفظَ الحقل الآخر — يُرسَل كما هو',
+        JSON.stringify(shownQ) === '["1.3",""]' && JSON.stringify(server.calls) === '[[1.3,2]]' && (alQ[0] || '').startsWith('✅'),
+        `المعروض: ${JSON.stringify(shownQ)} · أُرسل: ${JSON.stringify(server.calls)} · التنبيه: «${alQ[0]}»`);
+    const q6 = await interact({ only: 'delivery', language: 'ar', typed: '1.5', srv: { p: 1.3, max: 72 } });
+    check('⑩ والنصفُ المخفيُّ الشاذّ يُرسَل كما على الخادم (بطاقةُ التوصيل والاستلامُ ١٫٣)',
+        JSON.stringify(q6.calls) === '[[1.3,1.5]]' && (q6.alerts[0] || '').startsWith('✅'),
+        `أُرسل: ${JSON.stringify(q6.calls)} · التنبيه: «${q6.alerts[0]}»`);
+    const q7 = await interact({ only: 'pickup', language: 'ar', typed: '١٫٣', srv: { p: 1.3, max: 72 } });
+    check('⑩ وما كُتب يُفحص ولو طابق المحفوظَ الشاذَّ معنىً («١٫٣» فوق «1.3» ⇒ رفض)',
+        q7.calls.length === 0 && q7.alerts[0] === STEP_AR, `أُرسل: ${JSON.stringify(q7.calls)} · التنبيه: «${q7.alerts[0]}»`);
+    // 🪤 ما **عرضته البطاقة** لا النصُّ المتوقَّع: فحصُ الثابتين مرّ والبطاقةُ تعرض العربيّة للإنجليزيّ (كسرةٌ أمسكته).
+    const shownStep = [q1.alerts[0] || '', q2.alerts[0] || ''];
+    check('⑩ ولا رقمَ مدّةٍ في الرسالة المعروضة، والإنجليزيّةُ بلا حرفٍ عربيّ',
+        shownStep.every(Boolean) && !shownStep.some((t) => /[0-9٠-٩]/.test(t)) && !/[\u0600-\u06FF]/.test(shownStep[1]),
+        shownStep.join(' · '));
 })().catch((err) => check('التفاعلُ اكتمل بلا استثناء', false, String(err && err.stack || err)))
     .finally(() => {
         finished = true;
-        try { fs.rmSync(out, { recursive: true, force: true }); } catch { /* مخزنٌ مؤقّت */ }
         if (fail) { console.log(`\n❌ ${pass} ناجح · ${fail} فاشل\n`); process.exit(1); }
         console.log(`\n✅ ${pass}/${pass} — البطاقةُ تقول جملةَ ناصر، وتقول للتوصيل ما يصدق عليه، وتحفظ ما كُتب\n`);
     });

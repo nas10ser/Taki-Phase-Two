@@ -35,8 +35,8 @@
  * 🪤 ويُنتظر الإبطالُ **بسقف** قبل الانتقال: `location.assign` يُجهض كلَّ طلبٍ
  *    طائر، فإبطالٌ بلا انتظارٍ قد لا يبلغ الخادمَ أبداً.
  */
-import { supabase, storedTokens, type StoredTokens } from '../services/supabaseClient';
-import { authService, revokeSessions } from '../services/authService';
+import { supabase, storedTokens, revokeSessions, type StoredTokens } from '../services/supabaseClient';
+import { authService } from '../services/authService';
 
 export interface StopImpersonatingDeps {
     ref: { current: boolean };

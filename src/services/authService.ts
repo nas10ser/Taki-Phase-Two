@@ -1,9 +1,7 @@
-import { isAuthSessionMissingError } from '@supabase/supabase-js';
-import { supabase, storedTokens, refreshAccessTokenRaw, type StoredTokens } from './supabaseClient';
+import { supabase, storedTokens, revokeSessions, takeImpersonationBackup, hasStoredSession } from './supabaseClient';
 import { markLogoutStarted, awaitPendingLogout } from './authGate';
 import { CONFIG } from '../config';
-import { lsRemove, lsKeys, lsGetJson } from '../utils/safeStorage';
-import { IMP_KEY } from '../utils/impersonationSession';
+import { lsRemove, lsKeys } from '../utils/safeStorage';
 
 export interface UserProfile {
     id: string;
@@ -152,66 +150,9 @@ async function oauthRedirectTo(): Promise<string> {
     } catch { return window.location.origin; }
 }
 
-/**
- * يُبطل جلسةَ **هذا الجهاز** على الخادم (`scope=local`) — بلا قفلٍ ولا انتظار (v17.25).
- * ① بالرمز المخزَّن. ② فإن رفضه الخادمُ لأنه انتهى (`bad_jwt`) جُدِّد تجديداً
- *    خامّاً لا يحفظ شيئاً ثمّ أُبطلت الجلسةُ برمزها الجديد: التجديدُ يُبقي
- *    معرّفَ الجلسة نفسَه، وإبطالُها يُسقط كلَّ رموز تحديثها.
- * 🪤 وبلا ②: جهازٌ نام حتى انتهى رمزُه ثمّ خرج صاحبُه — يُرفض الإبطالُ
- *    (قِيس على الإنتاج: `bad_jwt` · 403) فتبقى الجلسةُ حيّةً على الخادم.
- * 🔴 ويُجدَّد عند **أيّ** خطأٍ إلّا «الجلسةُ غيرُ موجودة» (أُبطلت أصلاً) — لا عند
- *    `bad_jwt` وحده. فالمكتبةُ لا تقرأ رمزَ الخطأ الجديد (`{"code":"bad_jwt"}`)
- *    إلّا من ترويسة `X-Supabase-Api-Version` في الردّ، والمتصفّحُ لا يُريها إلّا
- *    إن سمح بها `access-control-expose-headers`. قِيس على الإنتاج أنها مسموحةٌ
- *    اليوم؛ وأيُّ تعديلٍ لإعداد CORS غداً كان سيجعل الرمزَ `undefined` فيتوقّف
- *    إبطالُ الجلسات المنتهية **بلا أيّ صوت**. وكلفةُ التوسعة طلبُ تجديدٍ زائدٌ
- *    عند خطأ شبكةٍ يُفشل التجديدَ أيضاً.
- * 🪤 ونداءُ الإدارة لا يمرّ بقفل المصادقة (`GoTrueAdminApi`)، والتجديدُ خامّ.
- */
-const revokeDeviceSession = async ({ access, refresh }: StoredTokens): Promise<void> => {
-    if (access) {
-        const { error } = await supabase.auth.admin.signOut(access, 'local');
-        if (!error || isAuthSessionMissingError(error)) return;
-    }
-    const fresh = refresh ? await refreshAccessTokenRaw(refresh) : null;
-    if (fresh) await supabase.auth.admin.signOut(fresh, 'local');
-};
-
-/** سقفُ انتظار الإبطال حين يليه انتقالُ صفحة: الانتقالُ يُجهض كلَّ طلبٍ طائر. */
-export const REVOKE_WAIT_CAP_MS = 3000;
-
-/**
- * يُبطل جلساتٍ يتخلّى عنها هذا الجهاز — كلٌّ مستقلّة، ولا يرمي أبداً (v17.25).
- * والوعدُ المُرجَع مسقوفٌ: يُنتظر قبل انتقال صفحةٍ ولا يُعلّقه خادمٌ بطيء.
- */
-export const revokeSessions = (
-    list: Array<StoredTokens | null>, capMs = REVOKE_WAIT_CAP_MS,
-): Promise<void> => {
-    const all = Promise.all(list.filter((t): t is StoredTokens => !!t)
-        .map((t) => revokeDeviceSession(t).catch(() => undefined)));
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    return Promise.race([
-        all.then(() => undefined),
-        new Promise<void>((res) => { timer = setTimeout(res, capMs); }),
-    ]).finally(() => { if (timer) clearTimeout(timer); });
-};
-
-/**
- * رمزا جلسة المدير المحفوظان أثناء «الدخول كحسابٍ آخر» — يُقرآن ويُمحيان معاً.
- * 🔴 v17.25 — كان الخروجُ يمحو هذه النسخة **بلا إبطال**: جلسةُ المدير تبقى حيّةً
- *    على الخادم ورمزُها لا يحمله أحد (أو يحمله من سرقه). فكلُّ ماحٍ لها يُبطلها.
- * 🪤 إلّا فحصَ الإقلاع في `AppContext` (الهدفُ ≠ الحساب الحاليّ): هناك قد تكون
- *    النسخةُ **هي الجلسةَ الحاليّة** بعد عودةٍ ناجحة — فيمحوها ولا يُبطلها.
- */
-const takeImpersonationBackup = (): StoredTokens | null => {
-    const b = lsGetJson<{ adminAccessToken?: unknown; adminRefreshToken?: unknown }>(IMP_KEY);
-    lsRemove(IMP_KEY);
-    const access = typeof b?.adminAccessToken === 'string' && b.adminAccessToken.split('.').length === 3
-        ? b.adminAccessToken : null;
-    const refresh = typeof b?.adminRefreshToken === 'string' && b.adminRefreshToken.length > 0
-        ? b.adminRefreshToken : null;
-    return access || refresh ? { access, refresh } : null;
-};
+// v17.26 — إبطالُ الجلسة (`revokeSessions`) وأخذُ نسخة المدير (`takeImpersonationBackup`)
+// انتقلا إلى `supabaseClient.ts`: يناديهما مسارُ «التوكن مرفوض» هناك أيضاً، وهذا الملفُّ
+// يستورد ذاك — فالعكسُ حلقةُ استيراد.
 
 /**
  * يُسقط نسخةَ جلسة المدير ويُبطلها — لمستمع `SIGNED_OUT` (جلسةُ الهدف ماتت).
@@ -220,6 +161,23 @@ const takeImpersonationBackup = (): StoredTokens | null => {
 export const dropImpersonationBackup = (): void => {
     const t = takeImpersonationBackup();
     if (t) setTimeout(() => { void revokeSessions([t]); }, 0);
+};
+
+/**
+ * يُسقط نسخةَ المدير **إن لم تبقَ في الجهاز جلسةٌ** — لمستمع الإقلاع (`INITIAL_SESSION`
+ * بلا مستخدم). يُرجع `true` إن لم تكن هناك جلسة (فالتنكّرُ منتهٍ ويُمحى من الشاشة).
+ * 🔴 v17.26 — المكتبةُ تمسح عند الإقلاع جلسةً رفض الخادمُ تجديدَها (`_recoverAndRefresh`)
+ *    **قبل** أن يشترك مستمعُنا (يُسجَّل بعد أوّل رسم)، فيضيع `SIGNED_OUT` ولا يُنادى
+ *    `dropImpersonationBackup`. فتبقى النسخةُ حيّةً، ويعود شريطُ «رجوع للمدير» لأوّل من يدخل
+ *    بعدها على هذا الجهاز — فيستعيد جلسةَ المدير (قاسته المراجعةُ بالتنفيذ).
+ * 🪤 والشرطُ **غيابُ الجلسة من التخزين** لا غيابُ المستخدم من الحدث: تجديدٌ يتعذّر مؤقّتاً
+ *    (شبكةٌ مقطوعة) يُبلغ `INITIAL_SESSION` بلا مستخدم **والجلسةُ باقية** — وإسقاطُ النسخة
+ *    حينها يقطع على المدير طريقَ عودته.
+ */
+export const dropOrphanImpersonationBackup = (): boolean => {
+    if (hasStoredSession()) return false;
+    dropImpersonationBackup();
+    return true;
 };
 
 export const authService = {
@@ -300,7 +258,7 @@ export const authService = {
         //    الخادم ⇒ رمزُ التحديث كان يبقى صالحاً بعد «تسجيل الخروج». فيُقرأ
         //    الرمزان أوّلاً وتُبطَل الجلسةُ بنطاق `local`: **هذا الجهاز وحده**
         //    لا كلُّ أجهزة الحساب. وبلا انتظار: الخروجُ لا يتأخّر بشبكة.
-        //    (ورمزٌ انتهى يُجدَّد قبل الإبطال — `revokeDeviceSession` أعلاه.)
+        //    (ورمزٌ انتهى يُجدَّد قبل الإبطال — `revokeDeviceSession` في `supabaseClient.ts`.)
         // 🔴 ومعها جلسةُ المدير المحفوظة إن خرج وهو «يتصفّح كحسابٍ آخر»: الجهازُ
         //    يحمل جلستين، والخروجُ يتخلّى عن الاثنتين (`takeImpersonationBackup`).
         const tokens = storedTokens();

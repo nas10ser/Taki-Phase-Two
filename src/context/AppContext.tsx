@@ -9,7 +9,7 @@ import { arCount, DAYS, PIECES } from '../utils/arPlural'; import { minutesOrLon
 import { lsGet, lsSet, lsRemove } from '../utils/safeStorage';
 import { dealRepository, DEALS_PAGE_SIZE, type DealCursor } from '../repositories/dealRepository';
 import { userRepository, mapUserRowToProfile } from '../repositories/userRepository';
-import { authService, UserProfile, dropImpersonationBackup } from '../services/authService';
+import { authService, UserProfile, dropImpersonationBackup, dropOrphanImpersonationBackup } from '../services/authService';
 import { dealService } from '../services/dealService';
 import { notificationRepository, type AppNotification } from '../repositories/notificationRepository';
 import { bookingRepository } from '../repositories/bookingRepository';
@@ -954,14 +954,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                         // والتنكّرُ يُمحى أيضاً: `stopImpersonating` تستعيد جلسةَ
                         // المدير **قبل** أن يصل هذا، فلا يقع هنا إلّا خروجٌ حقيقيّ.
                         // 🔴 v17.25 — ونسخةُ المدير تُبطَل لا تُنسى (والشبكةُ بعد الحدث).
-                        dropImpersonationBackup();
-                        setImpersonating(null);
+                        dropImpersonationBackup(); setImpersonating(null);
                         setUser(null); authService.setUser(null as any);
                         setBookings([]); setNotifications([]); setFavorites([]);
                         setFollowedMerchants([]); setBranches([]);
                         setIsAuthReady(true);
                         clearSnapshots();   // جهازٌ مشترك لا يرسم قوائمَ الحساب السابق
                     },
+                    onNoSessionAtBoot: () => { if (dropOrphanImpersonationBackup()) setImpersonating(null); },   // v17.26 — `authService`
                     onSessionUser: (spUser) => {
                         // الهويّةُ المتفائلة تفتح الواجهةَ فوراً — وصفُّ الحساب يصل بعدها.
                         const optimisticProfile = optimisticProfileOf(spUser);

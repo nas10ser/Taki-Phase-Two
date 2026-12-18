@@ -29,6 +29,22 @@
  *  ⑨ الخروجُ أثناء «الدخول كحسابٍ آخر» يُبطل الجلستين: التنكّرَ ونسخةَ المدير.
  *  ⑩ و`dropImpersonationBackup` (مستمعُ `SIGNED_OUT`): يمحو النسخةَ فوراً ولا
  *     يطلب الشبكةَ داخل الحدث، ثمّ يُبطلها بعده.
+ *  ⑪ (v17.26) **ومسارُ «التوكن مرفوض»** (`fetchWithAuthRecovery`): ردُّ PostgREST
+ *     ٤٠١ على رمزٍ مرفوض ⇒ يُقرأ الرمزان ثمّ يُمسح التخزينُ ثمّ تُبطَل الجلسةُ على
+ *     الخادم **ثمّ** يُعاد التحميل — كان يمسح ويُعيد التحميل فتبقى الجلسةُ يتيمةً
+ *     حيّة. بخمسَ عشرةَ حالة (`recover-*`): توقيعٌ مرفوض (الشكلُ المقيس) · رمزٌ منتهٍ —
+ *     وكلاهما بأشواطٍ بزمن جدة (١٣٥ م.ث) · إبطالٌ معلَّق (التحميلُ عند السقف لا بعده) ·
+ *     جلسةٌ أُبطلت أصلاً (لا تكرار) · ردّان مرفوضان معاً (استردادٌ واحد — والقديمُ أعاد
+ *     التحميلَ مرّتين) · ٤٠١ لا تخصّ الرمز (لا شيء) · تخزينٌ يرفض المسح (لا إبطالَ ولا
+ *     تحميلَ — وإلّا فحلقةُ إعادة تحميلٍ لا تنتهي) · تخزينٌ يرمي عند القراءة (المنادي
+ *     يتسلّم الـ٤٠١ نفسَه، وكان القديمُ يحوّله استثناءً: `status 0`) · زائرٌ رُفض مفتاحُه
+ *     (لا شيء — وإلّا فحلقةٌ لكلّ زائر) · ٤٠١ من دالّة حافة (`telegram-auth` «expired»،
+ *     ودالّةٌ يُسمّي جسمُها الرمز: لا شيء — PostgREST وحده الحَكَم) · جلسةٌ أحدثُ حلّت قبل
+ *     الردّ، أو **أثناء قراءة جسمه** (لا تُمسّ) · التنكّر (نسخةُ المدير تُمحى وتُبطَل معها) ·
+ *     وجلسةٌ تُكتب أثناء انتظار الإبطال: نفسُها ⇒ تُمسح قبل التحميل، وأخرى ⇒ تبقى.
+ *  ⑫ (v17.26) **والإقلاعُ بلا جلسة** (`boot-*`): المكتبةُ تمسح عند الإقلاع جلسةً رُفض
+ *     تجديدُها قبل أن نشترك، فتُسقَط نسخةُ المدير اليتيمة وتُبطَل — وتبقى إن بقيت الجلسةُ
+ *     في التخزين (تجديدٌ تعذّر مؤقّتاً: إسقاطُها يقطع على المدير طريقَ عودته).
  *
  * 🪤 **والخادمُ الوهميُّ يُقاس على الحقيقيّ لا يُتخيَّل** (قِيس على الإنتاج):
  *    Kong يردّ ٤٠١ «No API key found in request» لكلّ طلبٍ بلا `apikey`، وGoTrue
@@ -44,8 +60,23 @@
  *    بـ`refreshSession` يحفظ الجلسة ⇒ ⑦ · انتظارُ الإبطال قبل تسجيل الخروج ⇒ ⑤
  *    · تجديدٌ خامٌّ بلا `apikey` ⇒ ⑦ · الشرطُ `bad_jwt` وحده ⇒ ⑧ · خروجٌ لا يقرأ
  *    نسخةَ المدير ⇒ ⑨ · شبكةٌ داخل الحدث ⇒ ⑩) — والتفصيلُ في `progress.md`.
+ *    ولـ⑪ (v17.26) عشرُ كسراتٍ في `supabaseClient.ts`، كلٌّ سقط لسببه: بلا إبطال ·
+ *    إبطالٌ لا يُنتظر (يضيع مع التحميل) · الرمزان بعد المسح · بلا فحص `recovering`
+ *    الثاني (تحميلان) · `refreshSession` (عادت الجلسة) · تحميلٌ أو إبطالٌ رغم فشل
+ *    المسح · نمطٌ أوسع («unauthorized» ⇒ تمسح ردَّ البوّابة) · الإبطالُ قبل المسح ·
+ *    سقفٌ تسعُ ثوانٍ — ثمّ قراءةُ التخزين القديمة (⇒ `status 0`). والكودُ القديم
+ *    كاملاً ⇒ ١٥ إخفاقاً. ثمّ بعد المراجعة ثلاثَ عشرةَ كسرةً أخرى، كلٌّ سقط لسببه وحده:
+ *    بلا حارس الزائر (حلقة) · النمطُ القديم مع أيّ مسار · أيُّ مسارٍ وحده · بلا مطابقة
+ *    الرمز · بلا إعادة السؤال بعد القراءة · بلا نسخة المدير · بلا مسح العائدة · مسحُ أيِّ
+ *    عائدة · بلا نداء الإقلاع · ندائه مع حساب · ندائه عند الخروج · إسقاطٌ رغم الجلسة ·
+ *    وسقفٌ ١٠٠ م.ث (يمرّ بأشواطٍ ١٥ م.ث ويسقط بـ١٣٥ — أمسكته المراجعة).
+ * 🪤 وردودُ ⑪ مقيسةٌ على الإنتاج (١٨ ديسمبر ٢٠٢٦، رمزٌ بتوقيعٍ مزوَّر ومفتاحٌ خاطئ):
+ *    PostgREST ⇒ ٤٠١ `PGRST301` «No suitable key or wrong key type» · GoTrue ⇒ ٤٠٣
+ *    `bad_jwt` · Kong بمفتاحٍ خاطئ ⇒ ٤٠١ `{"message":"Unauthorized"}`. أمّا جسمُ
+ *    «رمزٍ منتهٍ» عند PostgREST (`PGRST303` «JWT expired») فمن وثيقته **لا من قياس**:
+ *    لا يُوقَّع رمزٌ منتهٍ صحيحٌ بلا سرّ الخادم — والمسارُ لا يتوقّف عليه: ٤٠١ و«JWT».
  */
-/* global Response, Headers */
+/* global Response, Headers, ReadableStream */
 // 🪤 عالميّان في نود ١٨+ (والمحرّكُ المعلَن ≥٢٤) ويغيبان عن قائمة المدقّق لسكربتات
 //    Node — وغيابُهما أسقط `npm run lint` وحده: الاختبارُ أخضرُ تحت `node`، فلا
 //    يكشفه `npm test`؛ البناءُ الكاملُ يكشفه. والتصريحُ هنا لا في الإعداد العامّ:
@@ -67,6 +98,11 @@ const SCENARIOS = [
     'relogin:phone:phone', 'relogin:phone:email', 'relogin:email:phone', 'relogin:email:email',
     'visibility', 'stale-hydration', 'signed-out-honored', 'revoke', 'revoke-expired', 'identity',
     'revoke-expired-hidden-version', 'impersonation-logout', 'drop-backup',
+    'recover-bad-signature', 'recover-expired', 'recover-hanging-revoke', 'recover-already-revoked',
+    'recover-concurrent', 'recover-not-jwt', 'recover-storage-locked', 'recover-storage-blocked',
+    'recover-anon', 'recover-edge-function', 'recover-stale-bearer', 'recover-swapped-during-read',
+    'recover-impersonation', 'recover-writeback-same', 'recover-writeback-other',
+    'boot-orphan-backup', 'boot-backup-kept',
 ];
 
 function parent() {
@@ -116,6 +152,7 @@ for (const m of ['getItem', 'setItem', 'removeItem', 'clear', 'key']) {
 
 const SUPA = 'https://auth-sim.invalid';
 const STORE_KEY = 'sb-taki-auth';
+const IMP_KEY = 'TAKI_IMPERSONATION_SESSION';
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const decode = (jwt) => JSON.parse(Buffer.from(String(jwt).split('.')[1], 'base64url').toString());
 const USERS = {
@@ -133,6 +170,9 @@ function makeTokens(u, ttlSec = 3600, sid = `sess-${++sessionSeq}`, jwtTtlSec = 
     return { access_token: `${b64u({ alg: 'HS256', typ: 'JWT' })}.${b64u(payload)}.c2ln`,
         refresh_token: `rt-${u.id}-${sid}`, expires_in: ttlSec, expires_at: now + ttlSec, token_type: 'bearer' };
 }
+// ⑪ توقيعٌ لا يتحقّق عند الخادم (مفتاحٌ تبدّل · رمزٌ من خادمٍ آخر): الحمولةُ سليمة، والتوقيعُ «forged».
+const FORGED_SIG = 'Zm9yZ2Vk';
+const isForged = (jwt) => String(jwt).split('.')[2] === FORGED_SIG;
 const gotrueUser = (u) => ({ id: u.id, aud: 'authenticated', role: 'authenticated', email: u.email, phone: u.phone,
     app_metadata: { provider: 'email' }, user_metadata: { name: u.name, user_type: u.user_type },
     created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', identities: [] });
@@ -148,9 +188,28 @@ function child(name) {
     const storage = new MemStorage();
     const winListeners = {};
     let reloads = 0;
+    // ⑪ خطُّ زمنٍ لما يهمّ ترتيبُه (المسحُ · الإبطالُ على الخادم · إعادةُ التحميل)، و
+    //    `pageGone`: إعادةُ التحميل تُجهض كلَّ طلبٍ لم يبلغ الخادمَ بعد — كما المتصفّح.
+    //    فإبطالٌ لا يُنتظر قبلها **لا يقع**، لا «يقع متأخّراً» كما يوهم خادمٌ وهميٌّ رحيم.
+    const timeline = [];
+    const mark = (ev) => timeline.push({ ev, t: Date.now() });
+    let pageGone = false;
+    const mockOpts = { hideApiVersion: false, rest401: false, lockStorage: false, barrier: null,
+        anon401: false, slowBodyMs: 0 };
+    // كلُّ مسحٍ لمفتاح الجلسة يُسجَّل؛ و`lockStorage` ⇒ المسحُ يرمي (تخزينٌ يرفض الكتابة).
+    Object.defineProperty(storage, 'removeItem', { enumerable: false, configurable: true, writable: true,
+        value(k) {
+            if (k === STORE_KEY) {
+                if (mockOpts.lockStorage) throw new Error('SecurityError: The operation is insecure.');
+                mark('wipe');
+            }
+            if (k === IMP_KEY && this.getItem(k) !== null) mark('wipe-backup');
+            MemStorage.prototype.removeItem.call(this, k);
+        } });
     globalThis.window = {
         localStorage: storage,
-        location: Object.assign(new URL('https://www.takisa.net/register'), { reload: () => { reloads++; } }),
+        location: Object.assign(new URL('https://www.takisa.net/register'),
+            { reload: () => { reloads++; mark('reload'); pageGone = true; } }),
         history: { replaceState() {} },
         addEventListener(t, cb) { (winListeners[t] ||= []).push(cb); },
         removeEventListener(t, cb) { winListeners[t] = (winListeners[t] || []).filter((x) => x !== cb); },
@@ -165,7 +224,10 @@ function child(name) {
     // ── الخادمُ الوهميّ ────────────────────────────────────────────────────
     const lat = { default: 15 };                 // ساقُ الطلب: يبلغ الخادمَ متأخّراً (ثمّ يُعالَج)
     const latResp = {};                          // ساقُ الردّ: عُولج فوراً وتأخّر ردُّه
-    const mockOpts = { hideApiVersion: false };  // ترويسةُ الإصدار محجوبةٌ عن المتصفّح (CORS)
+    // و`mockOpts` (أعلاه): `hideApiVersion` ترويسةُ الإصدار محجوبةٌ عن المتصفّح (CORS) ·
+    // `rest401` بوّابةُ Kong ترفض الطلبَ نفسَه لا الرمز · `barrier` يحبس ردودَ ٤٠١ حتى
+    // يكتمل عددُها فتصل معاً · `anon401` PostgREST يرفض مفتاحَ الزائر نفسَه (مفتاحٌ تبدّل) ·
+    // `slowBodyMs` جسمُ ردِّ الرفض يصل بعد الترويسة بهذا القدر (يُقرأ في أثناء تبدّل الجلسة).
     const revoked = new Map();                   // session_id ⇒ scope
     const requests = [];
     let inflight = 0;
@@ -193,11 +255,21 @@ function child(name) {
         const grant = url.searchParams.get('grant_type') || '';
         const key = `${route}${grant ? ':' + grant : ''}`;
         await new Promise((r) => setTimeout(r, lat[key] ?? lat[route] ?? lat.default));
+        // الصفحةُ أُعيد تحميلُها والطلبُ لم يبلغ الخادمَ بعد ⇒ لا يبلغه أبداً (ولا ردّ).
+        if (pageGone) { rec.result = 'lost-on-reload'; return new Promise(() => {}); }
         const res = (() => {
         // كما Kong (قِيس على الإنتاج: ٤٠١ «No API key found in request»): كلُّ مسارٍ هنا يحرسه `key-auth`.
         if (!h.get('apikey')) { rec.result = 'no_apikey'; return json(401, { message: 'No API key found in request' }); }
         const body = init.body ? JSON.parse(init.body) : null;
+        // كما GoTrue (قِيس على الإنتاج، ١٨ ديسمبر: رمزٌ بتوقيعٍ مزوَّر إلى `/user` و`/logout`):
+        // التوقيعُ يُفحص قبل أيّ شيء، فيُرفض بـ٤٠٣ `bad_jwt` — لا ٤٠١ (فلا يمرّ بمسار الاسترداد).
+        const forgedReject = () => {
+            rec.result = 'bad_jwt';
+            return gotrueError(rec, 403, 'bad_jwt',
+                'invalid JWT: unable to parse or verify signature, token signature is invalid: signature is invalid');
+        };
         if (route === 'GET /auth/v1/user') {
+            if (isForged(bearer)) return forgedReject();
             const p = decode(bearer);
             if (revoked.has(p.session_id)) return gotrueError(rec, 403, 'session_not_found', 'Session not found');
             return json(200, gotrueUser(USERS[p.sub]));
@@ -219,6 +291,8 @@ function child(name) {
             return json(200, { ...makeTokens(u, 3600, sid), user: gotrueUser(u) });
         }
         if (route === 'POST /auth/v1/logout') {
+            rec.storedAtArrival = storage.getItem(STORE_KEY) !== null;   // ⑪ هل مُسح الجهازُ قبل أن يبلغ الإبطالُ الخادم؟
+            if (isForged(bearer)) return forgedReject();
             const p = decode(bearer);
             // كما GoTrue: رمزٌ منتهٍ يُرفض قبل أيّ شيء (`parseJWTClaims`) — والنصُّ والرمزُ
             // كما قِيسا على الإنتاج (`bad_jwt` · 403).
@@ -230,7 +304,18 @@ function child(name) {
             if (revoked.has(p.session_id)) { rec.result = 'session_not_found'; return gotrueError(rec, 403, 'session_not_found', 'Session not found'); }
             rec.result = 'revoked';
             revoked.set(p.session_id, url.searchParams.get('scope') || 'global');
+            mark(`revoked:${p.session_id}`);
             return new Response(null, { status: 204 });
+        }
+        // ⑪ دوالُّ الحافة تكتب أجسامَها بنفسها (خادمُ الدوال هنا `VERIFY_JWT=false`، مقيس —
+        //    `geo-reverse`). و`telegram-auth` تردّ هذا حرفاً حين تقدُم بياناتُ تيليجرام.
+        if (route === 'POST /functions/v1/telegram-auth') {
+            rec.result = 'fn_401_expired';
+            return json(401, { error: 'expired — reopen the app' });
+        }
+        if (route === 'POST /functions/v1/names-the-jwt') {      // دالّةٌ يُسمّي جسمُها الرمزَ (لا يُحكم بها)
+            rec.result = 'fn_401_jwt';
+            return json(401, { error: 'JWT required' });
         }
         if (route === 'POST /functions/v1/phone-login') {
             const u = Object.values(USERS).find((x) => x.phone === body.phone);
@@ -238,13 +323,51 @@ function child(name) {
             const t = makeTokens(u);
             return json(200, { ok: true, session: { access_token: t.access_token, refresh_token: t.refresh_token } });
         }
-        if (route === 'GET /rest/v1/users') {
-            const u = USERS[(url.searchParams.get('id') || '').replace(/^eq\./, '')];
-            return json(200, u ? [{ id: u.id, name: u.name, user_type: u.user_type }] : []);
+        if (url.pathname.startsWith('/rest/v1/')) {
+            // ⑪ كما Kong بمفتاحٍ مرفوض (قِيس على الإنتاج): ٤٠١ لا تخصّ رمزَ المستخدم إطلاقاً.
+            if (mockOpts.rest401) {
+                rec.result = 'kong_401';
+                return json(401, { message: 'Unauthorized', request_id: '4f9c2b7e1d0a8c6b5e3f2a1d0c9b8a7e' });
+            }
+            // ⑪ وكما PostgREST: يتحقّق من رمز المستخدم بنفسه (لا من الجلسة: رمزُ جلسةٍ أُبطلت
+            //    يبقى مقبولاً حتى ينتهي). ومفتاحُ `anon` هنا نصٌّ لا رمز ⇒ يمرّ — إلّا مع `anon401`.
+            const pgrst301 = () => {        // قِيس على الإنتاج حرفاً (رمزٌ بتوقيعٍ مزوَّر)
+                const body = JSON.stringify({ code: 'PGRST301', details: 'None of the keys was able to decode the JWT',
+                    hint: null, message: 'No suitable key or wrong key type' });
+                const headers = { 'content-type': 'application/json',
+                    'www-authenticate': 'Bearer error="invalid_token", error_description="No suitable key or wrong key type"' };
+                if (!mockOpts.slowBodyMs) return new Response(body, { status: 401, headers });
+                // الترويسةُ تصل فوراً والجسمُ بعدها — كما ردٌّ على شبكةٍ بطيئة.
+                const ms = mockOpts.slowBodyMs;
+                return new Response(new ReadableStream({ start(c) {
+                    setTimeout(() => { mark('body-sent'); c.enqueue(new TextEncoder().encode(body)); c.close(); }, ms);
+                } }), { status: 401, headers });
+            };
+            if (mockOpts.anon401 && bearer.split('.').length !== 3) { rec.result = 'pgrst301-anon'; return pgrst301(); }
+            if (bearer.split('.').length === 3) {
+                if (isForged(bearer)) { rec.result = 'pgrst301'; return pgrst301(); }
+                if (decode(bearer).exp <= Math.floor(Date.now() / 1000)) {
+                    // 🪤 من وثيقة PostgREST لا من قياس (رمزٌ منتهٍ صحيحٌ يلزمه سرُّ الخادم).
+                    rec.result = 'pgrst303';
+                    return json(401, { code: 'PGRST303', details: null, hint: null, message: 'JWT expired' },
+                        { 'www-authenticate': 'Bearer error="invalid_token", error_description="JWT expired"' });
+                }
+            }
+            if (route === 'GET /rest/v1/users') {
+                const u = USERS[(url.searchParams.get('id') || '').replace(/^eq\./, '')];
+                return json(200, u ? [{ id: u.id, name: u.name, user_type: u.user_type }] : []);
+            }
+            return json(200, []);
         }
-        if (url.pathname.startsWith('/rest/v1/')) return json(200, []);
         throw new Error(`[mock] مسارٌ غيرُ معرَّف: ${route}`);
         })();
+        if (res.status === 401 && url.pathname.startsWith('/rest/v1/')) {
+            mark('rest401');
+            // ⑪ ردّا ٤٠١ يصلان معاً (صفحةٌ تُطلق طلباتها دفعةً): كلاهما يجتاز الفحصَ الأوّل
+            //    قبل أن يُقرأ جسمُ أيٍّ منهما — وهذا ما يجعل الفحصَ الثاني لازماً.
+            const b = mockOpts.barrier;
+            if (b) { b.arrived++; if (b.arrived >= b.n) b.open(); await b.gate; }
+        }
         const back = latResp[key] ?? latResp[route] ?? 0;
         if (back) await new Promise((r) => setTimeout(r, back));
         return res;
@@ -254,6 +377,15 @@ function child(name) {
     const storeSession = (uid, ttlSec, jwtTtlSec = ttlSec) => {
         const t = makeTokens(USERS[uid], ttlSec, undefined, jwtTtlSec);
         storage.setItem(STORE_KEY, JSON.stringify({ ...t, user: gotrueUser(USERS[uid]) }));
+        return decode(t.access_token).session_id;
+    };
+    // ⑪ جلسةٌ يرفض الخادمُ توقيعَ رمزها (والجهازُ يراه صالحاً ساعةً فلا يجدّده)، ورمزُ
+    //    تحديثها حيٌّ في `auth.sessions` — حالُ جلسةٍ بعد تبديل مفتاح التوقيع.
+    const storeForged = (uid) => {
+        const t = makeTokens(USERS[uid], 3600);
+        const parts = t.access_token.split('.');
+        parts[2] = FORGED_SIG;
+        storage.setItem(STORE_KEY, JSON.stringify({ ...t, access_token: parts.join('.'), user: gotrueUser(USERS[uid]) }));
         return decode(t.access_token).session_id;
     };
     const storedSid = () => { const raw = storage.getItem(STORE_KEY); return raw ? decode(JSON.parse(raw).access_token).session_id : null; };
@@ -272,7 +404,6 @@ function child(name) {
         }
         return false;
     }
-    const IMP_KEY = 'TAKI_IMPERSONATION_SESSION';
     const backupAdmin = () => {                    // نسخةُ المدير كما يكتبها `startImpersonating`
         const t = makeTokens(USERS['u-B']);
         storage.setItem(IMP_KEY, JSON.stringify({ adminAccessToken: t.access_token, adminRefreshToken: t.refresh_token,
@@ -294,14 +425,24 @@ function child(name) {
     if (name === 'signed-out-honored') storeSession('u-A', 60);           // ٦٠ ث ⇒ داخل هامش التجديد
     if (/^revoke-expired/.test(name)) storeSession('u-A', 3600, -60);    // الجهازُ: ساعةٌ باقية · الخادمُ: انتهى منذ دقيقة
     if (name === 'impersonation-logout' || name === 'drop-backup') storeSession('u-A', 3600);   // جلسةُ التنكّر: المديرُ ب «يتصفّح كـ» أ
+    if (/^recover-(bad-signature|hanging-revoke|concurrent|storage-locked|storage-blocked)$/.test(name)) storeForged('u-A');
+    if (/^recover-(expired|already-revoked)$/.test(name)) storeSession('u-A', 3600, -60);
+    if (name === 'recover-not-jwt') storeSession('u-A', 3600);        // رمزٌ سليمٌ تماماً — والرفضُ من البوّابة
+    if (/^recover-(stale-bearer|swapped-during-read|impersonation|writeback-same|writeback-other)$/.test(name)) storeForged('u-A');
+    if (name === 'recover-edge-function') storeSession('u-A', 3600);
+    // ⑫ جلسةٌ انتهت على الجهاز وأُبطلت على الخادم ⇒ المكتبةُ تمسحها عند الإقلاع قبل أن نشترك.
+    let bootSid = null;
+    if (name === 'boot-orphan-backup') { bootSid = storeSession('u-A', -60, -60); revoked.set(bootSid, 'global'); }
+    if (name === 'boot-backup-kept') storeSession('u-A', 3600);
+    const bootAdminSid = /^boot-/.test(name) ? backupAdmin() : null;
 
-    const { authService, dropImpersonationBackup } = require(path.join(OUT, 'services/authService.js'));
-    const { supabase, storedTokens } = require(path.join(OUT, 'services/supabaseClient.js'));
+    const { authService, dropImpersonationBackup, dropOrphanImpersonationBackup } = require(path.join(OUT, 'services/authService.js'));
+    const { supabase, storedTokens, REVOKE_WAIT_CAP_MS } = require(path.join(OUT, 'services/supabaseClient.js'));
     const { createAuthListener, optimisticProfileOf } = require(path.join(OUT, 'context/authListener.js'));
 
     // ── نسخةُ `AppContext`: الحالةُ والمصبّ كما في التطبيق ─────────────────
     const app = { user: null, hydrated: { current: null }, identity: [], hydrations: [], events: [],
-        signedOut: 0, snapshots: {}, errors: [], hydrateCalls: 0 };
+        signedOut: 0, snapshots: {}, errors: [], hydrateCalls: 0, bootNoSession: 0, impersonating: 'u-A' };
     const sink = {
         hydrated: app.hydrated,
         onIdentityChange: (uid) => app.identity.push(uid),
@@ -323,6 +464,8 @@ function child(name) {
             app.hydrations.push(u.id);
             supabase.from('bookings').select('*').then(() => { if (isCurrent()) app.snapshots['bk_' + u.id] = true; });
         },
+        // مثلُ `AppContext` (v17.26): إقلاعٌ بلا جلسة ⇒ تُسقط نسخةُ المدير اليتيمة ويُطوى الشريط.
+        onNoSessionAtBoot: () => { app.bootNoSession++; if (dropOrphanImpersonationBackup()) app.impersonating = null; },
         onError: (e) => app.errors.push(String(e && e.message || e)),
     };
     // كما في التطبيق: يُسجَّل بعد أوّل رسمٍ (`useEffect` + استيرادٌ ديناميكيّ).
@@ -519,6 +662,266 @@ function child(name) {
                 dropImpersonationBackup();
                 await settle();
                 check('ونداءٌ بلا نسخةٍ لا يفعل شيئاً', revoked.size === 1, `مُبطَلة: ${JSON.stringify([...revoked])}`);
+            } else if (name.startsWith('recover-')) {
+                // ⑪ مسارُ «التوكن مرفوض» (`fetchWithAuthRecovery`) — كلُّ حالةٍ بسببها أدناه.
+                const at = (ev) => { const x = timeline.find((e) => e.ev === ev); return x ? x.t : null; };
+                const order = () => timeline.map((e) => e.ev).join(' → ') || '(فارغ)';
+                const outs = () => requests.filter((q) => q.route === 'POST /auth/v1/logout');
+                const refreshes = () => requests.filter((q) => q.route === 'POST /auth/v1/token' && /refresh_token/.test(q.search));
+                const restResults = () => requests.filter((q) => q.route.includes(' /rest/v1/')).map((q) => q.result || '200');
+                const chain = () => `الإبطال: ${outs().map((q) => q.result).join(' → ') || '(لا طلب)'} · التجديد: ${refreshes().map((q) => q.result).join(' → ') || '(لا طلب)'}`;
+                const got401 = (r) => r.done && r.v && r.v.status === 401;
+                check(name === 'recover-anon' ? 'إقلاعٌ باردٌ بلا جلسة' : 'إقلاعٌ باردٌ بالجلسة المخزّنة',
+                    await coldStart(), 'الإقلاعُ نفسُه تجمّد');
+                const sid = storedSid();
+                if (name === 'recover-bad-signature' || name === 'recover-expired') {
+                    const want = name === 'recover-bad-signature' ? 'pgrst301' : 'pgrst303';
+                    // 🪤 أشواطٌ بزمن جدة المقيس (أوّلُ بايت ١٣٥ م.ث): بخمسة عشر كانت سلسلةُ الإبطال كلُّها
+                    //    ~٥٠ م.ث، فمرّ سقفٌ ١٠٠ م.ث وهو يقطعها في الإنتاج (أمسكته المراجعة).
+                    lat.default = 135;
+                    const r = await within(dataFetch(), 6000);
+                    const quiet = await settle();
+                    check(`الحالةُ تختبر ما تدّعيه: PostgREST رفض الرمزَ (٤٠١ ${want.toUpperCase()})`,
+                        restResults()[0] === want, `ردودُ REST: ${restResults().join(' · ')}`);
+                    check('والطلبُ يعود إلى منادِيه بالـ٤٠١ (لا يتعلّق)', got401(r), `النتيجة: ${r.done ? r.v && r.v.status : 'لم يعد'}`);
+                    check('والشبكةُ هدأت قبل الفحص', quiet, `طلباتٌ طائرة: ${inflight}`);
+                    check('الجلسةُ تُبطَل على الخادم قبل أن تُنسى (لا جلسةَ يتيمة)', revoked.get(sid) === 'local',
+                        `مُبطَلة: ${JSON.stringify([...revoked])} — رمزُ التحديث يبقى صالحاً بعد المسح · ${chain()}`);
+                    check('بنطاق local، برمزٍ جُدِّد تجديداً خامّاً بعد أن رُفض المخزَّنُ بـ`bad_jwt`',
+                        outs().map((q) => q.result).join(',') === 'bad_jwt,revoked'
+                            && refreshes().map((q) => q.result).join(',') === 'refreshed', chain());
+                    check('والمسحُ يسبق الإبطال (لا تبقى في الجهاز جلسةٌ مرفوضةٌ أثناء انتظاره)',
+                        outs().length > 0 && outs().every((q) => q.storedAtArrival === false),
+                        `في التخزين لحظةَ وصول الإبطال: ${outs().map((q) => q.storedAtArrival).join(',')}`);
+                    check('وإعادةُ التحميل بعد أن يبلغ الإبطالُ الخادم (التحميلُ يُجهض ما لم يصل)',
+                        at(`revoked:${sid}`) !== null && at('reload') !== null && at(`revoked:${sid}`) <= at('reload'),
+                        `الترتيب: ${order()}`);
+                    check('وإعادةُ تحميلٍ واحدة', reloads === 1, `أُعيد التحميل ${reloads} مرّة`);
+                    check('والجهازُ بلا جلسة — والتجديدُ لم يُعِدها إليه',
+                        storage.getItem(STORE_KEY) === null && !app.events.includes('TOKEN_REFRESHED:u-A'),
+                        `التخزين: ${storage.getItem(STORE_KEY) ? 'فيه جلسة' : 'فارغ'} · الأحداث: ${app.events.join(' → ')}`);
+                } else if (name === 'recover-hanging-revoke') {
+                    lat['POST /auth/v1/logout'] = 10000;                 // الخادمُ لا يجيب الإبطال
+                    const r = await within(dataFetch(), 6000);
+                    check('السقفُ مُصدَّرٌ رقماً (وإلّا فالحالةُ لا تقيس شيئاً)',
+                        typeof REVOKE_WAIT_CAP_MS === 'number' && REVOKE_WAIT_CAP_MS > 0, `REVOKE_WAIT_CAP_MS: ${REVOKE_WAIT_CAP_MS}`);
+                    const wait = at('reload') === null || at('rest401') === null ? null : at('reload') - at('rest401');
+                    check('إبطالٌ معلَّقٌ لا يحبس الصفحة: يُعاد التحميلُ عند السقف',
+                        wait !== null && wait >= REVOKE_WAIT_CAP_MS - 50 && wait < REVOKE_WAIT_CAP_MS + 1500,
+                        `من الرفض إلى التحميل: ${wait === null ? 'لم يقع' : wait + ' م.ث'} · السقف ${REVOKE_WAIT_CAP_MS} · الترتيب: ${order()}`);
+                    check('والطلبُ يعود إلى منادِيه', got401(r), `النتيجة: ${r.done ? r.v && r.v.status : 'لم يعد'}`);
+                    check('والإبطالُ أُطلق (لم يُتخطَّ)', outs().length === 1, chain());
+                    check('وإعادةُ تحميلٍ واحدة · والجهازُ بلا جلسة', reloads === 1 && storage.getItem(STORE_KEY) === null,
+                        `أُعيد التحميل ${reloads} · التخزين: ${storage.getItem(STORE_KEY) ? 'فيه جلسة' : 'فارغ'}`);
+                } else if (name === 'recover-already-revoked') {
+                    revoked.set(sid, 'global');            // خرج صاحبُها «من كلّ الأجهزة» في جهازٍ آخر
+                    const r = await within(dataFetch(), 6000);
+                    const quiet = await settle();
+                    check('الحالةُ تختبر ما تدّعيه: ٤٠١ على رمزٍ منتهٍ لجلسةٍ مُبطَلةٍ أصلاً',
+                        restResults()[0] === 'pgrst303' && got401(r), `ردودُ REST: ${restResults().join(' · ')}`);
+                    check('والشبكةُ هدأت قبل الفحص', quiet, `طلباتٌ طائرة: ${inflight}`);
+                    check('محاولةٌ واحدةٌ لا تتكرّر: إبطالٌ رُفض فتجديدٌ رُفض فلا شيء',
+                        outs().map((q) => q.result).join(',') === 'bad_jwt'
+                            && refreshes().map((q) => q.result).join(',') === 'refresh_token_not_found', chain());
+                    check('والإبطالُ السابقُ لم يُمسّ', revoked.size === 1 && revoked.get(sid) === 'global',
+                        `مُبطَلة: ${JSON.stringify([...revoked])}`);
+                    check('وإعادةُ تحميلٍ واحدة — لا حلقة', reloads === 1, `أُعيد التحميل ${reloads} مرّة`);
+                    check('والجهازُ بلا جلسة', storage.getItem(STORE_KEY) === null, 'بقيت جلسة');
+                } else if (name === 'recover-concurrent') {
+                    const b = { n: 2, arrived: 0 };
+                    b.gate = new Promise((res) => { b.open = res; });
+                    mockOpts.barrier = b;
+                    const [r1, r2] = await Promise.all([within(dataFetch(), 6000), within(dataFetch(), 6000)]);
+                    const quiet = await settle();
+                    check('الحالةُ تختبر ما تدّعيه: ردّا ٤٠١ وصلا معاً', b.arrived === 2
+                        && restResults().filter((x) => x === 'pgrst301').length === 2, `وصل: ${b.arrived} · ردودُ REST: ${restResults().join(' · ')}`);
+                    check('وكلا الطلبين يعود إلى منادِيه', got401(r1) && got401(r2),
+                        `النتيجتان: ${[r1, r2].map((r) => (r.done ? r.v && r.v.status : 'لم يعد')).join(' · ')}`);
+                    check('والشبكةُ هدأت قبل الفحص', quiet, `طلباتٌ طائرة: ${inflight}`);
+                    check('استردادٌ واحد: إعادةُ تحميلٍ واحدة', reloads === 1, `أُعيد التحميل ${reloads} مرّة · الترتيب: ${order()}`);
+                    check('وسلسلةُ إبطالٍ واحدة تنتهي بالإبطال قبل التحميل',
+                        outs().map((q) => q.result).join(',') === 'bad_jwt,revoked' && refreshes().length === 1
+                            && revoked.get(sid) === 'local' && at(`revoked:${sid}`) <= at('reload'),
+                        `${chain()} · الترتيب: ${order()}`);
+                } else if (name === 'recover-not-jwt') {
+                    mockOpts.rest401 = true;
+                    const r = await within(dataFetch(), STEP_MS);
+                    await settle();
+                    check('الحالةُ تختبر ما تدّعيه: ٤٠١ من البوّابة لا من الرمز', got401(r)
+                        && restResults()[0] === 'kong_401', `ردودُ REST: ${restResults().join(' · ')}`);
+                    check('ولا مسحَ ولا إبطالَ ولا إعادةَ تحميل: الرمزُ ليس المرفوض',
+                        storedSid() === sid && outs().length === 0 && reloads === 0 && !revoked.has(sid),
+                        `التخزين: ${storedSid()} · ${chain()} · أُعيد التحميل ${reloads}`);
+                } else if (name === 'recover-storage-locked') {
+                    mockOpts.lockStorage = true;                        // التخزينُ يرفض المسح
+                    const r1 = await within(dataFetch(), STEP_MS);
+                    await settle();
+                    const r2 = await within(dataFetch(), STEP_MS);      // ثمّ رفضٌ ثانٍ
+                    await settle();
+                    check('الحالةُ تختبر ما تدّعيه: رُفض الرمزُ مرّتين والجلسةُ باقيةٌ في التخزين',
+                        got401(r1) && got401(r2) && restResults().filter((x) => x === 'pgrst301').length === 2 && storedSid() === sid,
+                        `ردودُ REST: ${restResults().join(' · ')} · التخزين: ${storedSid()}`);
+                    check('لا إعادةَ تحميل — وإلّا عادت الجلسةُ نفسُها فرُفضت فأُعيد التحميلُ بلا نهاية', reloads === 0,
+                        `أُعيد التحميل ${reloads} مرّة`);
+                    check('ولا إبطالَ لجلسةٍ لم تُمسح (ما زالت في الجهاز — ليست يتيمة)', outs().length === 0 && !revoked.has(sid),
+                        chain());
+                } else if (name === 'recover-storage-blocked') {
+                    // تخزينُ الصفحة يرمي عند الوصول نفسِه (سفاري بحظر الكوكيز) — والمكتبةُ تحمل
+                    // جلستَها في ذاكرتها (هنا: `globalThis.localStorage` يبقى يعمل لها وحدها).
+                    Object.defineProperty(globalThis.window, 'localStorage', { configurable: true,
+                        get() { throw new Error('SecurityError: The operation is insecure.'); } });
+                    const r = await within(dataFetch(), STEP_MS);
+                    await settle();
+                    check('الحالةُ تختبر ما تدّعيه: PostgREST رفض الرمز', restResults()[0] === 'pgrst301',
+                        `ردودُ REST: ${restResults().join(' · ')}`);
+                    check('والمنادي يتسلّم ردَّ ٤٠١ نفسَه — لا استثناءً من قراءة تخزينٍ محجوب', got401(r),
+                        `النتيجة: ${r.done ? JSON.stringify({ status: r.v && r.v.status, error: r.v && r.v.error && r.v.error.message }) : 'لم يعد'}`);
+                    check('ولا إبطالَ ولا إعادةَ تحميل حين يرمي التخزين', outs().length === 0 && reloads === 0,
+                        `${chain()} · أُعيد التحميل ${reloads}`);
+                } else if (name === 'recover-anon') {
+                    // زائرٌ بلا جلسة، ومفتاحُ الزائر نفسُه مرفوض (مفتاحٌ تبدّل على الخادم).
+                    mockOpts.anon401 = true;
+                    const r = await within(dataFetch(), STEP_MS);
+                    await settle();
+                    check('الحالةُ تختبر ما تدّعيه: رُفض مفتاحُ الزائر (٤٠١ PGRST301) ولا جلسةَ في الجهاز',
+                        got401(r) && restResults()[0] === 'pgrst301-anon' && sid === null,
+                        `ردودُ REST: ${restResults().join(' · ')} · الجلسة: ${sid}`);
+                    check('لا مسحَ ولا إبطالَ ولا إعادةَ تحميل — وإلّا فحلقةٌ لا تنتهي لكلّ زائر',
+                        !timeline.some((e) => e.ev === 'wipe') && outs().length === 0 && reloads === 0,
+                        `الترتيب: ${order()} · ${chain()} · أُعيد التحميل ${reloads}`);
+                } else if (name === 'recover-edge-function') {
+                    // دالّةُ حافة تردّ ٤٠١ بجسمها هي — لا حكمَ بها على الرمز (AUTH-2). وكلٌّ يُفحص
+                    // عقب ندائه: فحصٌ واحدٌ بعد الاثنين لا يقول أيُّهما مسح الجلسة.
+                    const fnResults = () => requests.filter((q) => q.route.startsWith('POST /functions/v1/')).map((q) => q.result);
+                    const untouched = () => storedSid() === sid && !timeline.some((e) => e.ev === 'wipe')
+                        && outs().length === 0 && reloads === 0 && !revoked.has(sid);
+                    const why = () => `التخزين: ${storedSid()} · الترتيب: ${order()} · ${chain()} · أُعيد التحميل ${reloads}`;
+                    const r1 = await within(supabase.functions.invoke('telegram-auth', { body: { mode: 'link' } }), STEP_MS);
+                    await settle();
+                    check('الحالةُ تختبر ما تدّعيه: ٤٠١ «expired — reopen the app» من `telegram-auth` وجلسةٌ سليمة',
+                        r1.done && fnResults().join(',') === 'fn_401_expired' && sid !== null, `ردودُ الدوال: ${fnResults().join(' · ')}`);
+                    check('وردُّها لا يمسّ الجلسة (كان النمطُ `expired` يمسحها ويُبطلها)', untouched(), why());
+                    const r2 = await within(supabase.functions.invoke('names-the-jwt', { body: {} }), STEP_MS);
+                    await settle();
+                    check('الحالةُ تختبر ما تدّعيه: ٤٠١ من دالّةٍ يُسمّي جسمُها الرمز',
+                        r2.done && fnResults().join(',') === 'fn_401_expired,fn_401_jwt', `ردودُ الدوال: ${fnResults().join(' · ')}`);
+                    check('ولا تُمسّ الجلسةُ بها أيضاً — PostgREST وحده الحَكَم على الرمز', untouched(), why());
+                } else if (name === 'recover-stale-bearer') {
+                    // الطلبُ خرج بالرمز المرفوض، وقبل ردّه حلّت في التخزين جلسةٌ أحدث (دخولٌ في تبويبٍ آخر).
+                    lat['POST /rest/v1/rpc/browse_bookings'] = 200;
+                    const p = within(dataFetch(), STEP_MS);
+                    await sleep(60);
+                    const newSid = storeSession('u-A', 3600);
+                    const r = await p;
+                    await settle();
+                    check('الحالةُ تختبر ما تدّعيه: رُفض الرمزُ القديم والتخزينُ يحمل الأحدث',
+                        got401(r) && restResults()[0] === 'pgrst301' && newSid !== sid,
+                        `ردودُ REST: ${restResults().join(' · ')} · القديمة ${sid} · الأحدث ${newSid}`);
+                    check('الجلسةُ الأحدث لا تُمسح ولا تُبطَل ولا يُعاد التحميل — المرفوضُ ليس هي',
+                        storedSid() === newSid && !timeline.some((e) => e.ev === 'wipe') && outs().length === 0
+                            && !revoked.has(newSid) && reloads === 0,
+                        `التخزين: ${storedSid()} · ${chain()} · الترتيب: ${order()}`);
+                } else if (name === 'recover-swapped-during-read') {
+                    // الترويسةُ وصلت والجسمُ متأخّر؛ وفي أثناء قراءته حلّت جلسةٌ أخرى.
+                    mockOpts.slowBodyMs = 300;
+                    const p = within(dataFetch(), STEP_MS);
+                    const t0 = Date.now();
+                    while (at('rest401') === null && Date.now() - t0 < 2000) await sleep(5);
+                    await sleep(40);
+                    const newSid = storeSession('u-A', 3600);
+                    const swappedAt = Date.now();
+                    const r = await p;
+                    await settle();
+                    check('الحالةُ تختبر ما تدّعيه: التبدّلُ وقع بين الترويسة والجسم',
+                        got401(r) && at('rest401') !== null && at('body-sent') !== null
+                            && at('rest401') < swappedAt && swappedAt < at('body-sent'),
+                        `الترتيب: ${order()}`);
+                    check('بعد قراءة الجسم يُعاد السؤال: الجلسةُ الأحدث لا تُمسح ولا تُبطَل',
+                        storedSid() === newSid && !timeline.some((e) => e.ev === 'wipe') && outs().length === 0
+                            && !revoked.has(newSid) && reloads === 0,
+                        `التخزين: ${storedSid()} · ${chain()} · الترتيب: ${order()}`);
+                } else if (name === 'recover-impersonation') {
+                    // المديرُ «يتصفّح كـ» أ، ورُفض رمزُ جلسة التنكّر (AUTH-1).
+                    const sidAdmin = backupAdmin();
+                    const r = await within(dataFetch(), 6000);
+                    const quiet = await settle();
+                    check('الحالةُ تختبر ما تدّعيه: رُفض رمزُ التنكّر والجهازُ يحمل نسخةَ المدير',
+                        got401(r) && restResults()[0] === 'pgrst301' && sidAdmin !== sid, `ردودُ REST: ${restResults().join(' · ')}`);
+                    check('والشبكةُ هدأت قبل الفحص', quiet, `طلباتٌ طائرة: ${inflight}`);
+                    check('نسخةُ المدير تُمحى مع الجلسة — لا يعود شريطُ «رجوع للمدير» لمن يدخل بعدها',
+                        storage.getItem(IMP_KEY) === null && at('wipe-backup') !== null && at('wipe-backup') <= at('reload'),
+                        `في التخزين: ${storage.getItem(IMP_KEY) ? 'باقية' : 'ممحوّة'} · الترتيب: ${order()}`);
+                    check('والجلستان تُبطَلان على الخادم (local) قبل إعادة التحميل',
+                        revoked.get(sid) === 'local' && revoked.get(sidAdmin) === 'local'
+                            && at(`revoked:${sid}`) <= at('reload') && at(`revoked:${sidAdmin}`) <= at('reload'),
+                        `مُبطَلة: ${JSON.stringify([...revoked])} · الترتيب: ${order()}`);
+                    check('وإعادةُ تحميلٍ واحدة · والجهازُ بلا جلسة', reloads === 1 && storage.getItem(STORE_KEY) === null,
+                        `أُعيد التحميل ${reloads} · التخزين: ${storage.getItem(STORE_KEY) ? 'فيه جلسة' : 'فارغ'}`);
+                } else if (name === 'recover-writeback-same' || name === 'recover-writeback-other') {
+                    // في أثناء انتظار الإبطال يكتب تبويبٌ آخر جلسةً: الجلسةَ نفسَها (تجديدٌ كان طائراً)
+                    // أو جلسةً أخرى (دخولٌ جديد). التخزينُ مشتركٌ بين التبويبات.
+                    const same = name === 'recover-writeback-same';
+                    lat['POST /auth/v1/logout'] = 250;
+                    const p = within(dataFetch(), 6000);
+                    const t0 = Date.now();
+                    while (at('wipe') === null && Date.now() - t0 < 3000) await sleep(5);
+                    await sleep(30);
+                    const t = same ? makeTokens(USERS['u-A'], 3600, sid) : makeTokens(USERS['u-A'], 3600);
+                    storage.setItem(STORE_KEY, JSON.stringify({ ...t, user: gotrueUser(USERS['u-A']) }));
+                    mark('writeback');
+                    const backSid = decode(t.access_token).session_id;
+                    const r = await p;
+                    const quiet = await settle();
+                    check('الحالةُ تختبر ما تدّعيه: الكتابةُ وقعت بين المسح وإعادة التحميل',
+                        got401(r) && quiet && at('wipe') < at('writeback') && at('writeback') < at('reload')
+                            && (same ? backSid === sid : backSid !== sid),
+                        `الترتيب: ${order()} · المكتوبة ${backSid} · المرفوضة ${sid}`);
+                    if (same) {
+                        check('الجلسةُ نفسُها إن عادت تُمسح قبل التحميل — أُبطلت فلا تُقلع الصفحةُ «داخلة» ثمّ تُطرد',
+                            storage.getItem(STORE_KEY) === null && revoked.get(sid) === 'local' && reloads === 1,
+                            `التخزين: ${storedSid() || 'فارغ'} · مُبطَلة: ${JSON.stringify([...revoked])} · الترتيب: ${order()}`);
+                    } else {
+                        check('وجلسةٌ أخرى (دخولٌ جديد) تبقى ولا تُبطَل — والمرفوضةُ وحدها تُبطَل',
+                            storedSid() === backSid && !revoked.has(backSid) && revoked.get(sid) === 'local' && reloads === 1,
+                            `التخزين: ${storedSid() || 'فارغ'} · مُبطَلة: ${JSON.stringify([...revoked])} · الترتيب: ${order()}`);
+                    }
+                } else {
+                    check('حالةٌ معروفة', false, `لا حالةَ بهذا الاسم: ${name}`);
+                }
+            } else if (name === 'boot-orphan-backup') {
+                // ⑫ المكتبةُ مسحت عند الإقلاع جلسةً رفض الخادمُ تجديدَها — قبل أن نشترك (AUTH-1).
+                await coldStart();
+                const quiet = await settle();
+                check('الحالةُ تختبر ما تدّعيه: الإقلاعُ بلا جلسة بعد تجديدٍ مرفوض',
+                    storage.getItem(STORE_KEY) === null && app.events[0] === 'INITIAL_SESSION:-'
+                        && requests.some((q) => q.result === 'refresh_token_not_found'),
+                    `الأحداث: ${app.events.join(' → ')} · التخزين: ${storedSid() || 'فارغ'}`);
+                check('والشبكةُ هدأت قبل الفحص', quiet, `طلباتٌ طائرة: ${inflight}`);
+                check('نسخةُ المدير اليتيمة تُمحى عند الإقلاع ويُطوى الشريط',
+                    app.bootNoSession === 1 && storage.getItem(IMP_KEY) === null && app.impersonating === null,
+                    `نداءات: ${app.bootNoSession} · النسخة: ${storage.getItem(IMP_KEY) ? 'باقية' : 'ممحوّة'} · الشريط: ${app.impersonating}`);
+                check('وتُبطَل جلسةُ المدير على الخادم (local)', revoked.get(bootAdminSid) === 'local',
+                    `مُبطَلة: ${JSON.stringify([...revoked])} · المدير ${bootAdminSid}`);
+            } else if (name === 'boot-backup-kept') {
+                // ⑫ جلسةٌ سليمة ⇒ النسخةُ باقية. والجلسةُ في التخزين بلا مستخدمٍ في الحدث (تجديدٌ تعذّر
+                //    مؤقّتاً — المكتبةُ تُبقيها) ⇒ باقيةٌ أيضاً: إسقاطُها يقطع على المدير طريقَ عودته.
+                await coldStart();
+                await settle();
+                check('إقلاعٌ بجلسةٍ سليمة لا يمسّ النسخة',
+                    app.events[0] === 'INITIAL_SESSION:u-A' && app.bootNoSession === 0 && storage.getItem(IMP_KEY) !== null
+                        && revoked.size === 0,
+                    `الأحداث: ${app.events.join(' → ')} · نداءات: ${app.bootNoSession} · مُبطَلة: ${JSON.stringify([...revoked])}`);
+                const kept = dropOrphanImpersonationBackup();
+                await settle();
+                check('وجلسةٌ في التخزين ⇒ `dropOrphanImpersonationBackup` تُبقي النسخةَ وتُرجع false',
+                    kept === false && storage.getItem(IMP_KEY) !== null && revoked.size === 0,
+                    `أرجعت ${kept} · النسخة: ${storage.getItem(IMP_KEY) ? 'باقية' : 'ممحوّة'} · مُبطَلة: ${JSON.stringify([...revoked])}`);
+                MemStorage.prototype.removeItem.call(storage, STORE_KEY);
+                const dropped = dropOrphanImpersonationBackup();
+                await settle();
+                check('وبلا جلسة ⇒ تُمحى وتُبطَل وتُرجع true',
+                    dropped === true && storage.getItem(IMP_KEY) === null && revoked.get(bootAdminSid) === 'local',
+                    `أرجعت ${dropped} · النسخة: ${storage.getItem(IMP_KEY) ? 'باقية' : 'ممحوّة'} · مُبطَلة: ${JSON.stringify([...revoked])}`);
             } else if (name === 'identity') {
                 // المستمعُ وحده، بأحداثٍ مصنوعة — عقودُ الهويّة والتحميل
                 const ids = []; let hydrations = 0; const deferred = [];
@@ -556,6 +959,16 @@ function child(name) {
                 L2('SIGNED_OUT', null); L2('SIGNED_IN', sess('u-other'));
                 check('والخروجُ بعده ثمّ حسابٌ آخر تبدّلان', JSON.stringify(ids2) === '[null,"u-other"]',
                     `تبدّلات: ${JSON.stringify(ids2)}`);
+                // ⑫ (v17.26) إقلاعٌ بلا جلسة وحده ينادي `onNoSessionAtBoot` — لا الخروجُ (له `onSignedOut`)
+                //    ولا الإقلاعُ بحساب.
+                let boots = 0;
+                const L3 = createAuthListener({ hydrated: { current: null }, onIdentityChange: () => {},
+                    onSignedOut: () => {}, onSessionUser: () => {}, hydrate: () => {}, defer: () => {},
+                    onNoSessionAtBoot: () => { boots++; } });
+                L3('INITIAL_SESSION', null);
+                check('إقلاعٌ بلا جلسة ⇒ `onNoSessionAtBoot` مرّةً واحدة', boots === 1, `نُودي ${boots}`);
+                L3('SIGNED_OUT', null); L3('TOKEN_REFRESHED', null); L3('INITIAL_SESSION', sess('u-A'));
+                check('ولا يُنادى عند الخروج ولا عند الإقلاع بحساب', boots === 1, `نُودي ${boots}`);
             } else {
                 check('حالةٌ معروفة', false, `لا حالةَ بهذا الاسم: ${name}`);
             }
