@@ -16,7 +16,9 @@ import { KSA_VAT_RATE, fmtSAR } from './vat';
 import { qrFromTlv, isValidSaudiVat } from './zatcaQr';
 import { esc } from './invoice';
 import { supabase } from '../services/supabaseClient';
+import { isTelegramMiniApp } from '../services/telegramMiniApp';
 import { arCount, MINUTES } from './arPlural';
+import { createPrintSheet, type PrintHint } from './printSheet';
 
 export interface InvoiceLineItem {
     label: string;
@@ -338,13 +340,14 @@ export const buildHtml = (d: InvoiceData): string => {
   .btns { text-align: center; margin: 16px 0; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
   .btns button { font-size: 15px; font-weight: 800; padding: 12px 22px; border-radius: 12px; border: none; background: #10b981; color: #fff; cursor: pointer; }
   .btns button.back { background: #f1f5f9; color: #0f172a; border: 1px solid #cbd5e1; }
-  /* 🔴 ورقةُ إيصالٍ لا A4 (أمرُ ناصر ١٧ ديسمبر: «أريدها تطبع كالفواتير
-     التي في المطاعم والمقاهي — أتكلّم عن حجم الورقة»). ٨٠ملم هو عرضُ بَكَرة
-     الإيصالات القياسيّة، و«auto» يجعل الطولَ بطول الفاتورة فلا صفحةٌ فارغةٌ
-     بعدها. 🪤 والباركود «max-width:100%» فينكمش معها ويبقى ممسوحاً.
-     🪤 ولا شَوْلة مائلة هنا: هذه الكتلة داخل قالبٍ نصّيّ في TS. */
-  @page { size: 80mm auto; margin: 4mm; }
-  @media print { .btns { display: none; } body { padding: 0; } .invoice { max-width: 100%; } }
+  /* 🔴 عمودُ إيصالٍ بعرض ٨٠ملم (أمرُ ناصر ١٧ ديسمبر: «أريدها تطبع كالفواتير
+     التي في المطاعم والمقاهي — أتكلّم عن حجم الورقة»). والورقةُ ورقةُ الطابعة:
+     v17.29 أسقط «size: 80mm auto» — غيرُ صالحةٍ في نحو المواصفة فتُسقطها
+     المحرّكات بصمت (قِيس: Letter)، و«80mm» وحدها مربّعٌ ٨٠×٨٠. وعلى طابعة
+     إيصالاتٍ يملأ العمودُ البَكَرة. 🪤 والباركود «max-width:100%» فينكمش
+     معها ويبقى ممسوحاً. 🪤 ولا شَوْلة مائلة هنا: الكتلة داخل قالبٍ نصّيّ في TS. */
+  @page { margin: 4mm; }
+  @media print { .btns { display: none; } body { padding: 0; } .invoice { max-width: 80mm; } }
 </style>
 </head>
 <body>
@@ -529,15 +532,26 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
      * رسالةُ فشلٍ **عند الفشل وحده** — لا سطرَ دائمٌ في الشريط (أمرُ ناصر:
      * «لماذا أضفتَ سطر فتح للطباعة؟»). والصمتُ هو ما جعل بلاغَ الطباعة
      * يتكرّر أربعَ مرّات، فلا يُترك الفشلُ بلا كلمة.
+     * v17.29 — ومعه **بديلٌ يعمل في هذا الغلاف** ورمزُ تشخيصٍ (`printSheet.ts`)،
+     * ويُمحى السطرُ إن فُتحت النافذةُ بعده.
      */
     let hintEl: HTMLDivElement | null = null;
-    const hintBar = (msg: string) => {
+    const showHint = (hint: PrintHint | null) => {
+        if (!hint) { hintEl?.remove(); hintEl = null; return; }
         if (!hintEl) {
             hintEl = document.createElement('div');
-            hintEl.style.cssText = 'padding:10px 14px;background:#7f1d1d;color:#fff;font-size:13px;font-weight:800;text-align:center;';
+            hintEl.setAttribute('role', 'alert');
+            hintEl.style.cssText = 'padding:10px 14px;background:#7f1d1d;color:#fff;font-size:13px;font-weight:800;text-align:center;line-height:1.6;';
             bar.insertAdjacentElement('afterend', hintEl);
         }
-        hintEl.textContent = msg;
+        const msg = document.createElement('div');
+        msg.textContent = hint.message;
+        // الرمزُ لاتينيٌّ دائماً، فيُكتب من اليسار ولو كانت الطبقةُ عربيّة.
+        const code = document.createElement('div');
+        code.dir = 'ltr';
+        code.textContent = hint.code;
+        code.style.cssText = 'margin-top:4px;font-size:11px;font-weight:600;opacity:.85;font-family:ui-monospace,Menlo,Consolas,monospace;';
+        hintEl.replaceChildren(msg, code);
     };
 
     const printBtn = document.createElement('button');
@@ -562,11 +576,27 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
     const prevBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
+    /**
+     * 🔴 **v17.29 — جذرُ الطباعة يعيش بعمر الطبقة** (`printSheet.ts`، والسببُ في
+     *    ترويسته): يُحقن الآن ويُزال عند الإغلاق وحده، والإخفاءُ كلُّه داخل
+     *    `@media print`. فلا شيءَ يتغيّر على الشاشة عند النقر، ولا تنظيفَ على
+     *    `afterprint` ولا على وعد الملحق ولا بمؤقّت — كلٌّ منها عطبٌ مقيس.
+     * 🪤 والإطارُ للعرض وحده: WKWebView لا يفتح ورقةَ الطباعة لإطارٍ داخليّ
+     *    (v17.14)، فالطباعةُ من المستند الرئيسيّ دائماً.
+     */
+    const sheet = createPrintSheet({
+        rtl,
+        jobName: `TAKI-${data.barcode || 'invoice'}`,
+        onHint: showHint,
+        isTelegram: isTelegramMiniApp,
+    });
+
     let closed = false;
     const close = () => {
         if (closed) return;
         closed = true;
         invoiceOverlayOpen = false;
+        sheet.destroy();
         document.removeEventListener('keydown', onKey);
         document.body.style.overflow = prevBodyOverflow;
         try { document.body.removeChild(overlay); } catch { /* ignore */ }
@@ -582,171 +612,27 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
      * منها يترك الإطارَ **فارغاً** — أي زرَّ طباعةٍ على ورقةٍ بيضاء. والآن
      * يُرسم السندُ بما في اليد فوراً، ويُعاد رسمُه حين تصل الضريبةُ والرمز.
      * 🪤 و`doc.write` الثانية تستبدل المستند كاملاً — وهو السلوكُ المقصود.
+     * v17.29 — والرسمةُ نفسُها تُزامن جذرَ الطباعة: ما يُطبع هو ما يُرى.
      */
     const paint = () => {
+        const html = buildHtml(data);
+        sheet.update(html);
         const doc = iframe.contentWindow?.document;
         if (!doc) return;
-        try { doc.open(); doc.write(buildHtml(data)); doc.close(); } catch { /* الإطارُ أُزيل */ }
+        try { doc.open(); doc.write(html); doc.close(); } catch { /* الإطارُ أُزيل */ }
     };
     paint();
 
     /**
-     * والزرُّ يعمل من اللحظة الأولى — ونداؤه هو **نفسُه** الذي كان يعمل عند
-     * ناصر قبل v17.05 حرفياً: تركيزٌ ثمّ طباعة. ولا شيءَ يسبقه ولا يشترطه.
-     * 🪤 وأُسقطت محاولةُ `execCommand('print')` الإضافيّة: غيرُ مقيسةٍ عندنا،
-     *    ونداءُ طباعةٍ ثانٍ في نفس الإيماءة قد يُلغي ورقةَ النظام على iOS.
+     * والزرُّ يعمل من اللحظة الأولى، ولا شيءَ يسبقه ولا يشترطه.
+     * 🪤 لا `execCommand('print')` ولا نداءَ طباعةٍ ثانٍ في نفس الإيماءة: قد
+     *    يُلغي ورقةَ النظام على iOS. والمحاولةُ الثانيةُ الوحيدة في `printSheet.ts`
+     *    مشروطةٌ برفضٍ أسرعَ من يدٍ بشريّة، وبلا أيّ تمريرة طباعة.
      *    والقاعدةُ المدفوعُ ثمنُها مرّتين: **لا يُحاط مسارٌ يعمل بمسارٍ مظنون.**
      */
-    /**
-     * 🔴 **v17.14 — نطبع من النافذة نفسِها، لا من الإطار.** رابعُ بلاغٍ من
-     *    ناصر: «أنقر «اطبع» فلا تظهر أوامرُ الطباعة، كأني أنقر في الفراغ».
-     *
-     *    وقِيس بالنقر الفعليّ في متصفّحٍ حقيقيّ على الكود المبنيّ:
-     *    `iframe.contentWindow.print()` **يُنادى فعلاً** — فالعطبُ ليس في
-     *    وصول النداء. لكنّ WKWebView (ومحرّكُ آيفون كلُّه) **لا يفتح ورقةَ
-     *    الطباعة لإطارٍ داخليّ** — فيقع النداءُ في الفراغ بلا خطأٍ ولا أثر.
-     *    وهو ما يفسّر أنها «كانت تعمل» على اللاب توب وحده.
-     *
-     * ⇒ العلاج: يُحقن جسمُ الفاتورة وأنماطُها في **المستند الرئيسيّ** داخل
-     *   غلافٍ مخفيّ، ويُخفى كلُّ ما عداه عند الطباعة وحدها، ثمّ `window.print()`
-     *   — وهو المسارُ الذي يفتح ورقةَ النظام على آيفون وأندرويد وسطح المكتب.
-     * 🪤 والإطارُ يبقى **للعرض وحده**: هو ما يراه التاجرُ على الشاشة، ولا
-     *    يدخل الطباعةَ إطلاقاً.
-     * 🪤 وتُجرَّد كتلُ `@media` من أنماط الفاتورة قبل تعشيشها: `@media` داخل
-     *    `@media` غيرُ صالحةٍ في محرّكاتٍ كثيرة فتسقط الكتلةُ كلُّها بصمت.
-     * 🪤 و`afterprint` لا تُطلقها بعضُ المتصفّحات — فمعها مؤقّتُ تنظيفٍ ثانٍ،
-     *    وإلّا بقي الغلافُ في المستند فظهر في الطباعة التالية مرّتين.
-     */
-    const PRINT_ROOT = 'taki-print-root';
-    const isNativeApp = (): boolean => {
-        try { return !!(globalThis as { Capacitor?: { isNativePlatform?: () => boolean } })
-            .Capacitor?.isNativePlatform?.(); } catch { return false; }
-    };
-    /**
-     * 🔴 **v17.16 — داخل التطبيق لا تُطبع الصفحةُ بجافاسكربت إطلاقاً.**
-     *    `WKWebView` **يتجاهل `window.print()` بصمت** — سلوكُ WebKit موثَّقٌ
-     *    في بلاغاتِ Capacitor وCordova معاً، لا عيبٌ في كودنا. ولذلك دار
-     *    البلاغُ أربعَ مرّات: النداءُ يصل كلَّ مرّةٍ ولا شيءَ يحدث.
-     *    والطريقُ الوحيدُ على آيفون هو `UIPrintInteractionController` —
-     *    وهو ما تغلّفه `@rdlabo/capacitor-printer` بـ`viewPrintFormatter()`
-     *    (وعلى أندرويد `PrintManager` + `createPrintDocumentAdapter`).
-     *    قُرئ كودُها الأصليُّ قبل تبنّيها، لا وصفُها.
-     * 🪤 وتُحمَّل **ديناميكياً** فلا تدخل حزمةَ زائر الويب.
-     * 🪤 ولا يبقى الفشلُ صامتاً: رسالةٌ في الشريط تقول ما حدث — فالصمتُ هو
-     *    ما جعل هذا البلاغَ يتكرّر.
-     */
-    /**
-     * 🔴 **v17.20 — الإخفاءُ بأنماطٍ مضمّنة لا بصنفٍ على `<html>`** (بلاغُ ناصر
-     *    الخامس: «عند النقر على بورتريت أو لاندسكيب يطبع الموقعَ كاملاً»).
-     *
-     *    السببُ مقروءٌ في مصدر الملحق لا مستنتَج:
-     *    `printWebView` تُمرّر **`webView.viewPrintFormatter()`** إلى
-     *    `UIPrintInteractionController` — وهو مُنسّقٌ **حيّ** مربوطٌ بالـ
-     *    WKWebView. فكلّما بدّل المستخدمُ الاتّجاهَ أو الورقةَ أعادت iOS
-     *    **ترقيمَ الصفحات من الصفحة الحيّة** مرّةً أخرى. فأيُّ إخفاءٍ يعتمد
-     *    على ورقةِ أنماطٍ أو صنفٍ قد يسقط بين تمريرةٍ وأخرى ⇒ يُطبع التطبيقُ
-     *    كلُّه (قِيس عند ناصر: أوّلُ معاينةٍ «صفحة ١ من ١» صحيحة، وبعد تبديل
-     *    الاتّجاه «١ من ١٩» وفيها ترويسةُ اللوحة وزرّا الطبقة).
-     *
-     *    ⇒ تُخفى أشقّاءُ جذرِ الطباعة بنمطٍ **مضمَّنٍ `!important`** يُسجَّل
-     *      ويُعاد كما كان. المضمَّنُ المهمّ لا تهزمه ورقةُ أنماطٍ ولا يزول
-     *      بإزالة صنف، فلا تملك تمريرةٌ لاحقةٌ أن تُظهر شيئاً.
-     * 🪤 ولا يُنظَّف شيءٌ على `afterprint` في هذا المسار: الحدثُ قد يصل بعد
-     *    أوّل تمريرةٍ والورقةُ ما زالت مفتوحة. التنظيفُ عند استقرار الوعد وحده
-     *    (والملحقُ يستقرّ في `completionHandler` أي بعد الإغلاق فعلاً).
-     */
-    const hideSiblings = (keep: HTMLElement): (() => void) => {
-        const touched: Array<[HTMLElement, string | null]> = [];
-        Array.from(document.body.children).forEach((el) => {
-            if (el === keep || !(el instanceof HTMLElement)) return;
-            touched.push([el, el.getAttribute('style')]);
-            el.style.setProperty('display', 'none', 'important');
-        });
-        return () => touched.forEach(([el, prev]) => {
-            if (prev === null) el.removeAttribute('style'); else el.setAttribute('style', prev);
-        });
-    };
-
-    const nativePrint = async (keep: HTMLElement, done: () => void): Promise<void> => {
-        const root = document.documentElement;
-        root.classList.add('taki-printing');
-        const restore = hideSiblings(keep);
-        try {
-            const { Printer } = await import('@rdlabo/capacitor-printer');
-            await Printer.printWebView({ name: `TAKI-${data.barcode || 'invoice'}` });
-        } catch (e) {
-            const m = String((e as { message?: string })?.message || e || '');
-            if (!/cancel/i.test(m)) {
-                hintBar(L('تعذّر فتحُ الطابعة على هذا الجهاز.', 'Could not open the printer on this device.'));
-            }
-        } finally { restore(); root.classList.remove('taki-printing'); done(); }
-    };
-    const printFromTopWindow = (): boolean => {
-        try {
-            const html = buildHtml(data);
-            const css = (/<style>([\s\S]*?)<\/style>/.exec(html) || [])[1] || '';
-            const body = (/<body>([\s\S]*?)<\/body>/.exec(html) || [])[1] || '';
-            if (!body.trim()) return false;
-            document.getElementById(PRINT_ROOT)?.remove();
-            document.getElementById(PRINT_ROOT + '-css')?.remove();
-
-            const scoped = css
-                .replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '')   // لا تعشيشَ @media
-                .replace(/(^|\})\s*body\s*\{/g, '$1 #' + PRINT_ROOT + '{')
-                .replace(/(^|\})\s*\*\s*\{/g, '$1 #' + PRINT_ROOT + ' *{');
-
-            const style = document.createElement('style');
-            style.id = PRINT_ROOT + '-css';
-            // 🪤 **قاعدتان لا واحدة**: `@media print` للمتصفّح، وصنفٌ صريحٌ
-            //    `html.taki-printing` **بلا وسيط** للطابع الأصليّ — فلا نُراهن
-            //    على أن `viewPrintFormatter` يطبّق أنماطَ وسيط الطباعة.
-            const onlyInvoice =
-                'body>*{display:none!important}' +
-                '#' + PRINT_ROOT + '{display:block!important}';
-            const scopedNative = scoped.replace(/(^|\})\s*#/g, '$1html.taki-printing #');
-            style.textContent =
-                '#' + PRINT_ROOT + '{display:none}'
-                + '@page{size:80mm auto;margin:4mm}'
-                + '@media print{html,body{background:#fff!important;margin:0!important}'
-                + onlyInvoice + scoped
-                + '#' + PRINT_ROOT + ',#' + PRINT_ROOT + ' .invoice{max-width:100%!important}}'
-                + 'html.taki-printing,html.taki-printing body{background:#fff!important;margin:0!important}'
-                + 'html.taki-printing body>*{display:none!important}'
-                + 'html.taki-printing #' + PRINT_ROOT + '{display:block!important;'
-                + 'width:80mm!important;max-width:80mm!important;margin:0 auto!important}'
-                + 'html.taki-printing #' + PRINT_ROOT + ' .invoice{max-width:100%!important}'
-                + scopedNative;
-
-            const root = document.createElement('div');
-            root.id = PRINT_ROOT;
-            root.dir = rtl ? 'rtl' : 'ltr';
-            root.innerHTML = body;
-
-            document.body.append(style, root);
-            let cleaned = false;
-            const clean = () => {
-                if (cleaned) return;
-                cleaned = true;
-                window.removeEventListener('afterprint', clean);
-                style.remove(); root.remove();
-            };
-            // 🪤 التنظيفُ على `afterprint` للمتصفّح وحده — انظر الشرحَ فوق
-            //    `nativePrint`: داخل التطبيق يُنظَّف عند استقرار وعدِ الملحق.
-            if (isNativeApp()) {
-                setTimeout(clean, 300000);
-                void nativePrint(root, clean);
-                return true;
-            }
-            window.addEventListener('afterprint', clean);
-            setTimeout(clean, 60000);
-            window.print();
-            return true;
-        } catch { return false; }
-    };
-
     printBtn.onclick = () => {
         // المسارُ الأوّل يعمل في كلّ مكان؛ والإطارُ ارتدادٌ لا أكثر.
-        if (printFromTopWindow()) return;
+        if (sheet.print()) return;
         try {
             iframe.contentWindow?.focus();
             iframe.contentWindow?.print();
