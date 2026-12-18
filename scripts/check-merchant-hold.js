@@ -47,11 +47,31 @@ const check = (name, ok, detail) => {
 // ── ١) «فارغ» ≠ «صفر»: الحالةُ الثالثة تُنفَّذ تنفيذاً ─────────────────────
 // 🪤 درسُ v15.33 حرفياً: خلطُ الفراغ بالصفر قلب معنى الحقل. وهنا الفراغ
 //    «اتبع المنصّة» والصفرُ **مرفوض** (الأرضيّة ربعُ ساعة).
+// v17.24 — القارئُ خرج من البطاقة إلى `utils/bookingHold.ts` (`parseHoldHours`):
+//    القديمُ كان يحفظ «١٫٥» واحداً و«2-3» اثنين بصمت. فيُنفَّذ **الملفُّ نفسُه**
+//    مترجَماً — لا نصٌّ يُقتطع بتعبيرٍ نمطيّ ثمّ يُقيَّم — ويُثبَت أن البطاقة
+//    تستعمله هو. (جدولُ الحالات كاملاً في `test-hold-card-render.js` ⑥.)
 const cardSrc = R('src/components/seller/HoldHoursCard.tsx');
-const pm = cardSrc.match(/const parseHours = \(raw: string\): number \| null \| undefined => \{([\s\S]*?)\n\};/);
-if (!pm) { console.log('❌ لم يُعثر على parseHours في HoldHoursCard'); process.exit(1); }
-// eslint-disable-next-line no-eval
-const parseHours = eval(`(raw) => {${pm[1].replace(/: string/g, '')}\n}`);
+check('البطاقةُ تقرأ الحقلَ بـparseHoldHours المشترك — لا بقارئٍ خاصٍّ بها',
+    /import \{[^}]*\bparseHoldHours\b[^}]*\} from '\.\.\/\.\.\/utils\/bookingHold'/.test(cardSrc)
+        && (strip(cardSrc).match(/parseHoldHours\(/g) || []).length >= 3
+        && !/const parseHours\b|parseFloat\(|Number\((pickup|delivery|saved)/.test(strip(cardSrc)),
+    'قارئٌ ثانٍ في البطاقة ينحرف عن المُختبَر هنا');
+let parseHours;
+{
+    const ts = require(path.join(__dirname, '..', 'node_modules', 'typescript'));
+    const out = fs.mkdtempSync(path.join(__dirname, '..', 'node_modules', '.cache-taki-mhold-'));
+    try {
+        for (const rel of ['bookingHold.ts', 'arPlural.ts']) {
+            const js = ts.transpileModule(R(`src/utils/${rel}`), {
+                compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019 }, fileName: rel,
+            }).outputText;
+            fs.writeFileSync(path.join(out, rel.replace(/\.ts$/, '.js')), js);
+        }
+        parseHours = require(path.join(out, 'bookingHold.js')).parseHoldHours;
+    } finally { fs.rmSync(out, { recursive: true, force: true }); }
+}
+if (typeof parseHours !== 'function') { console.log('❌ لم يُعثر على parseHoldHours في utils/bookingHold.ts'); process.exit(1); }
 for (const [name, input, want] of [
     ['حقلٌ فارغ = «اتبع المنصّة» لا صفر', '', null],
     ['مسافاتٌ فقط = «اتبع المنصّة»', '   ', null],
@@ -61,6 +81,8 @@ for (const [name, input, want] of [
     ['«٢٤» عربيّتان', '٢٤', 24],
     ['«abc» غير صالح ⇒ undefined لا null', 'abc', undefined],
     ['«0» صفرٌ صريح يبقى صفراً (ولا يصير فراغاً)', '0', 0],
+    ['«١٫٥» بالفاصلة العربيّة ⇒ ١٫٥ لا ١ (v17.24)', '١٫٥', 1.5],
+    ['«2-3» ⇒ رفضٌ لا ٢ (v17.24)', '2-3', undefined],
 ]) {
     const got = parseHours(input);
     check(name, got === want || (Number.isNaN(got) && Number.isNaN(want)), `المتوقّع ${want} والناتج ${got}`);

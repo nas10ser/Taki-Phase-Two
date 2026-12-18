@@ -22,6 +22,17 @@ const norm = (s: string): string =>
      .replace(/\s+/g, ' ')
      .trim();
 
+/**
+ * جملةُ القاعدة: التكرارُ اليوميّ مع «بالأيام» و«بالتاريخ» وحدهما (v17.24).
+ * مصدرٌ واحدٌ لموضعين: رسالةُ رفض الحفظ أدناه، وما يظهر مكانَ حقل التكرار في
+ * نموذج المنتج (`DailyWindowsField`) حين يختار التاجر نظاماً آخر.
+ * 🪤 هنا لا في `dealWindow.ts`: هذا الملفّ في حزمة الدخول (يستورده AppContext)،
+ *    واستيرادُ `dealWindow` منه يجرّه مع `workingHours` إلى حمل كلّ زائر.
+ */
+export const windowsRuleLabel = (isRTL: boolean): string => isRTL
+    ? '🔁 التكرار اليوميّ يعمل مع الانتهاء «بالأيام» أو «بالتاريخ» فقط.'
+    : '🔁 Daily repeat works only with “By Days” or “By Date” expiry.';
+
 export function publishErrorMessage(msg: string, isRTL: boolean): string | null {
     const raw = String(msg || '');
     if (!raw) return null;
@@ -67,6 +78,16 @@ export function publishErrorMessage(msg: string, isRTL: boolean): string | null 
         return isRTL
             ? '⛔ حسابك موقوف، فلا يمكن نشر العروض ولا تعديلها.\n\nراسل إدارة تاكي من «حسابي ← الدعم» لمعرفة السبب وطلب المراجعة.'
             : '⛔ Your account is suspended, so deals cannot be published or edited.\n\nContact TAKI support from “My account → Support” to ask for a review.';
+    }
+
+    // ── التكرارُ اليوميّ مع «بالأيام» و«بالتاريخ» وحدهما (v17.24 · أمرُ ناصر) ──
+    // 🪤 يُطابَق بالرمز أو بجملةِ هذا الحارس بعينها — لا بـ«التكرار اليومي»
+    //    وحدها: رسائلُ `bad_daily_windows` تحملها أيضاً، ولكلٍّ منها نصُّه الصحيح.
+    //    و`windows_vs_hours` رمزُ v16.85 للحالة نفسِها مع «بالساعات».
+    if (/windows_need_days_or_date|windows_vs_hours/.test(raw) || /يعمل مع الانتهاء/.test(n)) {
+        return isRTL
+            ? `${windowsRuleLabel(true)}\n\nاختر أحدهما من «نظام انتهاء العرض»، أو أطفئ التكرار اليوميّ ثمّ احفظ.`
+            : `${windowsRuleLabel(false)}\n\nPick one of them under “Offer Expiry System”, or switch daily repeat off, then save.`;
     }
 
     // ── 42501 — رفضُ صلاحيّة. دائمٌ كذلك: الجلسةُ لم تعد تخصّ هذا المتجر ────

@@ -19,8 +19,23 @@
  * 🪤 و**الفشلُ لا يُخزَّن**: خطأُ شبكةٍ عابر كان سيُجمَّد دقيقةً كاملة.
  * 🪤 والمفتاحُ يشمل كلَّ ما يُغيّر الجواب (المعرّف وأيُّ وسيط) — ومفتاحٌ
  *    ناقصٌ يُسلّم جوابَ متجرٍ لمتجرٍ آخر، وهو أخطر من كلّ ما سبق.
+ * 🔴 v17.24 — و**الإبطالُ يُبطل الطائرَ أيضاً**: كان الطلبُ الذي أُبطل وهو في
+ *    الطريق يكتب جوابَه القديم في الذاكرة حين يصل، ويطرد الطلبَ الأحدث من
+ *    `live` (قِيس: إبطالٌ ثمّ قراءةٌ طازجة «new» ثمّ وصولُ القديم ⇒ الذاكرةُ
+ *    «old» دقيقةً كاملة). فلا يكتب ولا يحذف إلّا **صاحبُ الخانة الحاليّ**
+ *    (`live.get(key) === p`) — والسائلُ الأقدمُ يستلم جوابَه كما سأل.
+ * 🔴 v17.24 — و«الفشلُ لا يُخزَّن» كان وعداً لا يُنفَّذ: نداءُ سوبابيس **لا يرمي**
+ *    عند الخطأ، بل يُرجع `{ data: null, error }` قيمةً عاديّة — فكانت الذاكرةُ
+ *    تحفظ الخطأَ جواباً دقيقةً كاملة (قِيس: قراءةُ سياسة المتجر الطازجةُ تفشل مرّةً
+ *    فتبقى بطاقةُ المهلة «تعذّر الجلب» وإن عاد الخادم). وثلاثةُ منادين نسوا الرمي،
+ *    ورابعٌ في الحجز. ⇒ القاعدةُ هنا **في موضعٍ واحد**: قيمةٌ تحمل `error` غيرَ
+ *    فارغٍ فشلٌ — تُسلَّم لمن سأل كما هي، ولا تُخزَّن.
  */
 interface Entry<T> { at: number; value: T }
+
+/** جوابٌ يحمل خطأً (صيغةُ سوبابيس `{ data, error }`) — يُسلَّم ولا يُخزَّن. */
+const failed = (v: unknown): boolean =>
+    typeof v === 'object' && v !== null && (v as { error?: unknown }).error != null;
 
 const live = new Map<string, Promise<any>>();
 const done = new Map<string, Entry<any>>();
@@ -56,10 +71,13 @@ export const primeAsyncMemo = <T>(key: string, value: T): void => {
  */
 export const reserveAsyncMemo = <T>(key: string, p: Promise<T>): void => {
     if (live.has(key) || done.has(key)) return;
-    const wrapped = p
-        .then((v) => { done.set(key, { at: Date.now(), value: v }); return v; })
-        .finally(() => { live.delete(key); });
+    const wrapped: Promise<T> = p
+        .then((v) => { if (live.get(key) === wrapped && !failed(v)) done.set(key, { at: Date.now(), value: v }); return v; })
+        .finally(() => { if (live.get(key) === wrapped) live.delete(key); });
     live.set(key, wrapped);
+    // 🪤 حجزٌ لم ينضمّ إليه أحدٌ ثمّ رُفض ⇒ «رفضٌ بلا معالج» في الكونسول (وفي Sentry).
+    //    والمنضمّون يستلمون `wrapped` نفسَه، فيرون الرفضَ كما هو.
+    void wrapped.catch(() => undefined);
 };
 
 export const memoAsync = <T>(key: string, ttlMs: number, run: () => Promise<T>): Promise<T> => {
@@ -67,9 +85,9 @@ export const memoAsync = <T>(key: string, ttlMs: number, run: () => Promise<T>):
     if (hit && Date.now() - hit.at < ttlMs) return Promise.resolve(hit.value as T);
     const flying = live.get(key);
     if (flying) return flying as Promise<T>;
-    const p = run()
-        .then((v) => { done.set(key, { at: Date.now(), value: v }); return v; })
-        .finally(() => { live.delete(key); });
+    const p: Promise<T> = run()
+        .then((v) => { if (live.get(key) === p && !failed(v)) done.set(key, { at: Date.now(), value: v }); return v; })
+        .finally(() => { if (live.get(key) === p) live.delete(key); });
     live.set(key, p);
     return p;
 };

@@ -22,7 +22,7 @@ import { REGIONS, CITIES, LOCATIONS, Category, GenderTarget, Deal, DealOptionGro
 import { isDealSoldOut } from '../utils/dealAvailability'; import { SoldOutButton } from '../components/seller/SoldOutButton';
 import DailyWindowsField from '../components/seller/DailyWindowsField';
 import ScheduleHint from '../components/seller/ScheduleHint';
-import { buildDailyWindows, windowsOf, hasWindows, windowsError } from '../utils/dealWindow';
+import { buildDailyWindows, windowsOf, hasWindows, windowsError, windowsAllowed } from '../utils/dealWindow';
 import { Shift } from '../utils/workingHours';
 import { useComplaintsBadge, SELLER_VIEWS, SellerView } from '../components/seller/sellerViews';
 const MerchantComplaints = lazyBoundary(() => import('../components/seller/MerchantComplaints'));
@@ -35,7 +35,7 @@ import { useBooking } from '../hooks/useBooking';
 import { DEFAULT_MAX_LOCATIONS, packageLabel } from '../data/packages';
 import { dealLocationCount, refreshDealLifespan, needsLifespanRefresh, fetchStoreMaxBranches, clearSoldOut } from '../utils/dealRenewal';
 import { validationService } from '../services/validationService';
-import { logger } from '../utils/logger';
+import { logger } from '../utils/logger'; import { jumpToAnchor, anchorJumpLive } from '../utils/anchorJump';
 import { normalizeArabicNumerals, toHijri, withTimeout, TimeoutError, sanitizeDecimalInput, getCurrentPositionSafe, geoErrorMessage, isDealExpiredByTime } from '../utils/helpers';
 import { arCount, PHOTOS, FILES, DAYS, SECTIONS, PIECES, TIMES, MINUTES } from '../utils/arPlural';
 import { storageService } from '../services/storageService';
@@ -322,10 +322,12 @@ const SellerDashboard: React.FC = () => {
 
     // v14.69 — الانتقال إلى خطوة الإعداد من المسار المرشد.
     // 🪤 بطاقات الإعداد لا توجد في الـDOM إلا داخل تبويب «إضافة عرض»، فالتمرير
-    //    قبل تبديل التبويب يمرّر إلى لا شيء. نبدّل أولاً ثم نبحث عن المِرساة
-    //    بعد أن يرسم المتصفّح — وبإعادة محاولةٍ قصيرة لأن بعض البطاقات تُركَّب
-    //    بعد إطارٍ أو اثنين (كاش ثم شبكة)، وبارتدادٍ إلى أعلى الصفحة إن تعذّر.
-    const [pendingAnchor, setPendingAnchor] = useState<SetupAnchor | null>(null);
+    //    قبل تبديل التبويب يمرّر إلى لا شيء. نبدّل أولاً ثم نبحث عن المِرساة.
+    // v17.24 — القفزةُ نفسُها في `utils/anchorJump.ts` (تنتظر الهدف · تُظهر عنوانه
+    //    تحت الترويسة · تُعيد التصويب حين تدفعه بطاقةٌ كسولة فوقه)، وتمريرةُ v12.93
+    //    أدناه تسأل `anchorJumpLive()` أوّلاً: كانت تقع بعد ٢٢٠ م.ث فتقطع القفزة —
+    //    قِيس: من تبويب «الطلبات» بقيت البطاقةُ خارج الشاشة كلُّها.
+    const [jump, setJump] = useState<{ id: string } | null>(null);   // كائنٌ جديد لكل ضغطة ⇒ إعادةُ الضغط تُعيد القفز
     const goToSetupStep = useCallback((a: SetupAnchor) => {
         // v14.71 — «بطاقة المتجر» ليست بطاقةً في هذه اللوحة: محرّرها (رافع
         // الشعار ومربّع النبذة) يعيش في صفحة «صفحتي» خلف زرّ «تعديل البروفايل».
@@ -338,29 +340,9 @@ const SellerDashboard: React.FC = () => {
             return;
         }
         setView('form');
-        setPendingAnchor(a);
+        setJump({ id: a === 'deal' ? 'setup-dealform' : `setup-${a}` });
     }, [history, user?.id]);
-    useEffect(() => {
-        if (!pendingAnchor) return;
-        const id = pendingAnchor === 'deal' ? 'setup-dealform' : `setup-${pendingAnchor}`;
-        let cancelled = false;
-        let timer = 0;
-        let tries = 0;
-        const tick = () => {
-            if (cancelled) return;
-            const el = document.getElementById(id);
-            if (el) {
-                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                setPendingAnchor(null);
-                return;
-            }
-            if (++tries < 20) { timer = window.setTimeout(tick, 80); return; }
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-            setPendingAnchor(null);
-        };
-        timer = window.setTimeout(tick, 60);
-        return () => { cancelled = true; window.clearTimeout(timer); };
-    }, [pendingAnchor]);
+    useEffect(() => (jump ? jumpToAnchor(jump.id) : undefined), [jump]);
     // v14.17 — هل هذا التاجر مسجَّل ضريبياً؟ حاسبة الضريبة في نموذج العرض وحدها
     // تعتمد عليه: غير المسجَّل لا يجوز له تحصيل ضريبة، فعرضُ حاسبةٍ تَعِده بأنها
     // «تُطبع على فاتورة كل طلب» وعدٌ لا يتحقّق له.
@@ -382,7 +364,10 @@ const SellerDashboard: React.FC = () => {
     // للتعديل فيجد نفسه في أسفل الصفحة). السبب: التمرير «الأملس» يُقطَع بتحميل
     // خريطة Leaflet والصور. الحل: تمرير فوري بعد الرسم + تمريرة متابعة قصيرة.
     React.useEffect(() => {
-        const toTop = () => { try { window.scrollTo({ top: 0, behavior: 'auto' }); } catch { window.scrollTo(0, 0); } };
+        const toTop = () => {
+            if (anchorJumpLive() && view === 'form') return;   // v17.24 — قفزةُ المسار المرشد تملك التمرير
+            try { window.scrollTo({ top: 0, behavior: 'auto' }); } catch { window.scrollTo(0, 0); }
+        };
         const raf = requestAnimationFrame(toTop);
         const t = setTimeout(toTop, 220);
         return () => { cancelAnimationFrame(raf); clearTimeout(t); };
@@ -2297,7 +2282,7 @@ const SellerDashboard: React.FC = () => {
 
         // v16.83 — نوافذُ الإتاحة اليوميّة: نفسُ قواعدِ رفضِ القاعدة، فلا
         //          يرى التاجرُ حقلاً أخضرَ ثمّ يُرفض حفظُه برسالةٍ لا يفهمها.
-        if (windowsOn && expiryType !== 'hours') {
+        if (windowsOn && windowsAllowed(expiryType)) {
             const _winErr = windowsError(winShifts, isRTL);
             if (_winErr) { await customAlert('⚠️ ' + _winErr); return; }
         }
@@ -2605,7 +2590,7 @@ const SellerDashboard: React.FC = () => {
             expiresInMinutes: calcExpiryMinutes(),
             expiryType,
             expiryDate: expiryType === 'date' ? (expiryGregorian || undefined) : undefined,
-            dailyWindows: windowsOn && expiryType !== 'hours' ? buildDailyWindows(winShifts) : null,  // v16.85
+            dailyWindows: windowsOn && windowsAllowed(expiryType) ? buildDailyWindows(winShifts) : null,  // v17.24 — «بالأيام»/«بالتاريخ» وحدهما
             quantity: effQuantity,
             initialQuantity: effQuantity,
             ratings: existingDeal ? existingDeal.ratings : [],
@@ -3867,7 +3852,7 @@ const SellerDashboard: React.FC = () => {
                                 <button type="button" onClick={() => setExpiryType('date')} style={{ flex: 1, padding: '10px', borderRadius: 12, border: '1.5px solid', borderColor: expiryType === 'date' ? 'var(--primary)' : 'var(--gray-200)', background: expiryType === 'date' ? 'var(--primary)' : 'transparent', color: expiryType === 'date' ? 'white' : 'var(--text-primary)', fontWeight: 800, fontSize: '0.75rem' }}>
                                     {isRTL ? 'بالتاريخ' : 'By Date'}
                                 </button>
-                                <button type="button" disabled={isUnlimited} onClick={() => setExpiryType('stock')} style={{ flex: 1, padding: '10px', borderRadius: 12, border: '1.5px solid', borderColor: expiryType === 'stock' ? 'var(--primary)' : 'var(--gray-200)', background: expiryType === 'stock' ? 'var(--primary)' : 'transparent', color: expiryType === 'stock' ? 'white' : 'var(--text-primary)', fontWeight: 800, fontSize: '0.75rem', opacity: isUnlimited ? 0.3 : 1 }}>
+                                <button type="button" disabled={isUnlimited} onClick={() => { setExpiryType('stock'); setWindowsOn(false); }} style={{ flex: 1, padding: '10px', borderRadius: 12, border: '1.5px solid', borderColor: expiryType === 'stock' ? 'var(--primary)' : 'var(--gray-200)', background: expiryType === 'stock' ? 'var(--primary)' : 'transparent', color: expiryType === 'stock' ? 'white' : 'var(--text-primary)', fontWeight: 800, fontSize: '0.75rem', opacity: isUnlimited ? 0.3 : 1 }}>
                                     {isRTL ? 'بالكمية' : 'By Stock'}
                                 </button>
                             </div>
@@ -3958,13 +3943,13 @@ const SellerDashboard: React.FC = () => {
                             )}
                         </div>
 
-                        {expiryType !== 'hours' && <DailyWindowsField  /* v16.85 — لا تجتمع مع «بالساعات» */
-                            isRTL={isRTL}
+                        <DailyWindowsField  /* v17.24 (أمرُ ناصر) — مع «بالأيام» و«بالتاريخ» وحدهما، ومع غيرهما يقول السبب */
+                            allowed={windowsAllowed(expiryType)} isRTL={isRTL}
                             enabled={windowsOn}
                             shifts={winShifts}
                             onToggle={on => { setWindowsOn(on); if (on && !winShifts.length) setWinShifts([['09:00', '14:00']]); }}
                             onChange={setWinShifts}
-                        />}
+                        />
 
                         {/* v13.03/06 — كمية المنتج الواحد (بلا أنواع):
                             • موقع واحد → حقل كمية مفرد + «لامحدود» (كما هو).
@@ -3986,7 +3971,7 @@ const SellerDashboard: React.FC = () => {
                                 <input type="tel" style={{ ...fieldInputStyle, opacity: isUnlimited ? 0.5 : 1 }} value={isUnlimited ? '' : quantity} disabled={isUnlimited} placeholder={isRTL ? 'مثال: 50' : 'e.g. 50'} onChange={e => {
                                     const val = normalizeArabicNumerals(e.target.value).replace(/\D/g, '');
                                     setQuantity(val === '' ? '' : Number(val));
-                                    if (!isUnlimited && val) setExpiryType('stock');
+                                    if (!isUnlimited && val && expiryType === 'hours') setExpiryType('stock'); // v17.24 — لا يقلب «بالأيام/بالتاريخ»: كان يُخفي التكرارَ ويُسقط التاريخ
                                 }} />
                                 <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginTop: 6, lineHeight: 1.6 }}>
                                     💡 {isRTL ? 'اكتب ما عندك كاملاً — تاكي تطرح المحجوز وتعرض المتبقّي للمشترين، فحفظُك لا يُعيد قطعةً محجوزة إلى البيع. منتج بشكل واحد؟ اكتب كميته هنا وتجاهل «أنواع المنتج». والكمية إلزامية فقط مع الانتهاء «بالكمية».' : 'Enter your FULL stock — TAKI subtracts open holds and shows buyers what is left, so saving never resells a held unit. One-form product? Just enter its quantity here. Required only with “by stock” expiry.'}

@@ -1,7 +1,6 @@
 import React from 'react';
 import PaymentDeclarationCard from './PaymentDeclarationCard';
 import VatStatusCard from './VatStatusCard';
-import StorePoliciesCard from './StorePoliciesCard';
 import { VerifyLock } from './VerifyLock';
 import { lazyBoundary } from '../../utils/lazyBoundary';
 
@@ -9,6 +8,11 @@ const WorkingHoursEditor = lazyBoundary(() => import('../WorkingHoursEditor'));
 const ReferralCard = lazyBoundary(() => import('./ReferralCard'));
 const GatewayCard = lazyBoundary(() => import('./GatewayCard'));
 const StockLinkCard = lazyBoundary(() => import('./StockLinkCard'));
+// 🔴 v17.24 — كسولةٌ كجاراتها في هذا العمود (ساعاتُ العمل فوقها، والبوّابةُ تحتها):
+//    كانت وحدها ساكنةً فتجرّ معها بطاقةَ المهلة إلى حزمة اللوحة، فبلغت **٣٢٠٫٧ ك.ب**
+//    من سقفٍ ٣٢٠ (قِيس ببناءٍ نظيف). والتقسيمُ لا رفعُ السقف — والسببُ في
+//    `check-bundle-budget.js`. وبطاقةُ التوصيل كسولةٌ أصلاً، فبطاقةُ المهلة خرجت كلُّها.
+const StorePoliciesCard = lazyBoundary(() => import('./StorePoliciesCard'));
 
 /**
  * SellerSetupCards — بطاقاتُ تهيئة المتجر فوق نموذج العرض (v16.38)

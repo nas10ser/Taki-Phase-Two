@@ -898,4 +898,3 @@ bash scripts/security-probe.sh          # الفحص الحيّ الكامل —
 - **Custom location_id (`custom_<ts>`)** لا يطابق LOCATIONS array — حُلت في v10.19 عبر deals.region/city columns + find_nearest_sa_city RPC.
 - **iOS Safari pauses realtime websocket في الـbackground** — الـpageshow + 1s threshold يحل ذلك (v10.22, v10.28).
 - **controllerchange على iOS قد يأخر ثواني** — applySwUpdate الآن لا ينتظره، يمسح الكاش ويعمل `location.replace` فوراً (v10.28).
-

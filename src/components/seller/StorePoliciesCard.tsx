@@ -183,6 +183,8 @@ export const StorePoliciesCard: React.FC = () => {
                         <button
                             disabled={busy || !dirty}
                             onClick={async () => {
+                                const uid = user?.id;
+                                if (!uid) return;
                                 // v16.82 — نفسُ حارس العروض: المانعُ مشغّلُ القاعدة
                                 // على `store_profiles`، وهذا يقول أيَّ حقلٍ بالضبط.
                                 const claim = priceClaimGuard([
@@ -191,7 +193,7 @@ export const StorePoliciesCard: React.FC = () => {
                                 ], isRTL);
                                 if (claim) { await customAlert(claim); return; }
                                 setBusy(true);
-                                const res = await refundRepository.savePolicies(policy, terms);
+                                const res = await refundRepository.savePolicies(uid, policy, terms);
                                 setBusy(false);
                                 if (!res.ok) { await customAlert('❌ ' + reasonText(res.error, isRTL)); return; }
                                 setSaved({ p: policy.trim(), t: terms.trim() });

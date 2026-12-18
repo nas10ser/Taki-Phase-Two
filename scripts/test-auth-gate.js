@@ -15,7 +15,7 @@ const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'node_modules', '.cache-authgate');
 
 fs.rmSync(OUT, { recursive: true, force: true });
-execFileSync('npx', ['tsc', 'src/services/authGate.ts', 'src/context/staleSignOut.ts',
+execFileSync('npx', ['tsc', 'src/services/authGate.ts', '--rootDir', 'src',
     '--outDir', OUT, '--module', 'commonjs', '--target', 'es2020'], { cwd: ROOT, stdio: 'pipe' });
 
 // 🔴 **فشلٌ افتراضيّ**: وعدٌ لا ينتهي لا يُبقي حلقةَ الأحداث حيّة، فـNode
@@ -30,7 +30,6 @@ const WATCHDOG = setTimeout(() => {
 }, 30000);
 
 const gate = require(path.join(OUT, 'services/authGate.js'));
-const stale = require(path.join(OUT, 'context/staleSignOut.js'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ok = [], bad = [];
 const check = (l, pass, hint) => (pass ? ok : bad).push(pass ? l : `${l} — ${hint}`);
@@ -82,28 +81,9 @@ const check = (l, pass, hint) => (pass ? ok : bad).push(pass ? l : `${l} — ${h
     //    انتظارُ وعدٍ **مستقرٍّ** فوريٌّ سواءٌ أنُسي أم بقي، فالفحصُ لا
     //    يستطيع السقوط. وفحصٌ لا يسقط أسوأُ من غيابه (قاعدةٌ قائمة عندنا).
 
-    // ═══ شبكةُ الأمان: خروجٌ متأخّرٌ لا يمسح دخولاً أحدث ═══
-    stale.__resetStaleSignOut();
-    stale.markLogoutAsked(1000); stale.markSignedIn(2000);
-    check('⑤ خروجٌ متأخّرٌ بعد دخولٍ أحدثَ ⇒ يُهمَل',
-        stale.isStaleSignOut() === true, 'يمسح حساباً دخل للتوّ');
-
-    stale.__resetStaleSignOut();
-    stale.markSignedIn(1000); stale.markLogoutAsked(2000);
-    check('⑥ وخروجٌ طُلب بعد الدخول ⇒ يُنفَّذ',
-        stale.isStaleSignOut() === false, 'خروجٌ حقيقيٌّ لا يقع');
-
-    // 🔴 انتهاءُ الجلسة من تلقائه (بلا نقرِ خروج) **لا يُهمَل أبداً**
-    stale.__resetStaleSignOut();
-    stale.markSignedIn(5000);
-    check('⑦ وانتهاءُ الجلسة بلا نقرِ خروجٍ يُنفَّذ',
-        stale.isStaleSignOut() === false, 'جلسةٌ منتهيةٌ تبقى ظاهرةً كأنها حيّة');
-
-    stale.__resetStaleSignOut();
-    stale.markLogoutAsked(1000); stale.markSignedIn(2000);
-    stale.isStaleSignOut();
-    check('⑧ والطلبُ يُستهلك فلا يُهمَل خروجٌ ثانٍ',
-        stale.isStaleSignOut() === false, 'خروجٌ لاحقٌ يُهمَل بالخطأ فيبقى الحسابُ ظاهراً');
+    // 🪤 وكانت هنا أربعةُ فحوصٍ لـ`staleSignOut` (v17.20) — **أُسقطت معه** في
+    //    v17.24: أُثبت بالتنفيذ أنه يُنتج «دخولاً شبحاً»، و`SIGNED_OUT` يُحترم
+    //    دائماً الآن. والعقدُ الجديد يُقاس في `test-auth-listener.js`.
 
     for (const l of ok) console.log('✓ ' + l);
     for (const l of bad) console.log('✗ ' + l);

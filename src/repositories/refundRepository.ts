@@ -11,11 +11,14 @@
  * واحداً في `booking_refunds` مباشرة (لا سياسة كتابة عليها أصلاً).
  */
 
-import { memoAsync } from '../utils/memoAsync';
+import { memoAsync, invalidateAsyncMemo } from '../utils/memoAsync';
 import { supabase } from '../services/supabaseClient';
 import { logger } from '../utils/logger';
 
 export type RefundStatus = 'requested' | 'declined' | 'approved' | 'refunded' | 'withdrawn';
+
+/** مفتاحُ ذاكرة سياسة المتجر — واحدٌ للقراءة والإبطال (ويطابقه حجزُ صفحة المتجر). */
+const policiesKey = (storeId: string): string => `store_policies:${storeId}`;
 
 /**
  * v14.97 — حالةُ **التنفيذ** على صفّ الحجز نفسه، لا حالةُ الطلب أعلاه.
@@ -148,11 +151,15 @@ export const refundRepository = {
      * 🪤 يجب التفريق بين «أجاب الخادم ولا سياسة» و«لم يُجب»: كان الفشل العابر
      * يُترجَم على الشاشة «لم يُعلن هذا المتجر سياسة استرداد» — نفيٌ قاطع عن
      * تاجرٍ أعلنها. `ok:false` تعني «تعذّرت القراءة»، لا «لا شيء».
+     * 🔴 v17.24 — `fresh`: يُسأل الخادمُ ولا تُقبل الذاكرة — لمن **يكتب بما قرأ**.
+     *    بطاقةُ المهلة تُرسل النصفَ الذي لا تعرضه، وجوابٌ عمرُه دقيقةٌ كان يُعيد
+     *    اختياراً حفظه التاجرُ للتوّ من البطاقة الأخرى.
      */
-    storePolicies: async (storeId: string): Promise<StorePoliciesResult> => {
+    storePolicies: async (storeId: string, opts: { fresh?: boolean } = {}): Promise<StorePoliciesResult> => {
+        if (opts.fresh) invalidateAsyncMemo(policiesKey(storeId));
         try {
             const { data, error } = await memoAsync<{ data: any; error: any }>(
-                `store_policies:${storeId}`, 60_000,
+                policiesKey(storeId), 60_000,
                 async () => await supabase.rpc('store_policies', { p_store_id: storeId }));
             if (error) { logger.warn('store_policies:', error.message); return { ok: false }; }
             const d: any = data || {};
@@ -181,11 +188,15 @@ export const refundRepository = {
      *    فتغييرُه تحت يده دون أن يُقال كذبٌ هادئ. ولذلك تُعاد الحدود مع الخطأ.
      */
     saveBookingHolds: async (
-        pickup: number | null, delivery: number | null,
+        storeId: string, pickup: number | null, delivery: number | null,
     ): Promise<{ ok: boolean; error?: string; min?: number; max?: number }> => {
         const { data, error } = await supabase.rpc('merchant_set_booking_holds', {
             p_pickup: pickup, p_delivery: delivery,
         });
+        // 🔴 v17.24 — والحفظُ يُبطل ذاكرةَ السياسة **أيّاً كانت النتيجة** (خطأُ
+        //    نقلٍ لا يعني أن الكتابة لم تقع): قارئٌ بعده — بطاقةٌ تُفتح، صفحةُ
+        //    المتجر — كان يرى ما قبل الحفظ دقيقةً كاملة.
+        invalidateAsyncMemo(policiesKey(storeId));
         if (error) return { ok: false, error: error.message };
         const d: any = data || {};
         return d.ok ? { ok: true }
@@ -264,11 +275,19 @@ export const refundRepository = {
         } catch { return null; }
     },
 
-    /** التاجر يحفظ سياسته وشروطه. */
-    savePolicies: async (refundPolicy: string, storeTerms: string): Promise<{ ok: boolean; error?: string }> => {
+    /**
+     * التاجر يحفظ سياسته وشروطه.
+     * 🔴 v17.24 — ويُبطل ذاكرةَ السياسة **أيّاً كانت النتيجة**، كحفظ المهلة: هو الكاتبُ
+     *    الثاني للمفتاح نفسِه. بلا ذلك تُفتح بطاقتُه خلال الدقيقة بالنصّ **القديم**
+     *    وزرُّها «محفوظة»، وحفظٌ بعدها يُعيد القديمَ فوق الجديد (قِيس).
+     */
+    savePolicies: async (
+        storeId: string, refundPolicy: string, storeTerms: string,
+    ): Promise<{ ok: boolean; error?: string }> => {
         const { data, error } = await supabase.rpc('merchant_set_policies', {
             p_refund_policy: refundPolicy || null, p_store_terms: storeTerms || null,
         });
+        invalidateAsyncMemo(policiesKey(storeId));
         if (error) return { ok: false, error: error.message };
         const d: any = data || {};
         return d.ok ? { ok: true } : { ok: false, error: d.error || 'FAILED' };

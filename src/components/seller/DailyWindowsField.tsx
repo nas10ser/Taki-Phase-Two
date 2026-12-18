@@ -11,13 +11,20 @@
  *    (مقيسٌ على الدالّة الحيّة). فتُترجَم عند الحفظ `00:00` ⇐ `24:00`،
  *    وتُعاد ترجمتُها عند العرض. وبلا هذه الترجمة يصير اختيارُ «١٢:٠٠ ص»
  *    عرضاً ميّتاً بصمت.
+ *
+ * v17.24 (أمرُ ناصر) — التكرارُ مع «بالأيام» و«بالتاريخ» وحدهما. ومع غيرهما
+ * لا يختفي القسمُ بصمت: يبقى سطرُ القاعدة مكانَه، فيعرف التاجرُ لماذا اختفى
+ * المفتاح وأين يجده. (`allowed` يحسبه المنادي بـ`windowsAllowed` — قائمةُ سماح.)
  */
 import React from 'react';
 import { Shift } from '../../utils/workingHours';
 import { MAX_WINDOWS, MIDNIGHT, windowsError } from '../../utils/dealWindow';
+import { windowsRuleLabel } from '../../utils/publishError';
 
 interface Props {
     isRTL: boolean;
+    /** نظامُ الانتهاء المختار يقبل التكرار؟ لا ⇒ سطرُ القاعدة وحده، بلا مفتاح. */
+    allowed: boolean;
     enabled: boolean;
     shifts: Shift[];
     onToggle: (on: boolean) => void;
@@ -36,7 +43,12 @@ const inp: React.CSSProperties = {
     fontWeight: 700, fontFamily: 'inherit', minWidth: 0, flex: 1,
 };
 
-export const DailyWindowsField: React.FC<Props> = ({ isRTL, enabled, shifts, onToggle, onChange }) => {
+export const DailyWindowsField: React.FC<Props> = ({ isRTL, allowed, enabled, shifts, onToggle, onChange }) => {
+    // 🪤 لا خطّافَ في هذا المكوّن، فالرجوعُ المبكّر آمن — ومن يُضيف خطّافاً يضعه فوقه.
+    if (!allowed) return (
+        <div style={{ marginTop: 12, ...lbl, lineHeight: 1.7 }}>{windowsRuleLabel(isRTL)}</div>
+    );
+
     const rows: Shift[] = enabled && shifts.length ? shifts : [['09:00', '14:00']];
     const err = enabled ? windowsError(rows, isRTL) : null;
 

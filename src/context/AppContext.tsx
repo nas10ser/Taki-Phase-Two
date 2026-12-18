@@ -9,7 +9,7 @@ import { arCount, DAYS, PIECES } from '../utils/arPlural'; import { minutesOrLon
 import { lsGet, lsSet, lsRemove } from '../utils/safeStorage';
 import { dealRepository, DEALS_PAGE_SIZE, type DealCursor } from '../repositories/dealRepository';
 import { userRepository, mapUserRowToProfile } from '../repositories/userRepository';
-import { authService, UserProfile } from '../services/authService';
+import { authService, UserProfile, dropImpersonationBackup } from '../services/authService';
 import { dealService } from '../services/dealService';
 import { notificationRepository, type AppNotification } from '../repositories/notificationRepository';
 import { bookingRepository } from '../repositories/bookingRepository';
@@ -31,6 +31,7 @@ import { readGeoCache, writeGeoCache, mapGeoRow } from '../utils/geoCache';
 import { RATE_DISMISS_KEY, loadRateDismissed, pickRatingPrompt } from './ratingPrompts';
 import { mergeDealPages } from './dealMerge';
 import { useOpenOrdersBadge } from './useOpenOrdersBadge';
+import { createAuthListener, optimisticProfileOf } from './authListener';
 import { analyticsAllowed, syncAnalyticsConsentFromAccount } from '../services/analyticsConsent';
 import { readSnapshot, writeSnapshot, clearSnapshots } from '../utils/snapshotCache';
 import { guestFavorites } from '../utils/favoritesStore';
@@ -314,13 +315,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
      * 🪤 كان الدمج مكتوباً في مسارٍ واحد من الثلاثة، فالدخول من المسارين
      * الآخرين يمسح ما حفظه الزائر بلا أثر.
      */
-    const hydrateFavorites = useCallback(async (uid: string) => {
+    const hydrateFavorites = useCallback(async (uid: string, isCurrent: () => boolean = () => true) => {
         const pending = guestFavorites.read();
         if (pending.length) {
             await userRepository.mergeFavorites(pending);
             guestFavorites.clear();
         }
         const f = await userRepository.getFavorites();
+        if (!isCurrent()) return;   // حسابٌ خرج أثناء الجلب لا تُرسم مفضلتُه (v17.24)
         setFavorites(f);
         favoritesRef.current = f;
         writeSnapshot('fav_' + uid, f);
@@ -391,9 +393,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // مراجع (لا حالة) حتى لا يُعاد بناء دالة القياس مع كل تغيّر — فتُستدعى من
     // اشتراكات تُسجّل مرة واحدة، ولو أُعيد بناؤها لاحتجنا إعادة الاشتراك كلّه.
     const userIdRef = useRef<string | undefined>(undefined);
-    /** آخرُ هويّةٍ رآها مستمعُ المصادقة — التفريغُ على تبدّلها وحده (v16.25). */
-    /** آخرُ هويّةٍ رآها المستمع — يبدأ `null` لأن المجهولَ يصل بـ`null`. */
-    const lastAuthUidRef = useRef<string | null>(null);
     const languageRef = useRef<'ar' | 'en'>('ar');
     const ratingPromptRef = useRef<{ barcode: string; dealId: string; storeId: string; storeName: string; myVote?: boolean | null } | null>(null);
     const ingestDealsRef = useRef<(incoming: Deal[]) => void>(() => {});
@@ -940,194 +939,101 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         // SECURITY: Removed window.appContextSetters debug backdoor
 
-        // Supabase Real-Time Auth Listener
+        // 🔴 v17.24 — المستمعُ **متزامن** والتحميلُ الثقيلُ بعد الحدث
+        //    (`context/authListener.ts`): المستمعُ القديم كان `async` ينادي
+        //    المكتبةَ وهي ممسكةٌ بقفل المصادقة ⇒ قفلٌ ميّتٌ عند الدخول بالجوّال
+        //    يحبس كلَّ طلبٍ بعده (بلاغُ ناصر: «يعلّق في الدخول الثاني»).
         const authListenerPromise = import('../services/supabaseClient').then(({ supabase }) => {
             try {
-                const { data } = supabase.auth.onAuthStateChange(async (event, session) => {
-                    try {
-                        // 🔴 v16.17/25 — تُفرَّغ ذاكرةُ `memoAsync` عند تبدّل
-                        //    **الهويّة** وحدها. و`INITIAL_SESSION`/`TOKEN_REFRESHED`
-                        //    ليسا تبدّلاً: التفريغُ فيهما يمحو طلباً **طائراً**
-                        //    فيُعاد فتحُه (قِيس: دفعةُ الإعدادات مرّتين بفارق
-                        //    ٩٣ م.ث لزائرٍ مجهولٍ لا هويّةَ له أصلاً).
-                        const nextUid = session?.user?.id || null; if (nextUid) authService.markSignedIn();
-                        if (nextUid !== lastAuthUidRef.current) {
-                            lastAuthUidRef.current = nextUid; clearAsyncMemo();
-                        }
-                        // Explicit sign-out branch — without this, logging out
-                        // left `user` populated until a full reload, so the UI
-                        // showed the previous account on a guest session.
-                        if (event === 'SIGNED_OUT' || (!session?.user && event !== 'INITIAL_SESSION')) {
-                            if (authService.isStaleSignOut()) return;  // context/staleSignOut.ts
-                            // v11.16: drop impersonation state too. Note this
-                            // ALSO fires when the admin gracefully stops
-                            // impersonating — but `stopImpersonating` already
-                            // restored admin's session BEFORE this listener
-                            // would fire SIGNED_OUT, so this branch only runs
-                            // for an actual sign-out / token expiry.
-                            try {
-                                localStorage.removeItem('TAKI_IMPERSONATION_SESSION');
-                            } catch {}
-                            setImpersonating(null);
-                            setUser(null); authService.setUser(null as any);
-                            setBookings([]);
-                            setNotifications([]);
-                            setFavorites([]);
-                            setFollowedMerchants([]);
-                            setBranches([]);
-                            setIsAuthReady(true);
-                            // Re-login (even same account) must re-hydrate.
-                            lastSignInHydratedIdRef.current = null;
-                            // Wipe every cached snapshot so a shared device
-                            // never paints the previous account's lists.
-                            clearSnapshots();
-                            return;
-                        }
-                        if (session?.user) {
-                            const spUser = session.user;
-                            const meta = spUser.user_metadata || {};
-
-                            // Optimistic profile from the JWT — this is enough to
-                            // unlock the UI immediately. We rebuild from the real
-                            // DB row in the background and merge once it lands, so
-                            // a slow `users` query (RLS, cold start, dropped
-                            // packet) never leaves the login button hanging.
-                            const optimisticProfile = {
-                                id: spUser.id,
-                                name: meta.name || 'مستخدم',
-                                phone: meta.phone || spUser.phone || '',
-                                email: meta.email || spUser.email || '',
-                                userType: meta.user_type || 'buyer',
-                                shop: meta.shop || '',
-                                contactPhone: meta.contact_phone || meta.phone || spUser.phone || '',
-                                address: meta.address || '',
-                                savings: 0,
-                                bookingsCount: 0,
-                                notifKeywords: [],
-                                smartAlerts: [],
-                                preferredLang: 'ar',
-                                followedMerchants: [],
-                                blockedMerchants: []
-                            };
-
-                            setUser((prev: any) => {
-                                if (prev && prev.id !== optimisticProfile.id) {
-                                    setBookings([]);
-                                    setNotifications([]);
-                                    setFavorites([]);
-                                    setBranches([]);
-                                }
-                                return prev && prev.id === optimisticProfile.id ? prev : optimisticProfile;
-                            });
-                            // Mirror to authService memory and unlock the UI
-                            // even on the very first event — without this, a
-                            // refreshed protected route could still bounce a
-                            // signed-in user to '/' before the canonical row
-                            // arrives.
-                            authService.setUser(optimisticProfile as any);
-                            setIsAuthReady(true);
-                            clearTimeout(safetyTimer);
-
-                            // ── Heavy hydration gate ───────────────────────
-                            // The lightweight optimistic profile above already
-                            // unlocks the UI correctly. The expensive part
-                            // (canonical findById + soft-delete recovery RPC +
-                            // re-pull of bookings/notifications/favorites/
-                            // followed/branches) must run ONLY on an explicit
-                            // sign-in, and only once per signed-in id:
-                            //  • INITIAL_SESSION  → initData() already owns the
-                            //    full cold-load hydration (no duplicate).
-                            //  • TOKEN_REFRESHED  → fires every ~50 min & on
-                            //    some focus events — must never refetch.
-                            //  • USER_UPDATED     → fires on every
-                            //    supabase.auth.updateUser (e.g. the favorites
-                            //    metadata mirror) — must never refetch.
-                            // This single gate removes the bulk of the
-                            // "الموقع ثقيل" duplicate-request storm. Realtime +
-                            // the focus/visibility re-sync keep data live.
-                            if (event !== 'SIGNED_IN' || lastSignInHydratedIdRef.current === spUser.id) {
-                                return;
+                const { data } = supabase.auth.onAuthStateChange(createAuthListener({
+                    hydrated: lastSignInHydratedIdRef,
+                    // 🔴 v16.17/25 — ذاكرةُ `memoAsync` تُفرَّغ عند تبدّل **الهويّة**
+                    //    وحده؛ التفريغُ عند كلّ حدثٍ يمحو طلباً **طائراً** فيُعاد.
+                    onIdentityChange: () => clearAsyncMemo(),
+                    onSignedOut: () => {
+                        // والتنكّرُ يُمحى أيضاً: `stopImpersonating` تستعيد جلسةَ
+                        // المدير **قبل** أن يصل هذا، فلا يقع هنا إلّا خروجٌ حقيقيّ.
+                        // 🔴 v17.24 — ونسخةُ المدير تُبطَل لا تُنسى (والشبكةُ بعد الحدث).
+                        dropImpersonationBackup();
+                        setImpersonating(null);
+                        setUser(null); authService.setUser(null as any);
+                        setBookings([]); setNotifications([]); setFavorites([]);
+                        setFollowedMerchants([]); setBranches([]);
+                        setIsAuthReady(true);
+                        clearSnapshots();   // جهازٌ مشترك لا يرسم قوائمَ الحساب السابق
+                    },
+                    onSessionUser: (spUser) => {
+                        // الهويّةُ المتفائلة تفتح الواجهةَ فوراً — وصفُّ الحساب يصل بعدها.
+                        const optimisticProfile = optimisticProfileOf(spUser);
+                        setUser((prev: any) => {
+                            if (prev && prev.id !== optimisticProfile.id) {
+                                setBookings([]); setNotifications([]); setFavorites([]); setBranches([]);
                             }
-                            lastSignInHydratedIdRef.current = spUser.id;
-
-                            // Fetch the canonical profile in the background — never
-                            // block the auth callback on it.
-                            const { userRepository: ur } = await import('../repositories/userRepository');
-                            const existingProfile = await ur.findById(spUser.id).catch(() => null);
-
-                            const profile = existingProfile || optimisticProfile;
-
-                            if (existingProfile) {
-                                setUser(existingProfile);
-                                setFollowedMerchants(existingProfile.followedMerchants || []);
-                                setBlockedMerchants((existingProfile as any).blockedMerchants || []);
-                            }
-
-                            // 30-day soft-delete recovery: if the user signs in while
-                            // their account is in the grace window, prompt them to
-                            // restore it. (migration v9.17 / soft_delete_my_account)
-                            try {
-                                const { data: status } = await supabase.rpc('get_my_account_status');
-                                const row = Array.isArray(status) ? status[0] : status;
-                                if (row?.deleted_at) {
-                                    const daysLeft = Number(row.days_left) || 0;
-                                    const wantsRestore = await customConfirmRef.current(
-                                        `هذا الحساب محذوف وسيُمحى نهائياً خلال ${arCount(daysLeft, DAYS, true)}. هل تريد استرجاعه الآن؟`
-                                    );
-                                    if (wantsRestore) { let isEn = false; try { isEn = localStorage.getItem('taki_lang') === 'en'; } catch { /* العربيّةُ افتراضاً */ }
-                                        const { data: restored, error: restoreErr } = await supabase.rpc('restore_my_account');
-                                        if (!restoreErr && restored) {
-                                            await customAlertRef.current(isEn ? '✅ Your account was restored.' : '✅ تم استرجاع حسابك بنجاح');
-                                        } else {
-                                            await customAlertRef.current(isEn ? '❌ Could not restore — the grace period has ended.' : '❌ تعذّر استرجاع الحساب — انتهت فترة السماح');
-                                        }
+                            return prev && prev.id === optimisticProfile.id ? prev : optimisticProfile;
+                        });
+                        authService.setUser(optimisticProfile);
+                        setIsAuthReady(true);
+                        clearTimeout(safetyTimer);
+                    },
+                    hydrate: async (spUser, isCurrent) => {
+                        const uid = spUser.id;
+                        const existingProfile = await userRepository.findById(uid).catch(() => null);
+                        if (!isCurrent()) return;
+                        const profile = existingProfile || optimisticProfileOf(spUser);
+                        if (existingProfile) {
+                            setUser(existingProfile);
+                            setFollowedMerchants(existingProfile.followedMerchants || []);
+                            setBlockedMerchants((existingProfile as any).blockedMerchants || []);
+                        }
+                        // استرجاعُ حسابٍ محذوفٍ في مهلة الثلاثين يوماً (v9.17).
+                        try {
+                            const { data: status } = await supabase.rpc('get_my_account_status');
+                            const row = Array.isArray(status) ? status[0] : status;
+                            if (isCurrent() && row?.deleted_at) {
+                                const daysLeft = Number(row.days_left) || 0;
+                                const wantsRestore = await customConfirmRef.current(
+                                    `هذا الحساب محذوف وسيُمحى نهائياً خلال ${arCount(daysLeft, DAYS, true)}. هل تريد استرجاعه الآن؟`
+                                );
+                                if (!isCurrent()) return;
+                                if (wantsRestore) { let isEn = false; try { isEn = localStorage.getItem('taki_lang') === 'en'; } catch { /* العربيّةُ افتراضاً */ }
+                                    const { data: restored, error: restoreErr } = await supabase.rpc('restore_my_account');
+                                    if (!restoreErr && restored) {
+                                        await customAlertRef.current(isEn ? '✅ Your account was restored.' : '✅ تم استرجاع حسابك بنجاح');
                                     } else {
-                                        // User declined — sign them back out so the deletion stands.
-                                        try { await supabase.auth.signOut(); } catch {}
-                                        setUser(null);
-                                        return;
+                                        await customAlertRef.current(isEn ? '❌ Could not restore — the grace period has ended.' : '❌ تعذّر استرجاع الحساب — انتهت فترة السماح');
                                     }
+                                } else {
+                                    // رفضَ الاسترجاع ⇒ يُخرَج من كلّ أجهزته (`global` عمداً: الحسابُ محذوف) فيبقى الحذف.
+                                    try { await supabase.auth.signOut({ scope: 'global' }); } catch {}
+                                    setUser(null);
+                                    return;
                                 }
-                            } catch {}
-
-                            // Background hydration — never await. Each call updates state
-                            // independently as it resolves, so the UI renders the new user
-                            // immediately and progressively fills in.
-                            import('../repositories/bookingRepository').then(({ bookingRepository: br }) =>
-                                br.getByUser(spUser.id, dealsRef.current).then(b => { setBookings(b); writeSnapshot('bk_' + spUser.id, b); }).catch(() => {})
-                            );
-                            import('../repositories/notificationRepository').then(({ notificationRepository: nr }) =>
-                                nr.browsePage(null, 100).then(p => { setNotifications(p.rows); setNotifUnread(p.unreadTotal); writeSnapshot('notif_' + spUser.id, p.rows); }).catch(() => {})
-                            );
-                            hydrateFavorites(spUser.id).catch(() => {});
-                            userRepository.getFollowedMerchants().then(setFollowedMerchants).catch(() => {});
-                            // Branches feed the "📍 لوكيشن سابق" chip picker;
-                            // only sellers/admins need them.
-                            if (profile.userType === 'seller' || profile.userType === 'admin') {
-                                branchRepository.listByMerchant(spUser.id).then(setBranches).catch(() => {});
-                            } else {
-                                setBranches([]);
                             }
-                            setNotifKeywords(profile.notifKeywords || []);
-                            setSmartAlerts((profile as any).smartAlerts || []);
-                            // Hydrate language from server preference
-                            const pref = (profile as any).preferredLang;
-                            if (pref === 'ar' || pref === 'en') {
-                                setLanguageState(pref);
-                            }
-
-                            // Targeted cleanup — keep global-sync alive so
-                            // public deal/store updates still flow even when
-                            // no one is signed in.
-                            const channels = supabase.getChannels();
-                            channels
-                                .filter((c: any) => typeof c?.topic === 'string' && c.topic.startsWith('realtime:user-sync-'))
-                                .forEach((c: any) => supabase.removeChannel(c));
+                        } catch {}
+                        if (!isCurrent()) return;
+                        // تحميلٌ في الخلفية لا يُنتظر — وكلُّ كتابةٍ تسأل أوّلاً: أما زال
+                        // هذا الحساب؟ فجلبٌ متأخّرٌ لا يرسم قوائمَ حسابٍ خرج.
+                        bookingRepository.getByUser(uid, dealsRef.current).then(b => { if (isCurrent()) { setBookings(b); writeSnapshot('bk_' + uid, b); } }).catch(() => {});
+                        notificationRepository.browsePage(null, 100).then(p => { if (isCurrent()) { setNotifications(p.rows); setNotifUnread(p.unreadTotal); writeSnapshot('notif_' + uid, p.rows); } }).catch(() => {});
+                        hydrateFavorites(uid, isCurrent).catch(() => {});
+                        userRepository.getFollowedMerchants().then(f => { if (isCurrent()) setFollowedMerchants(f); }).catch(() => {});
+                        // الفروعُ لمنتقي «📍 لوكيشن سابق» — للتاجر والمدير وحدهما.
+                        if (profile.userType === 'seller' || profile.userType === 'admin') {
+                            branchRepository.listByMerchant(uid).then(b => { if (isCurrent()) setBranches(b); }).catch(() => {});
+                        } else {
+                            setBranches([]);
                         }
-                    } catch (authError) {
-                        console.error('❌ Auth state change error:', authError);
-                    }
-                });
+                        setNotifKeywords(profile.notifKeywords || []);
+                        setSmartAlerts((profile as any).smartAlerts || []);
+                        const pref = (profile as any).preferredLang;
+                        if (pref === 'ar' || pref === 'en') setLanguageState(pref);
+                        // تنظيفٌ موجَّه — قناةُ المزامنة العامّة تبقى للزائر أيضاً.
+                        supabase.getChannels()
+                            .filter((c: any) => typeof c?.topic === 'string' && c.topic.startsWith('realtime:user-sync-'))
+                            .forEach((c: any) => supabase.removeChannel(c));
+                    },
+                    onError: (authError) => console.error('❌ Auth state change error:', authError),
+                }));
                 return data;
             } catch (listenerError) {
                 console.error('❌ Failed to setup auth listener:', listenerError);
@@ -1697,9 +1603,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // outgoing account's data while authService.logout() round-trips. The
         // SIGNED_OUT listener also clears, but doing it here closes the gap
         // between click and Supabase responding.
-        try {
-            localStorage.removeItem('TAKI_IMPERSONATION_SESSION');
-        } catch {}
+        // 🔴 v17.24 — ونسخةُ جلسة المدير (التنكّر) لا تُمحى هنا: `authService.logout`
+        //    يقرؤها قبل المحو ليُبطلها على الخادم — محوُها أوّلاً كان يتركها حيّة.
         setImpersonating(null);
         setUser(null);
         setFavorites([]);

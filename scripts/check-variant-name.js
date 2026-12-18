@@ -12,6 +12,12 @@
  *    بالساعات + تكرارٌ إلى ما لا نهاية = بطاقةٌ تقول «يُحجز ٧–١٢ مساءً» عن
  *    عرضٍ ماتَ منذ ساعتين. المانعُ الحقيقيُّ مشغّلُ القاعدة (v16.85)، وهذه
  *    الطبقةُ تمنع التاجرَ من بلوغ الحالة أصلاً.
+ *
+ * 🔴 **ثمّ ضاق إلى قائمةِ سماح (v17.24 · أمرُ ناصر)**: «اذا حدد بالكميه ووضع
+ *    تكرار يومي كم يوم راح يتكرر والى متى… الغها من الكميه واجعلها بالايام
+ *    والتاريخ فقط». «بالكمية» عمرُها سنةٌ مخفيّةٌ تُصفَّر عند كلّ حفظ، فلا
+ *    جوابَ صادقاً لـ«إلى متى؟». ⇒ التكرارُ مع `duration` و`date` وحدهما في
+ *    الطبقات كلّها، والمانعُ الحقيقيُّ مشغّلُ القاعدة (v17.24).
  */
 const fs = require('fs');
 const path = require('path');
@@ -21,13 +27,17 @@ const R = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8')
 
 const s    = R('src/pages/SellerDashboard.tsx');
 const repo = R('src/repositories/dealRepository.ts');
-const mig = R('supabase/migrations/v16_85_windows_not_with_hours.sql')
+const mig = R('supabase/migrations/v17_24_windows_days_or_date.sql')
     .replace(/^[ \t]*--[^\n]*$/gm, '').replace(/([^'\n])--[^\n]*$/gm, '$1');
+// 🪤 يُقاس **جسمُ الدالّة** لا الملفّ: الهجرةُ تحمل اختباراً ذاتيّاً يذكر الأنواعَ
+//    كلَّها، فنمطٌ على الملفّ كاملاً يجد مطلوبَه في الاختبار ويمرّ والحارسُ ناقص.
+const fn  = (mig.match(/CREATE OR REPLACE FUNCTION public\.tr_guard_deal_daily_windows\(\)[\s\S]*?\$fn\$;/) || [''])[0];
+const dw  = R('src/utils/dealWindow.ts');
 
 let pass = 0, fail = 0;
 const ck = (n, ok, why) => { console.log(`${ok ? '  ✓' : '  ✗'} ${n}`); if (!ok && why) console.log('      ' + why); ok ? pass++ : fail++; };
 
-console.log('\nاسمُ المنتج · والتكرارُ اليوميّ مقابل «بالساعات»');
+console.log('\nاسمُ المنتج · والتكرارُ اليوميّ مع «بالأيام» و«بالتاريخ» وحدهما');
 
 // ── ① الاسمُ للتاجر، بلا اشتقاق ──────────────────────────────────────────
 ck('اسمُ المنتج إلزاميٌّ يكتبه التاجر (بلا اشتقاقٍ من صنف)',
@@ -83,22 +93,47 @@ ck('وزرُّ «أبلغ عن هذا العرض» باقٍ',
     /onReport/.test(extras) && /أبلغ/.test(extras),
     'سقط مع القسم — وهو رقابةٌ مجتمعيّةٌ مطلوبة');
 
-// ── ③ التكرارُ اليوميّ معزولٌ عن «بالساعات» في الطبقات الثلاث ────────────
-ck('الحقلُ لا يُعرض أصلاً مع «بالساعات»',
-    /\{expiryType !== 'hours' && <DailyWindowsField/.test(s),
-    'عرضُ مقبضٍ يُنتج حالةً مرفوضة = إحباطٌ مضمون');
+// ── ③ التكرارُ اليوميّ مع «بالأيام» و«بالتاريخ» وحدهما (v17.24) ───────────
+// 🪤 والحقلُ يُصيَّر دائماً ويُعطى `allowed`: إخفاؤه بشرطٍ (`&& <DailyWindowsField`)
+//    يُسقط سطرَ القاعدة الذي يقول للتاجر لماذا اختفى المفتاح. والسلوكُ نفسُه
+//    (سطرٌ بلا مفتاح · مفتاحٌ مع النوعين) يُقاس بالتصيير في test-daily-windows-render.js.
+ck('الحقلُ يُعطى قائمةَ السماح نفسَها — ولا يُخفى بشرط',
+    /<DailyWindowsField\b[\s\S]{0,200}?allowed=\{windowsAllowed\(expiryType\)\}/.test(s)
+        && !/&&\s*<DailyWindowsField/.test(s)
+        && !/expiryType !== '(hours|stock)'[\s\S]{0,40}DailyWindowsField/.test(s),
+    'قائمةُ منعٍ تُظهر المقبضَ لكلّ نوعٍ يُضاف لاحقاً — والقاعدةُ ترفضه؛ والإخفاءُ بشرطٍ يُسقط سطرَ السبب');
+ck('وقائمةُ السماح نفسُها: «بالأيام» و«بالتاريخ» لا غير',
+    /export const windowsAllowed = \(expiryType\?: string \| null\): boolean =>\s*expiryType === 'duration' \|\| expiryType === 'date';/.test(dw),
+    'تُنفَّذ أيضاً في test-deal-window-parity.js');
 ck('واختيارُ «بالساعات» يُطفئ التكرارَ المضبوط',
     /setExpiryType\('hours'\); setWindowsOn\(false\);/.test(s),
     'بلا الإطفاء تبقى الفتراتُ محفوظةً في الحالة ثمّ تُرسَل');
-ck('ولا تُرسَل النوافذُ مع «بالساعات» ولو بقيت في الحالة',
-    /dailyWindows: windowsOn && expiryType !== 'hours'/.test(s),
+ck('واختيارُ «بالكمية» يُطفئه كذلك',
+    /setExpiryType\('stock'\); setWindowsOn\(false\);/.test(s),
+    'وإلّا بقي مُفعَّلاً في الحالة وهو مخفيّ');
+ck('ولا تُرسَل النوافذُ إلّا مع النوعين ولو بقيت في الحالة',
+    /dailyWindows: windowsOn && windowsAllowed\(expiryType\) \?/.test(s),
     'الطبقةُ الأخيرة قبل الشبكة');
-ck('والقاعدةُ ترفض الجمعَ — وهي المانعُ الحقيقيّ',
-    /NEW\.expiry_type = 'hours'[\s\S]{0,600}windows_vs_hours/.test(mig),
+ck('والتحقّقُ قبل الإرسال على الشرط نفسِه',
+    /if \(windowsOn && windowsAllowed\(expiryType\)\)/.test(s),
+    'تحقّقٌ على شرطٍ أوسع يرفض حفظاً لن يُرسَل فيه شيء');
+ck('وكتابةُ الكمّية لا تقلب «بالأيام/بالتاريخ» إلى «بالكمية»',
+    /if \(!isUnlimited && val && expiryType === 'hours'\) setExpiryType\('stock'\)/.test(s)
+        && !/if \(!isUnlimited && val\) setExpiryType\('stock'\)/.test(s),
+    'كان يقلب النوعَ مع أوّل رقمٍ يُكتب فيختفي التكرارُ ويُحذف عند الحفظ بلا كلمة');
+ck('والقاعدةُ ترفض كلَّ ما سواهما — وهي المانعُ الحقيقيّ',
+    /expiry_type IS DISTINCT FROM 'duration'\s+AND NEW\.expiry_type IS DISTINCT FROM 'date'[\s\S]{0,300}windows_need_days_or_date/.test(fn),
     'الواجهةُ وحدها بابٌ خلفيّ للبوتين وأيّ طريقٍ قادم');
+ck('بقائمةِ سماحٍ لا «NOT IN»',
+    fn.length > 0 && !/\bNOT\s+IN\b/i.test(fn),
+    '`NULL NOT IN (…)` يُعطي NULL فيمرّ عرضٌ بلا نوعٍ ومعه تكرار');
 ck('ويُفحص عند تغيّر **أيٍّ** من الحقلين لا النوافذِ وحدها',
-    /NEW\.expiry_type\s+IS NOT DISTINCT FROM OLD\.expiry_type/.test(mig),
+    /NEW\.daily_windows\s+IS NOT DISTINCT FROM OLD\.daily_windows\s+AND NEW\.expiry_type\s+IS NOT DISTINCT FROM OLD\.expiry_type/.test(fn),
     'تبديلُ النوع لاحقاً على عرضٍ له نوافذ كان سيمرّ');
+ck('والشكلُ الفاسد يُسمّى قبل النوع',
+    fn.indexOf("HINT = 'bad_daily_windows'") > -1
+        && fn.indexOf("HINT = 'bad_daily_windows'") < fn.indexOf("HINT = 'windows_need_days_or_date'"),
+    'وإلّا قيل للتاجر «غيّر النوع» عن نافذةٍ لن تفتح أبداً');
 
 console.log(`\n${fail ? '❌' : '✅'} الاسمُ والتضارب: ${pass} ناجحاً · ${fail} فاشلاً`);
 process.exit(fail ? 1 : 0);

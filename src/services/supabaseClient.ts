@@ -121,6 +121,55 @@ export const hasStoredSession = (): boolean => {
     } catch { return false; }   // تخزينٌ محجوب أو صيغةٌ غريبة ⇒ لا ندّعي جلسة
 };
 
+/**
+ * رمزا الجلسة المخزَّنة (الوصولُ والتحديث) — متزامنٌ بلا قفلٍ ولا شبكة (v17.24).
+ * يقرؤهما الخروجُ **قبل** أن يمسح التخزين ليُبطل الجلسةَ على الخادم: بعد المسح
+ * لا تجد `signOut()` جلسةً فلا تنادي الخادمَ أصلاً، فكانت الجلسةُ تُنسى على
+ * الجهاز وتبقى **حيّةً** على الخادم (رمزُ تحديثٍ مسروقٍ يبقى صالحاً بعد الخروج).
+ * 🪤 ورمزُ التحديث معه لا الوصولُ وحده: رمزُ وصولٍ انتهى (جهازٌ نام ساعةً)
+ *    يرفضه الإبطالُ بـ`bad_jwt` — قِيس على الإنتاج — فلا يُبطَل إلّا بعد تجديد.
+ */
+export interface StoredTokens {
+    access: string | null;
+    refresh: string | null;
+    /** صاحبُ رمز الوصول (`sub`) **بلا تحقّق توقيع** — لمقارنةٍ محلّية وحدها. */
+    uid?: string | null;
+}
+export const storedTokens = (): StoredTokens | null => {
+    try {
+        if (typeof window === 'undefined' || !window.localStorage) return null;
+        const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
+        const s = raw ? JSON.parse(raw) : null;
+        const access = typeof s?.access_token === 'string' && s.access_token.split('.').length === 3 ? s.access_token : null;
+        const refresh = typeof s?.refresh_token === 'string' && s.refresh_token.length > 0 ? s.refresh_token : null;
+        let uid: string | null = null;
+        try {
+            const sub = access ? JSON.parse(atob(access.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub : null;
+            uid = typeof sub === 'string' && sub ? sub : null;
+        } catch { /* رمزٌ لا يُفكّ ⇒ لا هويّة، ومن يقارن يمتنع */ }
+        return access || refresh ? { access, refresh, uid } : null;
+    } catch { return null; }   // تخزينٌ محجوب أو صيغةٌ غريبة ⇒ لا رمز
+};
+
+/**
+ * تجديدُ رمز الوصول **بلا حفظٍ ولا حدثٍ ولا قفل** — نداءٌ خامّ (v17.24).
+ * للخروج وحده: `refreshSession()` تحفظ الجلسةَ وتبثّ `TOKEN_REFRESHED` وتطلب
+ * القفل — فتُعيد جلسةً إلى جهازٍ مسح صاحبُه تخزينَه للتوّ.
+ * 🪤 والكابتشا لا تحرس هذا المسار: `grant_type=refresh_token` مستثنىً في GoTrue
+ *    (`isIgnoreCaptchaRoute`) — وقِيس على الإنتاج: رمزٌ زائفٌ يعود
+ *    `validation_failed` بينما دخولٌ بكلمة مرورٍ بلا كابتشا يعود `captcha_failed`.
+ */
+export const refreshAccessTokenRaw = async (refreshToken: string): Promise<string | null> => {
+    const res = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+        method: 'POST',
+        headers: { apikey: supabaseAnonKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+    if (!res.ok) return null;
+    const body = await res.json().catch(() => null);
+    return typeof body?.access_token === 'string' ? body.access_token : null;
+};
+
 const dropForeignSession = () => {
     try {
         if (typeof window === 'undefined' || !window.localStorage) return;

@@ -74,10 +74,10 @@ BEGIN
     VALUES ('11111111-1111-4111-8111-111111111111', now(), true)
     ON CONFLICT (store_id) DO UPDATE SET payment_declared_at=now(), accepts_cod=true;
     INSERT INTO public.deals (id,store_id,shop_name,item_name,category,original_price,discounted_price,
-        discount_percentage,images,description,created_at,expires_in_minutes,quantity,status,daily_windows)
+        discount_percentage,images,description,created_at,expires_in_minutes,quantity,status,expiry_type,daily_windows)
     VALUES ('33333333-3333-4333-8333-333333333333','11111111-1111-4111-8111-111111111111',
         'متجر','منتج','food',10,10,0,ARRAY[]::text[],'',
-        (EXTRACT(epoch FROM now())*1000)::bigint - 7200000, 60, 100, 'active',
+        (EXTRACT(epoch FROM now())*1000)::bigint - 7200000, 60, 100, 'active', 'duration',  -- v17.24: التكرارُ مع «بالأيام»/«بالتاريخ» وحدهما
         jsonb_build_object('enabled',true,'days',(SELECT jsonb_object_agg(d::text,
           jsonb_build_array(jsonb_build_array('00:00','24:00'))) FROM generate_series(0,6) d)));
 END $f$;

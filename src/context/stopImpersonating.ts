@@ -22,8 +22,21 @@
  *
  * 🪤 ولا يُنتظر `signOut` ولا التنبيهُ قبل فكّ القفل: الأوّلُ يتسلسل خلف طلبِ
  *    التجديد الذي هجره السباقُ ولم يُلغِه، والثاني ينتظر نقرةَ إنسان.
+ *
+ * ③ 🔴 v17.24 — **والخروجُ عند الفشل كان يُخرج التاجرَ من كلّ أجهزته.**
+ *    `signOut()` بلا وسيطٍ نطاقُه `global` (افتراضُ المكتبة)، والجلسةُ الحاليّة
+ *    حينها جلسةُ **الهدف** — فكان يُبطل كلَّ جلسات ذلك التاجر أو المشتري على
+ *    جوّاله وحاسبه، وهو لم يفعل شيئاً. ⇒ خروجُ هذا الجهاز وحده (`authService.
+ *    logout`: يمحو التخزينَ أوّلاً فلا يبقى الجهازُ داخلاً باسم الهدف ولو بلا
+ *    شبكة، ويُبطل بنطاق `local`)، ومعه نسخةُ المدير التي لم تعد تُستعاد.
+ * ④ 🔴 **وعند النجاح كانت جلسةُ التنكّر تبقى حيّةً على الخادم** — باسم الهدف،
+ *    ورمزُها لا يحمله أحد. ⇒ تُبطَل بعد الاستعادة، **إن ثبت أنها للهدف**: إن
+ *    كانت الجلسةُ المخزّنة للمدير نفسِه (نسخةٌ قديمةٌ لم تُمحَ) فإبطالُها يُخرجه.
+ * 🪤 ويُنتظر الإبطالُ **بسقف** قبل الانتقال: `location.assign` يُجهض كلَّ طلبٍ
+ *    طائر، فإبطالٌ بلا انتظارٍ قد لا يبلغ الخادمَ أبداً.
  */
-import { supabase } from '../services/supabaseClient';
+import { supabase, storedTokens, type StoredTokens } from '../services/supabaseClient';
+import { authService, revokeSessions } from '../services/authService';
 
 export interface StopImpersonatingDeps {
     ref: { current: boolean };
@@ -64,6 +77,12 @@ export async function runStopImpersonating(d: StopImpersonatingDeps): Promise<vo
             .then(() => {}, () => {});
     } catch {}
 
+    // جلسةُ التنكّر **قبل** أن تحلّ محلَّها جلسةُ المدير — تُبطَل بعد الاستعادة (④)
+    // أو مع الخروج إن فشلت (③).
+    const impersonation = storedTokens();
+    const str = (v: unknown) => (typeof v === 'string' && v ? v : null);
+    const adminTokens: StoredTokens = { access: str(backup.adminAccessToken), refresh: str(backup.adminRefreshToken) };
+
     type R = { error: { message: string } | null };
     const restorePromise = supabase.auth.setSession({
         access_token: backup.adminAccessToken,
@@ -83,10 +102,22 @@ export async function runStopImpersonating(d: StopImpersonatingDeps): Promise<vo
     try { localStorage.removeItem(KEY); } catch {}
     d.clear();
 
-    if (restored || timedOut) { leave('/admin'); return; }
+    if (restored || timedOut) {
+        // ④ — والمهلةُ لا تُبطل شيئاً: لا نعلم أيُّ الجلستين في التخزين الآن.
+        if (restored && impersonation?.uid && impersonation.uid === backup.targetId) {
+            await revokeSessions([impersonation]);
+        }
+        leave('/admin'); return;
+    }
 
     release();
-    try { await supabase.auth.signOut(); } catch {}
+    // ③ — خروجُ هذا الجهاز وحده، وتُبطَل الجلستان اللتان يتخلّى عنهما.
+    // 🪤 وجلسةُ التنكّر بالرمز المقروء **قبل** الاستعادة: استعادةٌ فشل تجديدُها
+    //    تمحوها المكتبةُ من التخزين (`_removeSession`) **ولا تُبطلها** على الخادم.
+    await Promise.all([
+        authService.logout().catch(() => undefined),
+        revokeSessions([impersonation, adminTokens]),
+    ]);
     try { await d.alert('⚠️ تَعذَّرت العَودة لحساب المدير — سَجِّل الدخول مَرَّة أُخرى'); } catch {}
     leave('/register');
 }

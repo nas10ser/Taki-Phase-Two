@@ -1,9 +1,9 @@
 {
   "src/components/seller/DeliveryCard.tsx": 1736,
-  "src/context/AppContext.tsx": 3814,
+  "src/context/AppContext.tsx": 3719,
   "src/pages/DealDetails.tsx": 3407,
   "src/pages/Register.tsx": 1678,
-  "src/pages/SellerDashboard.tsx": 5425,
+  "src/pages/SellerDashboard.tsx": 5410,
   "src/pages/admin/AdminAnalyst.tsx": 1575,
   "server/bot.js": 4116,
   "server/flows/whatsapp.js": 2692

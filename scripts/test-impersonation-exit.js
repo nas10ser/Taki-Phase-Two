@@ -10,6 +10,12 @@
  *       (قُرئ من مصدر المكتبة). أي أن المهلة كانت تمحو جلسةَ مديرٍ سليمة.
  * 🪤 والضبطُ الموجب لازم: خطأٌ **صريح** يجب أن يُخرِج فعلاً — وإلّا كان
  *    «الإصلاح» تعطيلاً للخروج لا تصحيحاً له.
+ * 🔴 v17.24 — ③ الخروجُ عند الفشل كان `signOut()` بنطاقه الافتراضيّ `global`
+ *    والجلسةُ جلسةُ الهدف ⇒ يُخرج التاجرَ من **كلّ أجهزته**. صار خروجَ هذا
+ *    الجهاز (`authService.logout`) مع إبطال الجلستين المتروكتين.
+ *    ④ وعند النجاح كانت جلسةُ التنكّر تبقى حيّةً على الخادم ⇒ تُبطَل — إن كانت
+ *    للهدف حقّاً، ومن الرمز المقروء **قبل** الاستعادة — ويُنتظر الإبطالُ قبل
+ *    الانتقال (الانتقالُ يُجهض الطلبات الطائرة).
  */
 const fs = require('fs');
 const path = require('path');
@@ -20,26 +26,52 @@ const ts = require(path.join(ROOT, 'node_modules/typescript'));
 let pass = 0, fail = 0;
 const ck = (n, ok, why) => { console.log(`${ok ? '  ✓' : '  ✗'} ${n}`); if (!ok && why) console.log('      ' + why); ok ? pass++ : fail++; };
 
-/** يُحمّل الوحدةَ بعميلِ سوبابيس مزيَّف ونافذةٍ مزيَّفة. */
-function load(fakeSupabase, nav) {
+// جلستا الجهاز: التنكّرُ (الهدف `t`) في التخزين، ونسخةُ المدير (`a`) في الخزنة المحلّية.
+const IMP = { access: 'imp.jwt.x', refresh: 'imp-rt', uid: 't' };
+const ADMIN = { access: 'adm.jwt.x', refresh: 'adm-rt', uid: 'a' };
+
+/**
+ * يُحمّل الوحدةَ بعميلِ سوبابيس مزيَّف ونافذةٍ مزيَّفة وخدمةِ مصادقةٍ مزيَّفة.
+ * `world.stored` = ما في تخزين الجلسة الآن؛ و`setSession` المزيَّفة تكتب فيه جلسةَ
+ * المدير كما تفعل الحقيقيّة — فقراءةُ الرمز **بعدها** تجد المديرَ لا التنكّر.
+ */
+function load(fakeSupabase, nav, world) {
     const file = path.join(ROOT, 'src/context/stopImpersonating.ts');
     const js = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
         compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019 },
     }).outputText;
     const mod = { exports: {} };
-    const req = (id) => id.includes('supabaseClient') ? { supabase: fakeSupabase } : Module.createRequire(file)(id);
-    global.window = { location: { assign: (to) => nav.push(to) } };
+    const req = (id) => {
+        if (id.includes('supabaseClient')) return { supabase: fakeSupabase, storedTokens: () => world.stored };
+        if (id.includes('authService')) return {
+            authService: { logout: async () => { world.calls.push('logout'); world.stored = null; } },
+            revokeSessions: (list) => new Promise((res) => {
+                world.revokes.push(list.filter(Boolean).map((t) => t.access));
+                setTimeout(() => { world.revokeDone++; res(); }, 30);
+            }),
+        };
+        return Module.createRequire(file)(id);
+    };
+    global.window = { location: { assign: (to) => { nav.push(to); world.doneAtNav.push(world.revokeDone); } } };
     global.localStorage = {
-        _v: JSON.stringify({ adminId: 'a', targetId: 't', adminAccessToken: 'x', adminRefreshToken: 'y' }),
+        _v: JSON.stringify({ adminId: 'a', targetId: 't', adminAccessToken: ADMIN.access, adminRefreshToken: ADMIN.refresh }),
         getItem() { return this._v; }, removeItem() { this._v = null; },
     };
     new Function('module', 'exports', 'require', js)(mod, mod.exports, req);
     return mod.exports.runStopImpersonating;
 }
 
-const mkSupabase = (setSession, calls) => ({
+const mkWorld = (stored = IMP) => ({ stored, calls: [], revokes: [], revokeDone: 0, doneAtNav: [] });
+const mkSupabase = (setSession, world) => ({
     from: () => ({ insert: () => ({ then: () => {} }) }),
-    auth: { setSession, signOut: async () => { calls.push('signOut'); } },
+    auth: {
+        setSession: async (t) => {
+            const r = await setSession(t);
+            if (r && !r.error) world.stored = ADMIN;          // الاستعادةُ تحلّ محلّ التنكّر
+            return r;
+        },
+        signOut: async (o) => { world.calls.push('signOut:' + ((o && o.scope) || 'global')); },
+    },
 });
 
 const deps = () => { const st = { busy: [], cleared: 0, alerts: [], ref: { current: false } };
@@ -51,24 +83,30 @@ console.log('\nالعودةُ لحساب المدير');
 
 // ① مهلةٌ (الجلسةُ محفوظةٌ فعلاً) ⇒ ينتقل للمدير ولا يُخرِج أحداً
 {
-    const nav = [], calls = [];
-    const run = load(mkSupabase(() => new Promise(() => {}), calls), nav);   // لا تُحسم أبداً
+    const nav = [], w = mkWorld();
+    const run = load(mkSupabase(() => new Promise(() => {}), w), nav, w);   // لا تُحسم أبداً
     const [st, d] = deps();
     const t0 = Date.now();
     await run(d);
     ck('المهلةُ تنتقل إلى /admin', nav[0] === '/admin', `nav=${JSON.stringify(nav)}`);
-    ck('ولا تستدعي signOut (لا تُدمّر جلسةً محفوظة)', !calls.includes('signOut'), `calls=${calls}`);
+    ck('ولا تُخرج أحداً (لا تُدمّر جلسةً محفوظة)', w.calls.length === 0, `calls=${w.calls}`);
+    ck('ولا تُبطل شيئاً (لا نعلم أيُّ الجلستين في التخزين)', w.revokes.length === 0, JSON.stringify(w.revokes));
     ck('والقفلُ مفكوكٌ بعدها', st.ref.current === false);
     ck('وانتظرت المهلةَ فعلاً (≥٧ث)', Date.now() - t0 >= 7000, `${Date.now() - t0}ms`);
 }
 
 // ② خطأٌ صريح ⇒ يُخرِج ويُنبّه ويذهب للتسجيل (الضبطُ الموجب)
 {
-    const nav = [], calls = [];
-    const run = load(mkSupabase(async () => ({ error: { message: 'invalid refresh token' } }), calls), nav);
+    const nav = [], w = mkWorld();
+    const run = load(mkSupabase(async () => ({ error: { message: 'invalid refresh token' } }), w), nav, w);
     const [st, d] = deps();
     await run(d);
-    ck('الخطأُ الصريح يستدعي signOut', calls.includes('signOut'), `calls=${calls}`);
+    ck('الخطأُ الصريح يُخرج هذا الجهاز (authService.logout)', w.calls.includes('logout'), `calls=${w.calls}`);
+    ck('🔴 ولا يُخرج التاجرَ من كلّ أجهزته (لا signOut بنطاق global)', !w.calls.includes('signOut:global'),
+        `calls=${w.calls} — نطاقُ global يُبطل كلَّ جلسات الهدف`);
+    ck('ويُبطل جلسةَ التنكّر ونسخةَ المدير معاً', JSON.stringify(w.revokes.flat().sort()) === JSON.stringify([ADMIN.access, IMP.access].sort()),
+        `أُبطل: ${JSON.stringify(w.revokes)}`);
+    ck('وينتظر الإبطالَ قبل الانتقال', w.doneAtNav[w.doneAtNav.length - 1] >= 1, `اكتمل قبل الانتقال: ${w.doneAtNav}`);
     ck('ويذهب إلى /register', nav[nav.length - 1] === '/register', `nav=${JSON.stringify(nav)}`);
     ck('ويُنبّه المستخدم', st.alerts.length === 1, JSON.stringify(st.alerts));
     ck('ولا يذكر التنبيهُ قاعدةَ البيانات', !/supabase|session|token|RLS/i.test(st.alerts[0] || ''));
@@ -77,23 +115,45 @@ console.log('\nالعودةُ لحساب المدير');
 
 // ③ نجاحٌ ⇒ /admin بلا إخراج
 {
-    const nav = [], calls = [];
-    const run = load(mkSupabase(async () => ({ error: null }), calls), nav);
+    const nav = [], w = mkWorld();
+    const run = load(mkSupabase(async () => ({ error: null }), w), nav, w);
     const [st, d] = deps();
     await run(d);
     ck('النجاحُ ينتقل إلى /admin', nav[0] === '/admin');
-    ck('بلا signOut', !calls.includes('signOut'));
+    ck('بلا خروج', w.calls.length === 0, `calls=${w.calls}`);
     ck('ويُنظّف حالةَ الانتحال', st.cleared === 1);
+    ck('ويُبطل جلسةَ التنكّر — بالرمز المقروء قبل الاستعادة', JSON.stringify(w.revokes) === JSON.stringify([[IMP.access]]),
+        `أُبطل: ${JSON.stringify(w.revokes)} — جلسةٌ باسم الهدف تبقى حيّةً على الخادم`);
+    ck('وينتظر الإبطالَ قبل الانتقال', w.doneAtNav[0] === 1, `اكتمل قبل الانتقال: ${w.doneAtNav}`);
+}
+
+// ③ب نجاحٌ والجلسةُ المخزّنة **ليست** للهدف (نسخةٌ قديمة والمديرُ داخلٌ أصلاً) ⇒ لا إبطال
+{
+    const nav = [], w = mkWorld(ADMIN);
+    const run = load(mkSupabase(async () => ({ error: null }), w), nav, w);
+    const [, d] = deps();
+    await run(d);
+    ck('جلسةٌ ليست للهدف لا تُبطَل (وإلّا خرج المديرُ نفسُه)', w.revokes.length === 0, `أُبطل: ${JSON.stringify(w.revokes)}`);
+    ck('وينتقل إلى /admin', nav[0] === '/admin');
+}
+
+// ③ج نجاحٌ ورمزٌ بلا هويّةٍ مقروءة ⇒ يمتنع (لا يُبطل ما لا يعرف صاحبَه)
+{
+    const nav = [], w = mkWorld({ access: null, refresh: 'imp-rt', uid: null });
+    const run = load(mkSupabase(async () => ({ error: null }), w), nav, w);
+    const [, d] = deps();
+    await run(d);
+    ck('رمزٌ مجهولُ الصاحب لا يُبطَل', w.revokes.length === 0, `أُبطل: ${JSON.stringify(w.revokes)}`);
 }
 
 // ④ القفلُ يمنع التزامنَ ولا يَعلق: نداءٌ ثانٍ **بعد** الأوّل يعمل
 {
-    const nav = [], calls = [];
-    const run = load(mkSupabase(async () => ({ error: null }), calls), nav);
+    const nav = [], w = mkWorld();
+    const run = load(mkSupabase(async () => ({ error: null }), w), nav, w);
     const [st, d] = deps();
     await run(d);
     st.cleared = 0;
-    global.localStorage._v = JSON.stringify({ adminId: 'a', targetId: 't', adminAccessToken: 'x', adminRefreshToken: 'y' });
+    global.localStorage._v = JSON.stringify({ adminId: 'a', targetId: 't', adminAccessToken: ADMIN.access, adminRefreshToken: ADMIN.refresh });
     await run(d);
     ck('نداءٌ ثانٍ يعمل (القفلُ لم يَعلق)', nav.length === 2, `nav=${JSON.stringify(nav)}`);
 }

@@ -66,18 +66,26 @@ check('المنفذُ يشارك الطلبَ الطائر', /memoAsync\(\s*'pla
 // ④ 🔴 **التفريغُ على تبدّل الهويّة وحده.** كان يقع على كلّ حدثِ مصادقة،
 //    و`INITIAL_SESSION` يقع لزائرٍ مجهولٍ أيضاً — فيمحو طلباً **طائراً**
 //    فيُعاد فتحُه. قِيس على الإنتاج: دفعةُ الإعدادات مرّتين بفارق ٩٣ م.ث.
+//    (v17.24: تتبّعُ الهويّة انتقل إلى `context/authListener.ts`، و`AppContext`
+//    يُفرّغ في `onIdentityChange` وحده. والسلوكُ يُقاس بالتنفيذ أيضاً في
+//    `test-auth-listener.js`: الزائرُ المجهولُ ليس «تبدّلاً»، والتجديدُ ليس تبدّلاً.)
 {
     const ctx = strip(R('src/context/AppContext.tsx'));
-    const i = ctx.indexOf('clearAsyncMemo()');
-    const near = i > 0 ? ctx.slice(Math.max(0, i - 400), i + 80) : '';
-    check('التفريغُ مشروطٌ بتبدّل المعرّف',
-        /nextUid\s*!==\s*lastAuthUidRef\.current/.test(near),
-        'تفريغٌ بلا شرطٍ يمحو الطلبَ الطائرَ فيتكرّر النداء');
+    const calls = ctx.split('clearAsyncMemo()').length - 1;
+    check('التفريغُ في `AppContext` على تبدّل الهويّة وحده',
+        calls === 1 && /onIdentityChange: \(\) => clearAsyncMemo\(\)/.test(ctx),
+        `مواضعُ التفريغ: ${calls} — تفريغٌ خارج تبدّل الهويّة يمحو الطلبَ الطائرَ فيتكرّر النداء`);
+    const lis = strip(R('src/context/authListener.ts'));
+    const i = lis.indexOf('sink.onIdentityChange(uid)');
+    const near = i > 0 ? lis.slice(Math.max(0, i - 300), i) : '';
+    check('والمستمعُ يُنادي التبدّلَ مشروطاً بتغيّر المعرّف',
+        /if \(uid !== lastUid\) \{/.test(near),
+        'نداءٌ بلا شرطٍ يمحو الطلبَ الطائرَ فيتكرّر النداء');
     // 🪤 والشرطُ وحده لا يكفي: المرجعُ إن بدأ `undefined` صار أوّلُ حدثٍ
     //    «تبدّلاً» للزائر المجهول (يصل بـ`null`) — فيُفرَّغ المخزونُ وسطَ
     //    الطلب الطائر ويتكرّر النداءُ كما كان. قِيس مرّتين قبل أن يُضبط.
     check('ومرجعُ الهويّة يبدأ `null` لا `undefined`',
-        /lastAuthUidRef = useRef<string \| null>\(null\)/.test(ctx),
+        /let lastUid: string \| null = null;/.test(lis),
         'بدءٌ بـ undefined يجعل أوّلَ حدثٍ تبدّلاً فيعود التكرار');
 }
 

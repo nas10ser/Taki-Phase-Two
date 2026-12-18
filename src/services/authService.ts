@@ -1,8 +1,9 @@
-import { supabase } from './supabaseClient';
+import { isAuthSessionMissingError } from '@supabase/supabase-js';
+import { supabase, storedTokens, refreshAccessTokenRaw, type StoredTokens } from './supabaseClient';
 import { markLogoutStarted, awaitPendingLogout } from './authGate';
-import { markLogoutAsked, markSignedIn, isStaleSignOut } from '../context/staleSignOut';
 import { CONFIG } from '../config';
-import { lsRemove, lsKeys } from '../utils/safeStorage';
+import { lsRemove, lsKeys, lsGetJson } from '../utils/safeStorage';
+import { IMP_KEY } from '../utils/impersonationSession';
 
 export interface UserProfile {
     id: string;
@@ -151,6 +152,76 @@ async function oauthRedirectTo(): Promise<string> {
     } catch { return window.location.origin; }
 }
 
+/**
+ * يُبطل جلسةَ **هذا الجهاز** على الخادم (`scope=local`) — بلا قفلٍ ولا انتظار (v17.24).
+ * ① بالرمز المخزَّن. ② فإن رفضه الخادمُ لأنه انتهى (`bad_jwt`) جُدِّد تجديداً
+ *    خامّاً لا يحفظ شيئاً ثمّ أُبطلت الجلسةُ برمزها الجديد: التجديدُ يُبقي
+ *    معرّفَ الجلسة نفسَه، وإبطالُها يُسقط كلَّ رموز تحديثها.
+ * 🪤 وبلا ②: جهازٌ نام حتى انتهى رمزُه ثمّ خرج صاحبُه — يُرفض الإبطالُ
+ *    (قِيس على الإنتاج: `bad_jwt` · 403) فتبقى الجلسةُ حيّةً على الخادم.
+ * 🔴 ويُجدَّد عند **أيّ** خطأٍ إلّا «الجلسةُ غيرُ موجودة» (أُبطلت أصلاً) — لا عند
+ *    `bad_jwt` وحده. فالمكتبةُ لا تقرأ رمزَ الخطأ الجديد (`{"code":"bad_jwt"}`)
+ *    إلّا من ترويسة `X-Supabase-Api-Version` في الردّ، والمتصفّحُ لا يُريها إلّا
+ *    إن سمح بها `access-control-expose-headers`. قِيس على الإنتاج أنها مسموحةٌ
+ *    اليوم؛ وأيُّ تعديلٍ لإعداد CORS غداً كان سيجعل الرمزَ `undefined` فيتوقّف
+ *    إبطالُ الجلسات المنتهية **بلا أيّ صوت**. وكلفةُ التوسعة طلبُ تجديدٍ زائدٌ
+ *    عند خطأ شبكةٍ يُفشل التجديدَ أيضاً.
+ * 🪤 ونداءُ الإدارة لا يمرّ بقفل المصادقة (`GoTrueAdminApi`)، والتجديدُ خامّ.
+ */
+const revokeDeviceSession = async ({ access, refresh }: StoredTokens): Promise<void> => {
+    if (access) {
+        const { error } = await supabase.auth.admin.signOut(access, 'local');
+        if (!error || isAuthSessionMissingError(error)) return;
+    }
+    const fresh = refresh ? await refreshAccessTokenRaw(refresh) : null;
+    if (fresh) await supabase.auth.admin.signOut(fresh, 'local');
+};
+
+/** سقفُ انتظار الإبطال حين يليه انتقالُ صفحة: الانتقالُ يُجهض كلَّ طلبٍ طائر. */
+export const REVOKE_WAIT_CAP_MS = 3000;
+
+/**
+ * يُبطل جلساتٍ يتخلّى عنها هذا الجهاز — كلٌّ مستقلّة، ولا يرمي أبداً (v17.24).
+ * والوعدُ المُرجَع مسقوفٌ: يُنتظر قبل انتقال صفحةٍ ولا يُعلّقه خادمٌ بطيء.
+ */
+export const revokeSessions = (
+    list: Array<StoredTokens | null>, capMs = REVOKE_WAIT_CAP_MS,
+): Promise<void> => {
+    const all = Promise.all(list.filter((t): t is StoredTokens => !!t)
+        .map((t) => revokeDeviceSession(t).catch(() => undefined)));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([
+        all.then(() => undefined),
+        new Promise<void>((res) => { timer = setTimeout(res, capMs); }),
+    ]).finally(() => { if (timer) clearTimeout(timer); });
+};
+
+/**
+ * رمزا جلسة المدير المحفوظان أثناء «الدخول كحسابٍ آخر» — يُقرآن ويُمحيان معاً.
+ * 🔴 v17.24 — كان الخروجُ يمحو هذه النسخة **بلا إبطال**: جلسةُ المدير تبقى حيّةً
+ *    على الخادم ورمزُها لا يحمله أحد (أو يحمله من سرقه). فكلُّ ماحٍ لها يُبطلها.
+ * 🪤 إلّا فحصَ الإقلاع في `AppContext` (الهدفُ ≠ الحساب الحاليّ): هناك قد تكون
+ *    النسخةُ **هي الجلسةَ الحاليّة** بعد عودةٍ ناجحة — فيمحوها ولا يُبطلها.
+ */
+const takeImpersonationBackup = (): StoredTokens | null => {
+    const b = lsGetJson<{ adminAccessToken?: unknown; adminRefreshToken?: unknown }>(IMP_KEY);
+    lsRemove(IMP_KEY);
+    const access = typeof b?.adminAccessToken === 'string' && b.adminAccessToken.split('.').length === 3
+        ? b.adminAccessToken : null;
+    const refresh = typeof b?.adminRefreshToken === 'string' && b.adminRefreshToken.length > 0
+        ? b.adminRefreshToken : null;
+    return access || refresh ? { access, refresh } : null;
+};
+
+/**
+ * يُسقط نسخةَ جلسة المدير ويُبطلها — لمستمع `SIGNED_OUT` (جلسةُ الهدف ماتت).
+ * 🪤 والشبكةُ **بعد** الحدث لا داخله: المستمعُ يجري والمكتبةُ ممسكةٌ بالقفل.
+ */
+export const dropImpersonationBackup = (): void => {
+    const t = takeImpersonationBackup();
+    if (t) setTimeout(() => { void revokeSessions([t]); }, 0);
+};
+
 export const authService = {
     // Current memory-only profile for synchronous checks
     _profile: null as UserProfile | null,
@@ -224,6 +295,16 @@ export const authService = {
         lastRecordedVersion = null;
         // Clear local cache IMMEDIATELY
         authService._profile = null;
+        // 🔴 v17.24 — **الجلسةُ تُبطَل على الخادم لا تُنسى على الجهاز وحده.**
+        //    التخزينُ يُمسح أدناه قبل `signOut()`، فلا تجد جلسةً فلا تنادي
+        //    الخادم ⇒ رمزُ التحديث كان يبقى صالحاً بعد «تسجيل الخروج». فيُقرأ
+        //    الرمزان أوّلاً وتُبطَل الجلسةُ بنطاق `local`: **هذا الجهاز وحده**
+        //    لا كلُّ أجهزة الحساب. وبلا انتظار: الخروجُ لا يتأخّر بشبكة.
+        //    (ورمزٌ انتهى يُجدَّد قبل الإبطال — `revokeDeviceSession` أعلاه.)
+        // 🔴 ومعها جلسةُ المدير المحفوظة إن خرج وهو «يتصفّح كحسابٍ آخر»: الجهازُ
+        //    يحمل جلستين، والخروجُ يتخلّى عن الاثنتين (`takeImpersonationBackup`).
+        const tokens = storedTokens();
+        const adminBackup = takeImpersonationBackup();
         lsRemove('supabase.auth.token');
         // 🪤 و`Object.keys(localStorage)` ترمي هي أيضاً حين يُحجب التخزين —
         //    فالمفاتيحُ تُقرأ داخل `try` لا خارجه (v17.06).
@@ -232,13 +313,15 @@ export const authService = {
                 lsRemove(key);
             }
         });
+        void revokeSessions([tokens, adminBackup]);
 
         // 🔴 يُسجَّل الخروجُ ليعرفه الدخولُ التالي وينتظره — الشرحُ كاملاً في
         //    `authGate.ts`. بلا هذا ينقلب الترتيبُ فتُمسح الجلسةُ الجديدة.
-        markLogoutAsked();
+        // 🪤 ونطاقُها `local`: إن تأخّرت ووجدت جلسةً أحدث، لا تُبطل معها كلَّ
+        //    أجهزة الحساب (الافتراضيُّ `global`).
         const out = (async () => {
             try {
-                await supabase.auth.signOut();
+                await supabase.auth.signOut({ scope: 'local' });
             } catch (e) {
                 console.error('Signout Error', e);
             }
@@ -252,7 +335,10 @@ export const authService = {
         try {
             // Call the RPC function to delete the user account in Supabase
             await supabase.rpc('delete_user_account');
-            await supabase.auth.signOut();
+            // v17.24 — `global` عمداً ومكتوباً: الحسابُ حُذف فتُبطَل جلساتُه على كلّ أجهزته.
+            //    (هو افتراضُ المكتبة أصلاً؛ والكتابةُ لأن كلَّ نداءٍ يُسأل عن نطاقه —
+            //     `check-relogin-order.js` ②هـ.)
+            await supabase.auth.signOut({ scope: 'global' });
         } catch (e) {
             console.error('Delete Account Error', e);
         }
@@ -260,11 +346,6 @@ export const authService = {
         lsRemove('supabase.auth.token');
         await purgePrivateCache();
     },
-
-    // 🔴 حرّاسُ «الخروجِ المتأخّر» تمرّ من هنا (v17.20): `AppContext` يستورد
-    //    `authService` أصلاً، والسقّافةُ تمنع نموَّه — والمنطقُ في
-    //    `context/staleSignOut.ts` ويُختبر بالتنفيذ هناك.
-    markSignedIn, isStaleSignOut,
 
     isAuthenticated: (): boolean => {
         return authService.getUser() !== null;

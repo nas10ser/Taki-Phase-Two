@@ -19,23 +19,25 @@
  *    والبطاقةُ صارت تقبل `only`: الاستلامُ يبقى في سياسات المتجر، والتوصيلُ
  *    ينتقل إلى بطاقة التوصيل حيث يرسم التاجرُ نطاقَه ويحدّد رسومه — فالقرارُ
  *    بجوار ما يحكمه.
- * 🪤 و**الحفظُ يُرسل الحقلين دائماً** (`saveBookingHolds(p, d)` تأخذهما معاً):
- *    النسخةُ المعروضة تُرسل قيمتَها، والأخرى تُرسل **آخرَ قيمةٍ محفوظة**.
+ * 🪤 و**الحفظُ يُرسل الحقلين دائماً** (`saveBookingHolds` تأخذهما معاً):
+ *    النسخةُ المعروضة تُرسل قيمتَها، والأخرى تُرسل **ما على الخادم الآن**.
  *    ولولا ذلك لمحا حفظُ أحدِ النصفين اختيارَ النصف الآخر بصمت — وهو درسُ
  *    v14.71 بعينه («حقلٌ يُهيَّأ بافتراضٍ يدهس بيانات المستخدم»).
+ * 🔴 v17.24 — و«آخرُ محفوظ» **في هذه النسخة** لم يكن كافياً: البطاقتان تُفتحان
+ *    معاً، فتحفظ الأولى ثمّ تُرسل الثانيةُ قيمةَ الأولى **من لحظة التحميل** ⇒
+ *    يرتدّ اختيارُ التاجر وكلتاهما تقول «حُفظت» (أمسكته المراجعة وأعادت
+ *    إنتاجه؛ وذاكرةُ الدقيقة في `storePolicies` تُكرّره حتى بلا فتحٍ متزامن).
+ *    ⇒ النصفُ المخفيّ يُقرأ من الخادم **لحظةَ الحفظ**، والحفظُ يُبطل الذاكرة.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { refundRepository } from '../../repositories/refundRepository';
-import { holdLabel } from '../../utils/bookingHold';
+// v17.24 — المدى («بين ساعة واحدة وساعتين») وقراءةُ الحقل صارتا دالّتين مختبَرتين:
+// كان «بين» يُصاغ في موضعين ويُصحَّح في أحدهما، و«١٫٥» يُحفظ **١** بصمت.
+import { holdLabel, holdRangeLabel, parseHoldHours } from '../../utils/bookingHold';
 
-/** نصُّ الحقل ⇒ رقمٌ أو `null` («اتبع المنصّة») أو `undefined` (غير صالح). */
-const parseHours = (raw: string): number | null | undefined => {
-    const t = (raw || '').trim();
-    if (!t) return null;
-    const n = parseFloat(t.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))));
-    return Number.isFinite(n) ? n : undefined;
-};
+/** القيمةُ المقروءة نصّاً للحقل والمحفوظ: `null` ⇒ فارغ («اتبع افتراضي تاكي»). */
+const asField = (v: number | null): string => (v == null ? '' : String(v));
 
 export const HoldHoursCard: React.FC<{ only?: 'pickup' | 'delivery' }> = ({ only }) => {
     const showP = only !== 'delivery';
@@ -79,33 +81,73 @@ export const HoldHoursCard: React.FC<{ only?: 'pickup' | 'delivery' }> = ({ only
     const dirty = (showP && pickup !== saved.p) || (showD && delivery !== saved.d);
     const platP = platformSettings.bookingHolds.pickupHours;
     const platD = platformSettings.bookingHolds.deliveryHours;
+    // المعمولُ به: ما حُفظ إن كان رقماً، وإلّا افتراضُ المنصّة — ولا `NaN` بالبناء.
+    const inEffect = (v: string, plat: number): number => {
+        const n = parseHoldHours(v);
+        return typeof n === 'number' ? n : plat;
+    };
+    const capFirst = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 
     const save = async () => {
-        // المخفيُّ يُرسل **آخرَ محفوظ** لا قيمةَ الحقل: فلا يمحو نصفٌ نصفاً.
-        const p = parseHours(showP ? pickup : saved.p);
-        const d = parseHours(showD ? delivery : saved.d);
-        if (p === undefined || d === undefined) {
+        const uid = user?.id;
+        if (!uid) return;
+        // المعروضُ يُقرأ أوّلاً: مُدخلٌ غيرُ صالحٍ لا يستحقّ نداءَ شبكة.
+        const p0 = showP ? parseHoldHours(pickup) : null;
+        const d0 = showD ? parseHoldHours(delivery) : null;
+        if (p0 === undefined || d0 === undefined) {
             await customAlert(isRTL ? 'اكتب رقم ساعات صحيحاً، أو اترك الحقل فارغاً لتتبع افتراضي تاكي.'
                                    : 'Enter a valid number of hours, or leave it empty to follow the TAKI default.');
             return;
         }
         setBusy(true);
         try {
-            const r = await refundRepository.saveBookingHolds(p, d);
+            // 🔴 v17.24 — المخفيُّ **من الخادم لحظةَ الحفظ** (السببُ في الترويسة)،
+            //    وتعذُّرُ قراءته يوقف الحفظ: إرسالُ لقطةٍ قديمةٍ هو العيبُ نفسُه.
+            let p = p0, d = d0;
+            if (!showP || !showD) {
+                const f = await refundRepository.storePolicies(uid, { fresh: true });
+                if (!f.ok) {
+                    await customAlert(isRTL ? 'تعذّر الحفظ — حاول مرة أخرى.' : 'Could not save — please try again.');
+                    return;
+                }
+                if (!showP) p = f.holdPickupCustom ?? null;
+                if (!showD) d = f.holdDeliveryCustom ?? null;
+            }
+            const r = await refundRepository.saveBookingHolds(uid, p, d);
             if (!r.ok) {
-                const lo = r.min ?? min;
-                const hi = r.max ?? max;
                 // 🪤 v15.50 — كانت `${lo} و${hi} ساعة` عبارةً مصنوعةً بيدها:
                 //    «0.25 و72 ساعة» عشريّاً عارياً، و«1 ساعة» مكان «ساعة».
                 //    والمحرّكُ واحدٌ (قاعدةُ v14.92)، والأرضيّةُ من القاعدة.
+                const range = holdRangeLabel(r.min ?? min, r.max ?? max, isRTL);
+                // 🔴 v17.24 — والقاعدةُ تفحص **النصفين** (الاستلامُ أوّلاً)، والمخفيُّ يُرسَل
+                //    كما على الخادم: إن ضيّق المديرُ المدى بعد حفظه صار خارجه، فكان
+                //    التنبيهُ يلوم الحقلَ المعروضَ وهو سليم. فيُسمّى النصفُ الآخرُ وبطاقتُه.
+                const other = only === 'pickup' && r.error === 'DELIVERY_OUT_OF_RANGE'
+                    ? (isRTL ? ['مهلة التوصيل', '«🚚 خدمة التوصيل»'] : ['delivery', '“🚚 Delivery service”'])
+                    : only === 'delivery' && r.error === 'PICKUP_OUT_OF_RANGE'
+                        ? (isRTL ? ['مهلة الاستلام', '«سياسة الاسترداد والاستبدال وشروط متجرك»']
+                                 : ['pickup', '“Your refund, exchange and store terms”'])
+                        : null;
                 await customAlert(
-                    r.error === 'PICKUP_OUT_OF_RANGE' || r.error === 'DELIVERY_OUT_OF_RANGE'
-                        ? (isRTL ? `المهلة يجب أن تكون بين ${holdLabel(lo, true)} و${holdLabel(hi, true)}.`
-                                 : `The window must be between ${holdLabel(lo, false)} and ${holdLabel(hi, false)}.`)
-                        : (isRTL ? 'تعذّر الحفظ — حاول مرة أخرى.' : 'Could not save — please try again.'));
+                    other
+                        ? (isRTL ? `${other[0]} المحفوظة لمتجرك يجب أن تكون ${range} — عدّلها أوّلاً من بطاقة ${other[1]} ثمّ احفظ هنا.`
+                                 : `Your saved ${other[0]} window must be ${range} — change it first in the ${other[1]} card, then save here.`)
+                        : r.error === 'PICKUP_OUT_OF_RANGE' || r.error === 'DELIVERY_OUT_OF_RANGE'
+                            ? (isRTL ? `المهلة يجب أن تكون ${range}.` : `The window must be ${range}.`)
+                            : (isRTL ? 'تعذّر الحفظ — حاول مرة أخرى.' : 'Could not save — please try again.'));
                 return;
             }
-            setSaved({ p: showP ? pickup : saved.p, d: showD ? delivery : saved.d });
+            // 🔴 v17.24 — يُحفظ **الرقمُ المقروء** لا النصُّ كما كُتب: «٣» نصّاً كان
+            //    يصير `Number('٣')` = NaN ⇒ «المعمول به الآن: الاستلام NaN ساعة».
+            //    والحقلُ يعرض ما حُفظ فعلاً («١٫٥» ⇒ «1.5»)، فلا يبقى زرُّ الحفظ نشطاً.
+            const np = asField(p);
+            const nd = asField(d);
+            // 🔴 v17.24 — والحقلُ لا يُقفل أثناء الحفظ (وهو نداءان الآن)، فما كتبه التاجرُ
+            //    بعد الضغط **يبقى**: يُستبدل بالمحفوظ إن بقي على ما أُرسل وحده، وإلّا
+            //    بقي زرُّ الحفظ نشطاً لما كتبه بعده.
+            if (showP) setPickup((cur) => (cur === pickup ? np : cur));
+            if (showD) setDelivery((cur) => (cur === delivery ? nd : cur));
+            setSaved({ p: np, d: nd });
             await customAlert(isRTL
                 ? `✅ حُفظت. تسري على الحجوزات الجديدة، والحجوزات القائمة تبقى على مهلتها التي وُعد بها المشتري.`
                 : '✅ Saved. It applies to new bookings; existing ones keep the window the buyer was promised.');
@@ -130,19 +172,30 @@ export const HoldHoursCard: React.FC<{ only?: 'pickup' | 'delivery' }> = ({ only
         marginTop: 4, lineHeight: 1.7,
     };
 
-    // 🔴 أمرُ ناصر (١٧ ديسمبر): «كم تنتظر مشتري الاستلام؟» غيرُ سليمةٍ لغويّاً
-    //    — «مشتري» مضافٌ بلا وجهٍ صحيح، والسؤالُ يقرأ كأن المتجرَ ينتظر شخصاً
-    //    اسمُه «مشتري الاستلام». والصيغةُ الصحيحة تسأل عن **مدّة الحجز**.
+    // 🔴 أمرُ ناصر (١٧ ديسمبر ٢٠٢٦، مرّتان): أسقطت الأولى «كم تنتظر مشتري
+    //    الاستلام؟» لأنها غيرُ سليمةٍ لغويّاً، وطلبت الثانية (v17.24) الجملةَ
+    //    **كاملةً بنصّها**: «كم من الوقت سيبقى الطلب محجوزاً للمشتري، وفي حال
+    //    عدم حضوره خلال المدّة التي تضعها سيُلغى طلبه».
+    // 🪤 ونسخةُ التوصيل لا تقول «عدم حضوره»: مشتري التوصيل لا يحضر أصلاً،
+    //    والمهلةُ تتوقّف حين يبدأ التاجرُ التوصيل (`taki_delivery_hold_stopped`
+    //    · وبنصّ الشروط وسياسة الاسترداد). فجملةُ الاستلام هناك وعدٌ كاذب.
+    // 🪤 وبنيةُ جملة ناصر نفسُها («وفي حال عدم…، سيُلغى»): كانت «وإن لم تبدأ…،
+    //    سيُلغى» — و«إنْ» أداةُ شرطٍ جوابُها المبدوءُ بالسين **يلزمه الفاء**
+    //    («فسيُلغى»). و«في حال» ليست أداةَ شرطٍ فلا فاءَ بعدها.
     const title = only === 'delivery'
-        ? (isRTL ? '⏳ كم مدّة الحجز لمشتري التوصيل؟' : '⏳ How long is the hold for a delivery buyer?')
+        ? (isRTL ? '⏳ كم من الوقت سيبقى طلب التوصيل محجوزاً للمشتري؟ وفي حال عدم بدء توصيله خلال المدّة التي تضعها، سيُلغى طلبه.'
+                 : '⏳ How long will a delivery order stay held for the buyer? If you do not start delivering it within the window you set, the order will be cancelled.')
         : only === 'pickup'
-            ? (isRTL ? '⏳ كم مدّة الحجز لمشتري الاستلام؟' : '⏳ How long is the hold for a pickup buyer?')
-            : (isRTL ? '⏳ كم مدّة الحجز للمشتري؟' : '⏳ How long is the hold for the buyer?');
+            ? (isRTL ? '⏳ كم من الوقت سيبقى الطلب محجوزاً للمشتري؟ وفي حال عدم حضوره خلال المدّة التي تضعها، سيُلغى طلبه.'
+                     : '⏳ How long will the order stay held for the buyer? If they do not show up within the window you set, their order will be cancelled.')
+            : (isRTL ? '⏳ كم من الوقت سيبقى الطلب محجوزاً للمشتري؟' : '⏳ How long will the order stay held for the buyer?');
+    // العنوانُ صار جملتين، فيلتفّ على الجوّال سطرين أو ثلاثة.
+    const titleStyle: React.CSSProperties = { fontWeight: 900, fontSize: '0.9rem', lineHeight: 1.6 };
 
     if (failed) {
         return (
             <div style={box}>
-                <div style={{ fontWeight: 900, fontSize: '0.9rem', marginBottom: 6 }}>
+                <div style={{ ...titleStyle, marginBottom: 6 }}>
                     {title}
                 </div>
                 <div style={hint}>
@@ -164,28 +217,57 @@ export const HoldHoursCard: React.FC<{ only?: 'pickup' | 'delivery' }> = ({ only
 
     return (
         <div style={box}>
-            <div style={{ fontWeight: 900, fontSize: '0.9rem', marginBottom: 4 }}>
+            <div style={{ ...titleStyle, marginBottom: 4 }}>
                 {title}
             </div>
             {/* شرحٌ لتاجرٍ يسجّل أوّل مرّة (أمرُ ناصر): ماذا يفعل الرقمُ في يومه،
                 ومثالٌ يعرفه، وماذا يخسر إن قصّر أو أطال، ومعنى الفراغ.
                 🪤 والمثالُ بلا أرقام عمداً: «نصف ساعة/يومان» تصير كذباً لو خفّض
-                   المديرُ السقفَ تحتها، والسطرُ الذي يذكر المدى تحته مباشرة. */}
+                   المديرُ السقفَ تحتها، والسطرُ الذي يذكر المدى تحته مباشرة.
+                🪤 v17.24 — شرطُ الإلغاء صار في العنوان، فلا يُكرَّر هنا. والمدفوعُ
+                   استثناءٌ يقوله النصّ لأن العنوانَ لا يقوله: `taki_autocancel_blocked`
+                   تحمي كلَّ طلبٍ مدفوعٍ من الإلغاء التلقائيّ، استلاماً كان أو توصيلاً.
+                🔴 وأمثلةُ الاستلام (المخبز · «في طريقهم إليك») كانت تظهر في بطاقة
+                   التوصيل أيضاً — ومشتري التوصيل لا يأتي، فلها هناك شرحُها الصادق. */}
             <div style={hint}>
                 {isRTL
-                    ? 'عند حجز المشتري لمنتج تُحجز الكمّية باسمه ولا يشتريها غيره. وفي حال عدم حضوره خلال المدّة التي تحدّدها هنا، يُلغى الحجز تلقائياً وتعود لك الكمّية مرّةً أخرى.'
-                    : 'When a buyer books a product the quantity is held in their name and nobody else can buy it. If they do not show up within the window you set here, the hold is cancelled automatically and the quantity returns to you.'}
+                    ? 'عند حجز المشتري لمنتج تُحجز الكمّية باسمه ولا يشتريها غيره، وعند إلغاء الطلب تلقائياً تعود لك الكمّية مرّةً أخرى. والطلب المدفوع إلكترونياً لا يُلغى تلقائياً.'
+                    : 'When a buyer books a product, the quantity is held in their name and nobody else can buy it; when an order is cancelled automatically, the quantity returns to you. An order paid online is never cancelled automatically.'}
             </div>
-            <div style={hint}>
-                {isRTL
-                    ? 'المخبز يكتب مدّة قصيرة لأن الخبز يبرد، ومعرض الأثاث مدّة أطول لأن المشتري يجيب سيّارة نقل.'
-                    : 'A bakery sets a short window because bread goes cold; a furniture shop sets a longer one because the buyer brings a truck.'}
-            </div>
-            <div style={hint}>
-                {isRTL
-                    ? 'القصيرة تُلغي طلبات مشترين هم في طريقهم إليك، والطويلة تحبس بضاعتك عند من قد لا يأتي.'
-                    : 'Too short cancels on buyers who are on their way; too long locks your stock up for someone who may never come.'}
-            </div>
+            {showP && <>
+                <div style={hint}>
+                    {isRTL
+                        ? 'المخبز يكتب مدّة قصيرة لأن الخبز يبرد، ومعرض الأثاث مدّة أطول لأن المشتري يجيب سيّارة نقل.'
+                        : 'A bakery sets a short window because bread goes cold; a furniture shop sets a longer one because the buyer brings a truck.'}
+                </div>
+                <div style={hint}>
+                    {isRTL
+                        ? 'القصيرة تُلغي طلبات مشترين هم في طريقهم إليك، والطويلة تحبس بضاعتك عند من قد لا يأتي.'
+                        : 'Too short cancels on buyers who are on their way; too long locks your stock up for someone who may never come.'}
+                </div>
+            </>}
+            {showD && <>
+                <div style={hint}>
+                    {isRTL
+                        ? 'تتوقّف المهلة بمجرّد أن تضغط «🚚 بدء التوصيل»، ويظهر هذا الزرّ بعد «تأكيد استلام الطلب».'
+                        : 'The clock stops the moment you press “🚚 Start delivery”; that button appears after “Confirm Receipt of Order”.'}
+                </div>
+                {/* 🔴 v17.24 — و«تتوقّف» وحدها وعدٌ أوسعُ من القاعدة: `taki_autocancel_blocked`
+                    تحمي الطلبَ المنطلق إلى مهلةِ أمانٍ (`booking_grace_hours`) لا إلى الأبد،
+                    ثمّ يُلغيه `expire_due_bookings` وتعود كمّيتُه للبيع وهو «في الطريق».
+                    و«تمّ التسليم» تُنهي التتبّعَ وحده ولا تُتمّ الطلب. والمهلةُ بلا رقم:
+                    إعدادٌ يضبطه ناصر، ورقمٌ في نصٍّ يكذب عند أوّل تعديل. */}
+                <div style={hint}>
+                    {isRTL
+                        ? 'وبعد التسليم امسح رمز المشتري لإتمام الطلب؛ فالطلب الذي انطلق ولم يُتمَّ يُلغى تلقائياً بعد مهلة أمانٍ تحدّدها المنصّة.'
+                        : 'After handing it over, scan the buyer’s code to complete the order — an order that left but was never completed is still cancelled automatically after a safety period set by the platform.'}
+                </div>
+                <div style={hint}>
+                    {isRTL
+                        ? 'القصيرة تُلغي طلباتٍ قبل أن تجهّزها وتنطلق بها، والطويلة تُبقي المشتري ينتظر طلباً لم يخرج بعد.'
+                        : 'Too short cancels orders before you can prepare and send them; too long keeps the buyer waiting for an order that has not left yet.'}
+                </div>
+            </>}
 
             {/* 🪤 `alignItems:'flex-end'` ليست تجميلاً. العنوان «الاستلام من المتجر
                 (ساعات)» يحتاج ١٦٥٫٥px بخطّ Tajawal عند 0.78rem/900 والحقلُ ١٤٠–١٦٥٫٥px
@@ -215,13 +297,13 @@ export const HoldHoursCard: React.FC<{ only?: 'pickup' | 'delivery' }> = ({ only
 
             <div style={hint}>
                 {isRTL
-                    ? `بين ${holdLabel(min, true)} و${holdLabel(max, true)}. والمعمول به الآن: ${[
-                        showP ? `الاستلام ${holdLabel(saved.p ? Number(saved.p) : platP, true)}` : '',
-                        showD ? `التوصيل ${holdLabel(saved.d ? Number(saved.d) : platD, true)}` : '',
+                    ? `${holdRangeLabel(min, max, true)}. والمعمول به الآن: ${[
+                        showP ? `الاستلام ${holdLabel(inEffect(saved.p, platP), true)}` : '',
+                        showD ? `التوصيل ${holdLabel(inEffect(saved.d, platD), true)}` : '',
                       ].filter(Boolean).join(' و')}.`
-                    : `Between ${holdLabel(min, false)} and ${holdLabel(max, false)}. In effect now: ${[
-                        showP ? `pickup ${holdLabel(saved.p ? Number(saved.p) : platP, false)}` : '',
-                        showD ? `delivery ${holdLabel(saved.d ? Number(saved.d) : platD, false)}` : '',
+                    : `${capFirst(holdRangeLabel(min, max, false))}. In effect now: ${[
+                        showP ? `pickup ${holdLabel(inEffect(saved.p, platP), false)}` : '',
+                        showD ? `delivery ${holdLabel(inEffect(saved.d, platD), false)}` : '',
                       ].filter(Boolean).join(', ')}.`}
             </div>
             <div style={hint}>

@@ -55,10 +55,12 @@ BEGIN
 
     INSERT INTO public.deals (id, store_id, shop_name, item_name, category,
             original_price, discounted_price, discount_percentage, images, description,
-            created_at, expires_in_minutes, quantity, status)
+            created_at, expires_in_minutes, quantity, status, expiry_type)
     VALUES (v_deal, v_store, 'متجر تجربة', 'منتج تجربة', 'food',
             10, 10, 0, ARRAY[]::text[], '',
-            (EXTRACT(epoch FROM now())*1000)::bigint, 600, 100, 'active');
+            (EXTRACT(epoch FROM now())*1000)::bigint, 600, 100, 'active',
+            -- v17.24 — التكرارُ اليوميّ (الحالتان ④ و⑤) يُقبل مع «بالأيام»/«بالتاريخ» وحدهما
+            'duration');
 
     -- ── ① الحالةُ السليمة: متجرٌ مفتوح · وقتٌ باقٍ · بلا نافذة ⇒ يُقبل
     BEGIN
