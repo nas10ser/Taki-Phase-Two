@@ -20,6 +20,12 @@
  *  و②و–②ط (v17.26) مسارُ «التوكن مرفوض» في `supabaseClient.ts`: يحكم على ردّ PostgREST
  *  وحده وعلى الرمز الذي حمله الطلب، ويُعيد السؤالَ بعد قراءة الجسم، ويمسح ثمّ يُبطل الجلستين
  *  منتظَراً بسقفٍ له أرضيّة، ثمّ يُعيد التحميل.
+ *  ⑧ (v17.28) **وإعادةُ التحميل لا تتكرّر**: وسمٌ في `sessionStorage` يعبرها (`authRecoveryMark.ts`) —
+ *     «حديثةٌ؟» تُسأل قبل كتابته، واستعادةٌ داخل النافذة (أو وسمٌ لم يُكتب) تخرج في الصفحة بلا تحميل،
+ *     والإقلاعُ يُسقط الجلسةَ بمعرّف الوسم قبل أن تراها المكتبة ثمّ يُبطلها، ودخولُ تيليجرام التلقائيّ
+ *     يُتخطّى بعد استعادةٍ حديثة (والصريحُ لا). وللنافذة أرضيّة، والرسالةُ بلا رقمٍ ومترجَمة ومركَّبةٌ ساكنةً.
+ *     والسلوكُ مقيسٌ بالتنفيذ (`test-auth-listener.js`: `loop-*` · `boot-drop-*` · `recover-in-window*`)؛
+ *     وهنا ما لا يراه التنفيذ: الأرضيّة، ونوعُ التخزين، ونصُّ الرسالة، وتركيبُ المكوّن في `App.tsx`.
  */
 const fs = require('fs');
 const path = require('path');
@@ -233,6 +239,98 @@ if (lis && ctx) {
     check('⑦ب و`AppContext` يوصله بـ`dropOrphanImpersonationBackup` ويطوي الشريط',
         /onNoSessionAtBoot: \(\) => \{ if \(dropOrphanImpersonationBackup\(\)\) setImpersonating\(null\); \}/.test(ctx),
         'المستمعُ ينادي ولا أحدَ يُسقط النسخة — والاختبارُ التنفيذيُّ يُشغّل نسخةً من المصبّ فلا يراه');
+}
+
+// ⑧ ─────────────────────────────────────────────────────────────────────────
+// v17.28 — مسارُ «التوكن مرفوض» يُعيد التحميلَ مرّةً لا مع كلّ رفض: داخل تيليجرام (دخولٌ تلقائيٌّ عند كلّ إقلاع)
+//    كان رفضُ PostgREST لرموزٍ أصدرها GoTrue للتوّ (تدويرُ المفتاح) حلقةً لا تنتهي.
+{
+    const cli = read('src/services/supabaseClient.ts') || '';
+    const mk = read('src/services/authRecoveryMark.ts');
+    const tgSrc = read('src/services/telegramMiniApp.ts') || '';
+    check('⑧ وحدةُ وسم الاستعادة موجودة', mk !== null);
+    const iRec = cli.indexOf('const fetchWithAuthRecovery');
+    const rec = iRec > 0 ? cli.slice(iRec, cli.indexOf('\n};', iRec)) : '';
+    const iB = rec.indexOf('const adminBackup = takeImpersonationBackup()');
+    const iAgain = rec.indexOf('const again = recentRecovery() !== null;');
+    const iMark = rec.indexOf('const marked = writeRecoveryMark({ at: Date.now(), sid: tokens.sid ?? null, notice: true });');
+    const iBranch = rec.indexOf('if (again || !marked) {');
+    const iR = rec.indexOf('await revokeSessions([tokens, adminBackup])');
+    const iL = rec.indexOf('window.location.reload()');
+    check('⑧أ «حديثةٌ؟» تُسأل **قبل** كتابة الوسم، والوسمُ بمعرّف الجلسة المرفوضة قبل الإبطال والتحميل',
+        iB > 0 && iAgain > iB && iMark > iAgain && iBranch > iMark && iR > iBranch && iL > iR,
+        'سؤالٌ بعد الكتابة يجعل كلَّ استعادةٍ «حديثة» فلا تحميلَ أبداً · ووسمٌ بلا معرّفٍ لا يُسقط شيئاً عند الإقلاع');
+    const br = iBranch > 0 ? rec.slice(iBranch, rec.indexOf('\n    }', iBranch)) : '';
+    check('⑧ب واستعادةٌ داخل النافذة — أو وسمٌ لم يُكتب — تخرج في الصفحة نفسِها بلا إعادة تحميل',
+        /void signOutInPlace\(tokens, adminBackup\);\s*return res;/.test(br) && !/reload\(/.test(br),
+        'إعادةُ تحميلٍ مع كلّ رفضٍ حلقةٌ لا تنتهي داخل تيليجرام · ووسمٌ لم يُكتب لا يعبر التحميلَ فلا تعرف الصفحةُ التالية');
+    const iSO = cli.indexOf('const signOutInPlace = async');
+    const so = iSO > 0 ? cli.slice(iSO, cli.indexOf('\n};', iSO)) : '';
+    const at = (n) => so.indexOf(n);
+    check('⑧ج والخروجُ في المكان يُبطل ما مُسح، ثمّ يسأل التخزينَ **بعد** قفل المصادقة، ثمّ `signOut` المحلّيّ إن لم تحلّ جلسةٌ أخرى',
+        at('void revokeSessions([tokens, adminBackup]);') > 0
+            && at('await supabase.auth.getSession()') > at('void revokeSessions(')
+            && at('const cur = storedTokens();') > at('await supabase.auth.getSession()')
+            && at('out = !cur || cur.sid === tokens.sid;') > at('const cur = storedTokens();')
+            && at("if (out) await supabase.auth.signOut({ scope: 'local' });") > at('out = !cur')
+            && !/reload\(/.test(so),
+        'سؤالٌ لحظةَ المسح (والتخزينُ فارغٌ حتماً) يُبطل دخولاً وقع في تبويبٍ آخر أثناء انتظار القفل · و`signOut` بلا نطاقٍ تُخرج كلَّ الأجهزة');
+    const fin = at('finally') > 0 ? so.slice(at('finally')) : '';
+    check('⑧ج١ وفي ختامه يُنزَل العلَم، ويُقال السببُ إن خرج — وتُطوى الرسالةُ إن لم يخرج',
+        /recovering = false;/.test(fin) && /if \(out\) \{[\s\S]*dispatchEvent\(new CustomEvent\(AUTH_RECOVERY_EVENT\)\)[\s\S]*\} else takeRecoveryNotice\(\);/.test(fin),
+        'علَمٌ لا يُنزَل يجعل كلَّ رفضٍ بعده ٤٠١ صامتة · وبلا حدثٍ لا يعرف المستخدمُ لماذا خرج · ورسالةٌ معلّقةٌ تكذب على من دخل بجلسةٍ أخرى');
+    const iDrop = cli.indexOf('const dropRecoveredSession = ');
+    const drop = iDrop > 0 ? cli.slice(iDrop, cli.indexOf('\n};', iDrop)) : '';
+    const iCall = cli.indexOf('const droppedAtBoot = dropRecoveredSession();');
+    const iCreate = cli.indexOf('export const supabase = createClient(');
+    const iRevExp = cli.indexOf('export const revokeSessions = ');
+    const iBootRev = cli.indexOf('if (droppedAtBoot) void revokeSessions([droppedAtBoot]);');
+    check('⑧د والإقلاعُ يُسقط الجلسةَ بمعرّف الوسم (لا بعمره) قبل إنشاء العميل، ثمّ يُبطلها بعد تعريف الإبطال',
+        /const sid = readRecoveryMark\(\)\?\.sid;/.test(drop) && !/recentRecovery\(/.test(drop)
+            && /if \(t\.sid !== sid\) \{ takeRecoveryNotice\(\); return null; \}/.test(drop)
+            && iCall > iDrop && iCreate > iCall && iBootRev > iRevExp && iRevExp > 0,
+        'جلسةٌ أُبطلت تُقلع بها الصفحةُ «داخلة» ثمّ تُطرد · والمُبطَلةُ مُبطَلةٌ مهما قدُم الوسم · وإسقاطٌ بلا إبطالٍ يترك ما قطعه السقفُ حيّاً');
+    const iInit = tgSrc.indexOf('export async function initTelegramMiniApp');
+    const init = iInit >= 0 ? tgSrc.slice(iInit, tgSrc.indexOf('\n}', iInit)) : '';
+    const iLog = tgSrc.indexOf('export async function loginViaTelegram');
+    const explicit = iLog >= 0 ? tgSrc.slice(iLog, tgSrc.indexOf('\n}', iLog)) : '';
+    check('⑧هـ ودخولُ تيليجرام التلقائيّ يُتخطّى بعد استعادةٍ حديثة — قبل نداء `telegram-auth` — والدخولُ الصريحُ لا',
+        init.indexOf('if (recentRecovery()) {') > 0
+            && init.indexOf('if (recentRecovery()) {') < init.indexOf("functions.invoke('telegram-auth'")
+            && explicit.length > 0 && !/recentRecovery/.test(explicit),
+        'دخولٌ تلقائيٌّ بعد كلّ إقلاعٍ يُعيد الحلقة · وحجبُ الزرّ الصريح يمنع المستخدمَ أن يجرّب بنفسه');
+    if (mk) {
+        // جداءُ أعدادٍ صحيحةٍ وحدها (`2 * 60 * 1000`) — يُحسب بلا تقييم كود، وأيُّ صيغةٍ أخرى تُرفض فيُرى السبب.
+        const winSrc = (mk.match(/export const AUTH_RECOVERY_WINDOW_MS = ([^;\n]+);/) || [])[1];
+        const win = winSrc && /^\s*\d+(\s*\*\s*\d+)*\s*$/.test(winSrc)
+            ? winSrc.split('*').reduce((p, n) => p * Number(n.trim()), 1) : NaN;
+        check('⑧و ولنافذة «الاستعادة الحديثة» أرضيّة: لا تنزل تحت نصف دقيقة',
+            Number.isFinite(win) && win >= 30000,
+            `AUTH_RECOVERY_WINDOW_MS = ${winSrc || '(لم يُوجد)'} — نافذةٌ أقصرُ من دورة «إبطالٌ بسقفه ⇐ تحميلٌ ⇐ سكربتُ تيليجرام» على جوّالٍ بطيء لا ترى الحلقةَ أصلاً، والاختباراتُ خضراء`);
+        check('⑧ز والوسمُ في `sessionStorage` لا `localStorage`، ويُتحقَّق بعد كتابته',
+            /window\.sessionStorage\.setItem\(KEY, raw\);\s*return window\.sessionStorage\.getItem\(KEY\) === raw;/.test(mk)
+                && !/localStorage/.test(mk),
+            '`localStorage` يعبر التبويبات فيُعطّل دخولَ تيليجرام في فتحةٍ أخرى بوسمِ غيرها · ووسمٌ لا يُتحقَّق منه قد لا يكون كُتب');
+        check('⑧ز١ والرسالةُ تُطوى قبل أن تُعرض، وتُعرض عند الإقلاع ومع كلّ خروجٍ في المكان',
+            /writeRecoveryMark\(\{ \.\.\.m, notice: false \}\);\s*return true;/.test(mk)
+                && /if \(takeRecoveryNotice\(\)\) safeShow\(\);/.test(mk)
+                && /addEventListener\(AUTH_RECOVERY_EVENT, onEvent\)/.test(mk),
+            'رسالةٌ لا تُطوى تعود مع كلّ إعادة تحميل · وبلا مسار الإقلاع لا يُقال السببُ بعد التحميل');
+        const lit = (k) => { const m = mk.match(new RegExp(`\\b${k}:\\s*(['"\`])((?:\\\\.|(?!\\1)[^\\\\])*)\\1`)); return m ? m[2] : null; };
+        const ar = lit('ar'), en = lit('en');
+        const AR = /[\u0600-\u06FF]/;
+        check('⑧ح ونصُّ الرسالة مترجَمٌ بلا رقمٍ ولا مدّةٍ ولا نجمتين',
+            ar !== null && en !== null && AR.test(ar) && !AR.test(en)
+                && ![ar, en].some((s) => /[0-9\u0660-\u0669\u06F0-\u06F9]/.test(s) || s.includes('**')),
+            `ar: ${ar} · en: ${en} — أمرُ ناصر: لا مدّةَ برقمٍ في نصٍّ ظاهر، وكلُّ ما يُعرض يُترجَم`);
+    }
+    const app = read('src/App.tsx') || '';
+    const comp = read('src/components/AuthRecoveryNotice.tsx') || '';
+    check('⑧ط والرسالةُ مركَّبةٌ في `App.tsx` استيراداً ساكناً (تقرأ وسمَ الإقلاع عند أوّل رسم)، وتُوصل بلغة الواجهة',
+        /import AuthRecoveryNotice from '\.\/components\/AuthRecoveryNotice';/.test(app) && /<AuthRecoveryNotice \/>/.test(app)
+            && !/lazy\([^)]*AuthRecoveryNotice/.test(app)
+            && /subscribeRecoveryNotice\(/.test(comp) && /RECOVERY_NOTICE\.en/.test(comp) && /RECOVERY_NOTICE\.ar/.test(comp),
+        'مكوّنٌ غيرُ مركَّبٍ لا يقول شيئاً · وكسولٌ يصل بعد أن فات الإقلاع · وبلغةٍ واحدةٍ يُخالف أمرَ الترجمة');
 }
 
 for (const l of ok) console.log('✓ ' + l);

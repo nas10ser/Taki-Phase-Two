@@ -2,6 +2,7 @@ import { createClient, isAuthSessionMissingError } from '@supabase/supabase-js';
 import { logger } from '../utils/logger';
 import { lsGetJson, lsRemove } from '../utils/safeStorage';
 import { IMP_KEY } from '../utils/impersonationSession';
+import { AUTH_RECOVERY_EVENT, readRecoveryMark, recentRecovery, takeRecoveryNotice, writeRecoveryMark } from './authRecoveryMark';
 
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
@@ -221,6 +222,26 @@ const dropForeignSession = () => {
 };
 dropForeignSession();
 
+/**
+ * 🔴 v17.28 — **جلسةٌ أُبطلت للتوّ لا تُقلع بها الصفحة.** مسارُ «التوكن مرفوض» (أدناه) يمسح الجلسةَ ويُبطلها
+ *    ثمّ يُعيد التحميل، وتجديدٌ كان طائراً (في تبويبٍ آخر غالباً) قد يكتبها ثانيةً **بعد** آخر فحصٍ هناك. فوسمُ
+ *    الاستعادة (`authRecoveryMark.ts`) يحمل معرّفَها، وجلسةٌ بالمعرّف نفسِه تُسقَط هنا **قبل** أن تراها المكتبة،
+ *    ثمّ تُبطَل في آخر الملفّ (ما يُمسح يُبطَل — والإبطالُ الأوّلُ ربّما قطعه سقفُه).
+ * 🪤 والمعيارُ المعرّفُ وحده لا عمرُ الوسم: جلسةٌ أُبطلت تبقى مُبطَلةً مهما مضى. وجلسةٌ بمعرّفٍ آخر (دخولٌ
+ *    جديد) لا تُمسّ — **وتُطوى معها رسالةُ «أخرجناك»**: صاحبُها داخلٌ بتلك (دخلَ في تبويبٍ آخر بين الاستعادة
+ *    والإقلاع)، فقولُها له كذب.
+ */
+const dropRecoveredSession = (): StoredTokens | null => {
+    const sid = readRecoveryMark()?.sid;
+    const t = sid ? storedTokens() : null;
+    if (!t) return null;
+    if (t.sid !== sid) { takeRecoveryNotice(); return null; }
+    try { window.localStorage.removeItem(AUTH_STORAGE_KEY); } catch { return null; }
+    logger.log('🔄 جلسةٌ أُبطلت عند الاستعادة عادت إلى التخزين — أُسقطت قبل الإقلاع');
+    return t;
+};
+const droppedAtBoot = dropRecoveredSession();
+
 /** أصلُ الخادم: مسارُ «التوكن مرفوض» لا يحكم إلّا على ردٍّ منه (v17.26). */
 const SUPABASE_ORIGIN = (() => { try { return new URL(supabaseUrl).origin; } catch { return ''; } })();
 
@@ -279,14 +300,47 @@ const rejectedSession = (input: RequestInfo | URL, init?: RequestInit): StoredTo
  * 🪤 وإن تعذّر المسحُ (تخزينٌ يرمي) فلا إعادةَ تحميل: الجلسةُ نفسُها ستُحمَّل ثانيةً
  *    فتُرفض فيُعاد التحميل — حلقةٌ لا تنتهي. **ولا إبطال**: الجلسةُ باقيةٌ في الجهاز فليست
  *    يتيمة — ما يُمسح يُبطَل، وما لا يُمسح لا يُبطَل.
- * 🪤 **ويبقى سباقٌ ضيّقٌ واحدٌ لا يعالجه هذا المسار**: تجديدٌ طائرٌ (في تبويبٍ آخر غالباً) يكتب الجلسةَ **بعد** آخر
- *    فحصٍ هنا (أي بعد طلب إعادة التحميل) — فتُقلع الصفحةُ بجلسةٍ أُبطلت تعمل حتى ينتهي رمزُ وصولها ثمّ
- *    تُطرد. ومثلُه داخل تيليجرام (أقدمُ من v17.26): الدخولُ التلقائيُّ عند كلّ إقلاع مع هذا المسار حلقةُ
- *    تحميلٍ إن رفض PostgREST رموزاً أصدرها GoTrue للتوّ (تدويرُ مفتاح). علاجُهما وسمٌ يعبر إعادةَ التحميل —
- *    مهمّةٌ منفصلة (`progress.md`، v17.26 ③).
- * والسلوكُ مقيسٌ بالتنفيذ: `test-auth-listener.js` (حالاتُ `recover-*` و`boot-*`).
+ * 🔴 v17.28 — **وإعادةُ التحميل لا تتكرّر: وسمٌ يعبرها** (`authRecoveryMark.ts`). كان المسارُ يُعيد التحميلَ مع كلّ
+ *    رفض، وتيليجرام يُدخل صاحبَه تلقائياً مع كلّ إقلاع — فإن رفض PostgREST رموزاً أصدرها GoTrue للتوّ (سرّان
+ *    مختلفان لحظةَ تدوير المفتاح) دارت الصفحةُ بلا نهاية. فالآن:
+ *    • يُكتب الوسمُ (`{at, sid}`) **قبل** إعادة التحميل، والإقلاعُ التالي يتخطّى دخولَ تيليجرام التلقائيّ.
+ *    • واستعادةٌ ثانيةٌ داخل النافذة — أو وسمٌ تعذّرت كتابتُه — **لا تُعيد التحميل**: تُبطل وتخرج في الصفحة
+ *      نفسِها وتقول السبب (`signOutInPlace`). كاسرُ حلقةٍ لا يحتاج أن نعرف كلَّ مصدرٍ للدخول التلقائيّ.
+ *    • وتجديدٌ طائرٌ يكتب الجلسةَ **بعد** آخر فحصٍ هنا (بعد طلب التحميل) تُسقطه الصفحةُ التالية قبل أن تراه
+ *      المكتبة: معرّفُها في الوسم (`dropRecoveredSession`).
+ * والسلوكُ مقيسٌ بالتنفيذ: `test-auth-listener.js` (حالاتُ `recover-*` و`boot-*` و`loop-*`).
  */
 let recovering = false;
+
+/**
+ * الخروجُ في الصفحة نفسِها حين لا يجوز التحميل (v17.28): الجلسةُ مُسحت قبل النداء، فيُبطَل ما مُسح، وتُبلَّغ
+ * المكتبةُ (`SIGNED_OUT` ⇒ تُمسح حالةُ الحساب، وفي كلّ تبويب)، ثمّ يُقال للمستخدم السبب (`AUTH_RECOVERY_EVENT`).
+ * 🪤 و`signOut` لا تُنادى إن حلّت في التخزين جلسةٌ **أخرى** (دخولٌ في تبويبٍ آخر): `_signOut` يُبطل ويمسح **ما
+ *    يجده** لا ما رُفض. **والسؤالُ بعد قفل المصادقة لا لحظةَ المسح** (`getSession` تنتظره): تجديدُ هذا التبويب
+ *    الطائرُ يُمسك القفلَ ثمّ يحفظ، و`_signOut` يقرأ التخزينَ بعده — فسؤالٌ لحظةَ المسح (والتخزينُ فارغٌ حتماً)
+ *    كان يُبطل دخولاً وقع في تبويبٍ آخر أثناء الانتظار (قِيس: `recover-in-window-other-login`). ولا تُقال الرسالةُ
+ *    حينها **وتُطوى من الوسم** — صاحبُها داخلٌ بتلك، وإلّا قالتها إعادةُ تحميلٍ يدويّةٌ بعدها. أمّا الجلسةُ نفسُها
+ *    (تجديدٌ طائرٌ أعادها) فتُبطلها وتمسحها — وهو المراد.
+ * 🪤 و`recovering` يبقى مرفوعاً حتى ينتهي الخروج — ردودُ ٤٠١ الطائرةُ للجلسة نفسِها لا تُكرّر الاستعادة — ثمّ
+ *    يُنزَل: دخولٌ جديدٌ يُرفض بعدها يجد استعادةً، لا ٤٠١ صامتةً وشاشةً «داخلةً» بلا جلسة.
+ */
+const signOutInPlace = async (tokens: StoredTokens, adminBackup: StoredTokens | null): Promise<void> => {
+    let out = false;
+    try {
+        void revokeSessions([tokens, adminBackup]);
+        try { await supabase.auth.getSession(); } catch { /* لا يرمي أصلاً — والسؤالُ بعده على كلّ حال */ }
+        const cur = storedTokens();
+        out = !cur || cur.sid === tokens.sid;
+        if (out) await supabase.auth.signOut({ scope: 'local' });
+    } catch { /* أفضلُ جهد — والتخزينُ ممسوحٌ قبلها */ }
+    finally {
+        recovering = false;
+        if (out) {
+            try { window.dispatchEvent(new CustomEvent(AUTH_RECOVERY_EVENT)); } catch { /* بيئةٌ بلا أحداث */ }
+        } else takeRecoveryNotice();
+    }
+};
+
 const fetchWithAuthRecovery: typeof fetch = async (input, init) => {
     const res = await fetch(input, init);
     if (res.status !== 401 || recovering || !rejectedSession(input, init)) return res;
@@ -299,6 +353,14 @@ const fetchWithAuthRecovery: typeof fetch = async (input, init) => {
     try { window.localStorage.removeItem(AUTH_STORAGE_KEY); }
     catch { return res; }                              // تخزينٌ محجوب — السببُ أعلاه
     const adminBackup = takeImpersonationBackup();
+    // v17.28 — «حديثةٌ؟» تُسأل **قبل** كتابة الوسم الجديد، وإلّا كانت كلُّ استعادةٍ حديثة.
+    const again = recentRecovery() !== null;
+    const marked = writeRecoveryMark({ at: Date.now(), sid: tokens.sid ?? null, notice: true });
+    if (again || !marked) {
+        logger.log('🔄 التوكن مرفوض بُعيد استعادة (أو لا وسمَ يعبر التحميل) — خروجٌ في الصفحة نفسِها بلا إعادة تحميل');
+        void signOutInPlace(tokens, adminBackup);
+        return res;
+    }
     logger.log('🔄 التوكن مرفوض من الخادم — إبطالُ الجلسة ثمّ إعادة تحميل لتسجيل الدخول');
     try { await revokeSessions([tokens, adminBackup]); }
     catch { /* لا يرمي أصلاً — والتحميلُ يقع على كلّ حال */ }
@@ -379,5 +441,8 @@ export const revokeSessions = (
         new Promise<void>((res) => { timer = setTimeout(res, capMs); }),
     ]).finally(() => { if (timer) clearTimeout(timer); });
 };
+
+// v17.28 — الجلسةُ التي أسقطها الإقلاعُ (`dropRecoveredSession`) تُبطَل الآن وقد وُجد العميل. لا يُنتظر: لا انتقال.
+if (droppedAtBoot) void revokeSessions([droppedAtBoot]);
 
 logger.log('🔗 Database Layer Initialized: Connected to Supabase');

@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient';
+import { recentRecovery } from './authRecoveryMark';
 
 /**
  * Telegram Mini App auto-login (v11.53).
@@ -112,6 +113,16 @@ export async function initTelegramMiniApp(): Promise<boolean> {
         const { data } = await supabase.auth.getSession();
         if (data?.session) return true;
     } catch { /* fall through to login */ }
+
+    // 🔴 v17.28 — No auto-login on the boot right after a rejected session was recovered
+    //    (`authRecoveryMark.ts`): if PostgREST rejects tokens GoTrue has just issued (two
+    //    secrets mid key-rotation), auto-login ⇒ rejected ⇒ wipe + revoke ⇒ reload ⇒ auto-login
+    //    … loops forever, minting a server session per turn. The explicit «continue with
+    //    Telegram» button (`loginViaTelegram`) stays available — the user can still choose to try.
+    if (recentRecovery()) {
+        console.warn('[telegram-auth] auto-login skipped: a rejected session was just recovered');
+        return false;
+    }
 
     try {
         const { data, error } = await supabase.functions.invoke('telegram-auth', { body: { initData } });

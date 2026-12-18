@@ -45,6 +45,18 @@
  *  ⑫ (v17.26) **والإقلاعُ بلا جلسة** (`boot-*`): المكتبةُ تمسح عند الإقلاع جلسةً رُفض
  *     تجديدُها قبل أن نشترك، فتُسقَط نسخةُ المدير اليتيمة وتُبطَل — وتبقى إن بقيت الجلسةُ
  *     في التخزين (تجديدٌ تعذّر مؤقّتاً: إسقاطُها يقطع على المدير طريقَ عودته).
+ *  ⑬ (v17.28) **وإعادةُ التحميل لا تتكرّر** (`loop-*` · `boot-drop-*` · `recover-in-window*`):
+ *     داخل تيليجرام يُدخَل المستخدمُ تلقائياً عند كلّ إقلاع، فإن رفض PostgREST رموزاً أصدرها
+ *     GoTrue للتوّ (تدويرُ المفتاح: الخدمتان تُعاد تشغيلُهما بلا ترتيب) صار «مسحٌ ⇐ إبطالٌ ⇐
+ *     تحميلٌ ⇐ دخولٌ ⇐ رفض» حلقةً لا تنتهي. والحالاتُ **عبر تحميلاتٍ حقيقيّة**: كلُّ مرحلةٍ
+ *     (`#1` `#2` `#3`) عمليّةٌ جديدة تتسلّم تخزينَ سابقتها (`--state`) كما يتسلّمه المتصفّح.
+ *     · `loop-tg`: الأولى تُعيد التحميل · الثانية لا تُدخل تلقائياً، وإن رُفضت جلسةٌ فيها خرجت
+ *       في مكانها بلا تحميل وقيل السبب · الثالثة لا شيء — والزرُّ الصريحُ يبقى يعمل.
+ *     · `loop-writeback`: تجديدٌ طائرٌ يكتب الجلسةَ المُبطَلة بعد آخر فحص ⇒ يُسقطها الإقلاعُ
+ *       بمعرّفها قبل أن تراها المكتبة ثمّ يُبطلها — ولا رسالةَ ثانية.
+ *     · `boot-drop-*` / `boot-keep-other`: وسمٌ قديمٌ يُسقط جلستَه أيضاً، وجلسةٌ أخرى لا تُمسّ ولا
+ *       يُقال لصاحبها «أخرجناك». · `recover-in-window*`: داخل النافذة لا تحميل، ودخولٌ في تبويبٍ آخر
+ *       **أثناء انتظار القفل** لا يُبطَل. · `recover-mark-unwritable`: وسمٌ لا يُكتب ⇒ خروجٌ في المكان.
  *
  * 🪤 **والخادمُ الوهميُّ يُقاس على الحقيقيّ لا يُتخيَّل** (قِيس على الإنتاج):
  *    Kong يردّ ٤٠١ «No API key found in request» لكلّ طلبٍ بلا `apikey`، وGoTrue
@@ -70,6 +82,16 @@
  *    الرمز · بلا إعادة السؤال بعد القراءة · بلا نسخة المدير · بلا مسح العائدة · مسحُ أيِّ
  *    عائدة · بلا نداء الإقلاع · ندائه مع حساب · ندائه عند الخروج · إسقاطٌ رغم الجلسة ·
  *    وسقفٌ ١٠٠ م.ث (يمرّ بأشواطٍ ١٥ م.ث ويسقط بـ١٣٥ — أمسكته المراجعة).
+ *    ولـ⑬ (v17.28) سبعَ عشرةَ كسرةً، كلٌّ سقط لسببه: بلا تخطّي تيليجرام · بلا فرع النافذة ·
+ *    بلا إسقاط الإقلاع · بلا كتابة الوسم · «حديثةٌ؟» بعد الكتابة (فلا تحميلَ أبداً: ١٤ حالة) ·
+ *    `out` دائماً صحيح · بلا انتظار القفل قبل السؤال · نافذةُ ١٠ م.ث · رسالةٌ لا تُطوى (عند الإقلاع،
+ *    وفي المكان، ولجلسةٍ أخرى) · بلا حدث · بلا إبطال الإقلاع · علَمٌ لا يُنزَل · إسقاطٌ بالعمر ·
+ *    بلا رسالة الإقلاع · ووسمٌ بلا معرّف.
+ * 🪤 **وأوّلُ تشغيلٍ لـ`recover-in-window-other-login` لم يختبر شيئاً**: افترضتُ أن الطلبَ يخرج قبل أن
+ *    يأخذ التجديدُ القفل، فخرج بعده **حاملاً رمزَ التبويب الآخر** — فالـ٤٠١ لم تخصّ جلستنا أصلاً. ⇒ يُؤخَّر
+ *    الردّ، ويُنتظر حتى يُسجَّل الطلبُ برمز الجلسة الأولى، ثمّ يبدأ التجديد؛ ويُفحص الرمزُ الذي حمله.
+ *    وكشفت الحالةُ عيباً حقيقيّاً: السؤالُ «هل حلّت جلسةٌ أخرى؟» لحظةَ المسح يرى تخزيناً فارغاً **حتماً**،
+ *    فيُبطل `signOut` (بعد انتظار القفل) دخولاً وقع أثناءه ⇒ يُسأل بعد `getSession()` (ينتظر القفل).
  * 🪤 وردودُ ⑪ مقيسةٌ على الإنتاج (١٨ ديسمبر ٢٠٢٦، رمزٌ بتوقيعٍ مزوَّر ومفتاحٌ خاطئ):
  *    PostgREST ⇒ ٤٠١ `PGRST301` «No suitable key or wrong key type» · GoTrue ⇒ ٤٠٣
  *    `bad_jwt` · Kong بمفتاحٍ خاطئ ⇒ ٤٠١ `{"message":"Unauthorized"}`. أمّا جسمُ
@@ -103,26 +125,42 @@ const SCENARIOS = [
     'recover-anon', 'recover-edge-function', 'recover-stale-bearer', 'recover-swapped-during-read',
     'recover-impersonation', 'recover-writeback-same', 'recover-writeback-other',
     'boot-orphan-backup', 'boot-backup-kept',
+    // ⑬ (v17.28) — «إعادةُ تحميل» = عمليّةٌ جديدة (عالمُ JS جديد) ترث التخزينين وحالَ الخادم من سابقتها:
+    //    `<اسم>#<مرحلة>` تُشغَّل بالترتيب، وكلُّ مرحلةٍ تقرأ ما كتبته التي قبلها (`--state`).
+    'loop-tg#1', 'loop-tg#2', 'loop-tg#3', 'loop-writeback#1', 'loop-writeback#2',
+    'loop-tg-stale-mark', 'recover-in-window', 'recover-in-window-other-login', 'recover-mark-unwritable',
+    'boot-drop-same', 'boot-drop-old-mark', 'boot-keep-other',
 ];
 
 function parent() {
     process.exitCode = 1;
     fs.rmSync(OUT, { recursive: true, force: true });
     execFileSync('npx', ['tsc', 'src/services/authService.ts', 'src/context/authListener.ts',
+        'src/services/telegramMiniApp.ts',
         '--outDir', OUT, '--rootDir', 'src', '--module', 'commonjs', '--target', 'es2020',
         '--esModuleInterop', '--skipLibCheck'], { cwd: ROOT, stdio: 'pipe' });
 
     const ok = [], bad = [];
+    const failedBase = new Set();          // مرحلةٌ سقطت ⇒ ما بعدها يُعلَن ساقطاً لا يُشغَّل على حالٍ ناقص
     for (const name of SCENARIOS) {
-        const r = spawnSync(process.execPath, [__filename, '--run', name], { encoding: 'utf8', timeout: 25000 });
+        const [base, phase] = name.split('#');
+        if (phase && Number(phase) > 1 && failedBase.has(base)) {
+            bad.push(`[${name}] لم تُشغَّل — سقطت مرحلةٌ قبلها فحالُها ليس ما تفترضه`);
+            continue;
+        }
+        const args = [__filename, '--run', name];
+        if (phase) args.push('--state', path.join(OUT, `state-${base}.json`));
+        const r = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 25000 });
         const line = (r.stdout || '').split('\n').find((l) => l.startsWith('RESULT '));
         if (!line) {
             const why = r.error ? r.error.message : `خرجت بـ${r.status} بلا نتيجة`;
             bad.push(`[${name}] لم تكتمل — ${why}\n      ${(r.stderr || '').trim().split('\n').slice(-3).join('\n      ')}`);
+            failedBase.add(base);
             continue;
         }
         for (const c of JSON.parse(line.slice(7))) {
             (c.pass ? ok : bad).push(c.pass ? `[${name}] ${c.label}` : `[${name}] ${c.label} — ${c.hint}`);
+            if (!c.pass) failedBase.add(base);
         }
     }
     for (const l of ok) console.log('✓ ' + l);
@@ -195,7 +233,7 @@ function child(name) {
     const mark = (ev) => timeline.push({ ev, t: Date.now() });
     let pageGone = false;
     const mockOpts = { hideApiVersion: false, rest401: false, lockStorage: false, barrier: null,
-        anon401: false, slowBodyMs: 0 };
+        anon401: false, slowBodyMs: 0, rotated: false, tgAuth: false };
     // كلُّ مسحٍ لمفتاح الجلسة يُسجَّل؛ و`lockStorage` ⇒ المسحُ يرمي (تخزينٌ يرفض الكتابة).
     Object.defineProperty(storage, 'removeItem', { enumerable: false, configurable: true, writable: true,
         value(k) {
@@ -206,17 +244,41 @@ function child(name) {
             if (k === IMP_KEY && this.getItem(k) !== null) mark('wipe-backup');
             MemStorage.prototype.removeItem.call(this, k);
         } });
+    // ⑬ (v17.28) `sessionStorage` يعبر إعادةَ التحميل في التبويب نفسِه ويحمل وسمَ الاستعادة؛ و`recover-mark-unwritable`
+    //    ⇒ الكتابةُ فيه ترمي (تخزينٌ ممتلئٌ أو محجوب) فلا وسمَ يعبر التحميل.
+    const sessionStore = new MemStorage();
+    if (name === 'recover-mark-unwritable') {
+        Object.defineProperty(sessionStore, 'setItem', { enumerable: false, configurable: true, writable: true,
+            value() { throw new Error('QuotaExceededError: The quota has been exceeded.'); } });
+    }
+    // ⑬ والمراحلُ (`<اسم>#<رقم>`): ما تركته المرحلةُ السابقة — التخزينان وحالُ الخادم — يُستعاد قبل أيّ شيء،
+    //    كما تجده صفحةٌ أُعيد تحميلُها. (`revoked` يُستعاد بعد تعريفه أدناه.)
+    const stateAt = process.argv.indexOf('--state');
+    const stateFile = stateAt > 0 ? process.argv[stateAt + 1] : null;
+    const prior = stateFile && fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : null;
+    if (prior) {
+        for (const [k, v] of Object.entries(prior.local)) MemStorage.prototype.setItem.call(storage, k, v);
+        for (const [k, v] of Object.entries(prior.session)) MemStorage.prototype.setItem.call(sessionStore, k, v);
+        sessionSeq = prior.sessionSeq;          // وإلّا وُلدت في المرحلة التالية جلسةٌ بمعرّفِ المرفوضة
+    }
+    const dispatched = [];                      // أحداثُ `window` المبثوثة (`taki:auth-recovery`)
     globalThis.window = {
         localStorage: storage,
+        sessionStorage: sessionStore,
         location: Object.assign(new URL('https://www.takisa.net/register'),
             { reload: () => { reloads++; mark('reload'); pageGone = true; } }),
         history: { replaceState() {} },
         addEventListener(t, cb) { (winListeners[t] ||= []).push(cb); },
         removeEventListener(t, cb) { winListeners[t] = (winListeners[t] || []).filter((x) => x !== cb); },
-        dispatchEvent() { return true; },
+        dispatchEvent(ev) { dispatched.push(ev.type); for (const cb of winListeners[ev.type] || []) cb(ev); return true; },
     };
+    // ⑬ داخل تيليجرام: `initData` موقَّعةٌ حاضرة (الخادمُ الوهميُّ لا يتحقّق منها — `telegram-auth` يفعل).
+    if (/^loop-tg/.test(name)) {
+        globalThis.window.Telegram = { WebApp: { initData: 'user=%7B%22id%22%3A1%7D&hash=abc', ready() {}, expand() {} } };
+    }
     globalThis.document = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} };
     globalThis.localStorage = storage;
+    globalThis.sessionStorage = sessionStore;
     globalThis.BroadcastChannel = undefined;     // تبويبٌ واحد
     process.env.SUPABASE_URL = SUPA;
     process.env.SUPABASE_ANON_KEY = 'anon-key-test';
@@ -228,7 +290,9 @@ function child(name) {
     // `rest401` بوّابةُ Kong ترفض الطلبَ نفسَه لا الرمز · `barrier` يحبس ردودَ ٤٠١ حتى
     // يكتمل عددُها فتصل معاً · `anon401` PostgREST يرفض مفتاحَ الزائر نفسَه (مفتاحٌ تبدّل) ·
     // `slowBodyMs` جسمُ ردِّ الرفض يصل بعد الترويسة بهذا القدر (يُقرأ في أثناء تبدّل الجلسة).
-    const revoked = new Map();                   // session_id ⇒ scope
+    // و(⑬) `rotated` لحظةُ تدوير المفتاح: GoTrue يوقّع بسرٍّ وPostgREST يتحقّق بآخر — فكلُّ رمز مستخدمٍ مرفوضٌ
+    // عند PostgREST ولو صدر للتوّ، وGoTrue نفسُه يقبله · `tgAuth` دالّةُ `telegram-auth` تُصدر رمزَ دخول.
+    const revoked = new Map(prior ? prior.revoked : []);   // session_id ⇒ scope (ويعبر المراحل: حالُ الخادم)
     const requests = [];
     let inflight = 0;
     const json = (status, body, extra = {}) => new Response(body === null ? null : JSON.stringify(body),
@@ -310,8 +374,22 @@ function child(name) {
         // ⑪ دوالُّ الحافة تكتب أجسامَها بنفسها (خادمُ الدوال هنا `VERIFY_JWT=false`، مقيس —
         //    `geo-reverse`). و`telegram-auth` تردّ هذا حرفاً حين تقدُم بياناتُ تيليجرام.
         if (route === 'POST /functions/v1/telegram-auth') {
+            // ⑬ `tgAuth` ⇒ يُصدر رمزَ دخولٍ لمرّةٍ واحدة (`hashed_token`) يُستبدل بجلسةٍ عند `/verify`؛
+            //    والدخولُ الصريحُ بزرّه يرسل `allowCreate` — فيُعرف من أيّ الطريقين جاء.
+            if (mockOpts.tgAuth) {
+                rec.result = body && body.allowCreate ? 'tg_login_explicit' : 'tg_login_auto';
+                return json(200, { hashed_token: `ht-${requests.length}` });
+            }
             rec.result = 'fn_401_expired';
             return json(401, { error: 'expired — reopen the app' });
+        }
+        if (route === 'POST /auth/v1/verify') {      // ⑬ رمزُ الدخول ⇐ جلسةٌ جديدة (كما GoTrue: الجلسةُ في الجسم)
+            if (!body || typeof body.token_hash !== 'string' || !body.token_hash) {
+                rec.result = 'otp_bad';
+                return gotrueError(rec, 403, 'otp_expired', 'Email link is invalid or has expired');
+            }
+            rec.result = 'verified';
+            return json(200, { ...makeTokens(USERS['u-A']), user: gotrueUser(USERS['u-A']) });
         }
         if (route === 'POST /functions/v1/names-the-jwt') {      // دالّةٌ يُسمّي جسمُها الرمزَ (لا يُحكم بها)
             rec.result = 'fn_401_jwt';
@@ -344,6 +422,7 @@ function child(name) {
                 } }), { status: 401, headers });
             };
             if (mockOpts.anon401 && bearer.split('.').length !== 3) { rec.result = 'pgrst301-anon'; return pgrst301(); }
+            if (mockOpts.rotated && bearer.split('.').length === 3) { rec.result = 'pgrst301'; return pgrst301(); }
             if (bearer.split('.').length === 3) {
                 if (isForged(bearer)) { rec.result = 'pgrst301'; return pgrst301(); }
                 if (decode(bearer).exp <= Math.floor(Date.now() / 1000)) {
@@ -434,11 +513,37 @@ function child(name) {
     let bootSid = null;
     if (name === 'boot-orphan-backup') { bootSid = storeSession('u-A', -60, -60); revoked.set(bootSid, 'global'); }
     if (name === 'boot-backup-kept') storeSession('u-A', 3600);
-    const bootAdminSid = /^boot-/.test(name) ? backupAdmin() : null;
+    const bootAdminSid = /^boot-(orphan-backup|backup-kept)$/.test(name) ? backupAdmin() : null;
+
+    // ⑬ (v17.28) الوسمُ يُكتب بوحدته نفسِها (لا بمفتاحٍ منسوخ) — وهي بلا أثرٍ عند التحميل فتُحمَّل قبل العميل.
+    const { readRecoveryMark, writeRecoveryMark, subscribeRecoveryNotice, AUTH_RECOVERY_WINDOW_MS, AUTH_RECOVERY_EVENT } =
+        require(path.join(OUT, 'services/authRecoveryMark.js'));
+    const OLD_MARK_AT = Date.now() - AUTH_RECOVERY_WINDOW_MS - 60000;       // وسمٌ خارج النافذة
+    let seeded = null;                                                      // ما وضعته الحالةُ قبل الإقلاع
+    if (/^(boot-drop-same|boot-drop-old-mark)$/.test(name)) {
+        const s = storeSession('u-A', 3600);                                // لم تُبطَل بعد: إبطالُ الإقلاع يُرى أثرُه
+        seeded = { sid: s, at: name === 'boot-drop-same' ? Date.now() - 5000 : OLD_MARK_AT };
+        writeRecoveryMark({ at: seeded.at, sid: s, notice: true });
+    }
+    if (name === 'boot-keep-other') {
+        seeded = { sid: storeSession('u-A', 3600), markSid: 'sess-other-999' };   // دخولٌ أحدثُ من الاستعادة
+        writeRecoveryMark({ at: Date.now() - 5000, sid: seeded.markSid, notice: true });
+    }
+    if (name === 'loop-tg-stale-mark') writeRecoveryMark({ at: OLD_MARK_AT, sid: 'sess-old', notice: true });
+    if (name === 'loop-writeback#1') storeSession('u-A', 3600);
+    if (name === 'recover-in-window' || name === 'recover-in-window-other-login') {
+        storeSession('u-A', 3600);
+        seeded = { at: Date.now() - 5000 };                                 // استعادةٌ قبل لحظات، ورسالتُها عُرضت
+        writeRecoveryMark({ at: seeded.at, sid: 'sess-earlier', notice: false });
+    }
+    if (name === 'recover-mark-unwritable') storeSession('u-A', 3600);
 
     const { authService, dropImpersonationBackup, dropOrphanImpersonationBackup } = require(path.join(OUT, 'services/authService.js'));
     const { supabase, storedTokens, REVOKE_WAIT_CAP_MS } = require(path.join(OUT, 'services/supabaseClient.js'));
     const { createAuthListener, optimisticProfileOf } = require(path.join(OUT, 'context/authListener.js'));
+    const tg = require(path.join(OUT, 'services/telegramMiniApp.js'));
+    // ما بعد تحميل الوحدات = ما رآه الإقلاع: هل أسقط شيئاً قبل أن تُقرأ الجلسة؟
+    const bootTimeline = timeline.map((e) => e.ev);
 
     // ── نسخةُ `AppContext`: الحالةُ والمصبّ كما في التطبيق ─────────────────
     const app = { user: null, hydrated: { current: null }, identity: [], hydrations: [], events: [],
@@ -481,24 +586,270 @@ function child(name) {
 
     const checks = [];
     const check = (label, pass, hint) => checks.push({ label, pass: !!pass, hint: pass ? '' : hint });
+    // ⑬ ما تجده المرحلةُ التالية (صفحةٌ أُعيد تحميلُها): التخزينان وحالُ الخادم وعدّادُ الجلسات.
+    const saveState = () => {
+        if (!stateFile) return;
+        fs.writeFileSync(stateFile, JSON.stringify({ local: { ...storage }, session: { ...sessionStore },
+            revoked: [...revoked], sessionSeq }));
+    };
     const finish = () => {
+        saveState();
         console.log('RESULT ' + JSON.stringify(checks));
         clearTimeout(WATCHDOG);
         process.exitCode = 0;
         setTimeout(() => process.exit(0), 10);
     };
 
+    // ⑬ (v17.28) ما يفعله `AuthRecoveryNotice` عند أوّل رسم: يُوصل الرسالةَ بنافذة التطبيق — هنا بعدّاد.
+    const notices = [];
     const coldStart = async () => {
         const s0 = await within(supabase.auth.getSession(), STEP_MS);        // `initData` يحمّل الحسابَ بنفسه
         app.hydrated.current = s0.v?.data?.session?.user?.id || null;
         if (app.hydrated.current) app.user = { id: app.hydrated.current, canonical: true };
-        await sleep(30); register(); await sleep(30);
+        await sleep(30); register(); subscribeRecoveryNotice(() => notices.push(Date.now())); await sleep(30);
         return s0.done;
     };
 
+    // ═══ ⑬ (v17.28) كاسرُ الحلقة عبر إعادة التحميل ═══════════════════════════════════════════════════
+    // كلُّها في لحظةِ تدويرِ المفتاح (`rotated`): GoTrue يُصدر ويقبل، وPostgREST يرفض كلَّ رمز مستخدم.
+    async function loopScenario() {
+        const idx = (ev) => timeline.findIndex((e) => e.ev === ev);
+        const before = (a, b) => idx(a) >= 0 && idx(b) >= 0 && idx(a) < idx(b);   // بالترتيب لا بالمللي ثانية
+        const order = () => timeline.map((e) => e.ev).join(' → ') || '(فارغ)';
+        const outs = () => requests.filter((q) => q.route === 'POST /auth/v1/logout');
+        const tgCalls = () => requests.filter((q) => q.route === 'POST /functions/v1/telegram-auth').map((q) => q.result);
+        const verifies = () => requests.filter((q) => q.route === 'POST /auth/v1/verify').length;
+        const restResults = () => requests.filter((q) => q.route.includes(' /rest/v1/')).map((q) => q.result || '200');
+        const got401 = (r) => r.done && r.v && r.v.status === 401;
+        const recEvents = () => dispatched.filter((t) => t === AUTH_RECOVERY_EVENT).length;
+        const signedOuts = () => app.events.filter((e) => e === 'SIGNED_OUT:-').length;
+        const markStr = () => JSON.stringify(readRecoveryMark());
+        const why = () => `الترتيب: ${order()} · مُبطَلة: ${JSON.stringify([...revoked])} · تحميل ${reloads} · رسائل ${notices.length}`
+            + ` · أحداث ${recEvents()} · خروج ${signedOuts()} · الوسم ${markStr()} · التخزين ${storedSid() || 'فارغ'}`;
+        // خرج في الصفحة نفسِها: أُبطلت جلستُه وبلّغت المكتبةُ (`SIGNED_OUT`) والتخزينُ فارغ — بلا إعادة تحميل.
+        const signedOutInPlace = (sid) => reloads === 0 && revoked.get(sid) === 'local'
+            && storage.getItem(STORE_KEY) === null && app.user === null && signedOuts() >= 1;
+        mockOpts.rotated = true;
+        if (/^loop-tg/.test(name)) mockOpts.tgAuth = true;
+        const phase = Number(name.split('#')[1] || 0);
+        if (phase > 1) {
+            check('حالُ المرحلة السابقة استُعيد (وإلّا فالمرحلةُ لا تختبر ما تدّعيه)', prior !== null && readRecoveryMark() !== null,
+                `الحال: ${prior ? 'موجود' : 'غائب'} · الوسم ${markStr()}`);
+        }
+
+        if (name === 'loop-tg#1') {
+            // تيليجرام: الدخولُ التلقائيّ عند الإقلاع ⇒ رمزٌ يرفضه PostgREST ⇒ الاستعادةُ الأولى كما كانت.
+            check('الحالةُ تبدأ نظيفة: لا جلسةَ ولا وسم', prior === null && storage.getItem(STORE_KEY) === null
+                && readRecoveryMark() === null, why());
+            const auto = await within(tg.initTelegramMiniApp(), STEP_MS);
+            const sid1 = storedSid();
+            check('الدخولُ التلقائيّ جرى: `telegram-auth` ثمّ `/verify` ثمّ جلسة',
+                auto.done && auto.v === true && tgCalls().join(',') === 'tg_login_auto' && verifies() === 1 && sid1 !== null,
+                `النتيجة: ${auto.done ? auto.v : 'لم تعد'} · الدالّة: ${tgCalls().join(',') || '(لا نداء)'} · التحقّق ${verifies()}`);
+            await coldStart();
+            const r = await within(dataFetch(), 6000);
+            const quiet = await settle();
+            check('الحالةُ تختبر ما تدّعيه: PostgREST رفض رمزاً أصدره GoTrue للتوّ (تدويرُ المفتاح)',
+                got401(r) && restResults()[0] === 'pgrst301', `ردودُ REST: ${restResults().join(' · ')}`);
+            check('والشبكةُ هدأت قبل الفحص', quiet, `طلباتٌ طائرة: ${inflight}`);
+            check('الاستعادةُ الأولى كما كانت: إبطالٌ يبلغ الخادمَ ثمّ إعادةُ تحميلٍ واحدة',
+                revoked.get(sid1) === 'local' && reloads === 1 && before(`revoked:${sid1}`, 'reload'), why());
+            const m = readRecoveryMark();
+            check('والوسمُ يعبر التحميل: معرّفُ الجلسة المرفوضة ورسالةٌ معلّقة',
+                m !== null && m.sid === sid1 && m.notice === true, why());
+            check('ولا رسالةَ في هذه الصفحة (تُقال في التالية) · والجهازُ بلا جلسة',
+                notices.length === 0 && recEvents() === 0 && storage.getItem(STORE_KEY) === null, why());
+        } else if (name === 'loop-tg#2') {
+            const markSid = readRecoveryMark()?.sid;
+            const auto = await within(tg.initTelegramMiniApp(), STEP_MS);
+            check('🔴 الإقلاعُ التالي لا يُدخل تلقائياً: لا `telegram-auth` ولا `/verify` — وإلّا فالحلقة',
+                auto.done && auto.v === false && tgCalls().length === 0 && verifies() === 0,
+                `النتيجة: ${auto.done ? auto.v : 'لم تعد'} · الدالّة: ${tgCalls().join(',') || '(لا نداء)'} · التحقّق ${verifies()}`);
+            await coldStart();
+            await settle();
+            check('والإقلاعُ يقول السببَ مرّةً، خارجاً بلا إعادة تحميل',
+                notices.length === 1 && reloads === 0 && storage.getItem(STORE_KEY) === null && app.user === null, why());
+            // المستخدمُ يضغط «متابعة عبر تيليجرام» بنفسه — الزرُّ الصريحُ يبقى متاحاً.
+            const e1 = await within(tg.loginViaTelegram(), STEP_MS);
+            const sid2 = storedSid();
+            check('والدخولُ الصريحُ بزرّه يبقى متاحاً', e1.done && e1.v === true
+                && tgCalls().join(',') === 'tg_login_explicit' && sid2 !== null && sid2 !== markSid,
+                `النتيجة: ${e1.done ? e1.v : 'لم تعد'} · الدالّة: ${tgCalls().join(',')} · الجلسة ${sid2}`);
+            const r = await within(dataFetch(), 6000);
+            const quiet = await settle();
+            check('والشبكةُ هدأت قبل الفحص', quiet, `طلباتٌ طائرة: ${inflight}`);
+            check('🔴 ورفضٌ ثانٍ داخل النافذة لا يُعيد التحميل: يُبطل ويخرج في الصفحة نفسِها ويقول السبب',
+                got401(r) && signedOutInPlace(sid2) && signedOuts() === 1 && notices.length === 2 && recEvents() === 1, why());
+            const e2 = await within(tg.loginViaTelegram(), STEP_MS);
+            const sid3 = storedSid();
+            const r2 = await within(dataFetch(), 6000);
+            await settle();
+            check('ومحاولةٌ ثالثةٌ تُعالَج كذلك — لا ٤٠١ صامتة ولا تحميل',
+                e2.done && e2.v === true && sid3 !== null && sid3 !== sid2 && got401(r2) && signedOutInPlace(sid3)
+                    && signedOuts() === 2 && notices.length === 3 && recEvents() === 2, why());
+            const m = readRecoveryMark();
+            check('والوسمُ يحمل آخرَ جلسةٍ مرفوضة، ورسالتُه طُويت مع حدثها', m !== null && m.sid === sid3 && m.notice === false, why());
+        } else if (name === 'loop-tg#3') {
+            const auto = await within(tg.initTelegramMiniApp(), STEP_MS);
+            await coldStart();
+            await settle();
+            check('إعادةُ تحميلٍ يدويّةٌ داخل النافذة: ما زال لا دخولَ تلقائيّ', auto.done && auto.v === false
+                && tgCalls().length === 0 && verifies() === 0, why());
+            check('ولا تُكرَّر الرسالة (قيلت مع استعادتها) · ولا تحميلَ ولا جلسة',
+                notices.length === 0 && reloads === 0 && storage.getItem(STORE_KEY) === null, why());
+        } else if (name === 'loop-tg-stale-mark') {
+            check('الحالةُ تختبر ما تدّعيه: وسمٌ قديمٌ خارج النافذة برسالةٍ معلّقة',
+                readRecoveryMark()?.at === OLD_MARK_AT && readRecoveryMark()?.notice === true, markStr());
+            const auto = await within(tg.initTelegramMiniApp(), STEP_MS);
+            const sid1 = storedSid();
+            check('وسمٌ قديمٌ لا يمنع الدخولَ التلقائيّ', auto.done && auto.v === true
+                && tgCalls().join(',') === 'tg_login_auto' && sid1 !== null, why());
+            await coldStart();
+            check('ولا يقول رسالتَه (قديمة)', notices.length === 0, why());
+            const r = await within(dataFetch(), 6000);
+            await settle();
+            check('والرفضُ بعده استعادةٌ أولى: إبطالٌ ثمّ إعادةُ تحميلٍ واحدة',
+                got401(r) && revoked.get(sid1) === 'local' && reloads === 1 && before(`revoked:${sid1}`, 'reload'), why());
+            const m = readRecoveryMark();
+            check('والوسمُ يتجدّد بالجلسة الجديدة', m !== null && m.sid === sid1 && m.notice === true
+                && Date.now() - m.at < AUTH_RECOVERY_WINDOW_MS, why());
+        } else if (name === 'loop-writeback#1') {
+            await coldStart();
+            const sid1 = storedSid();
+            const r = await within(dataFetch(), 6000);
+            // بعد طلب التحميل — أي بعد آخر فحصٍ هناك — يصل تجديدٌ كان طائراً في تبويبٍ آخر: الجلسةُ نفسُها برموزٍ جديدة.
+            const t0 = Date.now();
+            while (idx('reload') < 0 && Date.now() - t0 < 6000) await sleep(5);
+            const t = makeTokens(USERS['u-A'], 3600, sid1);
+            storage.setItem(STORE_KEY, JSON.stringify({ ...t, user: gotrueUser(USERS['u-A']) }));
+            mark('writeback');
+            await settle();
+            check('الحالةُ تختبر ما تدّعيه: الجلسةُ عادت إلى التخزين **بعد** طلب التحميل (ما لا يراه فحصُ المسار)',
+                got401(r) && before('reload', 'writeback') && storedSid() === sid1, why());
+            check('والمرحلةُ الأولى أبطلت ثمّ أعادت التحميلَ مرّةً، والوسمُ يحمل المعرّف',
+                revoked.get(sid1) === 'local' && reloads === 1 && readRecoveryMark()?.sid === sid1
+                    && readRecoveryMark()?.notice === true, why());
+        } else if (name === 'loop-writeback#2') {
+            const markSid = readRecoveryMark()?.sid;
+            const back = prior && prior.local[STORE_KEY] ? decode(JSON.parse(prior.local[STORE_KEY]).access_token).session_id : null;
+            check('الحالةُ تختبر ما تدّعيه: الصفحةُ تُقلع والجلسةُ المُبطَلةُ في التخزين بمعرّف الوسم',
+                back !== null && back === markSid && revoked.has(markSid), `العائدة ${back} · الوسم ${markStr()}`);
+            check('🔴 تُسقَط عند تحميل الوحدة — قبل أن تراها المكتبة',
+                bootTimeline[0] === 'wipe' && storage.getItem(STORE_KEY) === null,
+                `ما جرى عند الإقلاع: ${bootTimeline.join(' → ') || '(لا شيء)'}`);
+            await coldStart();
+            const quiet = await settle();
+            check('والشبكةُ هدأت قبل الفحص', quiet, `طلباتٌ طائرة: ${inflight}`);
+            check('فالمكتبةُ تُقلع بلا جلسة — لا دخولَ بجلسةٍ أُبطلت ولا تجديدَ لها',
+                app.events[0] === 'INITIAL_SESSION:-' && !app.events.some((e) => /^(SIGNED_IN|TOKEN_REFRESHED)/.test(e))
+                    && !requests.some((q) => q.route === 'POST /auth/v1/token'), `الأحداث: ${app.events.join(' → ')}`);
+            check('وتُبطَل ثانيةً (الإبطالُ الأوّلُ قد يقطعه سقفُه) — فيردّ الخادمُ أنها مُبطَلةٌ أصلاً',
+                outs().length === 1 && outs()[0].result === 'session_not_found',
+                `الإبطال: ${outs().map((q) => q.result).join(' → ') || '(لا طلب)'}`);
+            check('ويُقال السببُ مرّةً، بلا إعادة تحميل', notices.length === 1 && reloads === 0 && app.user === null, why());
+        } else if (name === 'boot-drop-same' || name === 'boot-drop-old-mark') {
+            const old = name === 'boot-drop-old-mark';
+            check(`الحالةُ تختبر ما تدّعيه: جلسةٌ بمعرّف الوسم في التخزين${old ? ' والوسمُ خارج النافذة' : ''}`,
+                seeded !== null && readRecoveryMark()?.sid === seeded.sid && !revoked.has(seeded.sid)
+                    && (Date.now() - seeded.at > AUTH_RECOVERY_WINDOW_MS) === old, markStr());
+            check(`تُسقَط عند الإقلاع قبل أن تراها المكتبة${old ? ' — مهما قدُم الوسم: المُبطَلةُ مُبطَلةٌ أبداً' : ''}`,
+                bootTimeline[0] === 'wipe' && storage.getItem(STORE_KEY) === null,
+                `عند الإقلاع: ${bootTimeline.join(' → ') || '(لا شيء)'}`);
+            await coldStart();
+            const quiet = await settle();
+            check('والشبكةُ هدأت قبل الفحص', quiet, `طلباتٌ طائرة: ${inflight}`);
+            check('وتُبطَل على الخادم (local) — ما يُمسح يُبطَل', revoked.get(seeded.sid) === 'local' && outs().length === 1, why());
+            check('والمكتبةُ تُقلع بلا جلسة', app.events[0] === 'INITIAL_SESSION:-', `الأحداث: ${app.events.join(' → ')}`);
+            check(old ? 'ولا تُقال رسالةُ وسمٍ قديم' : 'ويُقال السببُ مرّةً', notices.length === (old ? 0 : 1) && reloads === 0, why());
+        } else if (name === 'boot-keep-other') {
+            check('الحالةُ تختبر ما تدّعيه: الوسمُ لجلسةٍ والتخزينُ يحمل أخرى (دخولٌ أحدث)',
+                seeded !== null && seeded.sid !== seeded.markSid && readRecoveryMark()?.sid === seeded.markSid, markStr());
+            await coldStart();
+            await settle();
+            check('جلسةٌ بمعرّفٍ آخر لا تُمسّ ولا تُبطَل', !bootTimeline.includes('wipe') && storedSid() === seeded.sid
+                && app.events[0] === 'INITIAL_SESSION:u-A' && outs().length === 0 && revoked.size === 0, why());
+            check('ولا يُقال لصاحبها «أخرجناك» — وتُطوى الرسالةُ من الوسم',
+                notices.length === 0 && readRecoveryMark()?.notice === false, why());
+        } else if (name === 'recover-in-window') {
+            check('الحالةُ تختبر ما تدّعيه: استعادةٌ قبل لحظاتٍ في هذا التبويب، ورسالتُها عُرضت',
+                readRecoveryMark()?.at === seeded.at && readRecoveryMark()?.notice === false, markStr());
+            await coldStart();
+            const sid1 = storedSid();
+            const b = { n: 2, arrived: 0 };
+            b.gate = new Promise((res) => { b.open = res; });
+            mockOpts.barrier = b;
+            const [r1, r2] = await Promise.all([within(dataFetch(), 6000), within(dataFetch(), 6000)]);
+            mockOpts.barrier = null;
+            const quiet = await settle();
+            check('الحالةُ تختبر ما تدّعيه: ردّا ٤٠١ وصلا معاً', b.arrived === 2 && got401(r1) && got401(r2),
+                `وصل ${b.arrived} · ردودُ REST: ${restResults().join(' · ')}`);
+            check('والشبكةُ هدأت قبل الفحص', quiet, `طلباتٌ طائرة: ${inflight}`);
+            check('🔴 رفضٌ داخل النافذة لا يُعيد التحميل: معالجةٌ واحدة — إبطالٌ وخروجٌ في الصفحة ورسالةٌ واحدة',
+                signedOutInPlace(sid1) && signedOuts() === 1 && notices.length === 1 && recEvents() === 1 && outs().length === 1, why());
+            const m = readRecoveryMark();
+            check('والوسمُ يتجدّد (النافذةُ تنزلق مع الحلقة) ويحمل الجلسةَ المرفوضة',
+                m !== null && m.sid === sid1 && m.at > seeded.at, why());
+            const lg = await within(login('email', 'u-A'), STEP_MS);
+            const sid2 = storedSid();
+            const r3 = await within(dataFetch(), 6000);
+            await settle();
+            check('ودخولٌ جديدٌ يُرفض بعدها يُعالَج كذلك — لا ٤٠١ صامتةً وشاشةً «داخلة» بلا جلسة',
+                lg.done && sid2 !== null && sid2 !== sid1 && got401(r3) && signedOutInPlace(sid2)
+                    && signedOuts() === 2 && notices.length === 2 && recEvents() === 2, why());
+        } else if (name === 'recover-in-window-other-login') {
+            // تجديدُ هذا التبويب يُمسك القفل، وفي أثنائه يُرفض الرمز؛ ولحظةَ يحفظ التجديدُ يدخل المستخدمُ في تبويبٍ آخر
+            // (جلسةٌ بمعرّفٍ آخر) — فتجدها الاستعادةُ في التخزين بعد القفل.
+            await coldStart();
+            const sid1 = storedSid();
+            let otherSid = null;
+            supabase.auth.onAuthStateChange((event) => {
+                if (event === 'TOKEN_REFRESHED' && otherSid === null) {
+                    const t = makeTokens(USERS['u-A'], 3600);
+                    storage.setItem(STORE_KEY, JSON.stringify({ ...t, user: gotrueUser(USERS['u-A']) }));
+                    otherSid = decode(t.access_token).session_id;
+                    mark('other-login');
+                }
+            });
+            latResp['POST /auth/v1/token:refresh_token'] = 300;
+            // 🪤 الطلبُ يخرج برمز الجلسة المرفوضة **قبل** أن يأخذ التجديدُ القفل، ويعود رفضُه وهو ممسوك — وإلّا قرأ
+            //    الطلبُ رمزَ التبويب الآخر فرُفض هو (أوّلُ تشغيلٍ لهذه الحالة: «other-login → rest401»، فلم تختبر شيئاً).
+            lat['POST /rest/v1/rpc/browse_bookings'] = 100;
+            const p = within(dataFetch(), 6000);
+            const t0 = Date.now();
+            while (!requests.some((q) => q.route === 'POST /rest/v1/rpc/browse_bookings') && Date.now() - t0 < 2000) await sleep(1);
+            const sentWith = requests.find((q) => q.route === 'POST /rest/v1/rpc/browse_bookings')?.bearer;
+            const refreshing = within(supabase.auth.refreshSession(), 6000);
+            const [r] = await Promise.all([p, refreshing]);
+            const quiet = await settle();
+            check('الحالةُ تختبر ما تدّعيه: رُفض رمزُ الجلسة نفسِها والقفلُ ممسوكٌ بتجديد، ودخولُ التبويب الآخر بعد المسح',
+                got401(r) && otherSid !== null && sentWith && decode(sentWith).session_id === sid1
+                    && before('rest401', 'other-login') && before('wipe', 'other-login') && restResults()[0] === 'pgrst301', why());
+            check('والشبكةُ هدأت قبل الفحص', quiet, `طلباتٌ طائرة: ${inflight}`);
+            check('🔴 دخولُ التبويب الآخر لا يُبطَل ولا يُمسح — السؤالُ بعد القفل لا لحظةَ المسح',
+                storedSid() === otherSid && !revoked.has(otherSid) && reloads === 0, why());
+            check('والمرفوضةُ وحدها تُبطَل، ولا يُقال «أخرجناك» لمن هو داخل — وتُطوى من الوسم',
+                revoked.get(sid1) === 'local' && notices.length === 0 && recEvents() === 0 && readRecoveryMark()?.notice === false, why());
+        } else if (name === 'recover-mark-unwritable') {
+            const probe = writeRecoveryMark({ at: Date.now(), sid: 'probe', notice: false });
+            check('الحالةُ تختبر ما تدّعيه: الوسمُ لا يُكتب (تخزينٌ ممتلئ)', probe === false && readRecoveryMark() === null, markStr());
+            await coldStart();
+            const sid1 = storedSid();
+            const r = await within(dataFetch(), 6000);
+            const quiet = await settle();
+            check('والشبكةُ هدأت قبل الفحص', quiet, `طلباتٌ طائرة: ${inflight}`);
+            check('🔴 بلا وسمٍ يعبر التحميل لا تحميل — الصفحةُ التالية لا تعرف أنها وُلدت من استعادة فتعود الحلقة',
+                got401(r) && signedOutInPlace(sid1) && signedOuts() === 1, why());
+            check('ويُقال السببُ ولو لم يُكتب الوسم', notices.length === 1 && recEvents() === 1, why());
+        } else {
+            check('حالةٌ معروفة', false, `لا حالةَ بهذا الاسم: ${name}`);
+        }
+    }
+
     (async () => {
         try {
-            if (name.startsWith('relogin:')) {
+            if (/^(loop-|boot-drop-|boot-keep-other$|recover-in-window|recover-mark-unwritable$)/.test(name)) {
+                await loopScenario();
+            } else if (name.startsWith('relogin:')) {
                 const [, modeA, modeB] = name.split(':');
                 const steps = [];
                 const step = async (label, p) => { const r = await within(p, STEP_MS); steps.push({ label, done: r.done, lock: lockState() }); return r; };

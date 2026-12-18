@@ -13,6 +13,8 @@ import { bumpNavDepth } from './utils/navHistory';
 import { supabase } from './services/supabaseClient';
 import { logger } from './utils/logger';
 import InAppBanner from './components/InAppBanner';
+// v17.28 — رسالةُ «أُخرجتَ حمايةً لحسابك» بعد رفض الخادم للجلسة. ساكنةٌ: تقرأ وسمَ الإقلاع عند أوّل رسم.
+import AuthRecoveryNotice from './components/AuthRecoveryNotice';
 // v15.80 — بوّابةُ الموافقة. **ليست كسولةً عمداً**: مكوّنٌ كسولٌ خارج
 // `Suspense` يرفع استثناءً، ومكوّنٌ مركَّبٌ دائماً يُبطل الحملَ الكسول أصلاً
 // (درس v14.86) — وهذا حارسٌ قانونيٌّ يجب أن يكون جاهزاً في أوّل إطار.
@@ -402,6 +404,7 @@ const App = () => {
                 الخروج) وداخل `AppProvider` (تقرأ الجلسةَ والمعاينة). */}
             <ConsentGate />
             <InAppBanner />
+            <AuthRecoveryNotice />
             {/* v12.45 — عمق الموسم: عناصر متحركة عبر كامل الصفحة في كل صفحات
                 المتسوّق عندما يكون هناك موسم مفعّل (مخفية داخل /admin). */}
             <SeasonFX />
