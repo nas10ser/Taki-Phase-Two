@@ -6,7 +6,7 @@ import { PlatformSettings, defaultPlatformSettings, applyPlatformSetting, applyS
 import { getDistance, normalizeArabicNumerals, generateBarcode, getCurrentPositionSafe, Sponsor } from '../utils/helpers';
 import { startLiveWatch as startWatch, stopLiveWatch as stopWatch, WatchHandle } from '../utils/liveWatch';
 import { arCount, DAYS, PIECES } from '../utils/arPlural'; import { minutesOrLongerGen } from '../utils/bookingHold';
-import { lsGet, lsSet, lsRemove } from '../utils/safeStorage';
+import { lsGet, lsSet, lsRemove } from '../utils/safeStorage'; import { ovPad } from '../utils/overlay';
 import { dealRepository, DEALS_PAGE_SIZE, type DealCursor } from '../repositories/dealRepository';
 import { userRepository, mapUserRowToProfile } from '../repositories/userRepository';
 import { authService, UserProfile, dropImpersonationBackup, dropOrphanImpersonationBackup } from '../services/authService';
@@ -3275,7 +3275,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 <div
                     style={{
                         position: 'fixed',
-                        top: 'env(safe-area-inset-top, 0)',
+                        top: 'var(--taki-safe-top)',
                         insetInlineStart: 0,
                         insetInlineEnd: 0,
                         zIndex: 99999,
@@ -3368,12 +3368,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             {/* Post-purchase flow (buyer): step 1 «is the offer real?», then
                 step 2 rate the store ONCE (or show the previous rating). v11.97 */}
             {ratingPrompt && (
-                <div style={{
-                    position: 'fixed', inset: 0, zIndex: 99990,
+                <div className="taki-overlay" style={{
+                    ...ovPad(18), zIndex: 99990,
                     background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(6px)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 18,
                 }}>
-                    <div className="animate-fade-in" style={{
+                    <div className="taki-overlay-card animate-fade-in" style={{
                         background: 'var(--card-bg)', color: 'var(--text-primary)',
                         borderRadius: 24, width: '100%', maxWidth: 400,
                         boxShadow: '0 24px 60px rgba(0,0,0,0.4)', overflow: 'hidden',
@@ -3636,13 +3635,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
             {/* Global Custom Dialog */}
             {dialogConfig && (
-                <div style={{
-                    position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+                <div className="taki-overlay" style={{
+                    ...ovPad(20),
                     backgroundColor: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100010,   // v16.91 — فوق كلّ طبقات الصفحة: التنبيهُ آخرُ ما تفاعل معه المستخدم
-                    padding: 20
+                    zIndex: 100010,   // v16.91 — فوق كلّ طبقات الصفحة: التنبيهُ آخرُ ما تفاعل معه المستخدم
                 }}>
-                    <div className="animate-fade-in" style={{
+                    <div className="taki-overlay-card animate-fade-in" style={{
                         background: 'var(--card-bg, white)', color: 'var(--text-primary, #0f172a)',
                         padding: 24, borderRadius: 24, width: '100%', maxWidth: 400,
                         boxShadow: '0 20px 40px rgba(0,0,0,0.2)',
@@ -3669,12 +3667,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 </div>
             )}
             {promptConfig && (
-                <div style={{
-                    position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+                <div className="taki-overlay" style={{
+                    ...ovPad(20),
                     backgroundColor: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)',
-                    zIndex: 10000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20
+                    zIndex: 10000,
                 }}>
-                    <div style={{
+                    <div className="taki-overlay-card" style={{
                         backgroundColor: 'var(--card-bg)', borderRadius: 24, padding: 24,
                         width: '100%', maxWidth: 400, boxShadow: '0 20px 40px rgba(0,0,0,0.2)',
                         textAlign: 'center'

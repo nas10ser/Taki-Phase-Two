@@ -50,8 +50,8 @@ import SellerSetupCards from '../components/seller/SellerSetupCards';
 import { useVerifyLock, VerifyLock } from '../components/seller/VerifyLock';
 import OrderCloseActions from '../components/seller/OrderCloseActions'; import OrdersToolbar, { emptyOrdersLabel } from '../components/seller/OrdersToolbar'; import DealsToolbar from '../components/seller/DealsToolbar'; import ListSearchRow from '../components/ListSearchRow'; import useListSearch from '../hooks/useListSearch';
 import { thumbUrl, imgFallback, thumbSrcSet } from '../utils/thumb'; import { lazyBoundary } from '../utils/lazyBoundary';
+import { useBandSurface } from '../utils/statusBand';
 const StoreLocationPicker = lazyBoundary(() => import('../components/seller/StoreLocationPicker'));
-
 
 // SmartHijriDatePicker is now a separate component
 
@@ -301,6 +301,7 @@ const SellerDashboard: React.FC = () => {
     const location = useLocation();
     const { addDeal, deleteDeal, updateDeal, deals, language, user, loading, notifications, markNotifRead, storeProfiles, addNotification, bookings, customAlert, customConfirm, customPrompt, addReply, acknowledgeBooking, updateProfile, updateStoreProfile, branches, saveBranch, updateBranchCard, removeBranch, platformSettings, ingestDeals, darkMode } = useApp();
     const { completeBooking, cancelBooking } = useBooking();
+    const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم طلاءَ الرأس
     const isRTL = language === 'ar';
 
     // v13.22 — بعد ترقيم الواجهة لم تعد `deals` تحوي الكتالوج كله، فنجلب عروض
@@ -1080,7 +1081,6 @@ const SellerDashboard: React.FC = () => {
             resolutionInFlightRef.current = false;
         }
     };
-
 
     React.useEffect(() => {
         if (user?.shop && !shopName) setShopName(user.shop);
@@ -2940,7 +2940,7 @@ const SellerDashboard: React.FC = () => {
         // فتحِ تقويمٍ أو كاميرا كان يُعيد تهيئةَ خريطة الموقع فتنفجر («يعلق»
         // في بلاغ ناصر). الآن لكلّ كسولٍ حدُّه عبر `lazyBoundary`.
         <div className="page-content" style={{ background: 'var(--body-bg)', paddingBottom: 80, direction: isRTL ? 'rtl' : 'ltr' }}>
-            <div className="premium-bar" style={{ paddingBottom: 24, background: 'var(--header-gradient)' }}>
+            <div className="premium-bar" ref={bandRef} style={{ paddingBottom: 24, background: 'var(--header-gradient)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
                     <div>
                         <h1 style={{ fontSize: '1.8rem', fontWeight: 900, color: 'white', margin: 0, textShadow: '0 2px 10px rgba(0,0,0,0.2)' }}>

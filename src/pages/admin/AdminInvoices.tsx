@@ -542,9 +542,11 @@ const AdminInvoices: React.FC = () => {
             {/* v12.84 — عرض العملية على الشاشة كفاتورة متكاملة (بلا أي تحميل) */}
             {viewRow && (
                 <div onClick={() => setViewRow(null)}
-                    style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', zIndex: 1300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+                    className="taki-overlay"
+                    style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', zIndex: 1300 }}>
                     <div onClick={e => e.stopPropagation()}
-                        style={{ background: 'var(--card-bg)', borderRadius: 22, maxWidth: 460, width: '100%', maxHeight: '88vh', overflowY: 'auto', padding: 24 }}>
+                        className="taki-overlay-card"
+                        style={{ background: 'var(--card-bg)', borderRadius: 22, maxWidth: 460, width: '100%', maxHeight: 'min(88vh, 100%)', overflowY: 'auto', padding: 24 }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
                             <h3 style={{ margin: 0, fontWeight: 900, fontSize: '1.05rem', color: 'var(--text-primary)' }}>🧾 سند عملية دفع إلكتروني</h3>
                             <button onClick={() => setViewRow(null)}

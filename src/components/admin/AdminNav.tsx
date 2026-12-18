@@ -213,7 +213,7 @@ export const AdminNavPanel: React.FC<{
                     overflowY: 'auto',
                     background: 'var(--adm-surface)',
                     borderInlineEnd: '1px solid var(--adm-border)',
-                    padding: 'calc(env(safe-area-inset-top, 0px) + 16px) 14px 28px',
+                    padding: 'calc(var(--taki-safe-top) + 16px) 14px 28px',
                     boxShadow: 'var(--adm-shadow-lift)',
                 }}
             >

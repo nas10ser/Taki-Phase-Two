@@ -36,6 +36,7 @@ import { useBackClose } from '../hooks/useBackClose';
 import { TAKI_TILE_URL, TAKI_TILE_ATTRIBUTION, TAKI_TILE_MAX_ZOOM } from '../utils/leafletSetup';   // v14.63 — تنسيق ليفلت وصور الدبّوس والبلاطات: مصدر واحد
 import MapAutoResize from './MapAutoResize';   // v14.63 — إعادة قياس الخريطة عند تغيّر حجم حاويتها
 import { arCount, MINUTES } from '../utils/arPlural';
+import { ovPad } from '../utils/overlay';
 
 type LatLng = [number, number];
 
@@ -460,15 +461,16 @@ const DeliveryTrackMap: React.FC<Props> = ({ barcode, isRTL, onClose }) => {
             aria-modal="true"
             aria-label={t('تتبّع الطلب', 'Track order')}
             onClick={onClose}
+            className="taki-overlay"
             style={{
-                position: 'fixed', inset: 0, zIndex: 1400,
+                ...ovPad(12),
+                zIndex: 1400,
                 background: 'rgba(0,0,0,0.62)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                padding: 'max(env(safe-area-inset-top, 12px), 12px) 12px max(env(safe-area-inset-bottom, 12px), 12px)',
             }}
         >
             <div
                 onClick={e => e.stopPropagation()}
+                className="taki-overlay-card"
                 style={{
                     background: 'var(--card-bg)', borderRadius: 20, overflow: 'hidden',
                     width: '100%', maxWidth: 560, maxHeight: '100%',

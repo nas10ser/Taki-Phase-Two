@@ -5,6 +5,7 @@ import { authService } from '../services/authService';
 import { validationService } from '../services/validationService';
 import { normalizeArabicNumerals } from '../utils/helpers';
 import { supabase } from '../services/supabaseClient';
+import { useBandSurface } from '../utils/statusBand';
 
 // Shown after a user signs in via Google/Apple OAuth. The OAuth provider
 // gives us email + name but never the Saudi phone number, the buyer/seller
@@ -13,6 +14,7 @@ import { supabase } from '../services/supabaseClient';
 // screen entirely because they fill the same fields during /register.
 const CompleteProfile: React.FC = () => {
     const history = useHistory();
+    const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم خلفيّةَ الشاشة
     const { user, language, customAlert, updateProfile } = useApp();
     const isRTL = language === 'ar';
     const t = useCallback((ar: string, en: string) => (isRTL ? ar : en), [isRTL]);
@@ -150,7 +152,9 @@ const CompleteProfile: React.FC = () => {
         minHeight: '100vh',
         background: 'linear-gradient(160deg, #050a18 0%, #0a1628 30%, #0f1f3a 60%, #081020 100%)',
         display: 'flex', flexDirection: 'column', alignItems: 'center',
-        padding: 24, color: 'white',
+        // v17.30 — الحافّةُ العلويّة بالرمز الواحد كبقيّة الشاشات: كانت ٢٤ بكسلاً
+        // ثابتة، فالمحتوى تحت شريط الحالة يُحسب بالمصادفة (هامشُ البطاقة ٤٠).
+        padding: 'calc(var(--taki-safe-top) + 24px) 24px 24px', color: 'white',
         direction: isRTL ? 'rtl' : 'ltr',
         fontFamily: 'Tajawal, system-ui, -apple-system, sans-serif',
     };
@@ -175,7 +179,7 @@ const CompleteProfile: React.FC = () => {
     const submitDisabled = loading || phoneChecking || !!phoneError || !name.trim() || !userType || !isPhoneFormatValid || (userType === 'seller' && !shopName.trim());
 
     return (
-        <div style={containerStyle}>
+        <div ref={bandRef} style={containerStyle}>
             <div style={{ maxWidth: 420, width: '100%', marginTop: 40 }}>
                 <div style={{ textAlign: 'center', marginBottom: 28 }}>
                     <div style={{ fontSize: '3rem', marginBottom: 8 }}>👋</div>

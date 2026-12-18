@@ -20,6 +20,11 @@ import { splitInclusive, vatOnTop, fmtSAR } from '../utils/vat';
 import { invoiceQrForPayment } from '../utils/zatcaQr';
 import { createT } from '../utils/helpers';
 
+// v17.30: الشاشتان المبكّرتان (غيرُ مصرَّح · مجّانيّ) بلا ترويسة، فكان نصُّهما
+// عند y=0 تحت ساعة الجوّال (قِيس). `p-8` يبقى للجوانب، والنمطُ المضمَّن يعلو
+// على الصنف في الأعلى وحده.
+const SAFE_TOP_PAD: React.CSSProperties = { paddingTop: 'calc(var(--taki-safe-top) + 2rem)' };
+
 // Gold ring that works on light AND dark themes: interior = theme card colour,
 // the 2px border is the gold gradient. Selected cards get a warm amber tint
 // (layered above card-bg) + lift + glow — reads clearly in both themes.
@@ -283,12 +288,12 @@ const Subscription: React.FC = () => {
      *    وقتها عالج البطاقةَ ولم يُجرَد بقيّةُ مواضع نفس النمط.
      */
     if (!user || user.userType === 'buyer') {
-        return <div className="p-8 text-center text-red-500 font-tajawal">{t('غير مصرح لك بالدخول لهذه الصفحة.', 'You are not allowed to open this page.')}</div>;
+        return <div className="p-8 text-center text-red-500 font-tajawal" style={SAFE_TOP_PAD}>{t('غير مصرح لك بالدخول لهذه الصفحة.', 'You are not allowed to open this page.')}</div>;
     }
 
     if (!isPaymentEnabled) {
         return (
-            <div className="p-8 text-center font-tajawal animate-fade-in" dir={isRTL ? 'rtl' : 'ltr'}>
+            <div className="p-8 text-center font-tajawal animate-fade-in" style={SAFE_TOP_PAD} dir={isRTL ? 'rtl' : 'ltr'}>
                 <h2 className="text-2xl font-bold mb-4 text-[var(--text-primary)]">{t('التطبيق حالياً مجاني بالكامل 🎉', 'The platform is completely free right now 🎉')}</h2>
                 <p className="text-[var(--text-secondary)] mb-6">{t('لا حاجة للاشتراك في الوقت الحالي بناءً على صلاحيات الإدارة.', 'No subscription is needed at the moment, by the platform’s own settings.')}</p>
                 {/* 🔴 v15.53 (شكوى ناصر: «في حساب التاجر لا توجد معلومات اشتراكي
@@ -319,7 +324,7 @@ const Subscription: React.FC = () => {
         return (
             <div className="pb-28 px-4 max-w-2xl mx-auto font-tajawal animate-fade-in"
                 dir={isRTL ? 'rtl' : 'ltr'}
-                style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 2.5rem)' }}>
+                style={{ paddingTop: 'calc(var(--taki-safe-top) + 2.5rem)' }}>
                 <div className="flex justify-between items-center gap-3 mb-3">
                     <h1 className="text-3xl font-extrabold text-[var(--text-primary)]">
                         {t('باقات الاشتراك 🚀', 'Subscription plans 🚀')}
@@ -350,7 +355,7 @@ const Subscription: React.FC = () => {
         <div
             className="pb-28 px-4 max-w-2xl mx-auto font-tajawal animate-fade-in"
             dir={isRTL ? 'rtl' : 'ltr'}
-            style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 2.5rem)' }}
+            style={{ paddingTop: 'calc(var(--taki-safe-top) + 2.5rem)' }}
         >
             <div className="flex justify-between items-center gap-3 mb-3">
                 <h1 className="text-3xl font-extrabold text-[var(--text-primary)]">{t('باقات الاشتراك 🚀', 'Subscription plans 🚀')}</h1>

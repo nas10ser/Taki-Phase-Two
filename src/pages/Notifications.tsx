@@ -36,7 +36,7 @@ const Notifications: React.FC = () => {
     // session — even for fully-logged-in users.
     if (!isAuthReady || loading) {
         return (
-            <div style={{ padding: 20, textAlign: 'center', direction: isRTL ? 'rtl' : 'ltr' }}>
+            <div style={{ padding: 'calc(var(--taki-safe-top) + 20px) 20px 20px', textAlign: 'center', direction: isRTL ? 'rtl' : 'ltr' }}>
                 {isRTL ? 'جاري التحميل...' : 'Loading...'}
             </div>
         );
@@ -44,7 +44,7 @@ const Notifications: React.FC = () => {
 
     if (!user) {
         return (
-            <div style={{ padding: 40, textAlign: 'center', direction: isRTL ? 'rtl' : 'ltr' }}>
+            <div style={{ padding: 'calc(var(--taki-safe-top) + 40px) 40px 40px', textAlign: 'center', direction: isRTL ? 'rtl' : 'ltr' }}>
                 <div style={{ fontSize: '3rem', marginBottom: 20 }}>🔒</div>
                 <h2>{isRTL ? 'يرجى تسجيل الدخول' : 'Please Sign In'}</h2>
                 <button 

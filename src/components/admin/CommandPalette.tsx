@@ -292,7 +292,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
     return (
         <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-md z-[5000] flex items-start justify-center pt-[10vh] px-4 animate-fade-in"
+            className="fixed inset-0 bg-black/50 backdrop-blur-md z-[5000] flex items-start justify-center px-4 animate-fade-in"
+            // v17.30 — عُشرُ الشاشة كما كان، ولا أقلَّ من الحافّة الآمنة وفجوةٍ تحتها.
+            style={{ paddingTop: 'max(10vh, calc(var(--taki-safe-top) + 12px))' }}
             onClick={onClose}
         >
             <div

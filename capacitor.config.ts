@@ -37,9 +37,16 @@ const config: CapacitorConfig = {
     },
 
     ios: {
-        // آيفون: الخلفيةُ تحت شريط الحالة تتبع ثيم الموقع (نيفي #0f172a).
+        // لونُ الإطار قبل أن ترسم الصفحةُ أوّلَ إطار (وشاشةُ البدء تغطّيه عادةً).
         backgroundColor: '#0f172a',
-        contentInset: 'always',
+        // 🔴 v17.30 — **الصفحةُ تمتدّ تحت شريط الحالة، كتطبيق الشاشة الرئيسيّة.**
+        //    كان `'always'` منذ v15.58: يدفع آيفون الصفحةَ بارتفاع الشريط فتقرأ
+        //    `env(safe-area-inset-top)` صفراً، ويبقى خلف الساعة شريطٌ بلون خلفيّة
+        //    الصفحة لا بلون رأسها (قِيس من لقطات ناصر في TestFlight). الآن تقرأ
+        //    الصفحةُ الحافّةَ الحقيقيّة، ويرسم `#taki-band` الشريطَ بلون رأس كلّ
+        //    صفحة (`src/utils/statusBand.ts`) — هندسةٌ واحدةٌ في الغلافين.
+        // 🪤 ويلزمه `overlaysWebView: true` في آيفون وحده — انظر `StatusBar` أدناه.
+        contentInset: 'never',
         limitsNavigationsToAppBoundDomains: false,
     },
 
@@ -79,7 +86,25 @@ const config: CapacitorConfig = {
         },
         StatusBar: {
             style: 'DARK',              // أيقوناتٌ فاتحة فوق الشريط الداكن
-            backgroundColor: '#0f172a',
+            // 🔴 v17.30 — **اللونُ وعدمُ التراكب لأندرويد وحده.**
+            //    • آيفون: `TakiBridgeViewController.instanceDescriptor()`
+            //      (`ios/App/App/SceneDelegate.swift`) يفرض `overlaysWebView: true`،
+            //      فلا تحرّك الإضافةُ الصفحةَ ولا ترسم شريطاً، ويرسمه `#taki-band`
+            //      بلون رأس الصفحة. وبـ`false` لم يظهر شريطُها في نسخة ناصر أصلاً
+            //      (قِيس من لقطاته: خلف الساعة لونُ خلفيّة الصفحة لا هذا اللون).
+            //    • أندرويد ١٤ فما دون: الإضافةُ ترسم هذا اللونَ **معتماً** في الشريط
+            //      أيّاً كانت الحافّةُ التي يُرجعها WebView (`shouldSetStatusBarColor`
+            //      في `SystemBars.java`)، والصفحةُ تبدأ تحته — و`false` هناك لأن
+            //      WebView القديم يُرجع الحافّةَ صفراً فتمرّ الصفحةُ تحت الساعة.
+            //      وهو أوّلُ لونٍ في تدرّج الرأس في الثيمين الافتراضيّين
+            //      (`--taki-statusbar-bg` في `src/styles.css`، ويقارنه
+            //      `scripts/check-safe-top.js`)، **ولا يتبع المواسم** (حدٌّ معروف).
+            //    • أندرويد ١٥ فما فوق: الإضافةُ لا ترسم لوناً (العرضُ من الحافّة إلى
+            //      الحافّة مفروض). ومع WebView ‏١٤٠ فأحدث يُمرّر Capacitor الحوافَّ
+            //      إلى الصفحة (`WEBVIEW_VERSION_WITH_SAFE_AREA_FIX`) فتمتدّ تحت الشريط
+            //      ويرسمه `#taki-band` كما في آيفون؛ ومع أقدمَ منه يحشو النافذةَ فتبدأ
+            //      الصفحةُ تحته ويظهر في الشريط خلفيّةُ النافذة من الثيم.
+            backgroundColor: '#1e293b',
             overlaysWebView: false,
         },
         PushNotifications: {

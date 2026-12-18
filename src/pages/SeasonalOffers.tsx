@@ -10,6 +10,7 @@ import { useDealRail } from '../hooks/useDealRail';
 import InfiniteScrollSentinel from '../components/InfiniteScrollSentinel';
 import { smartBack } from '../utils/navHistory';
 import { arCount, EXCLUSIVE_DEALS } from '../utils/arPlural';
+import { useBandSurface } from '../utils/statusBand';
 
 /**
  * v12.48 — صفحة عروض الموسم الحصرية (أعيد بناؤها من placeholder «قريباً»).
@@ -24,6 +25,7 @@ import { arCount, EXCLUSIVE_DEALS } from '../utils/arPlural';
  */
 const SeasonalOffers: React.FC = () => {
     const history = useHistory();
+    const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم تدرّجَ الموسم نفسَه
     const { language, platformSettings, blockedMerchants, user } = useApp();
     const isRTL = language === 'ar';
 
@@ -92,10 +94,11 @@ const SeasonalOffers: React.FC = () => {
         <div className="page-content" style={{ background: 'var(--body-bg)', minHeight: '100vh', direction: isRTL ? 'rtl' : 'ltr' }}>
             {/* هيدر الموسم — تدرّج الموسم نفسه (مستقل عن الثيم الحالي).
                 v12.50: padding علوي يحسب env(safe-area-inset-top) حتى لا يلتصق
-                المحتوى بساعة iOS والنوتش داخل التطبيق المثبّت. */}
-            <div style={{
+                المحتوى بساعة iOS والنوتش داخل التطبيق المثبّت.
+                v17.30: صار `var(--taki-safe-top)` (الرمزُ الواحد للحافّة). */}
+            <div ref={bandRef} style={{
                 background: season.swatch, color: '#fff',
-                padding: 'calc(env(safe-area-inset-top, 0px) + 26px) 20px 30px',
+                padding: 'calc(var(--taki-safe-top) + 26px) 20px 30px',
                 borderRadius: '0 0 28px 28px', position: 'relative', overflow: 'hidden',
                 textAlign: 'center', boxShadow: '0 10px 30px rgba(0,0,0,0.18)',
             }}>
@@ -107,7 +110,7 @@ const SeasonalOffers: React.FC = () => {
                         // v12.53 — zIndex إلزامي: div الإيموجي أدناه يحمل filter
                         // (drop-shadow) فينشئ طبقة رسم لاحقة في DOM كانت تغطي هذا
                         // الزر وتبتلع اللمسات — «زر العودة يعلق» على آيفون ناصر.
-                        position: 'absolute', zIndex: 5, top: 'calc(env(safe-area-inset-top, 0px) + 16px)', [isRTL ? 'right' : 'left']: 16,
+                        position: 'absolute', zIndex: 5, top: 'calc(var(--taki-safe-top) + 16px)', [isRTL ? 'right' : 'left']: 16,
                         background: 'rgba(255,255,255,0.18)', border: '1px solid rgba(255,255,255,0.3)',
                         borderRadius: 12, padding: '7px 14px', color: '#fff', fontWeight: 800, fontSize: '0.8rem', cursor: 'pointer',
                         WebkitTapHighlightColor: 'transparent', minHeight: 42,

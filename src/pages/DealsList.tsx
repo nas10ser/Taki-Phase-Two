@@ -12,6 +12,7 @@ import { useNowTick } from '../utils/useNowTick';
 import { useDealBrowse } from '../hooks/useDealBrowse';
 import type { BrowseSort } from '../repositories/dealRepository';
 import SearchInput from '../components/SearchInput';
+import { useBandPage } from '../utils/statusBand';
 
 type DealsType = 'trending' | 'fresh' | 'all' | 'coming_soon' | 'ending';
 
@@ -59,6 +60,7 @@ const TITLES: Record<DealsType, { ar: string; en: string; emoji: string }> = {
  */
 const DealsList: React.FC = () => {
     const history = useHistory();
+    const bandRef = useBandPage();   // v17.30 — رأسٌ بلون البطاقة: يتبعه لوحُ شريط الحالة ليلاً
     const query = useQuery();
     const { language, storeProfiles, sponsors, topLocation, setTopLocation, followedMerchants, toggleFollowMerchant, platformSettings } = useApp();
     const isRTL = language === 'ar';
@@ -157,12 +159,12 @@ const DealsList: React.FC = () => {
     return (
         <div className="page-content" style={{ background: 'var(--body-bg)', minHeight: '100vh', direction: isRTL ? 'rtl' : 'ltr' }}>
             {/* Compact sticky header — matches the screenshot: back arrow + title centered */}
-            <div style={{
+            <div ref={bandRef} style={{
                 position: 'sticky',
                 top: 0,
                 zIndex: 100,
                 background: 'var(--card-bg)',
-                paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)',
+                paddingTop: 'calc(var(--taki-safe-top) + 12px)',
                 paddingBottom: 12,
                 paddingInline: 12,
                 borderBottom: '1px solid var(--border-color)',

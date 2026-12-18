@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useBandSurface } from '../utils/statusBand';
 
 /**
  * BannerImageEditor — WYSIWYG banner positioner (v11.30; ratio 2.5:1 v11.99).
@@ -34,6 +35,9 @@ const MAX_ZOOM = 3;
 export const BannerImageEditor: React.FC<Props> = ({
     src, isRTL, aspect = 2.5, outWidth = 1200, onApply, onCancel,
 }) => {
+    // v17.30 — طبقةٌ بملء الشاشة لونُها `#0b0b0c` لا أسودُ خالص: لوحُ شريط الحالة يرسم
+    // سطحَها نفسَه (طبقةُ `overlay` تعلو رأسَ الصفحة تحتها)، فلا حدَّ بين اللوح والمحرّر.
+    const bandRef = useBandSurface('overlay');
     const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
     const [loadErr, setLoadErr] = useState(false);
     const [exportErr, setExportErr] = useState(false);
@@ -179,12 +183,13 @@ export const BannerImageEditor: React.FC<Props> = ({
         }
     };
 
-    const headerH = 'calc(env(safe-area-inset-top, 12px) + 58px)';
+    const headerH = 'calc(var(--taki-safe-top) + 58px)';
     const footerH = 'calc(env(safe-area-inset-bottom, 12px) + 132px)';
     const ready = !!nat && !loadErr && baseScale > 0;
 
     const node = (
         <div
+            ref={bandRef}
             dir={isRTL ? 'rtl' : 'ltr'}
             style={{
                 position: 'fixed', inset: 0, zIndex: 99999,
@@ -194,7 +199,7 @@ export const BannerImageEditor: React.FC<Props> = ({
         >
             {/* Header */}
             <div style={{
-                height: headerH, paddingTop: 'env(safe-area-inset-top, 12px)',
+                height: headerH, paddingTop: 'var(--taki-safe-top)',
                 paddingLeft: 16, paddingRight: 16,
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                 borderBottom: '1px solid rgba(255,255,255,0.08)', background: '#0b0b0c',

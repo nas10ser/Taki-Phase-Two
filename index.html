@@ -306,6 +306,10 @@
 </head>
 
 <body>
+  <!-- v17.30 — لوحُ شريط الحالة: ارتفاعُه الحافّةُ الآمنةُ العلويّة (صفرٌ حيث لا
+       شريطَ فوق الصفحة)، ونمطُه في `src/styles.css`، وما يرسمه تقرّره الشاشة عبر
+       `src/utils/statusBand.ts`. خارج `#root` عمداً: يُرسم قبل رياكت، ولا تمحوه. -->
+  <div id="taki-band" aria-hidden="true"></div>
   <div id="root"><div id="taki-boot" role="status" aria-live="polite">
       <b>تاكي</b><span>احجز عرض اليوم</span><i></i>
     </div></div>

@@ -16,6 +16,7 @@ import { thumbUrl, imgFallback, thumbSrcSet } from '../utils/thumb';
 import SearchInput from '../components/SearchInput';
 import { TAKI_TILE_URL, TAKI_TILE_ATTRIBUTION, TAKI_TILE_MAX_ZOOM } from '../utils/leafletSetup';   // v14.63 — تنسيق ليفلت وصور الدبّوس والبلاطات: مصدر واحد
 import MapAutoResize from '../components/MapAutoResize';   // v14.63 — إعادة قياس الخريطة عند تغيّر حجم حاويتها
+import { useBandSurface } from '../utils/statusBand';
 
 /**
  * Live-follow controller. The old version called `map.flyTo(center, 12)` on
@@ -117,6 +118,7 @@ const generateCirclePoints = (lat: number, lng: number, radiusKm: number, numPoi
 
 const Nearby: React.FC = () => {
     const history = useHistory();
+    const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم طلاءَ الرأس
     const { language, customAlert, topLocation, storeProfiles, followedMerchants, toggleFollowMerchant, blockedMerchants, liveLocation, locationIsFresh, locationPermission, requestLiveLocation, favorites, toggleFavorite } = useApp();
 
     // Deep-link filters (Telegram bot opens /nearby?lat&lng&radius&region&city&mall&cat).
@@ -270,7 +272,7 @@ const Nearby: React.FC = () => {
 
     return (
         <div className="page-content" style={{ background: 'var(--body-bg)', minHeight: '100vh', direction: isRTL ? 'rtl' : 'ltr' }}>
-            <div className="premium-bar" style={{ paddingBottom: 24 }}>
+            <div className="premium-bar" ref={bandRef} style={{ paddingBottom: 24 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
                     <h1 style={{ fontSize: '1.4rem', fontWeight: 900, color: 'white', margin: 0 }}>
                         {isRTL ? 'خريطة العروض الحصرية 🗺️' : 'Exclusive Deals Map 🗺️'}

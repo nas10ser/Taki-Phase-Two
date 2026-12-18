@@ -53,12 +53,12 @@ const Dialog: React.FC<DialogProps> = ({ targetName, onResolve }) => {
 
     return (
         <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[5000] flex items-center justify-center p-4 animate-fade-in"
+            className="taki-overlay bg-black/60 backdrop-blur-sm z-[5000] animate-fade-in"
             onClick={handleCancel}
             dir="rtl"
         >
             <div
-                className="bg-[var(--card-bg)] rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl"
+                className="taki-overlay-card bg-[var(--card-bg)] rounded-3xl max-w-2xl w-full max-h-[min(90vh,100%)] overflow-y-auto shadow-2xl"
                 onClick={(e) => e.stopPropagation()}
             >
                 <div className="sticky top-0 z-10 p-5 flex items-center justify-between"

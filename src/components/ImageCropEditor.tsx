@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useBandBlack } from '../utils/statusBand';
 
 /**
  * Free-form image crop editor.
@@ -47,6 +48,8 @@ export const ImageCropEditor: React.FC<Props> = ({
     queueIndex, queueTotal, isRTL,
     onApply, onSkip, onCancel,
 }) => {
+    // v17.30 — طبقةٌ سوداءُ بملء الشاشة: لوحُ شريط الحالة أسودُ فيمتدّ سوادُها تحته.
+    useBandBlack();
     const [rotation, setRotation] = useState<0 | 90 | 180 | 270>(0);
     const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 360, h: 540 });
     const [crop, setCrop] = useState<Crop>({ x: 0, y: 0, w: 0, h: 0 });
@@ -333,7 +336,7 @@ export const ImageCropEditor: React.FC<Props> = ({
     };
 
     // ===== Render =====
-    const headerH = 'calc(env(safe-area-inset-top, 12px) + 60px)';
+    const headerH = 'calc(var(--taki-safe-top) + 60px)';
     const footerH = 'calc(env(safe-area-inset-bottom, 12px) + 76px)';
 
     const cornerStyle: React.CSSProperties = {
@@ -357,7 +360,7 @@ export const ImageCropEditor: React.FC<Props> = ({
             {/* Header */}
             <div style={{
                 height: headerH,
-                paddingTop: 'env(safe-area-inset-top, 12px)',
+                paddingTop: 'var(--taki-safe-top)',
                 paddingLeft: 16, paddingRight: 16,
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                 borderBottom: '1px solid rgba(255,255,255,0.08)',

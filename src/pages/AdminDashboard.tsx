@@ -24,6 +24,7 @@ import { AdminGroupBar, AdminTabBar, AdminNavPanel } from '../components/admin/A
 import type { AdminBadges } from '../components/admin/AdminNav';
 import { AdmCard, AdmPageHeader, AdmSkeleton } from '../components/admin/ui';
 import BottomNav from '../components/BottomNav';
+import { useHeaderHeightRef } from '../hooks/useHeaderHeightRef';
 import {
     ADMIN_TABS, ADMIN_TAB_BY_ID, ADMIN_GROUP_BY_ID,
     AdminTabId, AdminGroupId, AdminTabDef,
@@ -263,6 +264,9 @@ const AdminDashboard: React.FC = () => {
         return () => window.removeEventListener('keydown', onKey);
     }, []);
 
+    // v17.30 — قبل كلّ عودةٍ مبكرة (قاعدةُ الخطّافات)، ويُربط بالرأس أدناه.
+    const headRef = useHeaderHeightRef();
+
     const head = ADMIN_TAB_BY_ID[activeTab];
     const group = ADMIN_GROUP_BY_ID[activeGroup];
 
@@ -279,7 +283,7 @@ const AdminDashboard: React.FC = () => {
     // في أوّل إطارٍ قبل أن تُحسم الجلسة.
     if (isAuthReady && !user) {
         return (
-            <div style={{ padding: '40px 18px', textAlign: 'center', direction: isRTL ? 'rtl' : 'ltr' }}>
+            <div style={{ padding: 'calc(var(--taki-safe-top) + 40px) 18px 40px', textAlign: 'center', direction: isRTL ? 'rtl' : 'ltr' }}>
                 <div style={{ fontSize: '3rem', marginBottom: 20 }}>🔒</div>
                 <h2 style={{ marginBottom: 10 }}>{isRTL ? 'هذه الصفحة تحتاج تسجيل الدخول' : 'This page requires sign-in'}</h2>
                 <p style={{ color: 'var(--text-secondary)', marginBottom: 22 }}>
@@ -313,7 +317,7 @@ const AdminDashboard: React.FC = () => {
 
     if (!visibleTabs.length) {
         return (
-            <div style={{ padding: '40px 18px', textAlign: 'center', direction: isRTL ? 'rtl' : 'ltr' }}>
+            <div style={{ padding: 'calc(var(--taki-safe-top) + 40px) 18px 40px', textAlign: 'center', direction: isRTL ? 'rtl' : 'ltr' }}>
                 <div style={{ color: 'var(--adm-fg-2)', marginBottom: 20 }}>
                     {isRTL
                         ? 'لا توجد لك صلاحيةٌ على أي شاشةٍ هنا. راجع مالك المنصّة.'
@@ -336,12 +340,16 @@ const AdminDashboard: React.FC = () => {
     return (
         <div className="adm-shell" style={{ background: 'var(--body-bg)', minHeight: '100vh' }}>
             {/* ── الرأس الثابت: رجوع · القائمة · بحث ─────────────────────── */}
+            {/* v17.30 — يكتب ارتفاعَه في `--taki-header-h` لما يلصق تحته
+                (شريطُ التحديد الجماعيّ في «المشترين» كان `top: 60` تحت رأسٍ
+                ارتفاعُه ٥٨ + شريطُ الحالة، فيختفي تحته في التطبيقين). */}
             <div
+                ref={headRef}
                 style={{
                     position: 'sticky', top: 0, zIndex: 30,
                     background: 'var(--body-bg)',
                     borderBottom: '1px solid var(--adm-border)',
-                    paddingTop: 'calc(env(safe-area-inset-top, 0px) + 10px)',
+                    paddingTop: 'calc(var(--taki-safe-top) + 10px)',
                     paddingInline: 14,
                     paddingBottom: 8,
                 }}

@@ -19,6 +19,7 @@ import { supabase } from '../services/supabaseClient';
 import { isTelegramMiniApp } from '../services/telegramMiniApp';
 import { arCount, MINUTES } from './arPlural';
 import { createPrintSheet, type PrintHint } from './printSheet';
+import { claimBand } from './statusBand';
 
 export interface InvoiceLineItem {
     label: string;
@@ -500,7 +501,7 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
     overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#f8fafc;display:flex;flex-direction:column;';
 
     const bar = document.createElement('div');
-    bar.style.cssText = 'display:flex;gap:10px;justify-content:center;padding:calc(env(safe-area-inset-top,0px) + 12px) 12px 12px;background:#0f172a;flex-shrink:0;';
+    bar.style.cssText = 'display:flex;gap:10px;justify-content:center;padding:calc(var(--taki-safe-top) + 12px) 12px 12px;background:#0f172a;flex-shrink:0;';
     /**
      * 🔴 **v17.08 — زرٌّ واحدٌ، مُفعَّلٌ من اللحظة الأولى.** بلاغُ ناصر:
      *    «لماذا أضفتَ سطر «افتح للطباعة»؟ أوّلاً كان مكتوباً «طباعة» ويطبع،
@@ -572,6 +573,9 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
     overlay.appendChild(bar);
     overlay.appendChild(iframe);
     document.body.appendChild(overlay);
+    // v17.30 — لوحُ شريط الحالة يرسم طلاءَ هذا الشريط ما دامت الطبقةُ مفتوحة
+    // (`statusBand.ts`): طبقةٌ تعلو مطالبةَ الصفحة تحتها.
+    const releaseBand = claimBand('surface', bar, 'overlay');
     // امنع تمرير التطبيق خلف الطبقة
     const prevBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -597,6 +601,7 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
         closed = true;
         invoiceOverlayOpen = false;
         sheet.destroy();
+        releaseBand();
         document.removeEventListener('keydown', onKey);
         document.body.style.overflow = prevBodyOverflow;
         try { document.body.removeChild(overlay); } catch { /* ignore */ }

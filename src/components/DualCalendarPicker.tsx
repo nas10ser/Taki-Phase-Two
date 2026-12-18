@@ -276,14 +276,13 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
     const weekDays = isRTL ? WEEK_DAYS_AR : WEEK_DAYS_EN;
 
     // ─── Styles ──────────────────────────────────────────────────────────────
+    // v17.30 — التخطيطُ والحشوةُ من `.taki-overlay` (styles.css): التقويمُ
+    // أطولُ من الشاشة بالعرض، وبالتوسيط القديم كان رأسُه فوق الحافّة.
     const overlay: React.CSSProperties = {
-        position: 'fixed', inset: 0,
         background: 'rgba(0,0,0,0.65)',
         backdropFilter: 'blur(10px)',
         WebkitBackdropFilter: 'blur(10px)',
         zIndex: 10000,
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        padding: 16,
     };
 
     const container: React.CSSProperties = {
@@ -356,12 +355,13 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
                     color: rgba(150, 150, 165, 0.7);
                 }
             `}</style>
-            <div style={overlay} onClick={onClose}>
+            <div className="taki-overlay" style={overlay} onClick={onClose}>
                 <div
                     ref={panelRef}
                     role="dialog"
                     aria-modal="true"
                     aria-label={isRTL ? 'اختيار التاريخ' : 'Pick a date'}
+                    className="taki-overlay-card"
                     style={container}
                     onClick={e => e.stopPropagation()}
                 >

@@ -39,8 +39,10 @@ export const Field = memo<{
     </label>
 ));
 Field.displayName = 'Field';
+// v17.30 — `min(…, 100%)`: داخل `.taki-overlay` تُحسب النسبةُ من صندوقه الآمن،
+// فلا تتجاوز البطاقةُ ما بين النتوء وشريط الرجوع ولو كان ٩٠٪ من الشاشة أكثر.
 export const modalShell: React.CSSProperties = {
-    width: '100%', maxHeight: '90vh', overflowY: 'auto',
+    width: '100%', maxHeight: 'min(90vh, 100%)', overflowY: 'auto',
     background: 'var(--adm-surface)', border: '1px solid var(--adm-border)',
     borderRadius: 'var(--adm-r)', boxShadow: 'var(--adm-shadow-lift)',
 };

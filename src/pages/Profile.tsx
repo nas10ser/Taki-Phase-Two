@@ -17,6 +17,7 @@ import TelegramLinkButton from '../components/TelegramLinkButton';
 import WhatsAppLinkButton from '../components/WhatsAppLinkButton';
 import { isTelegramMiniApp, linkTelegramToCurrentUser } from '../services/telegramMiniApp';
 import { supabase } from '../services/supabaseClient';
+import { useBandSurface } from '../utils/statusBand';
 
 type ProfileTab = 'notifications' | 'followed' | 'settings';
 
@@ -47,6 +48,7 @@ const wantsAddressFocus = (search: string, hash: string): boolean => {
 
 const Profile: React.FC = () => {
     const history = useHistory();
+    const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم طلاءَ الرأس
     // ⚠️ من `useLocation` لا من `window.location`: التنقّل داخل التطبيق
     // (`history.push`) لا يُعيد تحميل الصفحة، فقراءة `window.location` في تأثير
     // لا تُعيد التشغيل ويبقى المستخدم على التبويب الخاطئ.
@@ -264,7 +266,7 @@ const Profile: React.FC = () => {
                 informational — leaving it pinned ate half the viewport
                 whenever the user scrolled down to find the smart-alerts
                 form. Static means it scrolls away cleanly. */}
-            <div className="premium-bar" style={{ textAlign: 'center', padding: '0 20px 32px', paddingTop: 'calc(env(safe-area-inset-top, 12px) + 12px)', position: 'static' }}>
+            <div className="premium-bar" ref={bandRef} style={{ textAlign: 'center', padding: '0 20px 32px', paddingTop: 'calc(var(--taki-safe-top) + 12px)', position: 'static' }}>
                 {/* Top Actions Bar — No overlap */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, paddingTop: 8 }}>
                     <button onClick={() => history.push('/')}

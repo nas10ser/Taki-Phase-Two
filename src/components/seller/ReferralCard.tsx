@@ -15,6 +15,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../../services/supabaseClient';
 import { clickable } from '../../utils/clickable';
 import { useEscClose } from '../../hooks/useEscClose';
+import { ovPad } from '../../utils/overlay';
 // v15.51 — زرُّ الرجوع في الجهاز يُغلق الطبقة كما يفعل Esc على الحاسوب.
 import { useBackClose } from '../../hooks/useBackClose';
 import QrImage, { dataUrlToFile } from '../QrImage';
@@ -280,19 +281,22 @@ const ReferralCard: React.FC<{ isRTL: boolean; onAlert: (msg: string) => void }>
                     aria-modal="true"
                     aria-label={isRTL ? 'رمز الدعوة مكبّراً' : 'Referral code enlarged'}
                     onClick={() => setQrZoom(false)}
+                    className="taki-overlay"
                     style={{
-                        position: 'fixed', inset: 0, zIndex: 99995,
+                        ...ovPad(20), zIndex: 99995,
                         background: 'rgba(10,14,25,0.92)', backdropFilter: 'blur(6px)',
-                        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-                        padding: 20, cursor: 'zoom-out',
+                        cursor: 'zoom-out',
                     }}
                 >
-                    <div style={{ background: '#ffffff', borderRadius: 24, padding: 22, maxWidth: '92vw' }}>
-                        <img src={qrDataUrl} alt="Referral QR" style={{ width: 'min(80vw, 460px)', height: 'auto', display: 'block', borderRadius: 12 }} />
-                        <div style={{ textAlign: 'center', fontSize: '0.85rem', fontWeight: 900, color: '#0f172a', marginTop: 10, fontFamily: 'monospace', direction: 'ltr' }}>{code}</div>
-                    </div>
-                    <div style={{ color: '#e2e8f0', fontWeight: 800, fontSize: '0.85rem', marginTop: 16 }}>
-                        {isRTL ? 'اضغط في أي مكان للإغلاق' : 'Tap anywhere to close'}
+                    {/* v17.30 — غلافٌ واحدٌ للرمز وسطرِه: الصنفُ يوسّط بطاقةً واحدة. */}
+                    <div className="taki-overlay-card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+                        <div style={{ background: '#ffffff', borderRadius: 24, padding: 22, maxWidth: '92vw' }}>
+                            <img src={qrDataUrl} alt="Referral QR" style={{ width: 'min(80vw, 460px)', height: 'auto', display: 'block', borderRadius: 12 }} />
+                            <div style={{ textAlign: 'center', fontSize: '0.85rem', fontWeight: 900, color: '#0f172a', marginTop: 10, fontFamily: 'monospace', direction: 'ltr' }}>{code}</div>
+                        </div>
+                        <div style={{ color: '#e2e8f0', fontWeight: 800, fontSize: '0.85rem', marginTop: 16 }}>
+                            {isRTL ? 'اضغط في أي مكان للإغلاق' : 'Tap anywhere to close'}
+                        </div>
                     </div>
                 </div>
             )}

@@ -206,7 +206,7 @@ const MyComplaints: React.FC = () => {
 
     if (isAuthReady && !user?.id) {
         return (
-            <div dir={isRTL ? 'rtl' : 'ltr'} style={{ padding: '32px 18px', textAlign: 'center' }}>
+            <div dir={isRTL ? 'rtl' : 'ltr'} style={{ padding: 'calc(var(--taki-safe-top) + 32px) 18px 32px', textAlign: 'center' }}>
                 <div style={{ fontSize: '2rem', marginBottom: 10 }} aria-hidden="true">📣</div>
                 <p style={{ fontWeight: 800, color: 'var(--text-primary, #111)' }}>
                     {isRTL ? 'سجّل الدخول لمتابعة شكاواك' : 'Sign in to follow your complaints'}

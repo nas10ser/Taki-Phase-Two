@@ -152,7 +152,7 @@ const PullToRefresh: React.FC<Props> = ({
                     aria-hidden
                     style={{
                         position: 'fixed',
-                        top: `calc(env(safe-area-inset-top, 0px) + ${Math.max(4, pullDistance - 38)}px)`,
+                        top: `calc(var(--taki-safe-top) + ${Math.max(4, pullDistance - 38)}px)`,
                         // `left: 50%` + translateX is the only reliably-
                         // centered combo across RTL/LTR. insetInlineStart
                         // flipped to the right edge in RTL, then the

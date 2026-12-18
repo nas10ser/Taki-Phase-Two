@@ -49,7 +49,7 @@ const InAppBanner: React.FC = () => {
             dir={isRTL ? 'rtl' : 'ltr'}
             style={{
                 position: 'fixed',
-                top: 'calc(env(safe-area-inset-top, 0px) + 8px)',
+                top: 'calc(var(--taki-safe-top) + 8px)',
                 left: 0,
                 right: 0,
                 zIndex: 99998,

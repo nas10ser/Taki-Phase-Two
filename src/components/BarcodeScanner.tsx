@@ -330,15 +330,13 @@ const BarcodeScanner: React.FC<Props> = ({ isOpen, onClose }) => {
     const holdStopped = !!(scanResult && ((scanResult as any).paidAt || (scanResult as any).paid_at));
 
     return (
-        <div style={{
-            position: 'fixed', inset: 0, zIndex: 2000,
+        <div className="taki-overlay" style={{
+            zIndex: 2000,
             background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            padding: 16
         }}>
-            <div style={{
+            <div className="taki-overlay-card" style={{
                 background: 'var(--card-bg)', borderRadius: 28,
-                width: '100%', maxWidth: 420, maxHeight: '90vh', overflow: 'auto',
+                width: '100%', maxWidth: 420, maxHeight: 'min(90vh, 100%)', overflow: 'auto',
                 boxShadow: '0 20px 60px rgba(0,0,0,0.3)'
             }}>
                 {/* Header */}

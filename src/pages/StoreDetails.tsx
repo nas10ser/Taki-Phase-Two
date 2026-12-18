@@ -28,6 +28,7 @@ import { AVATAR } from '../utils/imageCompression';
 import { placeLink, directionsLink, coordsOf } from '../utils/mapLinks';
 import { applyPageSeo, applyJsonLd, storeJsonLd, breadcrumbJsonLd } from '../utils/seo';
 import { isDealSoldOut } from '../utils/dealAvailability';
+import { useBandSurface } from '../utils/statusBand';
 
 // v13.66 — خريطة فروع المتجر تُحمَّل عند الطلب فقط: مكتبة الخرائط ثقيلة ولا
 // داعي لتحميلها مع كل فتح لصفحة متجر، فأغلب الزوار لا يضغطون الزرّ.
@@ -36,6 +37,7 @@ const StoreBranchesMap = lazyBoundary(() => import('../components/StoreBranchesM
 const StoreDetails: React.FC = () => {
     const { id } = useParams<{ id: string }>();
     const history = useHistory();
+    const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم طلاءَ الرأس
     const { deals, language, user, effectiveUserType, followedMerchants, toggleFollowMerchant, blockedMerchants, toggleBlockMerchant, deleteDeal, updateDeal, storeProfiles, updateStoreProfile, ensureStoreProfiles, customAlert, customConfirm, addReply, ingestDeals } = useApp();
 
     // v13.22 — عروض هذا المتجر باستعلام موجّه (النافذة المُرقّمة قد لا تحويها كلها)
@@ -707,17 +709,20 @@ const StoreDetails: React.FC = () => {
     return (
         <div className="page-content" style={{ background: 'var(--body-bg)', minHeight: '100vh', direction: isRTL ? 'rtl' : 'ltr' }}>
             {/* Header */}
-            <div className="animate-fade-in" style={{
+            <div ref={bandRef} style={{
                 position: 'relative',
                 background: 'var(--header-gradient)',
                 color: 'white',
                 // Same safe-area pattern as Bookings.tsx (v10.22): the back
                 // button used to land beside the camera cutout on iPhones
                 // with a notch. env() resolves to 0 on devices without one.
-                padding: 'calc(env(safe-area-inset-top, 12px) + 6px) 20px 16px',
+                padding: 'calc(var(--taki-safe-top) + 6px) 20px 16px',
                 borderRadius: '0 0 24px 24px',
                 boxShadow: '0 8px 30px rgba(15,23,42,0.15)'
             }}>
+                {/* v17.30 — الظهورُ التدريجيّ للمحتوى لا للخلفيّة: لوحُ شريط الحالة يرسم طلاءَ هذا
+                    الرأس من أوّل إطار، ورأسٌ يتلاشى وينزلق تحته كان يُظهر حدّاً بينهما. */}
+                <div className="animate-fade-in">
                 {/* Back Button & Top Action */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                     <button onClick={() => history.goBack()} style={{ background: 'rgba(80, 80, 90, 0.3)', border: 'none', color: 'white', padding: '8px 16px', borderRadius: 12, fontSize: '0.85rem', fontWeight: 800 }}>
@@ -1037,14 +1042,15 @@ const StoreDetails: React.FC = () => {
 
                 {/* Upload Status Overlay */}
                 {isUploading && (
-                    <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <div style={{ background: 'var(--card-bg)', color: 'var(--text-primary)', padding: '24px 32px', borderRadius: 16, fontWeight: 800 }}>
+                    <div className="taki-overlay" style={{ background: 'rgba(0,0,0,0.5)', zIndex: 9999 }}>
+                        <div className="taki-overlay-card" style={{ background: 'var(--card-bg)', color: 'var(--text-primary)', padding: '24px 32px', borderRadius: 16, fontWeight: 800 }}>
                             {isRTL ? '⏳ جاري رفع الصورة...' : '⏳ Uploading Image...'}
                         </div>
                     </div>
                 )}
 
                 {/* v13.59 — انتقل هذا الشريط إلى أعلى الصفحة (تحت الصورة مباشرة). */}
+                </div>
             </div>
 
             {/* v13.61 (طلب ناصر): مواقع المتجر على الصفحة. التاجر يختار أيّها يظهر —
@@ -1184,8 +1190,11 @@ const StoreDetails: React.FC = () => {
                 );
             })()}
 
-            {/* Tabs */}
-            <div style={{ display: 'flex', borderBottom: '1px solid var(--border-color)', background: 'var(--card-bg)', position: 'sticky', top: 0, zIndex: 10 }}>
+            {/* Tabs — v17.30: تلتصق تحت شريط الحالة لا تحته. الترويسةُ فوقها
+                `relative` تمرّ مع الصفحة، فكانت الأزرارُ عند `top:0` تختفي
+                خلف الشريط في الجوّال المثبَّت وأندرويد (قِيس: مغطّاةٌ في كلّ
+                صدفةٍ لها حافّةٌ علويّة). */}
+            <div style={{ display: 'flex', borderBottom: '1px solid var(--border-color)', background: 'var(--card-bg)', position: 'sticky', top: 'var(--taki-safe-top)', zIndex: 10 }}>
                 <button onClick={() => setViewTab('active')}
                     style={{ flex: 1, padding: '16px', border: 'none', background: 'none', color: viewTab === 'active' ? 'var(--primary)' : 'var(--gray-400)', fontWeight: 900, borderBottom: viewTab === 'active' ? '3px solid var(--primary)' : 'none', transition: 'all 0.2s' }}>
                     {isRTL ? 'عروض نشطة' : 'Active'}

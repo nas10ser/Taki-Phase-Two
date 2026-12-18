@@ -6,6 +6,8 @@ import { useHistory, useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import Sidebar from './Sidebar';
 import { geoName, getRegion, getCity, getLocation } from '../data/mock';
+import { useHeaderHeightRef } from '../hooks/useHeaderHeightRef';
+import { useBandSurface, useMergedRef } from '../utils/statusBand';
 
 interface NavbarProps {
     searchQuery?: string;
@@ -22,6 +24,9 @@ const Navbar: React.FC<NavbarProps> = ({ searchQuery, onSearchChange }) => {
     if (storedSession.current === null) storedSession.current = hasStoredSession();
     const resumingSession = !isAuthReady && storedSession.current;
     const [sidebarOpen, setSidebarOpen] = useState(false);
+    // v17.30 — ارتفاعُ الرأس لما يلصق تحته (شريطُ التصنيفات في الرئيسيّة)،
+    // ولوحُ شريط الحالة يرسم طلاءَه (`utils/statusBand.ts`).
+    const barRef = useMergedRef(useHeaderHeightRef(), useBandSurface());
 
     const isRTL = language === 'ar';
 
@@ -47,7 +52,7 @@ const Navbar: React.FC<NavbarProps> = ({ searchQuery, onSearchChange }) => {
 
     return (
         <>
-            <div className="premium-bar">
+            <div className="premium-bar" ref={barRef}>
                 {/* Top Row */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>

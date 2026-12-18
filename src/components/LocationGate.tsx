@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { ovPad } from '../utils/overlay';
 import { REGIONS, CITIES, findNearestCity , geoName } from '../data/mock';
 
 /**
@@ -54,13 +55,14 @@ const LocationGate: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     return (
         <div
             dir={isRTL ? 'rtl' : 'ltr'}
+            className="taki-overlay"
             style={{
-                position: 'fixed', inset: 0, zIndex: 99996,
+                ...ovPad(18),
+                zIndex: 99996,
                 background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(6px)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 18,
             }}
         >
-            <div className="animate-fade-in" style={{
+            <div className="taki-overlay-card animate-fade-in" style={{
                 background: 'var(--card-bg)', color: 'var(--text-primary)',
                 borderRadius: 24, width: '100%', maxWidth: 420,
                 boxShadow: '0 24px 60px rgba(0,0,0,0.4)', overflow: 'hidden',

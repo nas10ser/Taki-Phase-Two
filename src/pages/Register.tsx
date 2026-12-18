@@ -13,10 +13,10 @@ import TurnstileWidget, { preloadTurnstile } from '../components/TurnstileWidget
 import SignupDemographics, { type Gender, type AgeBand } from '../components/auth/SignupDemographics';
 preloadTurnstile(); // v16.33 — جذرُ حزمة التسجيل: يُسخَّن سكربتُ التحقّق والمستخدمُ ما زال على شاشة البداية (السببُ المقيس في `TurnstileWidget.tsx`).
 import PasswordField, { pwIsStrong, pwChecks } from '../components/PasswordField';
-import { isPasswordRecovery, markPasswordRecovery, clearPasswordRecovery } from '../utils/passwordRecovery';
+import { isPasswordRecovery, markPasswordRecovery, clearPasswordRecovery } from '../utils/passwordRecovery'; import { useBandSurface } from '../utils/statusBand';
 
 const Register: React.FC = () => {
-    const history = useHistory();
+    const history = useHistory(); const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم خلفيّةَ الشاشة
     const { language, setLanguage, customAlert, user, platformSettings } = useApp();
     const oauthGoogleEnabled = platformSettings.oauthGoogleEnabled;
     const oauthAppleEnabled = platformSettings.oauthAppleEnabled;
@@ -999,7 +999,7 @@ const Register: React.FC = () => {
     };
 
     const TopHeader = () => (
-        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 'calc(env(safe-area-inset-top, 12px) + 14px) 20px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', zIndex: 50, direction: isRTL ? 'rtl' : 'ltr' }}>
+        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 'calc(var(--taki-safe-top) + 14px) 20px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', zIndex: 50, direction: isRTL ? 'rtl' : 'ltr' }}>
             {mode !== 'landing' ? (
                 <button onClick={() => setMode(mode === 'login' || mode === 'form' ? (mode === 'login' ? 'landing' : 'type') : 'landing')}
                     aria-label={isRTL ? 'رجوع' : 'Back'}
@@ -1018,7 +1018,7 @@ const Register: React.FC = () => {
 
     if (mode === 'landing') {
         return (
-            <div style={commonContainerStyle}>
+            <div ref={bandRef} style={commonContainerStyle}>
                 <style>{`
                     @keyframes floatOrb { 0%,100%{transform:translate(0,0) scale(1)} 33%{transform:translate(30px,-20px) scale(1.1)} 66%{transform:translate(-20px,15px) scale(0.95)} }
                     @keyframes fadeUp { from{opacity:0;transform:translateY(30px)} to{opacity:1;transform:translateY(0)} }
@@ -1086,7 +1086,7 @@ const Register: React.FC = () => {
 
     if (mode === 'type') {
         return (
-            <div style={commonContainerStyle}>
+            <div ref={bandRef} style={commonContainerStyle}>
                 <style>{`
                     @keyframes fadeUp { from{opacity:0;transform:translateY(30px)} to{opacity:1;transform:translateY(0)} }
                     .type-card { transition: all 0.4s cubic-bezier(0.4,0,0.2,1) !important; }
@@ -1157,7 +1157,7 @@ const Register: React.FC = () => {
         const buttonOpacity = isSubmitDisabled ? 0.4 : 1;
 
         return (
-            <div style={commonContainerStyle}>
+            <div ref={bandRef} style={commonContainerStyle}>
                 <style>{`
                     @keyframes shakeError {
                         0%, 100% { transform: translateX(0); }
@@ -1496,7 +1496,7 @@ const Register: React.FC = () => {
         const matchOk = pwOk && newPw === newPw2;
         const codeOk = identityProven === true || normalizeArabicNumerals(resetCode).replace(/\D/g, '').length === 6;
         return (
-            <div style={commonContainerStyle}>
+            <div ref={bandRef} style={commonContainerStyle}>
                 {/* ⚠️ لا نستعمل cardStyle هنا: هو مصمَّم للبطاقات الأفقية
                     (display:flex + alignItems:center بلا flexDirection) فيصفّ
                     الحقول في سطر واحد بدل عمود — وهذا ما كسر الشاشة أول مرة. */}
@@ -1592,7 +1592,7 @@ const Register: React.FC = () => {
 
     if (mode === 'verify') {
         return (
-            <div style={commonContainerStyle}>
+            <div ref={bandRef} style={commonContainerStyle}>
                 <style>{`
                     @keyframes fadeUp { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
                     @keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }

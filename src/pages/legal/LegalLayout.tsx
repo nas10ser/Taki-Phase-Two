@@ -12,6 +12,7 @@
 import React from 'react';
 import { useHistory } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
+import { useBandPage } from '../../utils/statusBand';
 
 interface LegalLayoutProps {
     title: string;
@@ -30,13 +31,15 @@ export const LegalLayout: React.FC<LegalLayoutProps> = ({
     children,
 }) => {
     const history = useHistory();
+    const bandRef = useBandPage();   // v17.30 — رأسٌ بلون البطاقة: يتبعه لوحُ شريط الحالة ليلاً
     const { language } = useApp();
     const isRTL = language === 'ar';
     return (
         <div className="min-h-screen bg-[var(--body-bg)] pb-24" dir={isRTL ? 'rtl' : 'ltr'}>
             <div
+                ref={bandRef}
                 className="bg-[var(--card-bg)] border-b border-[var(--border-color)] sticky top-0 z-10 backdrop-blur"
-                style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
+                style={{ paddingTop: 'var(--taki-safe-top)' }}
             >
                 <div className="max-w-3xl mx-auto px-4 py-3 flex items-center gap-3">
                     <button

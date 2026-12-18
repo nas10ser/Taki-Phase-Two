@@ -16,6 +16,13 @@
  *      ظنّ أحدٌ أن `limit` يُمرَّر من الواجهة لصار يُغيّره هنا بلا أثر.
  *
  * 🪤 ويُجرَّد التعليقُ قبل أيّ فحصِ نصّ — هذا الملفُّ يذكر كلَّ اسمٍ يبحث عنه.
+ *
+ * 🔴 v17.30 — رقاقتا الرئيسية صارتا تسريان على «وصل حديثاً» و«ينتهي قريباً»
+ *    (بلاغُ ناصر ١٨ ديسمبر) عبر نداءٍ ثانٍ **حين تُختار رقاقةٌ وحدها**
+ *    (`taki_home_rails`). فالعقدُ ③ صار **لكلّ نداءٍ دالّتُه**: كان يجمع كلَّ
+ *    `p_…` في الخطّاف ويقيسها على الحمولة وحدها، فسقط على `p_category` وهو
+ *    سليم. والسلوكُ نفسُه (متى يُنادى · الجوابُ القديم · التعذّر) يُشغَّل في
+ *    `scripts/test-home-rails.js`؛ وهنا ما لا يراه ذاك: توصيلُ الصفحة.
  */
 const fs = require('fs');
 const path = require('path');
@@ -64,14 +71,37 @@ check('والبنراتُ تمرّ بمرشِّح المدّة قبل الدمج
     /useVisibleBanners\s*\(\s*home\.banners\s*\)/.test(home),
     'مُرِّرت البنراتُ خاماً — فبانرٌ منتهٍ يبقى معروضاً للأدمن وحتى نهاية الجلبة التالية');
 
-// ③ العقدُ بين الخطّاف ودالّة القاعدة
-const sent = [...hook.matchAll(/\bp_[a-z_]+\s*:/g)].map(m => m[0].replace(/\s*:$/, ''));
-const declMatch = /CREATE OR REPLACE FUNCTION public\.taki_home_payload\(([\s\S]*?)\)\s*RETURNS/.exec(sql);
-const declared = declMatch ? declMatch[1] : '';
-const accepted = [...declared.matchAll(/\b(p_[a-z_]+)\s+\w/g)].map(m => m[1]);
-check('كلُّ معاملٍ يرسله الخطّاف تقبله الدالّة',
-    sent.length > 0 && sent.every(k => accepted.includes(k)),
-    `يرسل [${sent.join(', ')}] · تقبل [${accepted.join(', ')}]`);
+// ③ العقدُ بين الخطّاف ودوالّ القاعدة — **لكلّ نداءٍ دالّتُه** (v17.30: نداءان)
+const railsSql = strip(R('supabase/migrations/v17_30_home_rail_filters.sql'));
+const declOf = (src, fn) => {
+    const m = new RegExp(`CREATE OR REPLACE FUNCTION public\\.${fn}\\(([\\s\\S]*?)\\)\\s*RETURNS`).exec(src);
+    return m ? [...m[1].matchAll(/\b(p_[a-z_]+)\s+\w/g)].map(x => x[1]) : [];
+};
+const CONTRACT = {
+    taki_home_payload: declOf(sql, 'taki_home_payload'),
+    taki_home_rails:   declOf(railsSql, 'taki_home_rails'),
+};
+const keysIn = (txt) => [...txt.matchAll(/\bp_[a-z_]+\s*:/g)].map(m => m[0].replace(/\s*:$/, ''));
+const rpcCalls = [...hook.matchAll(/supabase\.rpc\(\s*'([a-z_]+)'\s*,\s*\{([^{}]*)\}\s*\)/g)]
+    .map(m => ({ fn: m[1], sent: keysIn(m[2]) }));
+check('الخطّافُ ينادي الدالّتين، كلٌّ مرّةً واحدة',
+    rpcCalls.map(c => c.fn).sort().join(',') === 'taki_home_payload,taki_home_rails',
+    `وجدتُ [${rpcCalls.map(c => c.fn).join(', ')}]`);
+// 🪤 ومعاملٌ خارج كلّ نداءٍ قرأتُه = كائنٌ لم يُلتقط كاملاً (قوسٌ داخله مثلاً) فلم يُفحص.
+check('وكلُّ معاملٍ في الخطّاف داخلَ نداءٍ مفحوص',
+    keysIn(hook).length === rpcCalls.reduce((n, c) => n + c.sent.length, 0),
+    `في الخطّاف ${keysIn(hook).length} معاملاً · في النداءات المقروءة ${rpcCalls.reduce((n, c) => n + c.sent.length, 0)}`);
+for (const c of rpcCalls) {
+    const accepted = CONTRACT[c.fn] || [];
+    check(`كلُّ معاملٍ يرسله الخطّاف إلى ${c.fn} تقبله الدالّة`,
+        accepted.length > 0 && c.sent.length > 0 && c.sent.every(k => accepted.includes(k)),
+        `يرسل [${c.sent.join(', ')}] · تقبل [${accepted.join(', ')}] — وPostgREST يردّ PGRST202 على أيّ اسمٍ لا تعرفه`);
+}
+// 🔴 و«الأكثر تداولاً» لا يُرشَّح (أمرُ ناصر): الحمولةُ لا تحمل رقاقةً، فلا تُصيب رفّاً سواهما.
+check('الحمولةُ لا تحمل رقاقةً («الأكثر تداولاً» يبقى كما هو)',
+    rpcCalls.some(c => c.fn === 'taki_home_payload')
+    && !rpcCalls.find(c => c.fn === 'taki_home_payload').sent.some(k => /p_(category|gender)/.test(k)),
+    'رقاقةٌ في نداء الحمولة تُرشّح «الأكثر تداولاً» والموسمَ والقادمة معه');
 
 for (const k of ['trending', 'discount', 'season', 'coming', 'banners', 'contests']) {
     check(`المفتاح «${k}» يُبنى في القاعدة ويُقرأ في الخطّاف`,
@@ -113,9 +143,10 @@ check('والجلبةُ الأولى وتغيّرُ النطاق يتجاوزا�
 //       والفهرس ٣ يمينه ٢٣٩ — أي أن الأوّل هو الأيمن فعلاً.
 // 🪤 والراعي يتصدّر الرفَّ عمداً (v11.25) — فحين يُفعَّل راعٍ لا يكون
 //    الأحدثُ أوّلاً، وهذا تصميمٌ لا عيب.
-const rails = strip(R('supabase/migrations/v16_79c_home_rails.sql'));
+// 🔴 v17.30 — والرفُّ صار يُبنى في `taki_home_rails` (والحمولةُ تضمّه منها)،
+//    فالمرساةُ هناك لا في هجرة v16.79c التي حُلّ نصُّها.
 check('رفُّ «وصل حديثاً» يُبنى بفرز الأحدث في القاعدة',
-    /'''fresh'', public\.taki_home_rail\(''new''/.test(rails),
+    /'fresh',\s*public\.taki_home_rail\('new',\s*'live',/.test(railsSql),
     'أيُّ فرزٍ آخر يجعل عنوانَ الرفّ كذباً');
 check('ولا يُعاد ترتيبُه في المتصفّح',
     /const freshDeals[\s\S]{0,260}?interleaveSponsored\(freshBase/.test(home)
@@ -130,6 +161,56 @@ check('ويُصيَّر الرفُّ من المصفوفة كما هي (لا ق�
 check('وصفُّ البطاقات بلا `row-reverse` (الفهرسُ صفر أقصى اليمين)',
     !/flexDirection:\s*'row-reverse'/.test(home),
     'بلا هذا ينقلب الاتجاه فيصير الأحدثُ أقصى اليسار');
+
+// ⑧ 🔴 v17.30 — الرقاقتان على «وصل حديثاً» و«ينتهي قريباً» و«كل العروض» (بلاغُ ناصر ١٨ ديسمبر)
+console.log('\nالرقاقتان على الرفّين (v17.30)');
+// القاعدة: الرفّان يأخذان القسمَ والفئة، والحمولةُ تضمّهما بلا مرشِّح — فما يُعرض بلا رقاقةٍ لم يتغيّر.
+check('«وصل حديثاً» و«ينتهي قريباً» في taki_home_rails يمرّران القسمَ والفئة',
+    /'fresh',\s*public\.taki_home_rail\('new',\s*'live',[^;]*?p_category,\s*p_gender\)/.test(railsSql)
+    && /'ending',\s*public\.taki_home_rail\('ending',\s*'ending',[^;]*?p_category,\s*p_gender\)/.test(railsSql),
+    'رفٌّ لا يمرّرهما يتجاهل الرقاقةَ بلا أيّ خطأ');
+check('وtaki_home_rails تُعلن SECURITY INVOKER (RLS على الزائر كما في الحمولة)',
+    (railsSql.match(/^SECURITY INVOKER$/gm) || []).length === 1,
+    'DEFINER يتجاوز RLS للمنادي — فيرى الزائرُ ما لا تُريه إيّاه الشبكة');
+check('والحمولةُ تضمّ الرفّين من taki_home_rails بلا مرشِّح',
+    /v_call\s+text\s*:=\s*'public\.taki_home_rails\(NULL, NULL, p_city, p_region, p_expand, p_mall, p_blocked, v_rail_limit\)'/.test(railsSql)
+    && /\|\| ' \|\| v_call/.test(railsSql),
+    'نسختان من الرفّين (في الحمولة وفي الدالّة) تنحرفان؛ وهنا نسخةٌ واحدة');
+// الصفحة: الرقاقتان تصلان الخطّاف، ويُرى أنها تحمّل، و«عرض المزيد» يحملهما — إلّا «الأكثر تداولاً».
+check('الرئيسيةُ تمرّر الرقاقتين إلى الخطّاف',
+    /useHomePayload\(\{[^}]*\bcategory:\s*activeCategory\s*,\s*gender:\s*activeGender\b[^}]*\}\)/.test(home),
+    'بلا هذا لا يُسأل الخادمُ عن الرفّين أبداً — وهو العيبُ الذي بلّغ عنه ناصر');
+check('وشريطُ التحميل يظهر أثناء جلب الرفّين',
+    /\(gridLoading \|\| railsLoading\) &&/.test(home),
+    'يُبدَّل الرفّان بصمتٍ بعد لحظة — بلا إشارةٍ أن شيئاً يتغيّر');
+// 🪤 v17.30 — «يظهر» يُقاس بالطبقة لا بالشرط: كان الشرطُ هنا والشريطُ تحت الرأس (طبقتُه
+// نفسُها وقبله في الشجرة) فلم يُرَ قطّ — قِيس بـ`elementFromPoint` على v17.29 وv17.30.
+{
+    const css = R('src/styles.css');
+    const headerZ = Number((css.match(/^\.premium-bar\s*\{[^}]*?\bz-index:\s*(\d+)/m) || [])[1]);
+    const bar = (home.match(/\(gridLoading \|\| railsLoading\) &&\s*\(\s*<div\b[\s\S]*?\/>/) || [''])[0];
+    const zs = [...bar.matchAll(/\bzIndex:\s*([^,}\s]+)/g)].map((m) => Number(m[1]));
+    const barZ = zs.length === 1 ? zs[0] : NaN;   // طبقةٌ واحدةٌ رقميّة: ثانيةٌ بعدها تغلب الأولى
+    check(`وطبقتُه فوق الرأس (${zs.join('،') || 'لا طبقة'} > ${headerZ})`,
+        Number.isFinite(headerZ) && Number.isFinite(barZ) && barZ > headerZ,
+        'بطبقة الرأس أو دونها يرسمه الرأسُ فوقه (`.premium-bar` في `src/styles.css`) — والشريطُ قبله في الشجرة');
+    check('ولونُه أبيضُ شفّاف لا `--primary`',
+        /background:\s*'linear-gradient\([^']*rgba\(255,\s*255,\s*255,/.test(bar) && !/var\(--primary\)/.test(bar),
+        '`--primary` في الوضع الفاتح هو لونُ الرأس نفسُه — فوقه لا يُرى');
+}
+for (const [type, label] of [['fresh', 'وصل حديثاً'], ['ending', 'ينتهي قريباً'], ['all', 'كل العروض']]) {
+    check(`«عرض المزيد» في «${label}» يحمل الرقاقتين`,
+        new RegExp(`withRailFilter\\('/deals\\?type=${type}',\\s*activeCategory,\\s*activeGender\\)`).test(home),
+        'تفتح القائمةُ على «الكل» بعد أن رأى المستخدمُ الرفَّ مرشَّحاً');
+}
+check('و«الأكثر تداولاً» كما هو: رفُّه من الحمولة و«عرض المزيد» فيه بلا رقاقة',
+    /const trendingBase = home\.trending;/.test(home)
+    && /history\.push\('\/deals\?type=trending'\)/.test(home)
+    && !/withRailFilter\('\/deals\?type=trending'/.test(home),
+    'أمرُ ناصر: «أمّا الأكثر تداولاً فأبقِه»');
+check('و«وصل حديثاً» يختفي تحت رقاقةٍ لا عرضَ لها (كأخيه «ينتهي قريباً»)',
+    /\{\(freshDeals\.length > 0 \|\| !railFilter\) && \(/.test(home),
+    'عنوانٌ فوق فراغ — والرفُّ بلا رقاقةٍ يبقى ظاهراً كما كان');
 
 console.log(`\n${fail === 0 ? '✅' : '❌'} ${pass} ناجح · ${fail} فاشل\n`);
 process.exit(fail === 0 ? 0 : 1);

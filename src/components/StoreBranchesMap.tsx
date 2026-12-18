@@ -6,6 +6,7 @@ import { coordsOf, directionsLink } from '../utils/mapLinks';
 import { TAKI_TILE_URL, TAKI_TILE_ATTRIBUTION, TAKI_TILE_MAX_ZOOM } from '../utils/leafletSetup';   // v14.63 — تنسيق ليفلت وصور الدبّوس والبلاطات: مصدر واحد
 import MapAutoResize from './MapAutoResize';   // v14.63 — إعادة قياس الخريطة عند تغيّر حجم حاويتها
 import { useEscClose } from '../hooks/useEscClose';
+import { ovPad } from '../utils/overlay';
 // v15.51 — زرُّ الرجوع في الجهاز يُغلق الطبقة كما يفعل Esc على الحاسوب.
 import { useBackClose } from '../hooks/useBackClose';
 
@@ -126,11 +127,11 @@ const StoreBranchesMap: React.FC<Props> = ({ branches, storeName, isRTL, onClose
         <div
             dir={isRTL ? 'rtl' : 'ltr'}
             onClick={onClose}
+            className="taki-overlay"
             style={{
-                position: 'fixed', inset: 0, zIndex: 1400,
+                ...ovPad(12),
+                zIndex: 1400,
                 background: 'rgba(0,0,0,0.62)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                padding: 'max(env(safe-area-inset-top, 12px), 12px) 12px max(env(safe-area-inset-bottom, 12px), 12px)',
             }}
         >
             <div
@@ -138,6 +139,7 @@ const StoreBranchesMap: React.FC<Props> = ({ branches, storeName, isRTL, onClose
                 role="dialog"
                 aria-modal="true"
                 aria-label={isRTL ? 'فروع المتجر' : 'Store branches'}
+                className="taki-overlay-card"
                 style={{
                     background: 'var(--card-bg)', borderRadius: 20, overflow: 'hidden',
                     width: '100%', maxWidth: 560, maxHeight: '100%',

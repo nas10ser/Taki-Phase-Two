@@ -56,7 +56,7 @@ const Contests: React.FC = () => {
     if (selected) return <ContestEntry contest={selected} onBack={() => setSelected(null)} user={user} />;
 
     return (
-        <div className="pb-28 px-4 max-w-2xl mx-auto font-tajawal animate-fade-in" dir={isRTL ? 'rtl' : 'ltr'} style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 2.5rem)' }}>
+        <div className="pb-28 px-4 max-w-2xl mx-auto font-tajawal animate-fade-in" dir={isRTL ? 'rtl' : 'ltr'} style={{ paddingTop: 'calc(var(--taki-safe-top) + 2.5rem)' }}>
             <div className="flex justify-between items-center gap-3 mb-3">
                 <h1 className="text-3xl font-extrabold text-[var(--text-primary)]">{t('المسابقات 🎁', 'Contests 🎁')}</h1>
                 <button
@@ -223,7 +223,7 @@ const ContestEntry: React.FC<{ contest: Contest; onBack: () => void; user: any }
 
     // Plain composition (not a nested component) so text inputs never lose focus.
     const shell = (children: React.ReactNode) => (
-        <div className="pb-28 px-4 max-w-2xl mx-auto font-tajawal animate-fade-in" dir={isRTL ? 'rtl' : 'ltr'} style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 2.5rem)' }}>
+        <div className="pb-28 px-4 max-w-2xl mx-auto font-tajawal animate-fade-in" dir={isRTL ? 'rtl' : 'ltr'} style={{ paddingTop: 'calc(var(--taki-safe-top) + 2.5rem)' }}>
             <div className="flex justify-between items-center gap-3 mb-3">
                 <h1 className="text-2xl font-extrabold text-[var(--text-primary)] truncate">{c.title}</h1>
                 <button

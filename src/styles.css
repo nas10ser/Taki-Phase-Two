@@ -214,6 +214,26 @@
   --transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
   --transition-fast: all 0.15s ease;
   --header-gradient: linear-gradient(135deg, var(--primary), var(--primary-dark));
+  /* 🔴 v17.30 — لونُ شريط الحالة = **أوّلُ لونٍ في `--header-gradient`** في كلّ
+     ثيمٍ وموسم (يجاوره في كلّ كتلةٍ تعرّف التدرّج). يرسمه `#taki-band` نهاراً
+     حيث لا رأسَ ملوَّناً يطالب باللوح (`src/utils/statusBand.ts`). ولونُ إعداد
+     `StatusBar` في `capacitor.config.ts` يطابق لونَ الثيم الافتراضيّ وحده:
+     أندرويد ١٤ فما دون يرسمه بنفسه ولا يتبع المواسم (حدٌّ معروف)، وأندرويد ١٥+
+     لا يرسمه أصلاً. و`scripts/check-safe-top.js` يقارنها. */
+  --taki-statusbar-bg: #1e293b;
+  /* 🔴 v17.30 — حوافُّ الجهاز من **مصدرٍ واحد**. كانت `env(safe-area-inset-top…)`
+     مكتوبةً في ٤٠ موضعاً بثلاثة أنماط (`calc` · `max` · عارية) وأربعة
+     ارتدادات (0 · 12 · 44 · 50)، فاختلفت الفجوةُ تحت شريط الحالة من شاشةٍ
+     لأخرى ومن غلافٍ لآخر (صفرٌ في تطبيق أندرويد تحت الرأس). والارتدادُ صفر،
+     ولا يُستعمل إلّا لاسمٍ لا يعرفه المتصفّح — أمّا متصفّحٌ لا يعرف `env()`
+     أصلاً فيُسقط القيمةَ كلَّها عند الاستعمال (`unset`)، وكلُّ متصفّحٍ منذ ٢٠١٨
+     يعرفها.
+     🪤 والاسمُ ليس `--safe-area-inset-top`: ذاك يحقنه Capacitor 8 في أندرويد
+        على `<html>` مباشرةً فيدهس ما نكتبه هنا. */
+  --taki-safe-top: env(safe-area-inset-top, 0px);
+  --taki-safe-right: env(safe-area-inset-right, 0px);
+  --taki-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --taki-safe-left: env(safe-area-inset-left, 0px);
 }
 
 /* === DARK MODE === */
@@ -254,6 +274,7 @@
     --accent-glow: rgba(30, 41, 59, 0.5);
     --notif-unread-bg: rgba(16, 185, 129, 0.12);
     --header-gradient: linear-gradient(135deg, #1e293b, #334155);
+    --taki-statusbar-bg: #1e293b;
     /* Brand accent: vivid emerald in dark mode so links, prices,
        "view more" chips, and dashed upload borders pop against the
        near-black body. Was slate-700 (#334155) — same hue as the bg,
@@ -305,6 +326,7 @@
   --accent-glow: rgba(30, 41, 59, 0.5);
   --notif-unread-bg: rgba(16, 185, 129, 0.12);
   --header-gradient: linear-gradient(135deg, #1e293b, #334155);
+  --taki-statusbar-bg: #1e293b;
   /* Brand accent: vivid emerald in dark mode so links, prices,
      "view more" chips, and dashed upload borders pop against the
      near-black body. Was slate-700 (#334155) — same hue as the bg,
@@ -456,17 +478,9 @@ textarea:focus {
 }
 
 /* ===== NAVBAR ===== */
-.navbar {
-  position: sticky;
-  top: 0;
-  z-index: 40;
-  background: var(--nav-bg);
-  backdrop-filter: blur(20px) saturate(180%);
-  border-bottom: 1px solid var(--nav-border);
-  padding: 12px 16px;
-  transition: background 0.3s ease;
-}
-
+/* v17.30 — حُذفت قاعدةُ `.navbar` (رأسٌ لاصقٌ عند `top: 0` بلا حافّةٍ آمنة)
+   وقاعدةُ `.detail-header` مثلُها: لا عنصرَ يحملهما منذ صار الرأسُ `.premium-bar`،
+   ورأسٌ لاصقٌ بلا حافّةٍ عيبٌ ينتظر من يُحييه. `check-safe-top.js` ⑨ يرفض عودتهما. */
 .navbar-top {
   display: flex;
   align-items: center;
@@ -910,18 +924,6 @@ textarea:focus {
 }
 
 /* ===== DETAIL PAGE ===== */
-.detail-header {
-  display: flex;
-  align-items: center;
-  padding: 14px 16px;
-  position: sticky;
-  top: 0;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(20px);
-  z-index: 30;
-  border-bottom: 1px solid var(--gray-100);
-}
-
 .detail-hero-img {
   width: 100%;
   height: 320px;
@@ -1426,7 +1428,6 @@ textarea:focus {
 @media (max-width: 319px) {
   body { font-size: 14px; }
   .premium-bar { padding: 30px 12px 16px; border-radius: 0 0 22px 22px; }
-  .navbar { padding: 10px 10px; }
   .navbar-logo { font-size: 1rem; }
   .deals-grid { grid-template-columns: 1fr; gap: 10px; padding: 0 10px 12px; }
   .deal-card-img { height: 160px; }
@@ -1575,21 +1576,18 @@ textarea:focus {
     padding-left: max(env(safe-area-inset-left, 0px), 16px);
     padding-right: max(env(safe-area-inset-right, 0px), 16px);
   }
+  /* 🔴 v17.30 — فجوةُ ٢٠ بكسل **تحت** شريط الحالة في كلّ غلاف، لا `max(inset, 20)`:
+     تلك تُعطي الفجوةَ صفراً كلّما تجاوز الـinset عشرين — وقِيس في تطبيق أندرويد
+     (inset ٣٦): الشعارُ وأزرارُ رأس العرض والمفضّلة والخريطة **ملاصقةٌ لحافّة
+     الشريط تماماً**. وكانت آيفون (الشاشةُ الرئيسيّة) تُصلَح بكتلتين `!important`
+     أسفل الملفّ بفجوتين مختلفتين (٢٠ و٢٤) — حُذفتا، فالقاعدةُ هنا للجميع. */
   .premium-bar {
-    padding-top: max(env(safe-area-inset-top, 20px), 20px);
+    padding-top: calc(var(--taki-safe-top) + 20px);
     padding-left: max(env(safe-area-inset-left, 0px), 20px);
     padding-right: max(env(safe-area-inset-right, 0px), 20px);
   }
   .page-content {
     padding-bottom: calc(90px + env(safe-area-inset-bottom, 0px));
-  }
-  .navbar {
-    padding-top: calc(12px + env(safe-area-inset-top, 0px));
-    padding-left: max(env(safe-area-inset-left, 0px), 16px);
-    padding-right: max(env(safe-area-inset-right, 0px), 16px);
-  }
-  .detail-header {
-    padding-top: calc(14px + env(safe-area-inset-top, 0px));
   }
   /* 🔴 v16.45 (بلاغُ ناصر ٢٠ نوفمبر ٢٠٢٦): «عند فتح صفحة شكواي لا زال رمز
      الرجوع مرتفع في أعلى الصفحة بحيث إني لا أستطيع النقر عليه — موجود مكان
@@ -1607,10 +1605,88 @@ textarea:focus {
      `index.html`؛ وعلى جهازٍ **بلا نتوء** يعود `env()` صفراً — فيبقى الزرُّ
      تحت الشريط تماماً كما اشتكى ناصر. فالأرضيّةُ ٤٢ بكسل تُجاوز شريطَ
      الحالة (٢٠–٢٤) وتترك فجوةً للإصبع، والنتوءُ يرفعها حيث يوجد.
-     (ونفسُ نمط `.premium-bar` أعلاه: `max(env(…), قيمة)`.) */
+     (و`.premium-bar` أعلاه تُضيف فجوتَها إلى الـinset دائماً بلا أرضيّة: رأسُها
+     ملوَّنٌ ويمتدّ تحت الشريط، أمّا هذه فصفحةٌ تبدأ بنصّ — v17.30.) */
   .page-safe-top {
-    padding-top: max(calc(env(safe-area-inset-top, 0px) + 18px), 42px);
+    padding-top: max(calc(var(--taki-safe-top) + 18px), 42px);
   }
+}
+
+/* ---------------------------------------------------------------------
+ * 🔴 v17.30 — شريطُ الحالة: لوحٌ فوق ما يمرّ تحت ساعة الجوّال.
+ * حيث تمتدّ الصفحةُ تحت شريط الحالة — تطبيقُ آيفون (`contentInset: 'never'`
+ * في `capacitor.config.ts`)، وتطبيقُ الشاشة الرئيسيّة في آيفون
+ * (`black-translucent` في `index.html`)، وتطبيقُ أندرويد ١٥+ — كان كلُّ ما
+ * يُمرَّر يظهر **تحت الساعة وأيقوناتها البيضاء**: أيقوناتٌ بيضاءُ فوق صفحةٍ
+ * فاتحة لا تُقرأ. ارتفاعُ اللوح `--taki-safe-top` ⇒ **صفرٌ حيث لا شريطَ فوق
+ * الصفحة** (المتصفّح · تيليجرام · أندرويد ١٤ فما دون) فلا يُرسم شيء.
+ *
+ * عنصرٌ في `index.html` لا `body::before`: ما يرسمه تقرّره الشاشةُ المعروضة
+ * عبر `src/utils/statusBand.ts` (رأسٌ متدرّج ⇒ طلاؤه نفسُه بموضعه ومقاسه ·
+ * رأسٌ بلون البطاقة ⇒ لونُه ليلاً · طبقةٌ سوداء ⇒ أسود)، وموضعُ الشريحة يتغيّر
+ * مع التمرير — ومتغيّرٌ يُكتب على `body` في كلّ إطارٍ يُعيد حسابَ الصفحة كلّها.
+ * وبلا مطالبة: لونُ الشريط نهاراً، ولونُ الصفحة ليلاً (الأيقوناتُ البيضاء
+ * تُقرأ على الداكن، ولوحٌ أفتحُ من الصفحة كان يظهر شريحةً بلا معنى).
+ * 🪤 فوق كلّ طبقة (أعلى `z-index`) ولا يلتقط لمسة: ما تحت شريط الحالة لا
+ *    تصله الإصبع، والنوافذُ لا تُعتّمه — كشريط النظام نفسِه.
+ * ------------------------------------------------------------------- */
+#taki-band {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--taki-safe-top);
+  background-color: var(--taki-statusbar-bg);
+  background-repeat: no-repeat;
+  z-index: 2147483647;
+  pointer-events: none;
+}
+html.dark-mode #taki-band {
+  background-color: var(--taki-band-page, var(--body-bg));
+}
+@media (prefers-color-scheme: dark) {
+  html:not(.light-mode) #taki-band {
+    background-color: var(--taki-band-page, var(--body-bg));
+  }
+}
+@media print {
+  #taki-band { display: none; }
+}
+
+/* ---------------------------------------------------------------------
+ * 🔴 v17.30 — النافذةُ المركزيّة: صنفٌ واحدٌ لكلّ طبقةٍ تتوسّطها بطاقة.
+ *
+ * كانت كلُّ نافذةٍ تكتب `display:flex; align-items:center;
+ * justify-content:center; padding:N` بيدها، وللتوسيط بالمحاذاة عيبٌ مقيس:
+ * بطاقةٌ أطولُ من الشاشة **تفيض من الطرفين**، فرأسُها فوق الحافّة العلويّة
+ * ولا يبلغه تمريرٌ أبداً (قِيس: بطاقةُ «حدّد موقعك» بالعرض ١٥..٤١٥ من ٤٣٠
+ * وذيلُها لا يُبلغ؛ وبطاقةٌ ١٦٠٠ بكسل رأسُها عند −٣٢١). والحشوةُ الثابتة
+ * تضع البطاقةَ تحت ساعة الجوّال ونتوئه.
+ *
+ * العلاج: `margin:auto` على البطاقة داخل مرنٍ أفقيّ. الهوامشُ التلقائيّة
+ * توسّط حين تتّسع المساحة، وتصير صفراً حين تضيق فتبدأ البطاقةُ عند الحشوة
+ * وتفيض **إلى الأسفل وحده** حيث يبلغها التمرير. وقِيس في المحرّكين:
+ * كروميوم ١٥٨ بالتنفيذ، وWebKit من مصدره (فرعا Safari 17 وSafari 26):
+ * `updateAutoMarginsInCrossAxis` يقصّ المساحةَ عند الصفر، و
+ * `layoutOverflowLogicalBottom` يضيف الحشوةَ السفلى بعد البطاقة.
+ * 🪤 بلا `justify-content` ولا `align-items` عمداً: مع مساحةٍ سالبة يعود
+ *    `center` فيفيض من الطرفين — وهو العيبُ نفسُه.
+ * 🪤 والحشوةُ `max(الحافّة الآمنة، حشوةُ النافذة)`: الحافّتان لا تجتمعان.
+ *    حشوةُ كلّ نافذةٍ تبقى كما كانت عبر `--taki-ov-pad` (الافتراضُ ١٦).
+ * ------------------------------------------------------------------- */
+.taki-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-top: max(var(--taki-safe-top), var(--taki-ov-pad, 16px));
+  padding-right: max(var(--taki-safe-right), var(--taki-ov-pad, 16px));
+  padding-bottom: max(var(--taki-safe-bottom), var(--taki-ov-pad, 16px));
+  padding-left: max(var(--taki-safe-left), var(--taki-ov-pad, 16px));
+}
+.taki-overlay-card {
+  margin: auto;
 }
 
 
@@ -1734,29 +1810,16 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
  * native-app feel.
  * ------------------------------------------------------------------- */
 @media (display-mode: standalone) {
-  /* +20px breathing room above the status bar so the logo / search / chips
-     don't sit flush against the notch — matches Trendyol/Noon look. */
+  /* v17.30 — حُذفت من هنا حشوةُ `.premium-bar` العلويّة (`!important` بفجوتين:
+     ٢٠ هنا و٢٤ في كتلة آيفون التي كانت تليها): الفجوةُ تحت شريط الحالة صارت
+     قاعدةً واحدةً لكلّ غلاف في كتلة الحوافّ أعلاه. و`padding-bottom` باقٍ كما كان. */
   .premium-bar {
-    padding-top: calc(env(safe-area-inset-top, 44px) + 20px) !important;
     padding-bottom: 22px;
   }
-  .navbar {
-    padding-top: calc(env(safe-area-inset-top, 0px) + 18px) !important;
-  }
-  .detail-header {
-    padding-top: calc(env(safe-area-inset-top, 0px) + 14px);
-  }
   /* No text selection on chrome elements — feels more native */
-  .premium-bar, .navbar, .bottom-nav, .nav-item {
+  .premium-bar, .bottom-nav, .nav-item {
     -webkit-user-select: none;
     user-select: none;
-  }
-}
-
-/* iOS Safari standalone fallback (older versions report through this prop) */
-@supports (-webkit-touch-callout: none) {
-  @media all and (display-mode: standalone) {
-    .premium-bar { padding-top: calc(env(safe-area-inset-top, 50px) + 24px) !important; }
   }
 }
 
@@ -1765,7 +1828,7 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
  * Hairline borders need to render at 1px regardless of devicePixelRatio.
  * ------------------------------------------------------------------- */
 @media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
-  .navbar, .bottom-nav, .detail-header, .nearby-card, .booking-card {
+  .bottom-nav, .nearby-card, .booking-card {
     /* Use hairline rather than 1.5px on retina to look crisp */
   }
 }
@@ -2054,6 +2117,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
   --shadow-glow: 0 0 20px rgba(109, 40, 217, 0.25);
   --notif-unread-bg: rgba(109, 40, 217, 0.08);
   --header-gradient: linear-gradient(135deg, #3b1d6e, #6d28d9);
+  --taki-statusbar-bg: #3b1d6e;
   --season-hero: linear-gradient(130deg, #4c1d95 0%, #7c3aed 55%, #a21caf 100%);
   --season-hero-glow: rgba(109, 40, 217, 0.38);
   --season-orb-a: rgba(251, 191, 36, 0.45);
@@ -2075,6 +2139,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
   --shadow-glow: 0 0 15px rgba(167, 139, 250, 0.25);
   --notif-unread-bg: rgba(167, 139, 250, 0.12);
   --header-gradient: linear-gradient(135deg, #251b47, #4c2d8f);
+  --taki-statusbar-bg: #251b47;
   --season-hero: linear-gradient(130deg, #2e1065 0%, #6d28d9 60%, #86198f 100%);
   --season-hero-glow: rgba(124, 58, 237, 0.45);
   --season-orb-a: rgba(251, 191, 36, 0.4);
@@ -2097,6 +2162,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
     --shadow-glow: 0 0 15px rgba(167, 139, 250, 0.25);
     --notif-unread-bg: rgba(167, 139, 250, 0.12);
     --header-gradient: linear-gradient(135deg, #251b47, #4c2d8f);
+    --taki-statusbar-bg: #251b47;
     --season-hero: linear-gradient(130deg, #2e1065 0%, #6d28d9 60%, #86198f 100%);
     --season-hero-glow: rgba(124, 58, 237, 0.45);
     --season-orb-a: rgba(251, 191, 36, 0.4);
@@ -2118,6 +2184,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
   --shadow-glow: 0 0 20px rgba(180, 83, 9, 0.22);
   --notif-unread-bg: rgba(180, 83, 9, 0.08);
   --header-gradient: linear-gradient(135deg, #57340c, #92400e);
+  --taki-statusbar-bg: #57340c;
   --season-hero: linear-gradient(130deg, #713f12 0%, #b45309 55%, #ca8a04 100%);
   --season-hero-glow: rgba(180, 83, 9, 0.38);
   --season-orb-a: rgba(250, 204, 21, 0.4);
@@ -2139,6 +2206,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
   --shadow-glow: 0 0 15px rgba(226, 180, 87, 0.22);
   --notif-unread-bg: rgba(226, 180, 87, 0.1);
   --header-gradient: linear-gradient(135deg, #2c2010, #7c5a1e);
+  --taki-statusbar-bg: #2c2010;
   --season-hero: linear-gradient(130deg, #3f2c0c 0%, #92400e 60%, #b98a2e 100%);
   --season-hero-glow: rgba(185, 138, 46, 0.4);
   --season-orb-a: rgba(250, 204, 21, 0.35);
@@ -2161,6 +2229,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
     --shadow-glow: 0 0 15px rgba(226, 180, 87, 0.22);
     --notif-unread-bg: rgba(226, 180, 87, 0.1);
     --header-gradient: linear-gradient(135deg, #2c2010, #7c5a1e);
+    --taki-statusbar-bg: #2c2010;
     --season-hero: linear-gradient(130deg, #3f2c0c 0%, #92400e 60%, #b98a2e 100%);
     --season-hero-glow: rgba(185, 138, 46, 0.4);
     --season-orb-a: rgba(250, 204, 21, 0.35);
@@ -2182,6 +2251,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
   --shadow-glow: 0 0 20px rgba(11, 107, 56, 0.25);
   --notif-unread-bg: rgba(11, 107, 56, 0.08);
   --header-gradient: linear-gradient(135deg, #0a3622, #0b6b38);
+  --taki-statusbar-bg: #0a3622;
   --season-hero: linear-gradient(130deg, #064e2b 0%, #0e8544 60%, #25b06b 100%);
   --season-hero-glow: rgba(14, 133, 68, 0.38);
   --season-orb-a: rgba(255, 255, 255, 0.3);
@@ -2203,6 +2273,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
   --shadow-glow: 0 0 15px rgba(52, 211, 153, 0.25);
   --notif-unread-bg: rgba(52, 211, 153, 0.12);
   --header-gradient: linear-gradient(135deg, #0a2e1e, #116b3d);
+  --taki-statusbar-bg: #0a2e1e;
   --season-hero: linear-gradient(130deg, #052e1c 0%, #0b6b38 60%, #159d55 100%);
   --season-hero-glow: rgba(21, 157, 85, 0.4);
   --season-orb-a: rgba(255, 255, 255, 0.18);
@@ -2225,6 +2296,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
     --shadow-glow: 0 0 15px rgba(52, 211, 153, 0.25);
     --notif-unread-bg: rgba(52, 211, 153, 0.12);
     --header-gradient: linear-gradient(135deg, #0a2e1e, #116b3d);
+    --taki-statusbar-bg: #0a2e1e;
     --season-hero: linear-gradient(130deg, #052e1c 0%, #0b6b38 60%, #159d55 100%);
     --season-hero-glow: rgba(21, 157, 85, 0.4);
     --season-orb-a: rgba(255, 255, 255, 0.18);
@@ -2246,6 +2318,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
   --shadow-glow: 0 0 20px rgba(29, 78, 216, 0.25);
   --notif-unread-bg: rgba(29, 78, 216, 0.08);
   --header-gradient: linear-gradient(135deg, #1e3a8a, #2563eb);
+  --taki-statusbar-bg: #1e3a8a;
   --season-hero: linear-gradient(130deg, #1e3a8a 0%, #2563eb 60%, #3b82f6 100%);
   --season-hero-glow: rgba(37, 99, 235, 0.38);
   --season-orb-a: rgba(251, 146, 60, 0.5);
@@ -2267,6 +2340,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
   --shadow-glow: 0 0 15px rgba(96, 165, 250, 0.25);
   --notif-unread-bg: rgba(96, 165, 250, 0.12);
   --header-gradient: linear-gradient(135deg, #152449, #1d4ed8);
+  --taki-statusbar-bg: #152449;
   --season-hero: linear-gradient(130deg, #172554 0%, #1d4ed8 60%, #3b82f6 100%);
   --season-hero-glow: rgba(29, 78, 216, 0.45);
   --season-orb-a: rgba(251, 146, 60, 0.45);
@@ -2289,6 +2363,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
     --shadow-glow: 0 0 15px rgba(96, 165, 250, 0.25);
     --notif-unread-bg: rgba(96, 165, 250, 0.12);
     --header-gradient: linear-gradient(135deg, #152449, #1d4ed8);
+    --taki-statusbar-bg: #152449;
     --season-hero: linear-gradient(130deg, #172554 0%, #1d4ed8 60%, #3b82f6 100%);
     --season-hero-glow: rgba(29, 78, 216, 0.45);
     --season-orb-a: rgba(251, 146, 60, 0.45);
@@ -2310,6 +2385,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
   --shadow-glow: 0 0 20px rgba(185, 28, 28, 0.25);
   --notif-unread-bg: rgba(185, 28, 28, 0.08);
   --header-gradient: linear-gradient(135deg, #0f172a, #7f1d1d);
+  --taki-statusbar-bg: #0f172a;
   --season-hero: linear-gradient(130deg, #0b0f1a 0%, #3f1120 55%, #b91c1c 100%);
   --season-hero-glow: rgba(185, 28, 28, 0.4);
   --season-orb-a: rgba(251, 191, 36, 0.4);
@@ -2331,6 +2407,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
   --shadow-glow: 0 0 15px rgba(248, 113, 113, 0.25);
   --notif-unread-bg: rgba(248, 113, 113, 0.12);
   --header-gradient: linear-gradient(135deg, #150d12, #7f1d1d);
+  --taki-statusbar-bg: #150d12;
   --season-hero: linear-gradient(130deg, #0b0f1a 0%, #3f1120 55%, #991b1b 100%);
   --season-hero-glow: rgba(153, 27, 27, 0.45);
   --season-orb-a: rgba(251, 191, 36, 0.35);
@@ -2353,6 +2430,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
     --shadow-glow: 0 0 15px rgba(248, 113, 113, 0.25);
     --notif-unread-bg: rgba(248, 113, 113, 0.12);
     --header-gradient: linear-gradient(135deg, #150d12, #7f1d1d);
+    --taki-statusbar-bg: #150d12;
     --season-hero: linear-gradient(130deg, #0b0f1a 0%, #3f1120 55%, #991b1b 100%);
     --season-hero-glow: rgba(153, 27, 27, 0.45);
     --season-orb-a: rgba(251, 191, 36, 0.35);
@@ -2374,6 +2452,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
   --shadow-glow: 0 0 20px rgba(13, 148, 136, 0.25);
   --notif-unread-bg: rgba(13, 148, 136, 0.08);
   --header-gradient: linear-gradient(135deg, #0f5f5a, #0d9488);
+  --taki-statusbar-bg: #0f5f5a;
   --season-hero: linear-gradient(130deg, #0f766e 0%, #0d9488 55%, #06b6d4 100%);
   --season-hero-glow: rgba(13, 148, 136, 0.38);
   --season-orb-a: rgba(251, 146, 60, 0.5);
@@ -2395,6 +2474,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
   --shadow-glow: 0 0 15px rgba(45, 212, 191, 0.25);
   --notif-unread-bg: rgba(45, 212, 191, 0.12);
   --header-gradient: linear-gradient(135deg, #0c2e2f, #0f766e);
+  --taki-statusbar-bg: #0c2e2f;
   --season-hero: linear-gradient(130deg, #134e4a 0%, #0f766e 55%, #0891b2 100%);
   --season-hero-glow: rgba(15, 118, 110, 0.45);
   --season-orb-a: rgba(251, 146, 60, 0.45);
@@ -2417,6 +2497,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
     --shadow-glow: 0 0 15px rgba(45, 212, 191, 0.25);
     --notif-unread-bg: rgba(45, 212, 191, 0.12);
     --header-gradient: linear-gradient(135deg, #0c2e2f, #0f766e);
+    --taki-statusbar-bg: #0c2e2f;
     --season-hero: linear-gradient(130deg, #134e4a 0%, #0f766e 55%, #0891b2 100%);
     --season-hero-glow: rgba(15, 118, 110, 0.45);
     --season-orb-a: rgba(251, 146, 60, 0.45);
@@ -2534,6 +2615,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
   --shadow-glow: 0 0 20px rgba(162, 28, 175, 0.25);
   --notif-unread-bg: rgba(162, 28, 175, 0.08);
   --header-gradient: linear-gradient(135deg, #701a75, #a21caf);
+  --taki-statusbar-bg: #701a75;
   --season-hero: linear-gradient(130deg, #701a75 0%, #c026d3 55%, #d97706 100%);
   --season-hero-glow: rgba(192, 38, 211, 0.38);
   --season-orb-a: rgba(251, 191, 36, 0.5);
@@ -2555,6 +2637,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
   --shadow-glow: 0 0 15px rgba(232, 121, 249, 0.25);
   --notif-unread-bg: rgba(232, 121, 249, 0.12);
   --header-gradient: linear-gradient(135deg, #3c1042, #86198f);
+  --taki-statusbar-bg: #3c1042;
   --season-hero: linear-gradient(130deg, #4a044e 0%, #a21caf 60%, #b45309 100%);
   --season-hero-glow: rgba(162, 28, 175, 0.45);
   --season-orb-a: rgba(251, 191, 36, 0.4);
@@ -2577,6 +2660,7 @@ button, .nav-item, .filter-chip, .cat-chip, .segment-chip {
     --shadow-glow: 0 0 15px rgba(232, 121, 249, 0.25);
     --notif-unread-bg: rgba(232, 121, 249, 0.12);
     --header-gradient: linear-gradient(135deg, #3c1042, #86198f);
+    --taki-statusbar-bg: #3c1042;
     --season-hero: linear-gradient(130deg, #4a044e 0%, #a21caf 60%, #b45309 100%);
     --season-hero-glow: rgba(162, 28, 175, 0.45);
     --season-orb-a: rgba(251, 191, 36, 0.4);
@@ -2773,9 +2857,7 @@ html.light-mode .taki-variant-row:not(.picked) {
  * جزء من الهوية البصرية — وهذه نعزلها على طبقة GPU مستقلّة حتى لا تُجبر
  * المحتوى المتحرّك خلفها على إعادة الرسم.
  * ===================================================================== */
-.navbar,
 .bottom-nav,
-.detail-header,
 .book-cta {
   contain: paint;
 }

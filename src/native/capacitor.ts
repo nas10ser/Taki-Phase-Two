@@ -83,12 +83,11 @@ export async function initNative(opts: {
         const { StatusBar, Style } = await withTimeout(import('@capacitor/status-bar')) as any || {};
         if (StatusBar) {
             await withTimeout(StatusBar.setStyle({ style: Style.Dark }));
-            if (nativePlatform() === 'android') {
-                // 🔴 v17.11 — **نفسُ بداية تدرّج الرأس** `#1e293b`، لا لونٌ
-                //    أغمقُ منه. كان `#0f172a` فيُرى شريطٌ داكنٌ فوق الرأس
-                //    مباشرةً (بلاغُ ناصر). ويطابق `theme-color` في `index.html`.
-                await withTimeout(StatusBar.setBackgroundColor({ color: '#1e293b' }));
-            }
+            // 🔴 v17.30 — لونُ الشريط **في `capacitor.config.ts` وحده** للمنصّتين.
+            //    كان هنا نداءُ `setBackgroundColor('#1e293b')` لأندرويد وحده
+            //    (v17.11)، وآيفون بقي على لون الإعداد الأغمق — والإضافةُ في
+            //    آيفون تُعيد لونَ الإعداد عند كلّ `viewDidAppear` فتمحو أيَّ
+            //    لونٍ يُضبط من هنا. فصُحّح الإعدادُ نفسُه، وسقط النداءُ المكرَّر.
         }
     } catch { /* شريطُ حالةٍ غيرُ مضبوط لا يمنع التطبيق */ }
 

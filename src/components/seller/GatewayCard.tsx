@@ -527,8 +527,8 @@ const GatewayCard: React.FC<{ userId: string; isRTL: boolean; onAlert: (msg: str
 
             {/* اتفاقية استخدام التاجر — موافقة إلزامية قبل أول تفعيل */}
             {agreementOpen && (
-                <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', zIndex: 1300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-                    <div style={{ background: 'var(--card-bg)', borderRadius: 20, padding: 22, maxWidth: 520, width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
+                <div className="taki-overlay" style={{ background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', zIndex: 1300 }}>
+                    <div className="taki-overlay-card" style={{ background: 'var(--card-bg)', borderRadius: 20, padding: 22, maxWidth: 520, width: '100%', maxHeight: 'min(85vh, 100%)', overflowY: 'auto' }}>
                         <h3 style={{ margin: '0 0 12px', fontWeight: 900, fontSize: '1rem', color: 'var(--text-primary)' }}>📜 {t('اتفاقية استخدام التاجر — بوابة الدفع', 'Merchant agreement — payment gateway')}</h3>
                         {/* v14.63 — نصّ الاتفاقية عربيّ وهو **النسخة المُلزِمة**؛
                             فمن يتصفّح بالإنجليزية يُخبَر بذلك صراحةً قبل أن يُقرّ،

@@ -201,10 +201,10 @@ export const CampaignModal: React.FC<{
 
     return (
         <div
-            className="fixed inset-0 z-[3000] flex items-center justify-center p-4 animate-fade-in"
+            className="taki-overlay z-[3000] animate-fade-in"
             style={{ background: 'rgba(8, 13, 20, .55)', backdropFilter: 'blur(3px)' }}
         >
-            <div role="dialog" aria-modal="true" aria-label="بطاقة الحملة" dir="rtl" style={{ ...modalShell, maxWidth: 680 }}>
+            <div role="dialog" aria-modal="true" aria-label="بطاقة الحملة" dir="rtl" className="taki-overlay-card" style={{ ...modalShell, maxWidth: 680 }}>
                 <div style={modalHead}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: '.7rem', fontWeight: 800, color: 'var(--adm-fg-3)' }}>📢 حملة ترويجية</div>

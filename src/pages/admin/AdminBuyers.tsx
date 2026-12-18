@@ -220,7 +220,7 @@ const UserEditModal = memo<{
 
     return (
         <div
-            className="fixed inset-0 z-[3000] flex items-center justify-center p-4 animate-fade-in"
+            className="taki-overlay z-[3000] animate-fade-in"
             style={{ background: 'rgba(8, 13, 20, .55)', backdropFilter: 'blur(3px)' }}
         >
             <div
@@ -228,8 +228,9 @@ const UserEditModal = memo<{
                 aria-modal="true"
                 aria-label={`بطاقة المشتري ${user.name}`}
                 dir="rtl"
+                className="taki-overlay-card"
                 style={{
-                    width: '100%', maxWidth: 560, maxHeight: '90vh', overflowY: 'auto',
+                    width: '100%', maxWidth: 560, maxHeight: 'min(90vh, 100%)', overflowY: 'auto',
                     background: 'var(--adm-surface)',
                     border: '1px solid var(--adm-border)',
                     borderRadius: 'var(--adm-r)',
@@ -935,7 +936,9 @@ const AdminBuyers: React.FC = () => {
             {selectionMode && (
                 <div
                     style={{
-                        position: 'sticky', top: 60, zIndex: 20,
+                        // v17.30 — تحت رأس اللوحة بارتفاعه المقيس (يكتبه رأسُ
+                        // `AdminDashboard`). كان ٦٠ والرأسُ ٥٨ + شريطُ الحالة.
+                        position: 'sticky', top: 'var(--taki-header-h, var(--taki-safe-top))', zIndex: 20,
                         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                         gap: 10, flexWrap: 'wrap', padding: '10px 12px',
                         background: 'var(--adm-surface)',

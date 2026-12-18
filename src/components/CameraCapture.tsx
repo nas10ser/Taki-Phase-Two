@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import ImageCropEditor from './ImageCropEditor';
 import { arCount, PHOTOS } from '../utils/arPlural';
+import { ovPad } from '../utils/overlay';
+import { useBandBlack } from '../utils/statusBand';
 
 /**
  * In-app camera with an inline per-shot crop loop.
@@ -44,6 +46,8 @@ const CameraCapture: React.FC<Props> = ({
     onPickStudio,
     onClose,
 }) => {
+    // v17.30 — طبقةٌ سوداءُ بملء الشاشة: لوحُ شريط الحالة أسودُ فيمتدّ سوادُها تحته.
+    useBandBlack();
     // FREEZE the per-session cap at mount. Each committed shot calls
     // onCapture → the parent does setImages([...]) → the parent recomputes
     // maxShots = 4 - images.length and passes a SMALLER value back. If we
@@ -241,41 +245,43 @@ const CameraCapture: React.FC<Props> = ({
     // --- Choice step: المزيد / تم ------------------------------------
     if (mode === 'choice') {
         const overlay = (
-            <div dir={isRTL ? 'rtl' : 'ltr'} style={sheetStyle}>
-                <div style={{ textAlign: 'center', padding: '0 28px' }}>
-                    <div style={{ fontSize: '3rem', marginBottom: 10 }}>✅</div>
-                    <div style={{ fontWeight: 900, fontSize: '1.15rem', marginBottom: 6 }}>
-                        {isRTL
-                            ? `تمت إضافة ${arCount(count, PHOTOS)}`
-                            : `${count} photo${count === 1 ? '' : 's'} added`}
+            <div dir={isRTL ? 'rtl' : 'ltr'} className="taki-overlay" style={sheetStyle}>
+                <div className="taki-overlay-card" style={sheetCardStyle}>
+                    <div style={{ textAlign: 'center', padding: '0 28px' }}>
+                        <div style={{ fontSize: '3rem', marginBottom: 10 }}>✅</div>
+                        <div style={{ fontWeight: 900, fontSize: '1.15rem', marginBottom: 6 }}>
+                            {isRTL
+                                ? `تمت إضافة ${arCount(count, PHOTOS)}`
+                                : `${count} photo${count === 1 ? '' : 's'} added`}
+                        </div>
+                        <div style={{ opacity: 0.8, fontSize: '0.9rem', fontWeight: 600 }}>
+                            {atLimit
+                                ? isRTL
+                                    ? 'اكتمل الحد الأقصى للصور'
+                                    : 'Photo limit reached'
+                                : isRTL
+                                  ? 'تبي تضيف صورة ثانية؟'
+                                  : 'Add another photo?'}
+                        </div>
                     </div>
-                    <div style={{ opacity: 0.8, fontSize: '0.9rem', fontWeight: 600 }}>
-                        {atLimit
-                            ? isRTL
-                                ? 'اكتمل الحد الأقصى للصور'
-                                : 'Photo limit reached'
-                            : isRTL
-                              ? 'تبي تضيف صورة ثانية؟'
-                              : 'Add another photo?'}
-                    </div>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12, width: '100%', maxWidth: 320, marginTop: 30 }}>
-                    {!atLimit && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, width: '100%', maxWidth: 320, marginTop: 30 }}>
+                        {!atLimit && (
+                            <button
+                                type="button"
+                                onClick={() => setMode('camera')}
+                                style={primaryBtnStyle}
+                            >
+                                📷 {isRTL ? 'المزيد' : 'More'}
+                            </button>
+                        )}
                         <button
                             type="button"
-                            onClick={() => setMode('camera')}
-                            style={primaryBtnStyle}
+                            onClick={finish}
+                            style={atLimit ? primaryBtnStyle : secondaryBtnStyle}
                         >
-                            📷 {isRTL ? 'المزيد' : 'More'}
+                            ✓ {isRTL ? `تم (${count})` : `Done (${count})`}
                         </button>
-                    )}
-                    <button
-                        type="button"
-                        onClick={finish}
-                        style={atLimit ? primaryBtnStyle : secondaryBtnStyle}
-                    >
-                        ✓ {isRTL ? `تم (${count})` : `Done (${count})`}
-                    </button>
+                    </div>
                 </div>
             </div>
         );
@@ -285,20 +291,22 @@ const CameraCapture: React.FC<Props> = ({
     // --- Error overlay ----------------------------------------------
     if (error) {
         const overlay = (
-            <div dir={isRTL ? 'rtl' : 'ltr'} style={sheetStyle}>
-                <div style={{ textAlign: 'center', padding: '0 32px' }}>
-                    <div style={{ fontSize: '2.6rem', marginBottom: 12 }}>📷</div>
-                    <div style={{ fontWeight: 800, lineHeight: 1.8, fontSize: '0.98rem' }}>
-                        {error}
+            <div dir={isRTL ? 'rtl' : 'ltr'} className="taki-overlay" style={sheetStyle}>
+                <div className="taki-overlay-card" style={sheetCardStyle}>
+                    <div style={{ textAlign: 'center', padding: '0 32px' }}>
+                        <div style={{ fontSize: '2.6rem', marginBottom: 12 }}>📷</div>
+                        <div style={{ fontWeight: 800, lineHeight: 1.8, fontSize: '0.98rem' }}>
+                            {error}
+                        </div>
                     </div>
-                </div>
-                <div style={{ display: 'flex', gap: 12, marginTop: 26 }}>
-                    <button type="button" onClick={goStudio} style={primaryBtnStyle}>
-                        🖼️ {isRTL ? 'الاستوديو' : 'Studio'}
-                    </button>
-                    <button type="button" onClick={finish} style={secondaryBtnStyle}>
-                        {isRTL ? 'إغلاق' : 'Close'}
-                    </button>
+                    <div style={{ display: 'flex', gap: 12, marginTop: 26 }}>
+                        <button type="button" onClick={goStudio} style={primaryBtnStyle}>
+                            🖼️ {isRTL ? 'الاستوديو' : 'Studio'}
+                        </button>
+                        <button type="button" onClick={finish} style={secondaryBtnStyle}>
+                            {isRTL ? 'إغلاق' : 'Close'}
+                        </button>
+                    </div>
                 </div>
             </div>
         );
@@ -327,7 +335,7 @@ const CameraCapture: React.FC<Props> = ({
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     padding: '14px 16px',
-                    paddingTop: 'calc(14px + env(safe-area-inset-top))',
+                    paddingTop: 'calc(14px + var(--taki-safe-top))',
                 }}
             >
                 <button
@@ -488,18 +496,23 @@ const centerMsgStyle: React.CSSProperties = {
     justifyContent: 'center',
 };
 
+// v17.30 — شاشتا الرسالة (الاختيار · الخطأ) على صنف `.taki-overlay`: كانتا
+// تتوسّطان بالمحاذاة، فنصُّ خطأٍ طويلٌ في الوضع الأفقيّ يفيض من الطرفين
+// ويُقصّ رأسُه فوق الشاشة. والحشوةُ صفرٌ خارج الحافّة الآمنة كما كانت.
 const sheetStyle: React.CSSProperties = {
-    position: 'fixed',
-    inset: 0,
+    ...ovPad(0),
     zIndex: 100000,
     background: 'rgba(0,0,0,0.92)',
     color: '#fff',
+    WebkitTapHighlightColor: 'transparent',
+    userSelect: 'none',
+};
+
+const sheetCardStyle: React.CSSProperties = {
+    width: '100%',
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
-    justifyContent: 'center',
-    WebkitTapHighlightColor: 'transparent',
-    userSelect: 'none',
 };
 
 const primaryBtnStyle: React.CSSProperties = {

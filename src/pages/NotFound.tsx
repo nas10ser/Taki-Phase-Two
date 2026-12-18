@@ -33,7 +33,7 @@ const NotFound: React.FC = () => {
         <div
             className="min-h-screen flex flex-col items-center justify-center text-center p-6 bg-[var(--body-bg)]"
             dir={isRTL ? 'rtl' : 'ltr'}
-            style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 24px)' }}
+            style={{ paddingTop: 'calc(var(--taki-safe-top) + 24px)' }}
         >
             <div className="text-8xl mb-3 animate-fade-in">🧭</div>
             <h1 className="text-3xl font-extrabold text-[var(--text-primary)] mb-2">

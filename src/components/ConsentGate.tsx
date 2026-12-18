@@ -159,15 +159,14 @@ const ConsentGate: React.FC = () => {
             dir={isRTL ? 'rtl' : 'ltr'}
             role="dialog"
             aria-modal="true"
+            className="taki-overlay"
             style={{
-                position: 'fixed', inset: 0, zIndex: 100002,
+                zIndex: 100002,
                 background: 'rgba(3, 7, 18, 0.82)', backdropFilter: 'blur(6px)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                padding: 16, overflowY: 'auto',
                 fontFamily: 'Tajawal, system-ui, -apple-system, sans-serif',
             }}
         >
-            <div style={{
+            <div className="taki-overlay-card" style={{
                 background: 'linear-gradient(160deg, #0a1628 0%, #0f1f3a 60%, #081020 100%)',
                 color: '#e2e8f0', borderRadius: 24, width: '100%', maxWidth: 440,
                 border: '1px solid rgba(148, 163, 184, 0.22)',

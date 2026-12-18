@@ -7,6 +7,7 @@ import { createT, isDealExpiredByTime } from '../utils/helpers';
 import { Deal } from '../data/mock';
 import DealCard from '../components/DealCard';
 import BottomNav from '../components/BottomNav';
+import { useBandSurface } from '../utils/statusBand';
 
 /**
  * Favorites — «المفضلة» (v14.63)
@@ -21,6 +22,7 @@ import BottomNav from '../components/BottomNav';
  */
 const Favorites: React.FC = () => {
     const history = useHistory();
+    const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم طلاءَ الرأس
     const { favorites, deals, language, ingestDeals, user, isAuthReady } = useApp();
     const isRTL = language === 'ar';
     const t = createT(isRTL);
@@ -83,7 +85,7 @@ const Favorites: React.FC = () => {
 
     return (
         <div className="page-content" style={{ background: 'var(--body-bg)', minHeight: '100vh', direction: isRTL ? 'rtl' : 'ltr' }}>
-            <div className="premium-bar" style={{ paddingBottom: 16 }}>
+            <div className="premium-bar" ref={bandRef} style={{ paddingBottom: 16 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     <button
                         onClick={() => history.push('/')}

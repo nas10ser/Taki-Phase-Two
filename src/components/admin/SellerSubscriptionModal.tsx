@@ -278,9 +278,9 @@ export const SubscriptionModal = memo<{
     useBackClose(true, onClose);
 
     return (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[3000] flex items-center justify-center p-4 animate-fade-in">
+        <div className="taki-overlay bg-black/50 backdrop-blur-sm z-[3000] animate-fade-in">
             <div
-                className="max-w-2xl w-full max-h-[92vh] overflow-y-auto"
+                className="taki-overlay-card max-w-2xl w-full max-h-[min(92vh,100%)] overflow-y-auto"
                 style={{ background: 'var(--adm-surface)', borderRadius: 'var(--adm-r)', border: '1px solid var(--adm-border)', boxShadow: 'var(--adm-shadow-lift)' }}
             >
                 {/* Header */}

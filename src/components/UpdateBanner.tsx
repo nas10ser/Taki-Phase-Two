@@ -43,7 +43,7 @@ const UpdateBanner: React.FC = () => {
             aria-live="polite"
             style={{
                 position: 'fixed',
-                top: 'calc(env(safe-area-inset-top, 0px) + 8px)',
+                top: 'calc(var(--taki-safe-top) + 8px)',
                 insetInlineStart: 12,
                 insetInlineEnd: 12,
                 zIndex: 99999,

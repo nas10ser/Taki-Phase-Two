@@ -25,6 +25,7 @@ import useVisibleBanners from '../hooks/useVisibleBanners';
 import SeasonHero from '../components/SeasonHero';
 import { getSeasonById, campaignPublicLive } from '../data/seasons';
 import { isContestLive, contestMatchesAudience } from '../repositories/contestRepository';
+import { railFilterOn, withRailFilter } from '../utils/homeRails';
 
 // v13.04 — كاش وحدة للبنرات: يبقى بين إعادة تركيب الرئيسية (الرجوع من صفحة المنتج)
 // فيظهر شريط البنر **فوراً** بدل أن يبقى فارغاً منهاراً حتى ينتهي الجلب — كان اختفاؤه
@@ -123,10 +124,14 @@ const Home: React.FC = () => {
     /** الموسمُ لا يُستعلَم عنه إلّا إن كانت حملتُه حيّةً — وإلّا فصفرُ استعلام. */
     const homeSeasonId = (seasonCampaign && seasonLive) ? (seasonCampaign.seasonId || null) : null;
 
-    const { payload: home } = useHomePayload({
+    const { payload: home, railsLoading } = useHomePayload({
         city: railScope.city, region: railScope.region, expand: railScope.expand,
         mall: railMall, seasonId: homeSeasonId, blocked: blockedMerchants,
+        // v17.30 (بلاغُ ناصر ١٨ ديسمبر) — الرقاقتان تسريان على «وصل حديثاً» و«ينتهي
+        // قريباً» كما تسريان على «كل العروض»؛ و«الأكثر تداولاً» يبقى كما هو.
+        category: activeCategory, gender: activeGender,
     });
+    const railFilter = railFilterOn(activeCategory, activeGender);
     /**
      * شرائحُ المسابقات تتصدّر نفسَ الكاروسيل (v11.49) — وهذا دمجُها بعد أن
      * صارت تصل مع البنرات في نفس النداء.
@@ -241,12 +246,17 @@ const Home: React.FC = () => {
             {/* No more full-screen blocker — modern apps show content shells while
                 data hydrates in the background. A thin top progress bar gives a
                 subtle hint that data is still arriving without blocking taps. */}
-            {gridLoading && (
+            {(gridLoading || railsLoading) && (
                 <div
                     aria-hidden
                     style={{
-                        position: 'fixed', top: 0, left: 0, right: 0, height: 3, zIndex: 1100,
-                        background: 'linear-gradient(90deg, transparent 0%, var(--primary) 50%, transparent 100%)',
+                        // v17.30 — فوق الرأس لا تحته: كان بطبقته نفسِها (`1100`) وقبله في الشجرة،
+                        // فرسمه الرأسُ فوقه في كلّ صدفةٍ ولم يُرَ قطّ (قِيس على v17.29 وv17.30:
+                        // `elementFromPoint` يُصيب `.premium-bar`). وأبيضُ شفّاف لأنه فوق رأسٍ بثلاثة
+                        // ألوان (فاتح · داكن · موسم)، و`--primary` في الفاتح هو لونُ الرأس نفسُه.
+                        // وعند `--taki-safe-top` لا الصفر: تحت ساعة الجوّال يغطّيه لوحُ الشريط.
+                        position: 'fixed', top: 'var(--taki-safe-top)', left: 0, right: 0, height: 3, zIndex: 1101,
+                        background: 'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.85) 50%, transparent 100%)',
                         backgroundSize: '200% 100%',
                         animation: 'taki-progress 1.2s linear infinite',
                         pointerEvents: 'none',
@@ -342,8 +352,14 @@ const Home: React.FC = () => {
             {/* v13.64 — أُعيد شكل هذا الشريط كما كان بأمر ناصر: بلاغه عن الوميض
                 لم يكن يقصده، وتغييري لمظهره (سطح معتم بحدّ سفلي) كان زيادة من
                 عندي لا طلباً منه. الوميض عولج من جذره في v13.62–63 بلا حاجة
-                للمساس بهوية الرئيسية. */}
-            <div style={{ position: 'sticky', top: 110, zIndex: 90, background: 'var(--nav-bg)', backdropFilter: 'blur(10px)', padding: '10px 0 12px', transition: 'background 0.3s ease' }}>
+                للمساس بهوية الرئيسية.
+                🔴 v17.30 — يلصق **تحت** الرأس بارتفاعه المقيس (`--taki-header-h`،
+                يكتبه `Navbar`). كان `top: 110` والرأسُ ١٥٢–٢١٧ بكسل بحسب الجهاز
+                (قِيس)، فكان صفُّ «الكل · رجال · نساء» يختفي تحت الرأس كلُّه حين
+                يلصق في كلّ جهاز، وفي تطبيق آيفون يختفي الصفّان معاً. ويبدأ الصفُّ
+                اللاصقُ عند حافّة الرأس السفلى، فيُرى المحتوى خلف زاويتَيه المستديرتين
+                كما في كلّ صفحةٍ بهذا الرأس. */}
+            <div style={{ position: 'sticky', top: 'var(--taki-header-h, var(--taki-safe-top))', zIndex: 90, background: 'var(--nav-bg)', backdropFilter: 'blur(10px)', padding: '10px 0 12px', transition: 'background 0.3s ease' }}>
                 <div style={{ display: 'flex', gap: 8, padding: '0 16px 10px', overflowX: 'auto' }} className="hide-scrollbar">
                     {GENDERS.map(g => (
                         <button key={g.id} onClick={() => setActiveGender(g.id)}
@@ -449,28 +465,31 @@ const Home: React.FC = () => {
                 deals={home.ending}
                 isRTL={isRTL}
                 onOpen={(id) => history.push(`/deal/${id}`)}
-                onViewAll={() => history.push('/deals?type=ending')}
+                onViewAll={() => history.push(withRailFilter('/deals?type=ending', activeCategory, activeGender))}
             />
 
-            {/* v16.79 — «وصل حديثاً»: created_at موجودٌ دائماً فلا يفرغ الشريط. */}
-            <div style={{ padding: '10px 0 20px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 16px 12px' }}>
-                    <h2 style={{ fontSize: '1.1rem', fontWeight: 900, color: 'var(--text-primary)' }}>{isRTL ? 'وصل حديثاً ✨' : 'Just Arrived ✨'}</h2>
-                    <button
-                        onClick={() => history.push('/deals?type=fresh')}
-                        aria-label={isRTL ? 'عرض كل ما وصل حديثاً' : 'View all just arrived'}
-                        style={{ background: 'transparent', border: 'none', color: 'var(--primary)', fontSize: '0.85rem', fontWeight: 800, padding: '6px 8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
-                        {isRTL ? 'عرض المزيد' : 'View more'} <span style={{ fontSize: '0.95rem' }}>{isRTL ? '‹' : '›'}</span>
-                    </button>
+            {/* v16.79 — «وصل حديثاً»: created_at موجودٌ دائماً فلا يفرغ الشريط.
+                v17.30 — إلّا تحت رقاقةٍ لا عرضَ لها: يختفي كأخيه «ينتهي قريباً»، فلا عنوانَ فوق فراغ. */}
+            {(freshDeals.length > 0 || !railFilter) && (
+                <div style={{ padding: '10px 0 20px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 16px 12px' }}>
+                        <h2 style={{ fontSize: '1.1rem', fontWeight: 900, color: 'var(--text-primary)' }}>{isRTL ? 'وصل حديثاً ✨' : 'Just Arrived ✨'}</h2>
+                        <button
+                            onClick={() => history.push(withRailFilter('/deals?type=fresh', activeCategory, activeGender))}
+                            aria-label={isRTL ? 'عرض كل ما وصل حديثاً' : 'View all just arrived'}
+                            style={{ background: 'transparent', border: 'none', color: 'var(--primary)', fontSize: '0.85rem', fontWeight: 800, padding: '6px 8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
+                            {isRTL ? 'عرض المزيد' : 'View more'} <span style={{ fontSize: '0.95rem' }}>{isRTL ? '‹' : '›'}</span>
+                        </button>
+                    </div>
+                    <div style={{ display: 'flex', gap: 12, padding: '0 16px 10px', overflowX: 'auto' }} className="hide-scrollbar">
+                        {freshDeals.map(({ deal, sponsored, sponsorLabel }) => (
+                            <div key={deal.id} style={{ width: 175, flexShrink: 0 }}>
+                                <DealCard deal={deal} onClick={(id) => history.push(`/deal/${id}`)} isSponsored={sponsored} sponsorLabel={sponsorLabel} />
+                            </div>
+                        ))}
+                    </div>
                 </div>
-                <div style={{ display: 'flex', gap: 12, padding: '0 16px 10px', overflowX: 'auto' }} className="hide-scrollbar">
-                    {freshDeals.map(({ deal, sponsored, sponsorLabel }) => (
-                        <div key={deal.id} style={{ width: 175, flexShrink: 0 }}>
-                            <DealCard deal={deal} onClick={(id) => history.push(`/deal/${id}`)} isSponsored={sponsored} sponsorLabel={sponsorLabel} />
-                        </div>
-                    ))}
-                </div>
-            </div>
+            )}
 
             {/* Store Search Results */}
             {searchQuery.trim() && matchingStores.length > 0 && (
@@ -509,7 +528,7 @@ const Home: React.FC = () => {
                 </h2>
                 {!searchQuery.trim() && (
                     <button
-                        onClick={() => history.push('/deals?type=all')}
+                        onClick={() => history.push(withRailFilter('/deals?type=all', activeCategory, activeGender))}
                         aria-label={isRTL ? 'عرض كل العروض' : 'View all deals'}
                         style={{ background: 'transparent', border: 'none', color: 'var(--primary)', fontSize: '0.85rem', fontWeight: 800, padding: '6px 8px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}>
                         {isRTL ? 'عرض المزيد' : 'View more'} <span style={{ fontSize: '0.95rem' }}>{isRTL ? '‹' : '›'}</span>

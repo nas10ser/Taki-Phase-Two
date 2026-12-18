@@ -21,6 +21,7 @@ import { thumbUrl, imgFallback, thumbSrcSet } from '../utils/thumb';
 import { clickable } from '../utils/clickable';
 import QrImage from '../components/QrImage';
 import SelfCloseNotice from '../components/SelfCloseNotice';
+import { useBandSurface } from '../utils/statusBand';
 
 const BookingTimer: React.FC<{ expiry: number, onExpire: () => void }> = ({ expiry, onExpire }) => {
     const [timeLeft, setTimeLeft] = useState(Math.max(0, expiry - Date.now()));
@@ -174,6 +175,9 @@ const OrderStages: React.FC<{ booking: any; isRTL: boolean; snap?: DlvSnap | nul
 const Bookings: React.FC = () => {
     const { bookings, language, cancelBooking, user, customAlert, customConfirm, refreshBookings, isAuthReady, storeProfiles } = useApp();
     const history = useHistory();
+    // v17.30 — لوحُ شريط الحالة يرسم طلاءَ الرأس: تدرّجُه من `--primary` لا `--header-gradient`،
+    // فيختلف عنه ليلاً وفي المواسم — ولوحٌ بلونٍ ثابتٍ كان يُظهر حدّاً فوقه.
+    const bandRef = useBandSurface();
     const location = useLocation();
     const isRTL = language === 'ar';
     const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -437,7 +441,7 @@ const Bookings: React.FC = () => {
     if (isAuthReady && !user?.id) {
         return (
             <div style={{ minHeight: '100vh', background: 'var(--bg-color)', direction: isRTL ? 'rtl' : 'ltr' }}>
-                <div style={{ padding: '60px 20px', textAlign: 'center' }}>
+                <div style={{ padding: 'calc(var(--taki-safe-top) + 60px) 20px 60px', textAlign: 'center' }}>
                     <div style={{ fontSize: '3.5rem', marginBottom: 16 }} aria-hidden="true">🎟️</div>
                     <div style={{ fontWeight: 900, color: 'var(--text-primary)', fontSize: '1.05rem' }}>
                         {isRTL ? 'سجّل الدخول لتتابع حجوزاتك' : 'Sign in to follow your bookings'}
@@ -475,13 +479,13 @@ const Bookings: React.FC = () => {
         }}>
         <div style={{ minHeight: '100vh', background: 'var(--bg-color)', direction: isRTL ? 'rtl' : 'ltr' }}>
             {/* Header */}
-            <div style={{
+            <div ref={bandRef} style={{
                 background: 'linear-gradient(135deg, var(--primary), var(--primary-dark))',
                 // Use the safe-area inset so the header sits BELOW the notch /
                 // status bar instead of riding up under it. Previously the
                 // inline padding was 24px top, which on iPhone with notch
                 // landed the menu icon right next to the camera cutout.
-                padding: 'calc(env(safe-area-inset-top, 12px) + 14px) 20px 24px',
+                padding: 'calc(var(--taki-safe-top) + 14px) 20px 24px',
                 borderBottomLeftRadius: 24,
                 borderBottomRightRadius: 24,
                 position: 'sticky',

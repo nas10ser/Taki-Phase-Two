@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { ovPad } from '../utils/overlay';
 
 interface SmartHijriDatePickerProps {
     isOpen: boolean;
@@ -153,8 +154,8 @@ const SmartHijriDatePicker: React.FC<SmartHijriDatePickerProps> = ({
     };
 
     return (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(8px)', zIndex: 10000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'max(env(safe-area-inset-top, 12px), 12px) 12px max(env(safe-area-inset-bottom, 12px), 12px)' }}>
-            <div style={{ background: 'var(--body-bg)', width: '100%', maxWidth: 'min(360px, calc(100vw - 24px))', maxHeight: 'calc(100dvh - 24px)', overflowY: 'auto', borderRadius: 24, padding: 20, boxShadow: '0 20px 50px rgba(0,0,0,0.3)', animation: 'scaleIn 0.3s cubic-bezier(0.16, 1, 0.3, 1)', direction: isRTL ? 'rtl' : 'ltr' }}>
+        <div className="taki-overlay" style={{ ...ovPad(12), background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(8px)', zIndex: 10000 }}>
+            <div className="taki-overlay-card" style={{ background: 'var(--body-bg)', width: '100%', maxWidth: 360, maxHeight: '100%', overflowY: 'auto', borderRadius: 24, padding: 20, boxShadow: '0 20px 50px rgba(0,0,0,0.3)', animation: 'scaleIn 0.3s cubic-bezier(0.16, 1, 0.3, 1)', direction: isRTL ? 'rtl' : 'ltr' }}>
                 {/* Header */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

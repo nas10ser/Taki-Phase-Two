@@ -166,8 +166,8 @@ const AdminLocations: React.FC = () => {
 
             {/* Add/Edit modal */}
             {form && (
-                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[3000] flex items-center justify-center p-4" onClick={() => !saving && setForm(null)}>
-                    <div className="bg-[var(--card-bg)] rounded-3xl max-w-lg w-full max-h-[92vh] overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <div className="taki-overlay bg-black/50 backdrop-blur-sm z-[3000]" onClick={() => !saving && setForm(null)}>
+                    <div className="taki-overlay-card bg-[var(--card-bg)] rounded-3xl max-w-lg w-full max-h-[min(92vh,100%)] overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}>
                         <div className="sticky top-0 p-4 flex items-center justify-between z-10"
                              style={{ background: 'var(--adm-surface-2)', borderBottom: '1px solid var(--adm-border)' }}>
                             <div className="text-lg font-bold">{form.id ? '✏️ تعديل موقع' : '➕ مول/سوق جديد'}</div>

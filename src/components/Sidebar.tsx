@@ -147,7 +147,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                     // 36px gives the menu the same breathing room you'd
                     // see in a native iOS drawer (sits roughly level with
                     // the battery glyph instead of crowding the notch).
-                    paddingTop: 'calc(env(safe-area-inset-top, 0px) + 36px)',
+                    paddingTop: 'calc(var(--taki-safe-top) + 36px)',
                     paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)',
                     paddingInline: 18,
                     display: 'flex',

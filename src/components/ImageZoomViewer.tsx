@@ -11,6 +11,7 @@
  */
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useBandBlack } from '../utils/statusBand';
 import { sizedUrl, heroUrl } from '../utils/thumb';
 const ImageZoomViewer: React.FC<{
     images: string[];
@@ -18,6 +19,8 @@ const ImageZoomViewer: React.FC<{
     onClose: () => void;
     isRTL: boolean;
 }> = ({ images, initialIndex, onClose, isRTL }) => {
+    // v17.30 — طبقةٌ سوداءُ بملء الشاشة: لوحُ شريط الحالة أسودُ فيمتدّ سوادُها تحته.
+    useBandBlack();
     const [index, setIndex] = useState(initialIndex);
     const [scale, setScale] = useState(1);
     const [offset, setOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -212,7 +215,7 @@ const ImageZoomViewer: React.FC<{
                 onClick={(e) => { e.stopPropagation(); onClose(); }}
                 aria-label={isRTL ? 'إغلاق' : 'Close'}
                 style={{
-                    position: 'absolute', top: 'calc(env(safe-area-inset-top, 12px) + 16px)',
+                    position: 'absolute', top: 'calc(var(--taki-safe-top) + 16px)',
                     [isRTL ? 'left' : 'right']: 16,
                     background: 'rgba(100, 100, 100, 0.15)', backdropFilter: 'blur(10px)',
                     color: 'white', border: '1px solid rgba(80, 80, 95, 0.25)',
@@ -224,7 +227,7 @@ const ImageZoomViewer: React.FC<{
             </button>
 
             <div style={{
-                position: 'absolute', top: 'calc(env(safe-area-inset-top, 12px) + 16px)',
+                position: 'absolute', top: 'calc(var(--taki-safe-top) + 16px)',
                 [isRTL ? 'right' : 'left']: 20,
                 color: 'white', fontWeight: 900, fontSize: '0.9rem',
                 background: 'rgba(80, 80, 95, 0.12)', padding: '8px 14px', borderRadius: 14,

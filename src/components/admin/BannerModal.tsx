@@ -218,10 +218,10 @@ export const BannerModal: React.FC<{
 
     return (
         <div
-            className="fixed inset-0 z-[3000] flex items-center justify-center p-4 animate-fade-in"
+            className="taki-overlay z-[3000] animate-fade-in"
             style={{ background: 'rgba(8, 13, 20, .55)', backdropFilter: 'blur(3px)' }}
         >
-            <div role="dialog" aria-modal="true" aria-label="بطاقة البانر" dir="rtl" style={{ ...modalShell, maxWidth: 560 }}>
+            <div role="dialog" aria-modal="true" aria-label="بطاقة البانر" dir="rtl" className="taki-overlay-card" style={{ ...modalShell, maxWidth: 560 }}>
                 <div style={modalHead}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: '.7rem', fontWeight: 800, color: 'var(--adm-fg-3)' }}>بانر إعلاني</div>
@@ -410,8 +410,8 @@ export const BannerModal: React.FC<{
             </div>
 
             {uploading && (
-                <div className="fixed inset-0 flex items-center justify-center z-[3100]" style={{ background: 'rgba(8,13,20,.45)' }}>
-                    <AdmCard>
+                <div className="taki-overlay z-[3100]" style={{ background: 'rgba(8,13,20,.45)' }}>
+                    <AdmCard className="taki-overlay-card">
                         <span style={{ fontSize: '.85rem', fontWeight: 800, color: 'var(--adm-fg)' }}>⏳ جاري رفع الصورة...</span>
                     </AdmCard>
                 </div>

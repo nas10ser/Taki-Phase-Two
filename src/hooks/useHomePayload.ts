@@ -21,13 +21,21 @@
  * 🪤 و**الفرزُ والسقوفُ مثبَّتةٌ في الدالّة** (reliability/discount/soon ·
  *    ٨ و١٢). فتغييرُ أيٍّ منها يكون هناك لا هنا، وإلّا اختلف ما يُطلب عمّا
  *    يُعاد. و`scripts/check-home-payload.js` يقارن الاثنين.
+ *
+ * 🔴 v17.30 — **رقاقتا «القسم» و«الفئة»** (بلاغُ ناصر ١٨ ديسمبر): الحمولةُ بلا
+ *    قسمٍ ولا فئة، فكان اختيارُ «مقاهي» يُرشّح «كل العروض» وحدها ويترك «وصل حديثاً»
+ *    و«ينتهي قريباً» كما هما. الآن حين تُختار رقاقةٌ يُسأل `taki_home_rails` عن الرفّين
+ *    بها (نداءٌ ثانٍ **حينها وحدها** — الفتحةُ العاديّة نداءٌ واحدٌ كما كانت)، و«الأكثر
+ *    تداولاً» يبقى من الحمولة كما هو (أمرُ ناصر). وما يُعرض قبل الجواب أو عند تعذّره:
+ *    ما في الحمولة ممّا يطابق الرقاقة وحده (`railsView` في `utils/homeRails.ts`).
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
 import { Deal } from '../data/mock';
 import { dealRepository } from '../repositories/dealRepository';
 import { Banner } from '../repositories/bannerRepository';
 import { Contest, sanitizeContestRow } from '../repositories/contestRepository';
+import { RailsResult, railFilterValue, railsView } from '../utils/homeRails';
 
 export interface HomePayload {
     trending: Deal[];
@@ -54,13 +62,16 @@ export interface HomePayloadParams {
     /** مُمرَّرٌ فقط حين يكون الموسمُ حيّاً — وإلّا لا يُستعلَم عنه أصلاً. */
     seasonId?: string | null;
     blocked?: string[] | null;
+    /** v17.30 — رقاقتا الرئيسية: تسريان على «وصل حديثاً» و«ينتهي قريباً» وحدهما. */
+    category?: string | null;
+    gender?: string | null;
 }
 
 const toDeals = (rows: any): Deal[] =>
     (Array.isArray(rows) ? rows : []).map(dealRepository.mapRowToDeal);
 
 export const useHomePayload = (p: HomePayloadParams): {
-    payload: HomePayload; loading: boolean; reload: () => void;
+    payload: HomePayload; loading: boolean; railsLoading: boolean; reload: () => void;
 } => {
     const [payload, setPayload] = useState<HomePayload>(_cache);
     const [loading, setLoading] = useState(true);
@@ -72,6 +83,16 @@ export const useHomePayload = (p: HomePayloadParams): {
     sigRef.current = sig;
     const paramsRef = useRef(p);
     paramsRef.current = p;
+
+    // v17.30 — مفتاحُ الرفّين المرشَّحين: النطاقُ والرقاقتان. فارغٌ ⇔ لا رقاقة (لا نداءَ ثانٍ).
+    const cat = railFilterValue(p.category);
+    const gen = railFilterValue(p.gender);
+    const railsKey = (cat || gen) ? `${sig}|${cat ?? ''}|${gen ?? ''}` : '';
+    const railsKeyRef = useRef(railsKey);
+    railsKeyRef.current = railsKey;
+    const [rails, setRails] = useState<RailsResult | null>(null);
+    const [railsLoading, setRailsLoading] = useState(false);
+    const railsAtRef = useRef(0);
 
     /**
      * 🔴 v16.21 — **كابحٌ على إعادة الجلب عند العودة** (قِيس على الإنتاج:
@@ -116,6 +137,38 @@ export const useHomePayload = (p: HomePayloadParams): {
         setLoading(false);
     }, []);
 
+    /**
+     * v17.30 — الرفّان بالرقاقة. 🪤 الجوابُ يُقبل لمفتاحه وحده: رقاقةٌ أحدث أو نطاقٌ
+     * آخر أو إطفاءُ الرقاقة في أثناء الطلب ⇒ يُهمَل، وإلّا ظهرت «مقاهي» تحت «رياضة».
+     */
+    const fetchRails = useCallback(async (opts?: { throttled?: boolean }) => {
+        const mine = railsKeyRef.current;
+        if (!mine) return;
+        if (opts?.throttled && Date.now() - railsAtRef.current < REFETCH_MIN_MS) return;
+        railsAtRef.current = Date.now();
+        const q = paramsRef.current;
+        setRailsLoading(true);
+        let data: unknown = null;
+        let failed = true;
+        try {
+            const res = await supabase.rpc('taki_home_rails', {
+                p_category: railFilterValue(q.category),
+                p_gender:   railFilterValue(q.gender),
+                p_city:     q.city || null,
+                p_region:   q.region || null,
+                p_expand:   q.expand !== false,
+                p_mall:     q.mall || null,
+                p_blocked:  (q.blocked && q.blocked.length) ? q.blocked : null,
+            });
+            data = res.data;
+            failed = !!res.error || !res.data;
+        } catch { /* الشبكةُ — يبقى ما يطابق من الحمولة */ }
+        if (railsKeyRef.current !== mine) return;
+        setRailsLoading(false);
+        if (failed) return;
+        setRails({ key: mine, fresh: toDeals((data as any).fresh), ending: toDeals((data as any).ending) });
+    }, []);
+
     useEffect(() => {
         setLoading(true);
         lastAtRef.current = 0;   // تغيّرُ النطاق يتجاوز الكابح دائماً
@@ -123,7 +176,9 @@ export const useHomePayload = (p: HomePayloadParams): {
         // العودةُ إلى التطبيق تُجدّد المسابقةَ المنتهيةَ والبنرَ الجديد —
         // وهو سببُ وجود هذه المستمعات منذ v11.49، وقد صارت نداءً واحداً.
         const onVisible = () => {
-            if (document.visibilityState === 'visible') void fetchNow({ throttled: true });
+            if (document.visibilityState !== 'visible') return;
+            void fetchNow({ throttled: true });
+            void fetchRails({ throttled: true });   // v17.30 — لا شيءَ بلا رقاقة
         };
         document.addEventListener('visibilitychange', onVisible);
         window.addEventListener('focus', onVisible);
@@ -136,7 +191,19 @@ export const useHomePayload = (p: HomePayloadParams): {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [sig]);
 
-    return { payload, loading, reload: fetchNow };
+    // v17.30 — الرقاقةُ أو النطاقُ تغيّرا ⇒ يُسأل الخادمُ فوراً (الكابحُ للعودة وحدها).
+    useEffect(() => {
+        railsAtRef.current = 0;
+        if (!railsKey) { setRailsLoading(false); return; }
+        void fetchRails();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [railsKey]);
+
+    const view = useMemo(() => railsView(payload, railsKey, cat, gen, rails),
+        [payload, railsKey, cat, gen, rails]);
+    const reload = useCallback(() => { void fetchNow(); void fetchRails(); }, [fetchNow, fetchRails]);
+
+    return { payload: view, loading, railsLoading, reload };
 };
 
 export default useHomePayload;

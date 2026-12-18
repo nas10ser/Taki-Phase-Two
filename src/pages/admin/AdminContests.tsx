@@ -1130,8 +1130,8 @@ const DrawReel: React.FC<{
     const hasMore = !!winners && revealIdx < winners.length - 1;
 
     return (
-        <div dir="rtl" className="fixed inset-0 z-[100] flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.78)', backdropFilter: 'blur(4px)' }}>
-            <div className="relative w-full max-w-md bg-[var(--card-bg)] rounded-3xl border border-purple-300 shadow-2xl overflow-hidden">
+        <div dir="rtl" className="taki-overlay z-[100]" style={{ background: 'rgba(0,0,0,0.78)', backdropFilter: 'blur(4px)' }}>
+            <div className="taki-overlay-card relative w-full max-w-md bg-[var(--card-bg)] rounded-3xl border border-purple-300 shadow-2xl overflow-hidden">
                 <div className="px-5 py-4 text-center" style={{ background: 'var(--adm-fg)', color: 'var(--adm-surface)' }}>
                     <div className="text-base font-extrabold">🎲 سحب الفائزين</div>
                     <div className="text-[11px] opacity-90 mt-0.5">{count > 1 ? `الفائز ${revealIdx + 1} من ${total}` : 'فائز واحد'} · من {entries.length} مؤهّل</div>

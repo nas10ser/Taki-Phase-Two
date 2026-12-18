@@ -41,7 +41,7 @@ import { useStoreHold } from '../hooks/useStoreHold';
 import StorePolicies from '../components/StorePolicies';
 import { applyPageSeo, applyJsonLd, dealJsonLd, breadcrumbJsonLd } from '../utils/seo';
 import { useNoIndex } from '../hooks/useNoIndex';
-import { isDealSoldOut } from '../utils/dealAvailability';
+import { isDealSoldOut } from '../utils/dealAvailability'; import { useBandSurface } from '../utils/statusBand';
 
 const StatusTracker = ({ status, isRTL }: { status: string, isRTL: boolean }) => {
     const steps = [
@@ -173,7 +173,7 @@ const DealDetails: React.FC = () => {
         storeProfiles, liveLocation, requestLiveLocation, ingestDeals, darkMode, homeCity
     } = useApp();
     const { bookDeal, isBooked } = useBooking();
-
+    const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم طلاءَ الرأس (`utils/statusBand.ts`)
 
     const [showDealReport, setShowDealReport] = useState(false);   // v16.80
     const [reviewScore, setReviewScore] = useState(5);
@@ -1781,7 +1781,7 @@ const DealDetails: React.FC = () => {
 
     return (
         <div className="page-content" style={{ background: 'var(--body-bg)', direction: isRTL ? 'rtl' : 'ltr', minHeight: '100vh' }}>
-            <div className="premium-bar" style={{ paddingBottom: 16 }}>
+            <div className="premium-bar" ref={bandRef} style={{ paddingBottom: 16 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: user?.userType === 'seller' && user?.id === deal.storeId ? 16 : 0 }}>
                     <button onClick={() => history.goBack()} aria-label={isRTL ? 'رجوع' : 'Back'} style={{ background: 'rgba(80, 80, 95, 0.2)', border: 'none', color: 'white', width: 40, height: 40, borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1rem' }}>
                         {isRTL ? '➡️' : '⬅️'}
