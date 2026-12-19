@@ -18,7 +18,8 @@ import { useApp } from '../../context/AppContext';
 import { AdmStat, AdmPill, admNum, admMoney } from '../../components/admin/ui';
 import { admCount, OPERATIONS, LINKED_GATEWAYS } from '../../components/admin/ui';
 import RefundWindowCard from '../../components/admin/RefundWindowCard';
-import { openPrintWindow, esc } from '../../utils/invoice';
+import { invoiceDocument, esc } from '../../utils/invoice';
+import { openPrintOverlay } from '../../utils/printOverlay';
 import { downloadCsv } from '../../utils/csvExport';
 
 interface LogRow {
@@ -171,8 +172,7 @@ const AdminInvoices: React.FC = () => {
     // PDF فردي — بترويسة التاجر (مصدر الفاتورة نظاماً)، تاكي سجل وسيط فقط
     // 🔴 v15.79 — كلُّ حقلٍ نصّيّ يمرّ بـ`esc`: `buyer_name` يأتي من
     //    `users.name` **كما كتبه المشتري بنفسه**، وهذه الورقةُ تُكتب
-    //    بـ`document.write` في نافذةٍ ترث أصلَ التطبيق وتُفتح بلا شريط عنوان
-    //    داخل التطبيق المثبَّت. (التفصيلُ في رأس `utils/invoice.ts`.)
+    //    بـ`document.write` في إطارٍ يرث أصلَ التطبيق. (التفصيلُ في رأس `utils/invoice.ts`.)
     const printRow = (r: LogRow) => {
         const html = `<div class="inv">
  <h1>🧾 سند عملية دفع إلكتروني <span class="badge">${esc(STATUS_AR[r.status] || r.status)}</span></h1>
@@ -190,11 +190,10 @@ const AdminInvoices: React.FC = () => {
  <div class="qr">هذا سند مرجعي صادر من منصة تاكي بصفتها «وسيطاً تقنياً للربط والعرض فقط» — المبلغ انتقل من العميل
  إلى حساب التاجر مباشرة عبر بوابة دفع مرخصة، والفاتورة الضريبية (ZATCA) تصدر من التاجر بصفته البائع.</div>
  <div class="foot">سجل صادر إلكترونياً من منصة تاكي</div></div>`;
-        // متزامنٌ داخل المعالج (لا `await` قبله) فلا يُحجب — والرسالةُ تقول
-        // الحقيقةَ لا تتّهم إعداداتِ المستخدم (v15.51).
-        if (!openPrintWindow(`سند دفع PPL-${r.id}`, html)) {
-            customAlert('❌ تعذّر فتح نافذة السند — أعد المحاولة.');
-        }
+        // 🔴 v17.31 — داخل التطبيق لا في نافذةٍ جديدة (`printOverlay.ts`): في تطبيق
+        //    آيفون لا تُفتح نافذةٌ أبداً، فكان يُقال «تعذّر فتح نافذة السند» في كلّ مرّة.
+        const ov = openPrintOverlay({ rtl: true, title: 'سند عملية الدفع', jobName: `TAKI-PPL-${Number(r.id)}`, paper: 'page' });
+        ov?.paint(invoiceDocument(`سند دفع PPL-${Number(r.id)}`, html));
     };
 
     // تصدير CSV — يتطلب نطاق تاريخ بحد شهر، دفعات 10K صف من الخادم

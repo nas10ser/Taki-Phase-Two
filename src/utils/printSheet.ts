@@ -40,9 +40,25 @@
  *
  * 🪤 وما لا يُدّعى: سببُ رفض iOS على جهاز ناصر غيرُ مقيسٍ هنا (لا آيفون في
  *    الجلسة). فالرمزُ في السطر الأحمر هو أداةُ القياس التالية.
+ *
+ * ④ **v17.31 — مستندُ صفحةٍ كاملة، لا الإيصالُ وحده** (`paper: 'page'`). فواتيرُ
+ *    الاشتراك وإقرارُ الضريبة وسندُ الدفع كانت تُفتح بـ`window.open('')` — وفي
+ *    تطبيق آيفون لا نافذةَ أبداً (`createWebViewWith` يُعيد `nil` في
+ *    `WebViewDelegationHandler.swift`). فصارت تمرّ من هنا بثلاثة فروق:
+ *      · لا سقفَ ٨٠ملم ولا `@page` منّا: هوامشُ الصفحة هوامشُ النظام، كما كانت
+ *        في النافذة.
+ *      · كتلةُ `@media print` في المستند **تُفكّ** لا تسقط (`scopeCss`): هي ما
+ *        يريده المستندُ على الورق (`.inv{border:none}`)، والورقةُ كلُّها داخل
+ *        `@media print` أصلاً. وكلُّ كتلة `@` أخرى تسقط كما كانت.
+ *      · واتّجاهُ الجذر من `<html dir>` في المستند لا من لغة الواجهة: الفاتورةُ
+ *        الضريبيّةُ عربيّةٌ دائماً، وتاجرٌ بواجهةٍ إنجليزيّة كان سيطبعها من اليسار.
+ *    و`botCopy` يُقرّر بديلَ تيليجرام: زرُّ «🧾 الفاتورة» في البوت يُرسل فاتورةَ
+ *    **الطلب** وحدها — وقولُه لمستندٍ آخر يُرسل المستخدمَ إلى زرٍّ لا يُرسله.
  */
 
 export type PrintShell = 'ios-app' | 'android-app' | 'telegram' | 'ios-home' | 'android-webview' | 'browser';
+/** `receipt` عمودٌ بعرض ٨٠ملم (فاتورةُ الطلب) · `page` ورقةٌ كاملة بهوامش النظام. */
+export type PrintPaper = 'receipt' | 'page';
 export type PrintFailure = 'declined' | 'stuck' | 'error' | 'no-dialog';
 
 export const PRINT_ROOT_ID = 'taki-print-root';
@@ -64,6 +80,10 @@ export interface PrintSheetOptions {
     onHint: (hint: PrintHint | null) => void;
     /** داخل تيليجرام؟ يُمرَّر من خارج الوحدة فلا تستورد خدماتِ التطبيق. */
     isTelegram?: () => boolean;
+    /** الافتراضُ `receipt` — نفسُ ما كانت تُخرجه فاتورةُ الطلب قبل الخيار. */
+    paper?: PrintPaper;
+    /** البوتان يُرسلان هذا المستندَ نفسَه PDF (فاتورةُ الطلب وحدها) — فيُقال ذلك في تيليجرام. */
+    botCopy?: boolean;
 }
 
 export interface PrintSheet {
@@ -105,31 +125,37 @@ const iosVersion = (): string => {
 const R = '#' + PRINT_ROOT_ID;
 
 /**
- * يُعشِّش أنماطَ المستند تحت الجذر. تُسقط كتلُ `@` كلُّها (`@page` و`@media`):
- * `@media` داخل `@media` غيرُ صالحةٍ في محرّكاتٍ كثيرة فتسقط الكتلةُ بصمت،
- * و`@page` هنا واحدةٌ نكتبها نحن.
+ * يُعشِّش أنماطَ المستند تحت الجذر. `@media` داخل `@media` غيرُ صالحةٍ في محرّكاتٍ
+ * كثيرة فتسقط الكتلةُ بصمت، و`@page` هنا واحدةٌ نكتبها نحن — فتسقط كتلُ `@`،
+ * **إلّا `@media print` وحدها فتُفكّ** (v17.31): قواعدُها ما يريده المستندُ على
+ * الورق، وهذه الأنماطُ كلُّها تُكتب داخل `@media print` أصلاً.
  */
 export const scopeCss = (css: string): string =>
     css
         .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/@[a-z-]+[^{;]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/gi, '')
+        .replace(/@([a-z-]+)([^{;]*)\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/gi, (_m, at: string, prelude: string, inner: string) =>
+            (at.toLowerCase() === 'media' && /^\s*print\s*$/i.test(prelude) ? inner : ''))
         .replace(/([^{}]+)\{([^{}]*)\}/g, (_m, sel: string, decl: string) => {
             const list = sel.split(',').map(s => s.trim()).filter(Boolean)
                 .map(s => (s === 'html' || s === 'body') ? R : s === '*' ? `${R} *` : `${R} ${s}`);
             return list.length ? `${list.join(',')}{${decl}}` : '';
         });
 
-/** ورقةُ أنماط الجذر: مخفيٌّ على الشاشة دائماً، ووحيدٌ في الطباعة دائماً. */
-export const printCss = (docCss: string): string =>
+/**
+ * ورقةُ أنماط الجذر: مخفيٌّ على الشاشة دائماً، ووحيدٌ في الطباعة دائماً.
+ * 🪤 والصفحةُ بلا `@page` منّا: النافذةُ القديمة لم تكتب واحدةً، فهوامشُها هوامشُ
+ *    النظام — ولا يُغيَّر ما يخرج على الورق بلا طلب.
+ */
+export const printCss = (docCss: string, paper: PrintPaper = 'receipt'): string =>
     `${R}{display:none}`
-    + '@page{margin:4mm}'
+    + (paper === 'receipt' ? '@page{margin:4mm}' : '')
     + '@media print{'
     + 'html,body{background:#fff!important;margin:0!important;padding:0!important;height:auto!important;'
     + 'min-height:0!important;max-height:none!important;overflow:visible!important;position:static!important}'
     + 'body>*{display:none!important}'
-    + `${R}{display:block!important;width:auto!important;max-width:80mm!important;margin:0 auto!important;padding:0!important}`
+    + `${R}{display:block!important;width:auto!important;max-width:${paper === 'receipt' ? '80mm' : 'none'}!important;margin:0 auto!important;padding:0!important}`
     + scopeCss(docCss)
-    + `${R} .invoice{max-width:100%!important;margin:0!important}`
+    + (paper === 'receipt' ? `${R} .invoice{max-width:100%!important;margin:0!important}` : '')
     + '}';
 
 /** البديلُ الذي يعمل في كلّ غلاف — يُقال مع السطر الأحمر. */
@@ -161,6 +187,12 @@ const ALT: Record<PrintShell, [string, string]> = {
         'Try again, or open www.takisa.net in another browser and print from there.',
     ],
 };
+
+/** تيليجرام لمستندٍ لا يُرسله البوت (`botCopy` غائب): المتصفّحُ هو الطريق. */
+const TELEGRAM_BROWSER: [string, string] = [
+    'تيليجرام لا يفتح الطباعة من داخله: افتح www.takisa.net في متصفّحك واطبع منه.',
+    'Telegram cannot open printing from inside: open www.takisa.net in your browser and print from there.',
+];
 
 /** نصُّ الرفض كما وصل، مقصوصاً ومنزوعاً منه ما ليس حرفاً — لرمز التشخيص وحده. */
 const slug = (msg: string): string => msg.replace(/[^\w .:'"-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 48);
@@ -216,7 +248,7 @@ export const createPrintSheet = (o: PrintSheetOptions): PrintSheet => {
         const head = kind === 'no-dialog'
             ? L('لم تظهر نافذةُ الطباعة.', 'The print window did not appear.')
             : L('لم تُفتح نافذةُ الطباعة على هذا الجهاز.', 'The print window did not open on this device.');
-        const [ar, en] = ALT[shell];
+        const [ar, en] = shell === 'telegram' && !o.botCopy ? TELEGRAM_BROWSER : ALT[shell];
         const os = shell === 'ios-app' || shell === 'ios-home' ? iosVersion() : '';
         const code = [shell, kind, `${Math.round(ms)}ms`, `bp${bp}`, os && `ios${os}`, extra]
             .filter(Boolean).join(' · ');
@@ -291,7 +323,10 @@ export const createPrintSheet = (o: PrintSheetOptions): PrintSheet => {
             const css = (/<style>([\s\S]*?)<\/style>/.exec(html) || [])[1] || '';
             const body = (/<body>([\s\S]*?)<\/body>/.exec(html) || [])[1] || '';
             if (!body.trim()) return ready;
-            style.textContent = printCss(css);
+            // اتّجاهُ المستند لا الواجهة: فاتورةٌ عربيّةٌ تُطبع من اليمين ولو كانت الواجهةُ إنجليزيّة.
+            const dir = (/<html\b[^>]*\bdir="(rtl|ltr)"/i.exec(html) || [])[1];
+            if (dir) root.dir = dir.toLowerCase();
+            style.textContent = printCss(css, o.paper ?? 'receipt');
             root.innerHTML = body;
             ready = true;
             return true;

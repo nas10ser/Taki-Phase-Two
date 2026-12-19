@@ -16,10 +16,8 @@ import { KSA_VAT_RATE, fmtSAR } from './vat';
 import { qrFromTlv, isValidSaudiVat } from './zatcaQr';
 import { esc } from './invoice';
 import { supabase } from '../services/supabaseClient';
-import { isTelegramMiniApp } from '../services/telegramMiniApp';
 import { arCount, MINUTES } from './arPlural';
-import { createPrintSheet, type PrintHint } from './printSheet';
-import { claimBand } from './statusBand';
+import { openPrintOverlay } from './printOverlay';
 
 export interface InvoiceLineItem {
     label: string;
@@ -477,172 +475,29 @@ export const buildHtml = (d: InvoiceData): string => {
 </html>`;
 };
 
-// v13.08 — نعرض الفاتورة كطبقة داخل التطبيق (لا تبويب جديد). على آيفون PWA كان
-// التبويب الجديد يجعل «اطبع الآن» (window.print) و«عودة للتطبيق» (window.close/
-// history.back) لا تعمل — بلاغ ناصر. الآن الفاتورة داخل iframe مستقل (عزل الطباعة)
-// فوق التطبيق، والأزرار يتحكّم بها التطبيق: «اطبع» يطبع الـiframe فقط، و«عودة»
-// تُزيل الطبقة وتُبقيك في مكانك بالتطبيق. زر أندرويد الخلفي يُغلقها أيضاً.
-// v13.57 — بلاغ ناصر: «الطباعة تتأخر، وإن ضغطت مرات دخلت الفاتورة واحتجت عودة
-// ٣ مرات». السبب: جلب الرقم الضريبي (طلب شبكة) كان يسبق ظهور أي شيء على الشاشة،
-// فيبدو الزر متجمداً؛ ولأن لا حارس، كل نقرة كانت تبني طبقة فاتورة مستقلة تتكدّس
-// فوق سابقتها فيلزم «عودة» بعددها. الآن: الطبقة تظهر فوراً وفيها «جارٍ التجهيز»،
-// وحارس وحيد يتجاهل النقرات الإضافية حتى تُغلق الطبقة.
-let invoiceOverlayOpen = false;
-
+// v13.08 · v13.57 · v17.08 · v17.29 — الطبقةُ نفسُها وتاريخُها في `printOverlay.ts`
+// (v17.31): صارت مشتركةً بين كلّ المستندات المطبوعة، فلا نسختان تنحرفان.
 export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
-    if (invoiceOverlayOpen) return;
-    invoiceOverlayOpen = true;
-
     const rtl = data.isRTL;
     const L = (ar: string, en: string) => (rtl ? ar : en);
 
-    const overlay = document.createElement('div');
-    overlay.dir = rtl ? 'rtl' : 'ltr';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#f8fafc;display:flex;flex-direction:column;';
-
-    const bar = document.createElement('div');
-    bar.style.cssText = 'display:flex;gap:10px;justify-content:center;padding:calc(var(--taki-safe-top) + 12px) 12px 12px;background:#0f172a;flex-shrink:0;';
-    /**
-     * 🔴 **v17.08 — زرٌّ واحدٌ، مُفعَّلٌ من اللحظة الأولى.** بلاغُ ناصر:
-     *    «لماذا أضفتَ سطر «افتح للطباعة»؟ أوّلاً كان مكتوباً «طباعة» ويطبع،
-     *     الآن الزرُّ لا يعمل».
-     *
-     *    وهو محقّ. وعيبان مستقلّان، **وقد نسبتُ أحدَهما إلى نفسي خطأً أوّلَ
-     *    مرّة فصُحِّح هنا بقياسٍ قاطع** (عدُّ `printBtn.disabled = true` في كلّ
-     *    مراجعةٍ عبر `git show`، بـNode لا بالصدفة — فحلقةُ الصدفة الأولى
-     *    أعطت أصفاراً كاذبة وبنيتُ عليها):
-     *
-     *      v13.57 (أغسطس ٢٠٢٦) ⇒ ١   ·   v17.04 ⇒ ١   ·   v17.05 ⇒ ١
-     *
-     *    ① **الزرُّ المعطّلُ والكتابةُ بعد الانتظار قديمان منذ v13.57**، لا
-     *       مُضافان في v17.05. و`try/catch` حولهما يمسك **الخطأ** لا
-     *       **التعلّق** — فنداءٌ لا يعود على شبكةِ جوّالٍ ضعيفة يترك الزرَّ
-     *       معطّلاً **والإطارَ فارغاً** إلى الأبد. أي أن العيبَ أقدمُ وأسوأُ
-     *       ممّا ظننت، لا أحدث. وهو نفسُ صنفِ العطب الذي كلّفنا رفضَ أبل.
-     *    ② **والذي أضفتُه أنا في v17.05 هو هذا وحده**: زرٌّ ثانٍ («📤 فتح
-     *       للطباعة»)، و`execCommand('print')` **قبل** `print()` مع تخطّي
-     *       الثاني إن عادت الأولى بـ`true` — وهي تعود `true` في WKWebView
-     *       بلا أن تطبع، فلم يُنادَ `print()` ولا مرّة على آيفون.
-     * 🪤 **والدرس**: «أنا من كسره» ليست اعترافاً أدقَّ من «لم أكسره» — كلاهما
-     *    ادّعاءٌ تاريخيّ يُقاس بـ`git` أو لا يُقال. ونسبةُ عيبٍ قديمٍ إلى
-     *    إصدارٍ حديثٍ تُوجّه الإصلاحَ القادم إلى المكان الخطأ.
-     * ⇒ الآن: الورقةُ تُرسم **فوراً** بما في اليد، والزرُّ يعمل من اللحظة
-     *    الأولى، وإثراءُ البيانات يُسابَق بسقفٍ زمنيّ ثمّ يُعاد الرسم.
-     */
-    /**
-     * رسالةُ فشلٍ **عند الفشل وحده** — لا سطرَ دائمٌ في الشريط (أمرُ ناصر:
-     * «لماذا أضفتَ سطر فتح للطباعة؟»). والصمتُ هو ما جعل بلاغَ الطباعة
-     * يتكرّر أربعَ مرّات، فلا يُترك الفشلُ بلا كلمة.
-     * v17.29 — ومعه **بديلٌ يعمل في هذا الغلاف** ورمزُ تشخيصٍ (`printSheet.ts`)،
-     * ويُمحى السطرُ إن فُتحت النافذةُ بعده.
-     */
-    let hintEl: HTMLDivElement | null = null;
-    const showHint = (hint: PrintHint | null) => {
-        if (!hint) { hintEl?.remove(); hintEl = null; return; }
-        if (!hintEl) {
-            hintEl = document.createElement('div');
-            hintEl.setAttribute('role', 'alert');
-            hintEl.style.cssText = 'padding:10px 14px;background:#7f1d1d;color:#fff;font-size:13px;font-weight:800;text-align:center;line-height:1.6;';
-            bar.insertAdjacentElement('afterend', hintEl);
-        }
-        const msg = document.createElement('div');
-        msg.textContent = hint.message;
-        // الرمزُ لاتينيٌّ دائماً، فيُكتب من اليسار ولو كانت الطبقةُ عربيّة.
-        const code = document.createElement('div');
-        code.dir = 'ltr';
-        code.textContent = hint.code;
-        code.style.cssText = 'margin-top:4px;font-size:11px;font-weight:600;opacity:.85;font-family:ui-monospace,Menlo,Consolas,monospace;';
-        hintEl.replaceChildren(msg, code);
-    };
-
-    const printBtn = document.createElement('button');
-    printBtn.type = 'button';
-    printBtn.textContent = L('🖨 اطبع الآن', '🖨 Print now');
-    printBtn.style.cssText = 'font-size:15px;font-weight:800;padding:12px 22px;border-radius:12px;border:none;background:#10b981;color:#fff;cursor:pointer;';
-    const backBtn = document.createElement('button');
-    backBtn.type = 'button';
-    backBtn.textContent = L('← عودة للتطبيق', '← Back to app');
-    backBtn.style.cssText = 'font-size:15px;font-weight:800;padding:12px 22px;border-radius:12px;border:1px solid #cbd5e1;background:#f1f5f9;color:#0f172a;cursor:pointer;';
-    bar.appendChild(printBtn);
-    bar.appendChild(backBtn);
-
-    const iframe = document.createElement('iframe');
-    iframe.style.cssText = 'flex:1;width:100%;border:0;background:#fff;';
-    iframe.setAttribute('title', L('فاتورة الطلب', 'Order invoice'));
-
-    overlay.appendChild(bar);
-    overlay.appendChild(iframe);
-    document.body.appendChild(overlay);
-    // v17.30 — لوحُ شريط الحالة يرسم طلاءَ هذا الشريط ما دامت الطبقةُ مفتوحة
-    // (`statusBand.ts`): طبقةٌ تعلو مطالبةَ الصفحة تحتها.
-    const releaseBand = claimBand('surface', bar, 'overlay');
-    // امنع تمرير التطبيق خلف الطبقة
-    const prevBodyOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    /**
-     * 🔴 **v17.29 — جذرُ الطباعة يعيش بعمر الطبقة** (`printSheet.ts`، والسببُ في
-     *    ترويسته): يُحقن الآن ويُزال عند الإغلاق وحده، والإخفاءُ كلُّه داخل
-     *    `@media print`. فلا شيءَ يتغيّر على الشاشة عند النقر، ولا تنظيفَ على
-     *    `afterprint` ولا على وعد الملحق ولا بمؤقّت — كلٌّ منها عطبٌ مقيس.
-     * 🪤 والإطارُ للعرض وحده: WKWebView لا يفتح ورقةَ الطباعة لإطارٍ داخليّ
-     *    (v17.14)، فالطباعةُ من المستند الرئيسيّ دائماً.
-     */
-    const sheet = createPrintSheet({
+    // 🪤 الإيصالُ وحده يُرسله البوتان PDF (زرُّ «🧾 الفاتورة»)، فيُقال ذلك في تيليجرام.
+    const ov = openPrintOverlay({
         rtl,
+        title: L('فاتورة الطلب', 'Order invoice'),
         jobName: `TAKI-${data.barcode || 'invoice'}`,
-        onHint: showHint,
-        isTelegram: isTelegramMiniApp,
+        paper: 'receipt',
+        botCopy: true,
     });
-
-    let closed = false;
-    const close = () => {
-        if (closed) return;
-        closed = true;
-        invoiceOverlayOpen = false;
-        sheet.destroy();
-        releaseBand();
-        document.removeEventListener('keydown', onKey);
-        document.body.style.overflow = prevBodyOverflow;
-        try { document.body.removeChild(overlay); } catch { /* ignore */ }
-    };
-    // Esc يُغلق أيضاً (ديسكتوب). لا نلمس سجل المتصفح حتى لا نتضارب مع الراوتر.
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
-    document.addEventListener('keydown', onKey);
-    backBtn.onclick = close;
+    if (!ov) return;   // طبقةٌ مفتوحة — النقرةُ الثانية لا تبني ثانية
 
     /**
      * 🔴 **الورقةُ تُرسم أوّلاً، ثمّ تُثرى** (v17.08).
      * كان `doc.write` يقع **بعد** ثلاثةِ `await` على القاعدة، فتعلُّقُ أيٍّ
      * منها يترك الإطارَ **فارغاً** — أي زرَّ طباعةٍ على ورقةٍ بيضاء. والآن
      * يُرسم السندُ بما في اليد فوراً، ويُعاد رسمُه حين تصل الضريبةُ والرمز.
-     * 🪤 و`doc.write` الثانية تستبدل المستند كاملاً — وهو السلوكُ المقصود.
-     * v17.29 — والرسمةُ نفسُها تُزامن جذرَ الطباعة: ما يُطبع هو ما يُرى.
      */
-    const paint = () => {
-        const html = buildHtml(data);
-        sheet.update(html);
-        const doc = iframe.contentWindow?.document;
-        if (!doc) return;
-        try { doc.open(); doc.write(html); doc.close(); } catch { /* الإطارُ أُزيل */ }
-    };
-    paint();
-
-    /**
-     * والزرُّ يعمل من اللحظة الأولى، ولا شيءَ يسبقه ولا يشترطه.
-     * 🪤 لا `execCommand('print')` ولا نداءَ طباعةٍ ثانٍ في نفس الإيماءة: قد
-     *    يُلغي ورقةَ النظام على iOS. والمحاولةُ الثانيةُ الوحيدة في `printSheet.ts`
-     *    مشروطةٌ برفضٍ أسرعَ من يدٍ بشريّة، وبلا أيّ تمريرة طباعة.
-     *    والقاعدةُ المدفوعُ ثمنُها مرّتين: **لا يُحاط مسارٌ يعمل بمسارٍ مظنون.**
-     */
-    printBtn.onclick = () => {
-        // المسارُ الأوّل يعمل في كلّ مكان؛ والإطارُ ارتدادٌ لا أكثر.
-        if (sheet.print()) return;
-        try {
-            iframe.contentWindow?.focus();
-            iframe.contentWindow?.print();
-        } catch { /* لا تُعطَّل الطبقة بفشل طباعة */ }
-    };
+    ov.paint(buildHtml(data));
 
     // v13.35 — توافق الهيئة: اجلب الرقم الضريبي للمتجر لحظة الطباعة، وإن كان
     // مسجّلاً ولّد رمز QR (TLV) محلياً — فتخرج «فاتورة ضريبية مبسطة» مكتملة.
@@ -701,7 +556,7 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
         }
     } catch { /* السند يُطبع بلا QR عند أي فشل */ }
 
-    if (closed) return;   // أُغلقت الطبقة أثناء الانتظار — لا تكتب في iframe مُزال
-
-    paint();   // أُعيد الرسمُ بالضريبة والرمز — والورقةُ كانت مرسومةً أصلاً
+    // أُعيد الرسمُ بالضريبة والرمز — والورقةُ كانت مرسومةً أصلاً. وإن أُغلقت الطبقةُ
+    // أثناء الانتظار فالرسمُ لا يفعل شيئاً (`PrintOverlay.paint`).
+    ov.paint(buildHtml(data));
 };

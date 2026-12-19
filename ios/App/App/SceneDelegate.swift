@@ -23,9 +23,23 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 }
 
-/// Capacitor's bridge view controller with two changes, both at the top edge
-/// of the screen: the web view runs under the status bar, and the iOS 26 top
-/// scroll-edge effect is switched off.
+/// Capacitor's bridge view controller with three changes: it registers the App
+/// Store subscription plugin, the web view runs under the status bar, and the
+/// iOS 26 top scroll-edge effect is switched off.
+///
+/// v17.31 — `TakiIapPlugin` (StoreKit, `TakiIapPlugin.swift`) is registered
+/// here. Capacitor registers the plugins that come from npm packages on its
+/// own (the `packageClassList` that `cap sync` writes into
+/// `capacitor.config.json`), but never a class that lives in the app target.
+/// Without this line every call from `src/native/iap.ts` was rejected as not
+/// implemented, the subscription screen said the App Store was unavailable,
+/// and no merchant could subscribe from the iPhone app. Android registers its
+/// twin in `MainActivity` (`registerPlugin(TakiIapPlugin.class)`).
+/// `registerPluginInstance` is the documented call ("Custom Native iOS Code")
+/// and the one that works here: `registerPluginType` returns at once while
+/// `autoRegisterPlugins` is on, which is Capacitor's default. It runs before
+/// the page loads, so the plugin's JavaScript header reaches the web view;
+/// `scripts/check-iap-compliance.js` keeps it a plain top-level statement.
 ///
 /// v17.30 — the web view runs under the status bar, as the home-screen app
 /// does. `capacitor.config.ts` used `ios.contentInset: 'always'`: iOS pushed
@@ -83,6 +97,7 @@ class TakiBridgeViewController: CAPBridgeViewController {
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
+        bridge?.registerPluginInstance(TakiIapPlugin())
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             webView?.scrollView.topEdgeEffect.isHidden = true

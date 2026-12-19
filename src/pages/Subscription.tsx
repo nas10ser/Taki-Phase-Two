@@ -15,7 +15,8 @@ import { useVerifyLock } from '../components/seller/VerifyLock';
 import SubscriptionStatusCard from '../components/SubscriptionStatusCard';
 import StoreSubscription from '../components/seller/StoreSubscription';
 import { iapIsStoreFlow } from '../native/iap';
-import { buildInvoiceHtml, openBlankWindow, fillPrintWindow, invoiceIsPaid, InvoicePayment, InvoiceTaxSettings, InvoiceCustomer } from '../utils/invoice';
+import { buildInvoiceHtml, invoiceDocument, invoiceDisplayNo, invoiceIsPaid, InvoicePayment, InvoiceTaxSettings, InvoiceCustomer } from '../utils/invoice';
+import { openPrintOverlay, prepared } from '../utils/printOverlay';
 import { splitInclusive, vatOnTop, fmtSAR } from '../utils/vat';
 import { invoiceQrForPayment } from '../utils/zatcaQr';
 import { createT } from '../utils/helpers';
@@ -64,7 +65,7 @@ const fetchInvoiceCustomer = async (merchantId: string): Promise<InvoiceCustomer
  * «🧾 فواتيري» (v12.17): فواتير اشتراكات التاجر نفسه — تُنشأ تلقائياً بعد كل
  * دفعة (تريغر يرسل إشعاراً أيضاً)، وتُطبع/تُحفظ PDF بنفس مولّد فواتير الأدمن.
  */
-const MyInvoices: React.FC<{ userId: string; merchantName: string; isRTL: boolean; onBlocked: () => void }> = ({ userId, merchantName, isRTL, onBlocked }) => {
+const MyInvoices: React.FC<{ userId: string; merchantName: string; isRTL: boolean }> = ({ userId, merchantName, isRTL }) => {
     const t = createT(isRTL);
     const [rows, setRows] = useState<InvoicePayment[]>([]);
     const [taxSettings, setTaxSettings] = useState<InvoiceTaxSettings>({ entity_name: 'TAKI — تاكي' });
@@ -80,6 +81,30 @@ const MyInvoices: React.FC<{ userId: string; merchantName: string; isRTL: boolea
             .then(({ data }) => { if (alive && data?.value && (data.value as any).entity_name) setTaxSettings(data.value as unknown as InvoiceTaxSettings); });
         return () => { alive = false; };
     }, [userId]);
+
+    /**
+     * 🔴 v17.31 — الفاتورةُ تُعرض وتُطبع **داخل التطبيق** (`printOverlay.ts`). كانت
+     *    نافذةً جديدة (`window.open('')`)، وفي تطبيق آيفون لا تُفتح نافذةٌ أبداً،
+     *    فكان يُقال للتاجر «اسمح بالنوافذ المنبثقة» عن إعدادٍ لا وجود له.
+     *    والطبقةُ تُفتح قبل أيّ انتظار، والتجهيزُ مسقوف (`prepared`).
+     * v13.37 — فاتورة قياسية (B2B): تُجلب بيانات العميل الضريبية كاملة، وبدونها
+     * لا يخصم ضريبة مدخلاته.
+     */
+    const openInvoice = async (p: InvoicePayment) => {
+        const ov = openPrintOverlay({
+            rtl: isRTL,
+            title: t('فاتورة الاشتراك', 'Subscription invoice'),
+            jobName: `TAKI-${invoiceDisplayNo(p)}`,
+            paper: 'page',
+        });
+        if (!ov) return;
+        const [qr, cust] = await prepared(
+            Promise.all([invoiceQrForPayment(p, taxSettings), fetchInvoiceCustomer(userId)]),
+            ['', null],
+        );
+        ov.paint(invoiceDocument(t(`فاتورة ${p.id}`, `Invoice ${p.id}`),
+            buildInvoiceHtml(p, taxSettings, merchantName, false, { qrDataUrl: qr, customer: cust })));
+    };
 
     // v16.30 — بحثٌ في «فواتيري»: القائمةُ ٢٤ صفّاً تصل دفعةً واحدة.
     const search = useListSearch(rows, (p2: any) => [p2.invoice_no, p2.status, p2.plan_id, p2.amount,
@@ -109,19 +134,8 @@ const MyInvoices: React.FC<{ userId: string; merchantName: string; isRTL: boolea
                             </div>
                         </div>
                         <button
-                            onClick={async () => {
-                                // 🔴 v15.51 — النافذةُ تُفتح **قبل** أيّ `await`: تفعيلُ المستخدم
-                                // ينتهي مع المعالج، وWebKit يحجب `window.open` بعده ⇒ كان
-                                // يُقال له «اسمح بالنوافذ المنبثقة» وهو لم يمنع شيئاً.
-                                const w = openBlankWindow();
-                                // v13.37 — فاتورة قياسية (B2B): تُجلب بيانات العميل
-                                // الضريبية كاملة، وبدونها لا يخصم ضريبة مدخلاته.
-                                const [qr, cust] = await Promise.all([
-                                    invoiceQrForPayment(p, taxSettings),
-                                    fetchInvoiceCustomer(userId),
-                                ]);
-                                if (!fillPrintWindow(w, t(`فاتورة ${p.id}`, `Invoice ${p.id}`), buildInvoiceHtml(p, taxSettings, merchantName, false, { qrDataUrl: qr, customer: cust }))) onBlocked();
-                            }}
+                            type="button"
+                            onClick={() => { void openInvoice(p); }}
                             className="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-teal-50 text-teal-700 border border-teal-200 active:scale-95">
                             🖨 {t('فاتورة', 'Invoice')}
                         </button>
@@ -303,8 +317,7 @@ const Subscription: React.FC = () => {
                     الباقة يترك التاجر يُرفض بلا أن يعرف ما حدُّه. */}
                 <div className="text-start mb-6"><SubscriptionStatusCard /></div>
                 <button onClick={() => history.push('/seller')} className="bg-taki-green text-white px-6 py-2 rounded-lg font-bold">{t('العودة للوحة التحكم', 'Back to dashboard')}</button>
-                <MyInvoices userId={user.id} merchantName={user.shop || user.name || user.id} isRTL={isRTL}
-                    onBlocked={() => { customAlert(t('السماح بالنوافذ المنبثقة مطلوب لعرض الفاتورة.', 'Pop-ups must be allowed to open the invoice.')); }} />
+                <MyInvoices userId={user.id} merchantName={user.shop || user.name || user.id} isRTL={isRTL} />
             </div>
         );
     }
@@ -345,8 +358,7 @@ const Subscription: React.FC = () => {
                                     : t('اختر باقتك', 'Choose your plan')}
                 </h2>
                 <StoreSubscription isRTL={isRTL} onActivated={() => history.push('/seller')} />
-                <MyInvoices userId={user.id} merchantName={user.shop || user.name || user.id} isRTL={isRTL}
-                    onBlocked={() => { customAlert(t('السماح بالنوافذ المنبثقة مطلوب لعرض الفاتورة.', 'Pop-ups must be allowed to open the invoice.')); }} />
+                <MyInvoices userId={user.id} merchantName={user.shop || user.name || user.id} isRTL={isRTL} />
             </div>
         );
     }
@@ -538,8 +550,7 @@ const Subscription: React.FC = () => {
             </p>
 
             {/* فواتير التاجر — تصدر تلقائياً بعد كل اشتراك (v12.17) */}
-            <MyInvoices userId={user.id} merchantName={user.shop || user.name || user.id} isRTL={isRTL}
-                onBlocked={() => { customAlert(t('السماح بالنوافذ المنبثقة مطلوب لعرض الفاتورة.', 'Pop-ups must be allowed to open the invoice.')); }} />
+            <MyInvoices userId={user.id} merchantName={user.shop || user.name || user.id} isRTL={isRTL} />
         </div>
     );
 };

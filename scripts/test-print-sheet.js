@@ -22,6 +22,10 @@
  *   Ⓕ الشاشة لا تُمسّ: لا نمطَ مضمَّن ولا صنفَ على أيّ عنصرٍ غيرِ الجذر.
  *   Ⓖ نصوصُ البديل: عربيٌّ للعربيّة · لا حرفَ عربيّاً في الإنجليزيّة · واسمُ زرّ
  *      البوت كما يرسمه البوتان حرفاً بحرف (`inv_btn`).
+ *   Ⓗ v17.31 — مستندُ الصفحة الكاملة (`paper: 'page'`): لا ٨٠ملم ولا `@page` منّا ·
+ *      `@media print` في المستند تُفكّ وغيرُها يسقط (وأنماطُ `invoice.ts` الحقيقيّة
+ *      تُخرج `.inv{border:none}`) · والإيصالُ لا يتغيّر بالفكّ · واتّجاهُ الجذر من
+ *      `<html dir>` · وتيليجرام لا يُحيل إلى زرّ البوت إلّا لمستندٍ يُرسله البوت.
  *
  * 🪤 لماذا `transpileModule` (الدرسُ في `test-hold-card-render.js`): يُترجَم الملفّ
  *    وحده، ومخرجُه داخل المشروع (`node_modules/.cache-…`) ويُمسح عند كلّ خروج.
@@ -169,14 +173,14 @@ const setShell = (s) => {
 const DOC = '<!doctype html><html><head><style>body { padding: 18px; } .invoice { max-width: 384px; margin: 0 auto; } * { box-sizing: border-box; } @page { size: 80mm auto; margin: 4mm; } @media print { .btns { display: none; } body { padding: 0; } }</style></head><body><div class="invoice">INV-1</div></body></html>';
 
 let hints = [];
-const fresh = (shellName, { rtl = true, tg } = {}) => {
+const fresh = (shellName, { rtl = true, tg, botCopy = false, paper } = {}) => {
     body.children = []; listeners.clear(); timers = []; clock = 0; mutations = [];
     printerCalls = 0; printerScript = []; printerMissing = false; hints = [];
     doc.visibilityState = 'visible';
     const s = shells[shellName];
     setShell(s);
     const sheet = M.createPrintSheet({
-        rtl, jobName: 'TAKI-1', onHint: (h) => hints.push(h), isTelegram: () => (tg ?? !!s.tg),
+        rtl, jobName: 'TAKI-1', onHint: (h) => hints.push(h), isTelegram: () => (tg ?? !!s.tg), botCopy, paper,
     });
     sheet.update(DOC);
     return sheet;
@@ -208,7 +212,8 @@ const AR = /[\u0600-\u06FF]/;
         // (المستمعُ الباقي للورقة الأولى s — لم تُغلق)
         s.destroy();
         check('Ⓐ٧ ولا مستمعَ بعد إغلاق الثانية', (listeners.get('beforeprint')?.size || 0) === 0);
-        check('Ⓐ٨ والطباعةُ بعد الإغلاق تُعيد false (فيرتدّ المنادي)', s.print() === false);
+        check('Ⓐ٨ والطباعةُ والتحديثُ بعد الإغلاق يُعيدان false ولا يُحييان جذراً (جوابُ تجهيزٍ متأخّر)',
+            s.print() === false && s.update(DOC) === false && s.print() === false && !rootEl());
         body.children = [];
         const s3 = M.createPrintSheet({ rtl: true, jobName: 'x', onHint: () => {} });
         check('Ⓐ٩ وقبل أيّ مستندٍ تُعيد false كذلك', s3.print() === false);
@@ -308,11 +313,11 @@ const AR = /[\u0600-\u06FF]/;
         s.destroy();
 
         win.print = () => {};
-        s = fresh('telegram');
+        s = fresh('telegram', { botCopy: true });
         s.print(); await advance(M.NO_SHEET_MS);
         check('Ⓓ١١ تيليجرام: البديلُ زرُّ البوت باسمه حرفاً', !!lastHint() && lastHint().message.includes(`«${inv.ar}»`), lastHint() && lastHint().message);
         s.destroy();
-        s = fresh('telegram', { rtl: false });
+        s = fresh('telegram', { rtl: false, botCopy: true });
         s.print(); await advance(M.NO_SHEET_MS);
         check('Ⓓ١٢ وبالإنجليزيّة كذلك', !!lastHint() && lastHint().message.includes(`“${inv.en}”`), lastHint() && lastHint().message);
         s.destroy();
@@ -493,6 +498,77 @@ const AR = /[\u0600-\u06FF]/;
             }
         }
         check('Ⓖ١ كلُّ غلافٍ بلغتين: عربيٌّ للعربيّة ولا عربيّةَ في الإنجليزيّة ولا في الرمز', bad.length === 0, bad.join(' · '));
+    }
+
+    // ═══ Ⓗ مستندُ الصفحة الكاملة (v17.31) ═════════════════════════════════════
+    {
+        const R = `#${M.PRINT_ROOT_ID}`;
+        const docCss = 'body { padding: 32px; } .inv { border: 1px solid #ddd; max-width: 640px; } @media print { body { padding: 0; } .inv { border: none; } }';
+        const page = M.printCss(docCss, 'page');
+        const iM = page.indexOf('@media print{');
+        check('Ⓗ١ الصفحة: على الشاشة الجذرُ يُخفى ولا @page منّا (هوامشُ النظام كما في النافذة)',
+            iM > 0 && page.slice(0, iM) === `${R}{display:none}`, page.slice(0, iM));
+        check('Ⓗ٢ ولا سقفَ ٨٠ملم ولا تجاوزَ للإيصال، والجذرُ بعرض الصفحة',
+            !/80mm/.test(page) && !/\.invoice\{max-width:100%/.test(page)
+            && new RegExp(`${R}\\{display:block!important;[^}]*max-width:none!important`).test(page), page);
+        check('Ⓗ٣ والإيصالُ هو الافتراض: بلا خيارٍ = `receipt` حرفاً بحرف',
+            M.printCss(docCss) === M.printCss(docCss, 'receipt') && /max-width:80mm!important/.test(M.printCss(docCss)));
+
+        const sc = M.scopeCss('@media print { .x { display: none; } body { padding: 0; } } @media screen { .y { color: red; } } '
+            + '@media print and (orientation: landscape) { .z { color: blue; } } @page { margin: 9mm; } .w { color: green; }');
+        check('Ⓗ٤ `@media print` في المستند تُفكّ قواعدُها تحت الجذر',
+            new RegExp(`${R} \\.x\\{\\s*display: none;\\s*\\}`).test(sc) && new RegExp(`${R}\\{\\s*padding: 0;\\s*\\}`).test(sc), sc);
+        check('Ⓗ٥ وكلُّ كتلة @ أخرى تسقط (شاشة · طباعةٌ مشروطة · @page)',
+            !/\.y|\.z|9mm|@/.test(sc) && new RegExp(`${R} \\.w\\{`).test(sc), sc);
+
+        // أنماطُ `invoice.ts` الحقيقيّة: ما كانت النافذةُ تُخفيه على الورق يُخفى هنا.
+        const invTs = fs.readFileSync(path.join(root, 'src', 'utils', 'invoice.ts'), 'utf8');
+        const real = (/const PRINT_CSS = `([\s\S]*?)`;/.exec(invTs) || [])[1] || '';
+        const out = M.scopeCss(real);
+        const iBase = out.indexOf(`${R} .inv{max-width:640px`);
+        const iNone = out.indexOf(`${R} .inv{border:none}`);
+        check('Ⓗ٦ أنماطُ فواتير الصفحة الحقيقيّة: إطارُ `.inv` يسقط على الورق، وبعد قاعدته',
+            real.length > 300 && iBase !== -1 && iNone > iBase && out.includes(`${R} .noprint{display:none}`), `${iBase}/${iNone}`);
+
+        // الإيصال: الفكُّ لا يُغيّر ما يُطبع — تجاوزُ العرض آخرُ قواعد `.invoice`، ولا `.btns` في الجسم.
+        const invSrc = fs.readFileSync(path.join(root, 'src', 'utils', 'printInvoice.ts'), 'utf8');
+        const rcss = M.printCss(((/<style>([\s\S]*?)<\/style>/.exec(invSrc) || [])[1] || '').replace(/\$\{[^}]*\}/g, 'right'));
+        const lastInvoice = rcss.lastIndexOf(`${R} .invoice{`);
+        check('Ⓗ٧ الإيصال: تجاوزُ العرض يبقى آخرَ قواعد `.invoice` بعد الفكّ',
+            lastInvoice !== -1 && rcss.slice(lastInvoice).startsWith(`${R} .invoice{max-width:100%!important`), rcss.slice(lastInvoice, lastInvoice + 60));
+        check('Ⓗ٧ب ولا عنصرَ `.btns` في جسم الإيصال (فإخفاؤه بالفكّ لا يمسّ شيئاً)',
+            !/class="btns"|class='btns'/.test(invSrc));
+
+        const dirOf = (rtl, html) => {
+            body.children = []; listeners.clear(); timers = []; setShell(shells.browser);
+            const s = M.createPrintSheet({ rtl, jobName: 'x', onHint: () => {}, paper: 'page' });
+            s.update(html);
+            const d = rootEl()?.dir;
+            s.destroy();
+            return d;
+        };
+        check('Ⓗ٨ اتّجاهُ الجذر من المستند: فاتورةٌ عربيّةٌ بواجهةٍ إنجليزيّة تُطبع من اليمين',
+            dirOf(false, '<!DOCTYPE html>\n<html dir="rtl" lang="ar">\n<head>\n<style>\n.a{}\n</style>\n</head>\n<body>\n<div class="inv">x</div>\n</body>\n</html>') === 'rtl');
+        check('Ⓗ٨ب والعكس (`lang` قبل `dir`)', dirOf(true, '<html lang="en" dir="ltr"><head><style>.a{}</style></head><body><i>x</i></body></html>') === 'ltr');
+        check('Ⓗ٨ج ومستندٌ بلا `dir` يُبقي اتّجاهَ الإنشاء', dirOf(false, '<html><body><i>x</i></body></html>') === 'ltr');
+
+        body.children = []; listeners.clear(); timers = []; setShell(shells.browser);
+        const ps = M.createPrintSheet({ rtl: true, jobName: 'x', onHint: () => {}, paper: 'page' });
+        ps.update('<html dir="rtl"><head><style>.inv{color:red}</style></head><body><div class="inv">x</div></body></html>');
+        const st = doc.getElementById(M.PRINT_ROOT_ID + '-css')?.textContent || '';
+        check('Ⓗ٩ والورقةُ المنشأةُ بـ`paper: page` تكتب أنماطَ الصفحة فعلاً', /max-width:none!important/.test(st) && !/80mm|@page/.test(st), st.slice(0, 120));
+        ps.destroy();
+
+        win.print = () => {};
+        for (const rtl of [true, false]) {
+            const s = fresh('telegram', { rtl });                 // botCopy غائب
+            s.print(); await advance(M.NO_SHEET_MS);
+            const h = lastHint();
+            check(`Ⓗ١٠ تيليجرام لمستندٍ لا يُرسله البوت (${rtl ? 'ع' : 'en'}): المتصفّحُ لا زرُّ البوت`,
+                !!h && h.message.includes('www.takisa.net') && !h.message.includes(rtl ? inv.ar : inv.en)
+                && (rtl ? AR.test(h.message) : !AR.test(h.message)), h && h.message);
+            s.destroy();
+        }
     }
 
     finished = true;

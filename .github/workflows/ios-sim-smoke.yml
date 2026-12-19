@@ -76,6 +76,10 @@ jobs:
       - name: تسجيلُ ملفّات المتجر في مشروع Xcode
         run: node scripts/ios-project-patch.js
 
+      # 🔴 v17.31 — المُصغِّرُ يحذف `</body>` و`</html>` (وسمان اختياريّان في HTML5):
+      #    قِيس `dist/index.html` في v17.30 بلا أيّهما، فسقطت هذه الخطوةُ في أوّل تشغيلٍ
+      #    للسير ولم يُبنَ التطبيق. ⇒ قبل `</body>` إن وُجد، وإلّا في آخر المستند — وكلاهما
+      #    داخل الجسم عند المحلّل. والمسبارُ ينتظر `load` فموضعُه لا يغيّر ما يقيس.
       - name: حقنُ المسبار في نسخة المحاكي وحدها
         run: |
           set -euo pipefail
@@ -84,8 +88,9 @@ jobs:
           node -e '
             const fs = require("fs"); const f = process.argv[1];
             const s = fs.readFileSync(f, "utf8");
-            if (!s.includes("</body>")) { console.error("لا </body> في " + f); process.exit(1); }
-            fs.writeFileSync(f, s.replace("</body>", "<script src=\"/ios-smoke-probe.js\"></script></body>"));
+            if (!/<body[\s>]/i.test(s)) { console.error("لا <body> في " + f); process.exit(1); }
+            const tag = "<script src=\"/ios-smoke-probe.js\"></script>";
+            fs.writeFileSync(f, s.includes("</body>") ? s.replace("</body>", tag + "</body>") : s.replace(/\s*$/, "\n" + tag + "\n"));
           ' "${PUB}/index.html"
           grep -c 'ios-smoke-probe.js' "${PUB}/index.html"
 

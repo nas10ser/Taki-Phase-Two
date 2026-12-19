@@ -161,6 +161,115 @@ console.log(`✅ امتثالُ الشراء داخل التطبيق: الخرو
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+// ٧ب) آيفون: الإضافةُ مسجَّلةٌ في الجسر الذي يُعرض فعلاً (v17.31)
+// ───────────────────────────────────────────────────────────────────────────
+// 🔴 كان هذا التسجيلُ غائباً منذ v15.67 ولا شيءَ صرخ. Capacitor يسجّل وحدَه
+//    إضافاتِ الحزم (`packageClassList` في `capacitor.config.json`، يكتبها
+//    `cap sync`) ولا يسجّل صنفاً في هدف التطبيق أبداً (`registerPlugins()` في
+//    `CapacitorBridge.swift`). فكلُّ نداءٍ من `src/native/iap.ts` رُدّ «غيرَ
+//    منفَّذ» ⇒ «متجرُ التطبيقات غيرُ متاحٍ الآن» — ولم يستطع تاجرٌ أن يشترك من
+//    تطبيق آيفون. وفحصُ ٦ (الملفُّ في Sources) كان أخضرَ طوال الوقت: الصنفُ
+//    يُترجَم ولا يُنادى. ونظيرُ هذا في أندرويد (٧) قائمٌ منذ البدء.
+// 🔴 و`registerPluginType` **لا تفعل شيئاً** هنا: أوّلُ سطرٍ فيها
+//    `if autoRegisterPlugins { return }`، والعلَمُ صحيحٌ افتراضاً. فالمقبولُ
+//    `registerPluginInstance` وحدها — وهي ما تنصّ عليه وثيقةُ Capacitor
+//    («Custom Native iOS Code»: داخل `capacitorDidLoad()`).
+// 🔴 ويُفحص **في المتحكّم الذي يُعرض**: الجذرُ يُعلَن في موضعين — `SceneDelegate`
+//    يبنيه بالكود، و`Main.storyboard` يُسمّيه في مشهد التطبيق — ولا تقول
+//    وثائقُ أبل أيُّهما يُعرض حين يجتمعان. فيُشترط أن يتّفقا على صنفنا.
+// 🔴 والنداءُ **جملةٌ في أعلى جسم `capacitorDidLoad`**: داخلَ `if #available`
+//    أو `#if` أو مغلّفٍ مؤجَّل يغيب عن أجهزةٍ أو نُسخٍ بعينها، ومتأخّراً عن
+//    تحميل الصفحة لا يبلغ ترويستُه الـWebView.
+// 🪤 والتعليقاتُ تُجرَّد بقارئٍ يعرف السلاسلَ والتعليقاتِ المتداخلة: سطرٌ
+//    معلَّقٌ بـ`//` يحمل النداءَ حرفياً، فنمطٌ على النصّ الخامّ يراه مسجَّلاً.
+// ═══════════════════════════════════════════════════════════════════════════
+{
+    const { stripSwift, findBridgeRoot } = require('./lib/iosBridge');
+    const read = (rel) => {
+        const f = path.join(ROOT, rel);
+        if (!fs.existsSync(f)) fail(`ملفٌّ ناقص: ${rel}`);
+        return fs.readFileSync(f, 'utf8');
+    };
+
+    // ① صنفُ الجسر المعروض — واحدٌ، وموضعا الجذر (الكودُ والـstoryboard) يتّفقان عليه.
+    const root = findBridgeRoot(ROOT);
+    if (root.errors.length) {
+        fail('لا يُعرف بيقينٍ متحكّمُ الجسر المعروض في آيفون — وفيه وحده يسري تسجيلُ الإضافة:\n'
+           + root.errors.map((e) => '     • ' + e).join('\n'));
+    }
+    if (root.didLoad === null) {
+        fail(`${root.name} لا يُعيد تعريفَ capacitorDidLoad() — وهي الموضعُ الذي يوجد فيه الجسرُ\n`
+           + '   قبل تحميل الصفحة، فلا تسجيلَ لإضافة الشراء في آيفون.');
+    }
+
+    // ② نداءٌ واحد، بـregisterPluginInstance، وجملةٌ في أعلى جسم capacitorDidLoad.
+    const body = root.didLoad;
+    if (/\bregisterPluginType\s*\(\s*TakiIapPlugin\s*\.\s*self\s*\)/.test(body)) {
+        fail('registerPluginType(TakiIapPlugin.self) لا تسجّل شيئاً: أوّلُ سطرٍ فيها\n'
+           + '   `if autoRegisterPlugins { return }` والعلَمُ صحيحٌ افتراضاً. المطلوب\n'
+           + '   bridge?.registerPluginInstance(TakiIapPlugin()).');
+    }
+    const REG = /\b(?:self\s*\.\s*)?bridge\s*[?!]\s*\.\s*registerPluginInstance\s*\(\s*TakiIapPlugin\s*\(\s*\)\s*\)/g;
+    const regs = [...body.matchAll(REG)];
+    if (regs.length !== 1) {
+        fail(`المطلوبُ نداءٌ واحد bridge?.registerPluginInstance(TakiIapPlugin()) في ${root.name}.capacitorDidLoad،\n`
+           + `   والموجود ${regs.length}. Capacitor لا يسجّل صنفاً في هدف التطبيق وحدَه، فبلا\n`
+           + '   هذا النداء يُرَدّ كلُّ نداءٍ للإضافة «غيرَ منفَّذ» ولا يشترك أحدٌ من آيفون.');
+    }
+    const before = body.slice(0, regs[0].index);
+    const depthBefore = [...before].reduce((d, c) => d + (c === '{') - (c === '}'), 0);
+    if (depthBefore !== 0) {
+        fail('تسجيلُ إضافة الشراء داخل كتلةٍ في capacitorDidLoad (شرطٌ أو `if #available` أو مغلّف) —\n'
+           + '   فيغيب عن أجهزةٍ بعينها أو يتأخّر عن تحميل الصفحة. يُكتب جملةً في أعلى الجسم.');
+    }
+    const ifs = (before.match(/^[ \t]*#if\b/gm) || []).length;
+    const ends = (before.match(/^[ \t]*#endif\b/gm) || []).length;
+    if (ifs !== ends) {
+        fail('تسجيلُ إضافة الشراء داخل `#if … #endif` — فيُحذف من بعض النُّسخ عند الترجمة\n'
+           + '   والبناءُ أخضر. يُكتب خارج كلّ ترجمةٍ شرطيّة.');
+    }
+
+    // ④ والإضافةُ قابلةٌ للتسجيل، والاسمُ والطرائقُ واحدةٌ في الطبقات الثلاث.
+    const swiftRaw = stripSwift(read('ios/App/App/TakiIapPlugin.swift'), false);
+    const decl = /\bclass\s+TakiIapPlugin\s*:\s*([^{]+)\{/.exec(swiftRaw);
+    if (!decl || !/\bCAPPlugin\b/.test(decl[1]) || !/\bCAPBridgedPlugin\b/.test(decl[1])) {
+        fail('TakiIapPlugin لا يرث CAPPlugin ويطابق CAPBridgedPlugin معاً — وregisterPluginInstance\n'
+           + '   تطبع سطراً في السجلّ وتترك الإضافةَ بلا تسجيلٍ حينها (لا خطأَ ترجمة).');
+    }
+    const jsT = read('src/native/iap.ts')
+        .replace(/(^[ \t]*|\{)\/\*[\s\S]*?\*\//gm, '$1').replace(/\/\/[^\n]*/g, '');
+    const andT = read('android/app/src/main/java/net/takisa/app/TakiIapPlugin.java')
+        .replace(/(^[ \t]*|\{)\/\*[\s\S]*?\*\//gm, '$1').replace(/\/\/[^\n]*/g, '');
+    const names = {
+        'آيفون (jsName)': (/\bjsName\s*=\s*"([^"]+)"/.exec(swiftRaw) || [])[1],
+        'أندرويد (@CapacitorPlugin)': (/@CapacitorPlugin\s*\(\s*name\s*=\s*"([^"]+)"/.exec(andT) || [])[1],
+        'الويب (registerPlugin)': (/\bregisterPlugin\s*(?:<[^>]*>)?\s*\(\s*['"]([^'"]+)['"]/.exec(jsT) || [])[1],
+    };
+    if (new Set(Object.values(names)).size !== 1 || Object.values(names).includes(undefined)) {
+        fail('اسمُ الإضافة يختلف بين الطبقات — والجسرُ يربطها بالاسم وحده:\n'
+           + Object.entries(names).map(([k, v]) => `     ${k}: ${v === undefined ? '(غائب)' : v}`).join('\n'));
+    }
+    const iface = /\binterface\s+TakiIapPlugin\s*\{([\s\S]*?)\n\}/.exec(jsT);
+    if (!iface) fail('واجهةُ TakiIapPlugin غائبةٌ من src/native/iap.ts — لا تُقارَن الطرائق.');
+    const sorted = (it) => [...new Set(it)].sort().join(' · ');
+    const methods = {
+        'الويب (الواجهة)': sorted([...iface[1].matchAll(/^\s*(\w+)\s*\(/gm)].map((m) => m[1])),
+        'آيفون (pluginMethods)': sorted([...swiftRaw.matchAll(/CAPPluginMethod\s*\(\s*name:\s*"(\w+)"/g)].map((m) => m[1])),
+        'آيفون (@objc func)': sorted([...swiftRaw.matchAll(/@objc\s+func\s+(\w+)\s*\(\s*_\s+\w+\s*:\s*CAPPluginCall\s*\)/g)].map((m) => m[1])),
+        'أندرويد (@PluginMethod)': sorted([...andT.matchAll(/@PluginMethod\b[^\n]*\n\s*public\s+void\s+(\w+)\s*\(\s*PluginCall\b/g)].map((m) => m[1])),
+    };
+    if (new Set(Object.values(methods)).size !== 1 || Object.values(methods).includes('')) {
+        fail('طرائقُ الإضافة تختلف بين الطبقات — وطريقةٌ يناديها الويبُ ولا تُعلَن في المنصّة تُرَدّ\n'
+           + '   «غيرَ منفَّذة» على تلك المنصّة وحدها:\n'
+           + Object.entries(methods).map(([k, v]) => `     ${k}: ${v || '(لا شيء)'}`).join('\n'));
+    }
+
+    console.log(`✅ تسجيلُ آيفون: ${root.name}.capacitorDidLoad يسجّل TakiIapPlugin بـregisterPluginInstance`
+              + ` · وهو الجذرُ في الكود و${root.storyboards.length} storyboard · والاسمُ «${names['آيفون (jsName)']}»`
+              + ` وطرائقُه (${methods['آيفون (pluginMethods)'].split(' · ').length}) واحدةٌ في الطبقات الثلاث`);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
 // ٩) **لا إحالةَ شراءٍ خارجَ التطبيق** — في نصّ الشاشات لا في بنيتها وحدها
 // ───────────────────────────────────────────────────────────────────────────
 // 🔴 والعيبُ كان في هذا الملفّ بعينه: كلُّ ما سبق **بنيويّ** (موضعُ التصيير

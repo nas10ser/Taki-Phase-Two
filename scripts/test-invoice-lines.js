@@ -37,8 +37,12 @@ const loadTs = (abs) => {
                   path.join(abs, 'index.ts'), path.join(abs, 'index.js')]
         .find(f => { try { return fs.statSync(f).isFile(); } catch { return false; } });
     if (!file) throw new Error('تعذّر حلُّ الوحدة: ' + abs);
+    // 🪤 `fileName` لازم (v17.31): بلا اسمٍ ومع `jsx` يقرأ المترجمُ **كلَّ** ملفٍّ بقواعد
+    //    TSX، فتصير `<T>(p: Promise<T>) =>` في ملفّ `.ts` وسمَ JSX ويسقط الاختبار
+    //    لسببٍ ليس من شأنه (`printOverlay.ts` → `prepared`). الامتدادُ يختار القواعد.
     const js = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
         compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019, jsx: ts.JsxEmit.React },
+        fileName: file,
     }).outputText;
     const mod = { exports: {} };
     cache.set(abs, mod.exports);
