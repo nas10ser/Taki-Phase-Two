@@ -54,6 +54,9 @@ function waNumber(raw) {
     }
 
     if (/^9665\d{8}$/.test(d)) return d;
+    // v17.32 (SEG32-5) — الرقمُ المجّانيّ السعوديّ (800 + سبعُ خانات) لا يُراسَل، وعشرُ خاناته كانت تمرّ «دوليّاً»
+    //    فيفتح `wa.me/800…` رقماً لا وجودَ له. ومفتاحُ 800 الدوليّ (أرقامٌ مجّانيّة) لا يحمل حسابَ واتساب أصلاً.
+    if (/^800\d{7}$/.test(d)) return '';
     // مفتاح دولةٍ أخرى — يُمرَّر كما هو (وليس 966 مشوّهاً).
     if (!d.startsWith('966') && /^\d{10,15}$/.test(d)) return d;
     return '';
@@ -65,4 +68,23 @@ function waLink(raw) {
     return n ? 'https://wa.me/' + n : '';
 }
 
-module.exports = { waLink, waNumber, toLatinDigits };
+/**
+ * v17.32 — هل الرقمان رقمٌ واحد وإن اختلفت كتابتُهما (`05…` · `+966…` · `00966…` ·
+ * أرقامٌ عربيّة · مسافات)؟ الجوّالُ في الحساب قد يُكتب بغير صيغة الحقل، والمقارنةُ
+ * الحرفيّة تقول «رقمٌ آخر» عن الرقم نفسه.
+ * 🪤 والفارغُ ليس رقماً: فراغان **ليسا** رقماً واحداً — وإلّا صار «رقمُ تواصلٍ فارغ»
+ *    مطابقاً لجوّال دخولٍ فارغ فكُتب فوقه.
+ * @param {string|null|undefined} a
+ * @param {string|null|undefined} b
+ * @returns {boolean}
+ */
+function samePhone(a, b) {
+    const ra = String(a == null ? '' : a).trim();
+    const rb = String(b == null ? '' : b).trim();
+    if (!ra || !rb) return false;
+    if (ra === rb) return true;
+    const na = waNumber(ra);
+    return na !== '' && na === waNumber(rb);
+}
+
+module.exports = { waLink, waNumber, toLatinDigits, samePhone };

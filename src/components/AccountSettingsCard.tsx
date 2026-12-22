@@ -34,11 +34,18 @@
  * قوة كلمة السر، ورسالة عربية واضحة حين يكون الجوال مسجّلاً لحساب آخر (قيد
  * `users_phone_key` كان يعيد خطأ بوستجرس خاماً).
  */
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../services/supabaseClient';
 import { arCount, SECONDS } from '../utils/arPlural';
 import { normalizeArabicNumerals } from '../utils/helpers';
+import { samePhone } from '../../shared/phone';
+import { phoneChangePatch, ProfileWriteError, readAccountBasics } from '../repositories/profileWrite';
+import { authService } from '../services/authService';
+import {
+    accountErrorText, emailChangeSentText, emailPendingText, EMAIL_CHANGE_NOTE, isSyntheticAuthEmail, renameRequestText, SYNTHETIC_ACCOUNT_TEXT, isWrongPassword,
+    LocalizedError,
+} from '../utils/accountEdit';
 import TurnstileWidget from './TurnstileWidget';
 import PasswordField, { pwIsStrong, pwChecks } from './PasswordField';
 
@@ -72,8 +79,31 @@ const AccountSettingsCard: React.FC = () => {
     // تهدئة محلية: تمنع تجربة كلمات سر بالتسلسل من داخل الصفحة.
     const [failedTries, setFailedTries] = useState(0);
     const [cooldownUntil, setCooldownUntil] = useState(0);
+    // v17.32 — طلبُ تغيير بريدٍ معلّق (`new_email` في GoTrue): يُقرأ عند فتح القسم ويُعرض.
+    const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+
+    /**
+     * 🔴 v17.32 (SEG32-4) — القسمُ المفتوح يخصّ الحسابَ الذي مُلئت حقولُه منه (`openFor`). تبويبٌ آخر يخرج ويدخل بحسابٍ
+     * آخر فيتبدّل الحسابُ هنا في مكانه، والحقولُ ما زالت تحمل ما كُتب للأوّل: كان «حفظ الاسم» يكتب اسمَ الأوّل في
+     * صفّ الثاني ويطلب تغييرَ اسم متجره (قاسه المراجعُ بالمكوّن الحقيقيّ). ⇒ القسمُ يُغلق عند التبدّل، وكلُّ كتابةٍ
+     * تُسأل قبلها: هل ما زال صاحبُ الجلسة هو صاحبَ القسم؟ (`updateProfile(…, expectId)` · `reauthenticate` · `stillOwner`).
+     * 🪤 وصاحبُ القسم يُلتقط **لحظةَ الضغط** (`const owner = openFor.current`) لا عند كلّ كتابة: حفظٌ في الطريق
+     *    والحسابُ يتبدّل ثمّ يُفتح قسمٌ للثاني — فقراءةُ المرجع بعد الانتظار تُعطي الثاني، فيمرّ ما كُتب للأوّل.
+     */
+    const openFor = useRef<string | null>(null);
+    // وما كُتب فيه — كلمةُ السرّ معه — يُمسح عند فتحه التالي (`toggleSection`)، فلا يُعرض للثاني شيءٌ كتبه الأوّل.
+    useEffect(() => {
+        if (open && openFor.current !== (user?.id ?? null)) setOpen(null);
+    }, [user?.id, open]);
+    // 🔴 v17.32 (VB-6) — والمحاولاتُ الخاطئة ومهلتُها لحسابها: البطاقةُ لا يُعاد تركيبُها عند التبدّل، فكان الثاني يُطالَب
+    //    بانتظار ما أخطأه الأوّل. وتُصفَّر حين يتبدّل المعرّفُ وحده — لا حين يُجدَّد الرمزُ أو يُحدَّث الحسابُ نفسُه.
+    useEffect(() => { setFailedTries(0); setCooldownUntil(0); }, [user?.id]);
 
     if (!user) return null;
+    /** صاحبُ الجلسة الآن (ذاكرةُ المصادقة تتبدّل قبل حالة React) هو `owner` — مَن فُتح له القسمُ لحظةَ الضغط. */
+    const stillOwner = (owner: string): boolean => !!owner && (authService.getUser()?.id ?? user.id) === owner;
+    // حسابُ تيليجرام بلا كلمة سرّ: لا يُطلب منه ما لا يملكه، ولا يُعرض بريدُه المصطنع كأنه بريدُه.
+    const passwordless = isSyntheticAuthEmail(user.email);
 
     const close = () => {
         setOpen(null);
@@ -89,75 +119,56 @@ const AccountSettingsCard: React.FC = () => {
      *
      * ترمي عند الفشل — فلا يمكن لمسار استدعاء أن «ينسى» فحص النتيجة.
      */
-    const reauthenticate = async (password: string): Promise<void> => {
+    const reauthenticate = async (password: string, owner: string): Promise<string> => {
         if (Date.now() < cooldownUntil) {
             const secs = Math.ceil((cooldownUntil - Date.now()) / 1000);
-            throw new Error(isRTL
-                ? `محاولات كثيرة خاطئة — انتظر ${arCount(secs, SECONDS)} ثم أعد المحاولة.`
+            throw new LocalizedError(isRTL
+                ? `محاولات كثيرة خاطئة — انتظر ${arCount(secs, SECONDS, true)} ثم أعد المحاولة.`
                 : `Too many failed attempts — wait ${secs}s and try again.`);
         }
         if (!password) {
-            throw new Error(isRTL ? 'أدخل كلمة السر الحالية للتحقق.' : 'Enter your current password.');
+            throw new LocalizedError(isRTL ? 'أدخل كلمة السر الحالية للتحقق.' : 'Enter your current password.');
         }
 
         const { data, error: sessErr } = await supabase.auth.getUser();
+        // SEG32-4 — كلمةُ السرّ كُتبت لصاحب القسم: لا تُجرَّب على جلسةِ حسابٍ آخر (ولا تُحسب عليه محاولةً خاطئة).
+        if (data?.user?.id && data.user.id !== owner) throw new ProfileWriteError('account_changed');
         const authEmail = data?.user?.email;
+        // 🔴 v17.32 — حسابُ تيليجرام لم يعرف كلمةَ سرّه قطّ: لا تُحسب محاولتُه «خاطئة» ولا يُهدَّأ.
+        if (authEmail && isSyntheticAuthEmail(authEmail)) throw new LocalizedError(SYNTHETIC_ACCOUNT_TEXT[isRTL ? 0 : 1]);
         if (sessErr || !authEmail) {
             // فشل مُغلق: لا نُكمل بلا تحقّق مهما كان السبب.
-            throw new Error(isRTL
+            throw new LocalizedError(isRTL
                 ? 'تعذّر التحقّق من جلستك. سجّل خروجاً ثم دخولاً وأعد المحاولة.'
                 : 'Could not verify your session. Sign out, sign in again, and retry.');
         }
 
         const { error } = await supabase.auth.signInWithPassword({ email: authEmail, password, options: captchaToken ? { captchaToken } : undefined } as any);
         if (error) {
+            // 🔴 v17.32 — لا «غيرُ صحيحة» ولا محاولةٌ محسوبة إلّا لما رفضه الخادمُ لأجل الكلمة (`isWrongPassword`):
+            //    تحقّقُ «لست روبوتاً» والشبكةُ والضغطُ تُترجَم في `humanError` بأسبابها.
+            if (!isWrongPassword(error)) throw error;
+            // v17.32 (VB-6) — وكلمةُ حسابٍ تبدّل وهي في الطريق: لا تُحسب على الحاضر ولا تُهدّئه، ولا يُقال له «غيرُ صحيحة» —
+            //    لم يكتب شيئاً. يُقال ما وقع، كما يقوله التحقّقُ قبلها (`account_changed`).
+            if (!stillOwner(owner)) throw new ProfileWriteError('account_changed');
             const tries = failedTries + 1;
             setFailedTries(tries);
             if (tries >= MAX_REAUTH_TRIES) {
                 setCooldownUntil(Date.now() + COOLDOWN_MS);
                 setFailedTries(0);
             }
-            throw new Error(isRTL ? 'كلمة السر الحالية غير صحيحة.' : 'Current password is incorrect.');
+            throw new LocalizedError(isRTL ? 'كلمة السر الحالية غير صحيحة.' : 'Current password is incorrect.');
         }
         setFailedTries(0);
+        return authEmail;
     };
 
-    /** رسالة عربية مفهومة بدل خطأ بوستجرس الخام. */
-    const humanError = (e: any): string => {
-        const raw = String(e?.message || e || '');
-        if (/users_phone_key|duplicate key|unique constraint/i.test(raw)) {
-            return isRTL ? 'رقم الجوال مسجَّل لحساب آخر.' : 'This phone number belongs to another account.';
-        }
-        if (/already registered|already been registered|email_exists/i.test(raw)) {
-            return isRTL ? 'هذا البريد مسجَّل لحساب آخر.' : 'This email belongs to another account.';
-        }
-        if (/rate limit|too many/i.test(raw)) {
-            return isRTL ? 'محاولات كثيرة — أعد المحاولة بعد قليل.' : 'Too many attempts — try again shortly.';
-        }
-        // v14.01 — الخادم يرفض بـweak_password لسببين مختلفين تماماً، ولا يُفرّق
-        // بينهما في رمز الخطأ: (أ) الشروط الخمسة، (ب) ورودها في تسريبات معروفة.
-        // نميّزهما من نصّ الرسالة لأن العلاج مختلف: الأولى تُصلَح بالتعديل،
-        // والثانية تحتاج كلمة أخرى تماماً مهما بلغت قوّتها الظاهرة.
-        if (/known to be weak|pwned|breach|easy to guess/i.test(raw)) {
-            return isRTL
-                ? '🔓 كلمة السر هذه ظهرت في تسريبات معروفة على الإنترنت. اختر واحدة أخرى.'
-                : '🔓 This password appeared in known data breaches. Choose a different one.';
-        }
-        if (/at least one character of each|should be at least/i.test(raw)) {
-            return isRTL
-                ? 'كلمة السر لا تستوفي الشروط الخمسة — راجع القائمة أسفل الحقل.'
-                : 'The password misses one of the five requirements — see the checklist below the field.';
-        }
-        if (/captcha/i.test(raw)) {
-            return isRTL
-                ? '🤖 انتهت صلاحية التحقّق من أنك لست روبوتاً. انتظر علامة الصح ثم أعد المحاولة.'
-                : '🤖 The human check expired. Wait for the green tick, then try again.';
-        }
-        return raw;
-    };
+    /** رسالةٌ مفهومةٌ بلغة الواجهة بدل نصّ الخادم الخامّ (`utils/accountEdit.ts`). */
+    const humanError = (e: any): string => accountErrorText(e, !isRTL);
 
     const saveName = async () => {
         if (busy) return;
+        const owner = openFor.current ?? '';
         // A: control chars are stripped via escape sequences, never raw bytes.
         // A raw byte turns the file binary in git and breaks grep and review.
         const trimmed = name.replace(/[\u0000-\u001F\u007F]/g, '').trim();
@@ -173,23 +184,24 @@ const AccountSettingsCard: React.FC = () => {
             // يبتّ فيه الأدمن — والتغيير المباشر يرفضه حارس في القاعدة.
             const wantsRename = user.userType === 'seller'
                 && shop.trim() && shop.trim() !== (user.shop || '');
-            await updateProfile({ name: trimmed });
+            await updateProfile({ name: trimmed }, owner);
 
-            if (wantsRename) {
-                const { data } = await supabase.rpc('merchant_request_store_name', {
+            if (wantsRename && !stillOwner(owner)) {
+                // طلبُ تغيير الاسم يُرسَل باسم صاحب الجلسة — وقد صار غيرَ مَن كُتب له.
+                await customAlert('✅ ' + (isRTL ? 'حُفظ اسمك' : 'Name saved') + '\n\n⚠️ ' + new ProfileWriteError('account_changed').message);
+            } else if (wantsRename) {
+                const { data, error: rnErr } = await supabase.rpc('merchant_request_store_name', {
                     p_name: shop.trim(), p_reason: null,
                 });
                 const d: any = data || {};
-                if (d.ok) {
+                if (!rnErr && d.ok) {
                     await customAlert(isRTL
                         ? '✅ حُفظ اسمك.\n\n🏷 وطلب تغيير اسم المتجر أُرسل لإدارة تاكي — يصلك إشعار بالقرار. اسمك الحالي يبقى ظاهراً حتى يُعتمد.'
                         : '✅ Name saved.\n\n🏷 Your store-rename request was sent to TAKI for review.');
                 } else {
-                    const why = d.error === 'NAME_TAKEN'      ? (isRTL ? 'هذا الاسم مستخدَم من متجر آخر.' : 'That name is already taken.')
-                              : d.error === 'ALREADY_PENDING' ? (isRTL ? 'لديك طلب تغيير اسم قيد المراجعة.' : 'You already have a pending rename request.')
-                              : d.error === 'BAD_NAME'        ? (isRTL ? 'الاسم قصير جداً أو طويل جداً.' : 'Name too short or too long.')
-                              : d.error === 'SAME_NAME'       ? (isRTL ? 'هذا اسمك الحالي.' : 'That is already your name.')
-                              : (isRTL ? 'تعذّر إرسال الطلب.' : 'Could not send the request.');
+                    // 🔴 v17.32 — رموزُ الدالّة كلُّها (كان `BAD_WORDS` يُقال «تعذّر إرسال الطلب»)، وخطأُ النداء
+                    //    نفسُه لا يُقرأ «لا رمز».
+                    const why = renameRequestText(rnErr ? '' : d.error, !isRTL);
                     await customAlert('✅ ' + (isRTL ? 'حُفظ اسمك' : 'Name saved') + '\n\n⚠️ ' + why);
                 }
             } else {
@@ -204,21 +216,34 @@ const AccountSettingsCard: React.FC = () => {
 
     const savePhone = async () => {
         if (busy) return;
+        const owner = openFor.current ?? '';
         const cleaned = normalizeArabicNumerals(phone).replace(/\D/g, '');
         if (!/^05\d{8}$/.test(cleaned)) {
             await customAlert(isRTL ? 'رقم الجوال يجب أن يبدأ بـ 05 ويتكون من 10 أرقام' : 'Phone must start with 05 and be 10 digits');
             return;
         }
-        if (cleaned === (user.phone || '')) {
+        if (samePhone(cleaned, user.phone)) {
             await customAlert(isRTL ? 'هذا هو رقمك الحالي.' : 'This is already your number.');
             return;
         }
         setBusy(true);
         try {
             // الجوال مُعرِّف الدخول في تاكي — تغييره يحتاج إثبات ملكية الحساب.
-            await reauthenticate(currentPw);
-            await updateProfile({ phone: cleaned, contactPhone: cleaned });
-            await customAlert(isRTL ? '✅ تم حفظ رقم الجوال' : '✅ Phone saved');
+            await reauthenticate(currentPw, owner);
+            // 🔴 v17.32 — رقمُ التواصل العامّ يتبع الجوّالَ حين كان هو جوّالَ الدخول وحده (`phoneChangePatch`)،
+            //    ويُقال ذلك لصاحب المتجر. ويُقرَّر على صفّ الحساب **الآن** لا على نسخة الذاكرة: رقمٌ غيّره
+            //    جهازٌ آخر أو البوتُ بعد تحميل الصفحة كان يُقرأ قديماً فيُكتب رقمُ التواصل أو يُترك خطأً.
+            const row = await readAccountBasics(owner);
+            if (samePhone(cleaned, row.phone)) {
+                await customAlert(isRTL ? 'هذا هو رقمك الحالي.' : 'This is already your number.');
+                close();
+                return;
+            }
+            const { patch, storeToo } = phoneChangePatch(row, cleaned);
+            await updateProfile(patch, owner);   // ومرآةُ صفحة المتجر في الذاكرة تتبع رقمَ التواصل هناك
+            await customAlert(isRTL
+                ? '✅ تم حفظ رقم الجوال' + (storeToo ? '\n\n📞 وصار رقمُ التواصل الظاهر للزبائن في صفحة متجرك هو الرقمَ الجديد أيضاً.' : '')
+                : '✅ Phone saved' + (storeToo ? '\n\n📞 The contact number customers see on your store page is now the new number too.' : ''));
             close();
         } catch (e: any) {
             renewCaptcha();
@@ -228,6 +253,7 @@ const AccountSettingsCard: React.FC = () => {
 
     const saveEmail = async () => {
         if (busy) return;
+        const owner = openFor.current ?? '';
         const cleaned = email.trim().toLowerCase();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
             await customAlert(isRTL ? 'بريد إلكتروني غير صالح' : 'Invalid email');
@@ -239,16 +265,19 @@ const AccountSettingsCard: React.FC = () => {
         }
         setBusy(true);
         try {
-            await reauthenticate(currentPw);
+            const authEmail = await reauthenticate(currentPw, owner);
+            if (cleaned === authEmail.toLowerCase()) {
+                await customAlert(isRTL ? 'هذا هو إيميلك الحالي' : 'This is already your email');
+                close();
+                return;
+            }
+            if (!stillOwner(owner)) throw new ProfileWriteError('account_changed');
             const { error } = await supabase.auth.updateUser({ email: cleaned });
             if (error) throw error;
             // ⚠️ لا نكتب البريد في جدول `users` هنا عمداً — لم يُؤكَّد بعد.
             // مشغّل `on_auth_user_updated` (v13.76) ينزله بعد التأكيد وحده.
-            await customAlert(
-                isRTL
-                    ? `📧 أُرسل رابط تأكيد إلى ${cleaned}.\n\nلن يتغيّر بريدك في تاكي إلا بعد ضغط الرابط — وحتى ذلك الحين ادخل ببريدك القديم.`
-                    : `📧 A confirmation link was sent to ${cleaned}.\n\nYour TAKI email changes only after you click it — until then, sign in with your old address.`
-            );
+            // 🔴 v17.32 — رابطان لا رابطٌ واحد (قِيس على GoTrue: `utils/accountEdit.ts`).
+            await customAlert(emailChangeSentText(authEmail, cleaned, !isRTL));
             close();
         } catch (e: any) {
             renewCaptcha();
@@ -286,6 +315,7 @@ const AccountSettingsCard: React.FC = () => {
 
     const savePassword = async () => {
         if (busy) return;
+        const owner = openFor.current ?? '';
         const problem = passwordProblem(newPw);
         if (problem) { await customAlert(problem); return; }
         if (newPw !== confirmPw) {
@@ -299,8 +329,9 @@ const AccountSettingsCard: React.FC = () => {
         setBusy(true);
         try {
             // إلزامية لكل الحسابات بلا استثناء — هذه كانت الثغرة (١).
-            await reauthenticate(currentPw);
+            await reauthenticate(currentPw, owner);
 
+            if (!stillOwner(owner)) throw new ProfileWriteError('account_changed');
             const { error } = await supabase.auth.updateUser({ password: newPw });
             if (error) throw error;
 
@@ -326,9 +357,35 @@ const AccountSettingsCard: React.FC = () => {
         } finally { setBusy(false); }
     };
 
+    /**
+     * 🔴 v17.32 — حقولُ التحرير تُملأ من الحساب **عند فتح القسم** (درسُ v14.72): كانت تُهيَّأ مرّةً واحدة عند
+     * أوّل رسمٍ للبطاقة — قبل أن يصل الحساب أحياناً — فتُفتح فارغةً أو بقيمٍ قديمة، ويُحفظ ما فيها.
+     */
+    const toggleSection = (id: Section) => {
+        const next = open === id ? null : id;
+        openFor.current = next ? user.id : null;
+        setOpen(next);
+        setCurrentPw(''); setNewPw(''); setConfirmPw(''); renewCaptcha();
+        if (!next) return;
+        setName(user.name || '');
+        setShop(user.shop || '');
+        setPhone(user.phone || '');
+        setEmail(passwordless ? '' : (user.email || ''));
+        setPendingEmail(null);
+        if (next === 'email' && !passwordless) {
+            supabase.auth.getUser().then(({ data }) => {
+                // 🔴 v17.32 (AUD-TQ-6) — الجوابُ لصاحب القسم المفتوح الآن وحده: قراءةُ الأوّل تتأخّر حتى يتبدّل الحسابُ ويفتح
+                //    الثاني القسمَ، فكان طلبُ الأوّل المعلّقُ يُرسم في قسم الثاني (قِيس بالمكوّن: `test-account-card.js` ⑫).
+                if (data?.user?.id !== openFor.current) return;
+                const nx = data?.user?.new_email;
+                setPendingEmail(nx && nx.toLowerCase() !== String(data?.user?.email || '').toLowerCase() ? nx : null);
+            }).catch(() => { /* العرضُ اختياريّ: لا يمنع الطلب */ });
+        }
+    };
+
     const Row = ({ id, icon, label, value, action }: { id: Section; icon: string; label: string; value: string; action: string; }) => (
         <button
-            onClick={() => { setOpen(open === id ? null : id); setCurrentPw(''); renewCaptcha(); }}
+            onClick={() => toggleSection(id)}
             style={{
                 width: '100%',
                 padding: 14,
@@ -397,6 +454,16 @@ const AccountSettingsCard: React.FC = () => {
         </>
     );
 
+    /** v17.32 — ما يُقال لحساب تيليجرام بدل حقل كلمة سرٍّ لا يملكها (يُستدعى كدالة لِما ذُكر أعلاه). */
+    const passwordlessNote = () => (
+        <>
+            <div style={{ ...noteStyle, color: '#b45309' }}>🔒 {SYNTHETIC_ACCOUNT_TEXT[isRTL ? 0 : 1]}</div>
+            <div style={{ display: 'flex', gap: 8 }}>
+                <button onClick={close} style={ghostBtn}>{isRTL ? 'إغلاق' : 'Close'}</button>
+            </div>
+        </>
+    );
+
     return (
         <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', padding: 20, borderRadius: 20 }}>
             <h3 style={{ fontSize: '1rem', fontWeight: 900, marginBottom: 15 }}>
@@ -446,13 +513,15 @@ const AccountSettingsCard: React.FC = () => {
                         <div style={noteStyle}>
                             {isRTL ? 'يبدأ بـ 05 ويتكون من 10 أرقام — وبه تسجّل دخولك.' : 'Starts with 05, 10 digits — you sign in with it.'}
                         </div>
-                        {currentPasswordField()}
-                        <div style={{ display: 'flex', gap: 8 }}>
-                            <button onClick={savePhone} disabled={busy} style={{ ...primaryBtn, opacity: busy ? 0.6 : 1 }}>
-                                {busy ? (isRTL ? '⏳ جاري الحفظ...' : '⏳ Saving...') : (isRTL ? '💾 حفظ الجوال' : '💾 Save')}
-                            </button>
-                            <button onClick={close} style={ghostBtn}>{isRTL ? 'إلغاء' : 'Cancel'}</button>
-                        </div>
+                        {passwordless ? passwordlessNote() : (<>
+                            {currentPasswordField()}
+                            <div style={{ display: 'flex', gap: 8 }}>
+                                <button onClick={savePhone} disabled={busy} style={{ ...primaryBtn, opacity: busy ? 0.6 : 1 }}>
+                                    {busy ? (isRTL ? '⏳ جاري الحفظ...' : '⏳ Saving...') : (isRTL ? '💾 حفظ الجوال' : '💾 Save')}
+                                </button>
+                                <button onClick={close} style={ghostBtn}>{isRTL ? 'إلغاء' : 'Cancel'}</button>
+                            </div>
+                        </>)}
                     </div>
                 )}
 
@@ -460,24 +529,23 @@ const AccountSettingsCard: React.FC = () => {
                     id="email"
                     icon="✉️"
                     label={isRTL ? 'البريد الإلكتروني' : 'Email'}
-                    value={user.email || '—'}
+                    value={passwordless ? '—' : (user.email || '—')}
                     action={isRTL ? 'تعديل' : 'Edit'}
                 />
                 {open === 'email' && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, background: 'var(--body-bg)', borderRadius: 12 }}>
-                        <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" style={inputStyle} />
-                        <div style={noteStyle}>
-                            {isRTL
-                                ? '⚠️ سيصلك رابط تأكيد على البريد الجديد. لن يتغيّر بريدك في تاكي إلا بعد ضغطه — وحتى ذلك الحين ادخل ببريدك القديم.'
-                                : '⚠️ A confirmation link goes to the new address. Your TAKI email changes only after you click it — until then, sign in with the old one.'}
-                        </div>
-                        {currentPasswordField()}
-                        <div style={{ display: 'flex', gap: 8 }}>
-                            <button onClick={saveEmail} disabled={busy} style={{ ...primaryBtn, opacity: busy ? 0.6 : 1 }}>
-                                {busy ? (isRTL ? '⏳ جاري الإرسال...' : '⏳ Sending...') : (isRTL ? '📧 إرسال رابط التأكيد' : '📧 Send confirmation')}
-                            </button>
-                            <button onClick={close} style={ghostBtn}>{isRTL ? 'إلغاء' : 'Cancel'}</button>
-                        </div>
+                        {passwordless ? passwordlessNote() : (<>
+                            <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" style={inputStyle} />
+                            {pendingEmail && <div style={{ ...noteStyle, color: '#b45309' }}>{emailPendingText(pendingEmail, !isRTL)}</div>}
+                            <div style={noteStyle}>{EMAIL_CHANGE_NOTE[isRTL ? 0 : 1]}</div>
+                            {currentPasswordField()}
+                            <div style={{ display: 'flex', gap: 8 }}>
+                                <button onClick={saveEmail} disabled={busy} style={{ ...primaryBtn, opacity: busy ? 0.6 : 1 }}>
+                                    {busy ? (isRTL ? '⏳ جاري الإرسال...' : '⏳ Sending...') : (isRTL ? '📧 إرسال رابطَي التأكيد' : '📧 Send confirmation links')}
+                                </button>
+                                <button onClick={close} style={ghostBtn}>{isRTL ? 'إلغاء' : 'Cancel'}</button>
+                            </div>
+                        </>)}
                     </div>
                 )}
 
@@ -485,10 +553,16 @@ const AccountSettingsCard: React.FC = () => {
                     id="password"
                     icon="🔑"
                     label={isRTL ? 'كلمة السر' : 'Password'}
-                    value={isRTL ? '•••••• (يمكن تغييرها في أي وقت)' : '•••••• (Change anytime)'}
+                    value={passwordless ? (isRTL ? 'لا كلمة سرّ (حسابُ تيليجرام)' : 'No password (Telegram account)')
+                        : (isRTL ? '•••••• (يمكن تغييرها في أي وقت)' : '•••••• (Change anytime)')}
                     action={isRTL ? 'تغيير' : 'Change'}
                 />
-                {open === 'password' && (
+                {open === 'password' && passwordless && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, background: 'var(--body-bg)', borderRadius: 12 }}>
+                        {passwordlessNote()}
+                    </div>
+                )}
+                {open === 'password' && !passwordless && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, background: 'var(--body-bg)', borderRadius: 12 }}>
                         {currentPasswordField()}
                         <PasswordField

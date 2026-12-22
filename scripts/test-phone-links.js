@@ -8,7 +8,7 @@
 // 🪤 وكل متّجهٍ موجب هنا يقابله **متّجه سالب**: النمط القديم
 // (`'966' + phone.replace(/^0/,'')`) يُحسب على نفس المدخل ويُثبَت أنه يُخرج
 // شيئاً آخر. فحصٌ لا أستطيع وصف الكسر الذي يُفشله لا يُبنى.
-const { waLink, waNumber, toLatinDigits } = require('../shared/phone.js');
+const { waLink, waNumber, toLatinDigits, samePhone } = require('../shared/phone.js');
 
 let pass = 0, fail = 0;
 const check = (name, got, want) => {
@@ -42,6 +42,10 @@ check('سعودي ناقص خانة',        waLink('051234567'),   '');
 check('سعودي زائد خانة',        waLink('05123456789'), '');
 check('سعودي لا يبدأ بـ5',      waLink('0412345678'),  '');
 check('أصفار فقط',              waLink('0000'),        '');
+// v17.32 (SEG32-5) — الرقمُ المجّانيّ السعوديّ لا يُراسَل: عشرُ خاناته كانت تمرّ «دوليّاً» فيفتح الزرُّ رقماً لا وجودَ له.
+//    (والثاني يردّه حارسُ «966 غيرِ الجوّال» قبل قاعدة 800 — قِيس بكسرها: يسقط الأوّلُ وحده. والمخرَجُ هو العقدُ في الاثنين.)
+check('المجّانيّ 800',           waLink('8001234567'),        '');
+check('المجّانيّ بمفتاح +966',   waLink('+966 800 123 4567'), '');
 
 // ── رقم دوليّ آخر يُمرَّر كما هو ─────────────────────────────────────────────
 check('إماراتي +971',          waLink('+971501234567'), 'https://wa.me/971501234567');
@@ -63,6 +67,24 @@ check('النمط القديم يصيب في 05… ونحن نوافقه', legac
 check('toLatinDigits عربية',   toLatinDigits('٠١٢٣٤٥٦٧٨٩'), '0123456789');
 check('toLatinDigits تُبقي غيرها', toLatinDigits('أ٥ب'),      'أ5ب');
 check('waNumber بلا بادئة',    waNumber('0512345678'),      '966512345678');
+
+// ── samePhone (v17.32): الرقمُ نفسُه بكتابتين ──────────────────────────────────
+// 🪤 يقرّر بها تغييرُ جوّال الدخول هل يتبعه رقمُ التواصل العامّ — فخطأٌ في «نعم» يمحو
+//    رقمَ متجرٍ مستقلّاً، وخطأٌ في «لا» يترك رقماً قديماً ظاهراً للزبائن.
+check('samePhone حرفياً',          samePhone('0512345678', '0512345678'),        true);
+check('samePhone بمفتاح +966',     samePhone('0512345678', '+966512345678'),     true);
+check('samePhone 00966 بمسافات',   samePhone('00966 51 234 5678', '0512345678'), true);
+check('samePhone أرقام عربية',      samePhone('٠٥١٢٣٤٥٦٧٨', '0512345678'),        true);
+check('samePhone 966 بلا +',        samePhone('966512345678', '0512345678'),      true);
+check('samePhone دوليّ بصيغتين',     samePhone('+971501234567', '00971501234567'), true);
+check('samePhone رقمان مختلفان',    samePhone('0512345678', '0512345679'),        false);
+check('samePhone فراغان ليسا رقماً', samePhone('', ''),                            false);
+check('samePhone null وnull',       samePhone(null, null),                        false);
+check('samePhone مسافاتٌ وفراغ',     samePhone('  ', ''),                          false);
+check('samePhone رقمٌ وفراغ',       samePhone('0512345678', ''),                  false);
+check('samePhone فراغٌ ورقم',       samePhone(undefined, '0512345678'),           false);
+check('samePhone معطوبان مختلفان',  samePhone('0512', '0513'),                    false);
+check('samePhone معطوبٌ وسليم',     samePhone('051234567', '0512345678'),         false);
 
 console.log(`\n${fail === 0 ? '✅' : '❌'} ${pass} نجح · ${fail} فشل`);
 process.exit(fail === 0 ? 0 : 1);

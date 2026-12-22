@@ -692,7 +692,7 @@ const BuyerAddressCard: React.FC<Props> = ({ focusSignal = 0, onChanged, autoOpe
                     // آخر عنوان: لا صفّ يُرقّى ⇒ لا مشغّل يمسح `users.delivery_address`.
                     // نمسحها صراحةً هنا وحدها، وإلا بقي «التوصيل» ظاهراً بعنوانٍ محذوف.
                     try {
-                        await updateProfile({ deliveryAddress: null });
+                        await updateProfile({ deliveryAddress: null }, user?.id ?? '');
                     } catch {
                         warn = t('⚠️ حُذف العنوان، لكن تعذّر تحديث ملفك — أعد تحميل الصفحة قبل الحجز بالتوصيل.',
                                  '⚠️ Address deleted, but your profile could not be updated — reload before booking delivery.');

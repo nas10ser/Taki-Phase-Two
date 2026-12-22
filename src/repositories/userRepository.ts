@@ -2,8 +2,6 @@ import { UserProfile, authService } from '../services/authService';
 import { matchesPublicly } from '../utils/storePrivacy';
 import { memoAsync, invalidateAsyncMemo } from '../utils/memoAsync';
 import { supabase } from '../services/supabaseClient';
-import { logger } from '../utils/logger';
-import { withTimeout } from '../utils/helpers';
 
 /**
  * v13.21 — الأعمدة التي تحتاجها واجهة «ملفات المتاجر» فعلاً.
@@ -30,10 +28,6 @@ export const PUBLIC_SELLER_COLUMNS =
  */
 let publicDirectoryAvailable: boolean | null = null;
 
-export const SELLER_PROFILE_COLUMNS =
-    'id,name,phone,email,user_type,shop,contact_phone,avatar_url,bio,savings,bookings_count,' +
-    'notif_keywords,smart_alerts,preferred_lang,followed_merchants,blocked_merchants,' +
-    'lat,lng,google_maps_link,working_hours';
 
 /**
  * مُحوِّل واحد لصف `users` ← ملف المتجر. مشترك بين الجلب الكامل والتحديث
@@ -51,7 +45,6 @@ export const mapUserRowToProfile = (d: any): UserProfile => ({
     bio: d.bio,
     savings: d.savings,
     bookingsCount: d.bookings_count,
-    notifKeywords: d.notif_keywords,
     smartAlerts: Array.isArray(d.smart_alerts) ? d.smart_alerts : [],
     preferredLang: d.preferred_lang || 'ar',
     followedMerchants: Array.isArray(d.followed_merchants) ? d.followed_merchants : [],
@@ -61,6 +54,20 @@ export const mapUserRowToProfile = (d: any): UserProfile => ({
     googleMapsLink: d.google_maps_link,
     workingHours: d.working_hours,
 } as UserProfile);
+
+/**
+ * 🔴 v17.32 — ملفُّ متجرٍ في ذاكرة التطبيق (`storeProfiles`) يحمل ما يحمله الدليلُ العامّ وحده
+ *    (`PUBLIC_SELLER_COLUMNS`)، من أيّ مصدرٍ جاء. كان التحديثُ اللحظيّ يدمج صفَّ `users` كاملاً —
+ *    وصاحبُ المتجر يتلقّى صفَّه هو، والمديرُ كلَّ الصفوف — فدخل جوّالُ الدخول الخاصّ (`phone`) والبريدُ
+ *    إلى ملفّ المتجر، وصارت صفحةُ المتجر وصفحةُ العرض وحجوزاتي ترتدّ إليه حين يخلو رقمُ التواصل: صاحبُ
+ *    المتجر يرى رقمَ دخوله زرَّ اتّصالٍ لا يراه زبونٌ واحد.
+ */
+const PUBLIC_SELLER_KEYS = PUBLIC_SELLER_COLUMNS.split(',');
+export const mapPublicSellerRow = (d: any): UserProfile => {
+    const pub: Record<string, unknown> = {};
+    for (const k of PUBLIC_SELLER_KEYS) if (d && Object.prototype.hasOwnProperty.call(d, k)) pub[k] = d[k];
+    return mapUserRowToProfile(pub);
+};
 
 /**
  * طابورٌ لكل عرضٍ على حدة (v14.64).
@@ -117,11 +124,11 @@ export const userRepository = {
                     address: meta.address || '',
                     savings: 0,
                     bookingsCount: 0,
-                    notifKeywords: [],
                     smartAlerts: [],
                     preferredLang: 'ar',
                     followedMerchants: [],
-                    blockedMerchants: []
+                    blockedMerchants: [],
+                    synthetic: true,   // v17.32 — ليس صفَّ الحساب: لا يُكتب منه ولا يُرطَّب به
                 };
                 authService.setUser(fallback);
                 return fallback;
@@ -132,83 +139,8 @@ export const userRepository = {
         return null;
     },
 
-    saveProfile: async (profile: UserProfile): Promise<void> => {
-        authService.setUser(profile);
-        try {
-            // PARTIAL-AWARE upsert. The previous version wrote every field with
-            // `profile.X || default`, which silently NULLed out columns the
-            // caller didn't include in its partial. The reported "follow
-            // disappeared after an update" came from this — a saveProfile
-            // call after toggling a notif keyword carried no followedMerchants
-            // on the cached `user`, so `|| []` wiped the DB array.
-            //
-            // Rule: only include a column when the corresponding profile field
-            // is explicitly set (i.e. not `undefined`). `null` is preserved as
-            // an intentional clear; missing means "leave it alone".
-            const p: any = profile;
-            const dbData: Record<string, any> = { id: profile.id };
-            const set = (col: string, val: any, fallback?: any) => {
-                if (val !== undefined) dbData[col] = val;
-                else if (fallback !== undefined) dbData[col] = fallback;
-            };
-
-            set('name', p.name, 'مستخدم');
-            set('phone', p.phone ?? null);
-            set('email', p.email ?? null);
-            // user_type only when present — never silently downgrade.
-            if (p.userType !== undefined) dbData.user_type = p.userType;
-            set('shop', p.shop ?? null);
-            set('contact_phone', p.contactPhone ?? p.phone ?? null);
-            set('address', p.address ?? null);
-            // 🔴 v14.72c — `avatar_url` و`bio` **لا تُكتبان من هنا بعد اليوم**.
-            // هذا الكاتب يمسّ `users` وحده، والبوتان يقرآن `store_profiles`
-            // أيضاً — فكلّ كتابةٍ من هنا كانت تُعيد فتح الانفصال الذي أغلقته
-            // v14.71 (نبذةٌ من الموقع لا يراها أحدٌ في البوت). الكاتب الوحيد
-            // للعمودين صار `merchant_set_store_card` على القاعدة.
-            // 🪤 وتُحذَفان من مجموعة الأعمدة **صراحةً** لا بالإهمال: إسقاطُ
-            //    الحقل بصمت وهو مُمرَّر فخٌّ في نفسه، فالتعليق هنا هو العقد.
-            if (p.avatar_url !== undefined || p.bio !== undefined) {
-                logger.info('saveProfile: تجاوُز avatar_url/bio — كاتبهما merchant_set_store_card');
-            }
-            if (p.savings !== undefined) dbData.savings = p.savings;
-            if (p.bookingsCount !== undefined) dbData.bookings_count = p.bookingsCount;
-            // Array fields — only write when the caller really intends to
-            // replace them. This is the followed-merchants protection.
-            if (Array.isArray(p.notifKeywords)) dbData.notif_keywords = p.notifKeywords;
-            if (Array.isArray(p.smartAlerts)) dbData.smart_alerts = p.smartAlerts;
-            if (Array.isArray(p.followedMerchants)) dbData.followed_merchants = p.followedMerchants;
-            if (Array.isArray(p.blockedMerchants)) dbData.blocked_merchants = p.blockedMerchants;
-            if (p.preferredLang !== undefined) dbData.preferred_lang = p.preferredLang;
-            if (p.lat !== undefined) dbData.lat = p.lat;
-            if (p.lng !== undefined) dbData.lng = p.lng;
-            // v14.06 — عنوان التوصيل: يمرّ بنفس قاعدة الجزئية (undefined = لا تلمس،
-            // null = محو مقصود). قيد القاعدة يرفض العنوان بلا إحداثيات رقمية.
-            if (p.deliveryAddress !== undefined) dbData.delivery_address = p.deliveryAddress;
-            if (p.googleMapsLink !== undefined) dbData.google_maps_link = p.googleMapsLink;
-            if (p.workingHours !== undefined) dbData.working_hours = p.workingHours;
-
-            // upsert needs the conflict column when the row already exists.
-            // Internal 15s ceiling — if the Supabase JS SDK's auth-refresh
-            // inTabLock is stuck (iOS Safari backgrounding hazard), the
-            // upsert promise never settles. Without this, the outer
-            // withTimeout in the caller has to wait its full 30s budget on
-            // top of any other awaits, producing a "spinner forever" UX.
-            const { error } = await withTimeout(
-                supabase.from('users').upsert(dbData, { onConflict: 'id' }) as unknown as Promise<{ error: any }>,
-                15000
-            );
-            if (!error) {
-                logger.log('✅ Profile saved to remote successfully:', profile.id);
-                return;
-            }
-
-            logger.error('❌ Remote profile sync failed:', error.message, error.details, error.hint);
-            throw error;
-        } catch (error: any) {
-            console.error('❌ Remote profile sync exception:', error.message || error);
-            throw error;
-        }
-    },
+    // 🔴 v17.32 — أُزيل `saveProfile` (كان `upsert` للملفّ كلّه فيسقط على حارس الإدراج
+    //    لكلّ من ليس أدمناً أعلى). الكاتبُ الآن `patchProfile` في `profileWrite.ts`.
 
     /**
      * Fetch favorites from Supabase `favorites` table first,
@@ -358,28 +290,6 @@ export const userRepository = {
         return userRepository.getFollowerCount(storeId);
     },
 
-    /**
-     * Fetch followed merchants from the user row, falling back to localStorage.
-     */
-    getFollowedMerchants: async (): Promise<string[]> => {
-        try {
-            const { data: { session } } = await supabase.auth.getSession();
-            if (session?.user) {
-                const { data, error } = await supabase
-                    .from('users')
-                    .select('followed_merchants')
-                    .eq('id', session.user.id)
-                    .maybeSingle();
-                if (data && !error && Array.isArray(data.followed_merchants)) {
-                    return data.followed_merchants;
-                }
-            }
-        } catch (e) {
-            console.warn('Followed merchants remote fetch failed:', e);
-        }
-        return [];
-    },
-
     findById: async (id: string): Promise<UserProfile | null> => {
         // Try remote first
         try {
@@ -400,7 +310,6 @@ export const userRepository = {
                     contactPhone: data.contact_phone,
                     savings: data.savings,
                     bookingsCount: data.bookings_count,
-                    notifKeywords: data.notif_keywords,
                     smartAlerts: Array.isArray(data.smart_alerts) ? data.smart_alerts : [],
                     preferredLang: data.preferred_lang || 'ar',
                     followedMerchants: Array.isArray(data.followed_merchants) ? data.followed_merchants : [],
@@ -462,7 +371,7 @@ export const userRepository = {
 
             const { data, error } = await supabase
                 .from('users')
-                .select(SELLER_PROFILE_COLUMNS)
+                .select(PUBLIC_SELLER_COLUMNS)
                 .neq('user_type', 'buyer')
                 .or(`shop.ilike.%${sanitized}%,name.ilike.%${sanitized}%`)
                 .limit(10);
@@ -506,7 +415,7 @@ export const userRepository = {
             // النتيجة كانت: بطاقات متجره بلا شعار ولا ساعات عمل ولا رقم تواصل.
             const { data, error } = await supabase
                 .from('users')
-                .select(SELLER_PROFILE_COLUMNS)
+                .select(PUBLIC_SELLER_COLUMNS)
                 .neq('user_type', 'buyer')
                 .limit(limit);
 
@@ -536,7 +445,7 @@ export const userRepository = {
                 }
                 const { data, error } = await supabase
                     .from('users')
-                    .select(SELLER_PROFILE_COLUMNS)
+                    .select(PUBLIC_SELLER_COLUMNS)
                     .in('id', slice)
                     .neq('user_type', 'buyer');
                 if (!error && data) out.push(...(data as any[]).map(mapUserRowToProfile));

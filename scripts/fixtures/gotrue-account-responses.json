@@ -1,0 +1,110 @@
+{
+  "source": "Recorded 2026-12-19 from a real GoTrue (supabase/auth master 2732acc2ae3d, built from source) behind the app's own supabase-js 2.105.1, with the production password policy and secure email change on (the GoTrue default the Jeddah compose keeps). Production runs GoTrue v2.189.0. Token values in redirects are replaced by REDACTED; the parameter names and order are as sent. Sign-in failures added 2026-12-22 from the same build: an account whose confirmation link was never opened (email_not_confirmed), a confirmed account suspended the way TAKI suspends — auth.users.banned_until in the future (user_banned), and the /token limiter (over_request_rate_limit: 429 after the burst of 30, keyed on X-Forwarded-For).",
+  "responses": {
+    "invalid_credentials": {
+      "request": "POST /token?grant_type=password",
+      "status": 400,
+      "apiVersion": "2024-01-01",
+      "body": {
+        "code": "invalid_credentials",
+        "message": "Invalid login credentials"
+      }
+    },
+    "email_exists": {
+      "request": "PUT /user",
+      "status": 422,
+      "apiVersion": "2024-01-01",
+      "body": {
+        "code": "email_exists",
+        "message": "A user with this email address has already been registered"
+      }
+    },
+    "same_password": {
+      "request": "PUT /user",
+      "status": 422,
+      "apiVersion": "2024-01-01",
+      "body": {
+        "code": "same_password",
+        "message": "New password should be different from the old password."
+      }
+    },
+    "weak_password_characters": {
+      "request": "PUT /user",
+      "status": 422,
+      "apiVersion": "2024-01-01",
+      "body": {
+        "code": "weak_password",
+        "message": "Password should contain at least one character of each: abcdefghijklmnopqrstuvwxyz, ABCDEFGHIJKLMNOPQRSTUVWXYZ, 0123456789, !@#$%^&*()_+-=[]{};':\"|<>?,./`~.",
+        "weak_password": {
+          "reasons": [
+            "characters"
+          ]
+        }
+      }
+    },
+    "weak_password_length_and_characters": {
+      "request": "PUT /user",
+      "status": 422,
+      "apiVersion": "2024-01-01",
+      "body": {
+        "code": "weak_password",
+        "message": "Password should be at least 8 characters. Password should contain at least one character of each: abcdefghijklmnopqrstuvwxyz, ABCDEFGHIJKLMNOPQRSTUVWXYZ, 0123456789, !@#$%^&*()_+-=[]{};':\"|<>?,./`~.",
+        "weak_password": {
+          "reasons": [
+            "length",
+            "characters"
+          ]
+        }
+      }
+    },
+    "over_email_send_rate_limit": {
+      "request": "PUT /user",
+      "status": 429,
+      "apiVersion": "2024-01-01",
+      "body": {
+        "code": "over_email_send_rate_limit",
+        "message": "For security purposes, you can only request this after 59 seconds."
+      }
+    },
+    "captcha_failed_no_token": {
+      "request": "POST /token?grant_type=password",
+      "status": 400,
+      "apiVersion": "2024-01-01",
+      "body": {
+        "code": "captcha_failed",
+        "message": "captcha protection: request disallowed (no captcha_token found)"
+      }
+    },
+    "email_not_confirmed": {
+      "request": "POST /token?grant_type=password",
+      "status": 400,
+      "apiVersion": "2024-01-01",
+      "body": {
+        "code": "email_not_confirmed",
+        "message": "Email not confirmed"
+      }
+    },
+    "user_banned": {
+      "request": "POST /token?grant_type=password",
+      "status": 400,
+      "apiVersion": "2024-01-01",
+      "body": {
+        "code": "user_banned",
+        "message": "User is banned"
+      }
+    },
+    "over_request_rate_limit": {
+      "request": "POST /token?grant_type=password",
+      "status": 429,
+      "apiVersion": "2024-01-01",
+      "body": {
+        "code": "over_request_rate_limit",
+        "message": "Request rate limit reached"
+      }
+    }
+  },
+  "redirects": {
+    "firstLink": "#message=Confirmation+link+accepted.+Please+proceed+to+confirm+link+sent+to+the+other+email&sb=",
+    "secondLink": "#access_token=REDACTED&expires_at=0&expires_in=0&refresh_token=REDACTED&sb=&token_type=bearer&type=email_change"
+  }
+}

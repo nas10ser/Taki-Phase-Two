@@ -209,8 +209,10 @@ if (ctx) {
             'نافذةُ «استرجاع الحساب» تظهر فوق شاشة حسابٍ آخر');
         const thenLines = h.split('\n').filter((l) => /\.then\(/.test(l) && /\bset[A-Z]\w*\(|writeSnapshot\(/.test(l));
         const unguarded = thenLines.filter((l) => !/isCurrent\(\)/.test(l));
+        // 🪤 v17.32 — ثلاثةٌ لا أربعة: أُزيل جلبُ المتابعات (`getFollowedMerchants` كانت تُعيد `[]` عند
+        //    التعذّر فتمحو متابعاتِ الخادم عند أوّل كتابة) — والمتابعاتُ تصل مع صفّ الحساب (`listsLoaded`).
         check('④و وكلُّ جلبٍ في الخلفية يسأل `isCurrent()` قبل أن يكتب',
-            thenLines.length >= 4 && unguarded.length === 0,
+            thenLines.length >= 3 && unguarded.length === 0,
             unguarded.length ? `بلا سؤال: ${unguarded.map((l) => l.trim().slice(0, 70)).join(' | ')}` : `وُجد ${thenLines.length} فقط`);
         check('④ز والمفضلةُ تأخذ `isCurrent`', /hydrateFavorites\(uid, isCurrent\)/.test(h),
             'مفضلةُ حسابٍ خرج تُرسم بعد خروجه');

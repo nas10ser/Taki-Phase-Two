@@ -33,6 +33,15 @@ export const windowsRuleLabel = (isRTL: boolean): string => isRTL
     ? '🔁 التكرار اليوميّ يعمل مع الانتهاء «بالأيام» أو «بالتاريخ» فقط.'
     : '🔁 Daily repeat works only with “By Days” or “By Date” expiry.';
 
+/**
+ * رقمُ السجلّ يُعتمد من طلب التوثيق وحده (`taki_guard_store_cr`، HINT `P0023`). مصدرٌ واحدٌ لموضعين:
+ * رسالةُ الرفض أدناه، وما يظهر مكانَ حقل السجلّ في محرّر صفحة المتجر (v17.32 — كان حقلاً يُكتب فيه
+ * ويُرسَل فترفضه القاعدة، والمحرّرُ يبتلع الرفض ويقول «تم الحفظ»).
+ */
+export const crByVerificationText = (isRTL: boolean): string => isRTL
+    ? '🪪 رقم السجل لا يُكتب يدوياً — يُعتمد من طلب التوثيق وحده، لأنه يُطبع على فواتير عملائك.\n\nأرسله من «حسابي ← لوحة التاجر ← توثيق المتجر».'
+    : '🪪 The registration number cannot be typed in by hand — it is set only by an approved verification request, because it is printed on your customers’ invoices.\n\nSend it from “My account → Merchant dashboard → Store verification”.';
+
 export function publishErrorMessage(msg: string, isRTL: boolean): string | null {
     const raw = String(msg || '');
     if (!raw) return null;
@@ -60,11 +69,7 @@ export function publishErrorMessage(msg: string, isRTL: boolean): string | null 
     }
 
     // ── P0023 — رقم السجل لا يُكتب يدوياً ─────────────────────────────────
-    if (/\bP0023\b/.test(raw) || /رقم السجل/.test(n)) {
-        return isRTL
-            ? '🪪 رقم السجل لا يُكتب يدوياً — يُعتمد من طلب التوثيق وحده، لأنه يُطبع على فواتير عملائك.\n\nأرسله من «حسابي ← لوحة التاجر ← توثيق المتجر».'
-            : '🪪 The registration number cannot be typed in by hand — it is set only by an approved verification request, because it is printed on your customers’ invoices.\n\nSend it from “My account → Merchant dashboard → Store verification”.';
-    }
+    if (/\bP0023\b/.test(raw) || /رقم السجل/.test(n)) return crByVerificationText(isRTL);
 
     // ── SUBSCRIPTION_REQUIRED — دائمٌ لا عابر، و«حاول بعد قليل» نصيحةٌ لا تنجح ─
     if (/SUBSCRIPTION_REQUIRED/i.test(raw)) {

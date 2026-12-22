@@ -16,7 +16,6 @@ export interface UserProfile {
     bio?: string;
     savings?: number;
     bookingsCount?: number;
-    notifKeywords?: string[]; // legacy — superseded by smartAlerts
     smartAlerts?: SmartAlertRule[];
     followedMerchants?: string[];
     blockedMerchants?: string[];
@@ -46,6 +45,11 @@ export interface UserProfile {
     // RPC for fresh reads after a privilege change.
     isSuperAdmin?: boolean;
     adminPermissions?: string[];
+    /**
+     * v17.32 — ملفٌّ مبنيٌّ من بيانات الجلسة لا من صفّ الحساب (تعذّر جلبُه، أو لم يصل بعد).
+     * قائمتاه فارغتان ولغتُه افتراضيّة، فلا يصير أساساً لكتابةٍ ولا لترطيب.
+     */
+    synthetic?: boolean;
 }
 
 // v11.19 — canonical permission keys. Keep this list in sync with the
@@ -482,6 +486,15 @@ export const authService = {
             // 🪤 ولا يرتدّ إلى المسار القديم إلّا حين **لم يُستهلك رمزُ الكابتشا**
             //    (٥xx أو انقطاعُ شبكة). فالرمزُ يُستعمل مرّةً واحدة، وارتدادٌ بعد
             //    ٤٠٠ كان سيُنتج «كابتشا خاطئة» على كلّ محاولةٍ ثانية.
+            // 🔴 v17.32 — كلُّ رسالةٍ هنا بلغتين (`messageEn` تقرؤها شاشةُ الدخول): كانت عربيّةً وحدها،
+            //    فيراها من اختار الإنجليزيّة «Login Error:» ثمّ جملةً عربيّة.
+            const fail = (ar: string, en: string) => ({ error: { message: ar, messageEn: en } }) as any;
+            // 🪤 ورقمٌ يتعذّر به الدخول (لا يُحسم · كلمةٌ خاطئة · رقمُ تواصلٍ لحسابين · حدُّ المحاولات)
+            //    يُقال لصاحبه الطريقُ الآخر بسطرٍ **واحدٍ للجميع**: لا يفرّق بين الحالات فلا يقول شيئاً عن
+            //    الرقم، ولا يذكر نوعَ حساب (درسُ v16.82). وكانت الهجرةُ تَعِد «يدخل صاحبُه ببريده»
+            //    ولا شاشةَ تقول ذلك.
+            const EMAIL_HINT_AR = 'وإن تعذّر الدخولُ بالجوّال فادخل ببريدك الإلكتروني.';
+            const EMAIL_HINT_EN = "If phone sign-in doesn't work, sign in with your email.";
             try {
                 const r = await supabase.functions
                     .invoke('phone-login', { body: { phone: normalizedPhone, password, captchaToken } });
@@ -502,21 +515,31 @@ export const authService = {
                     if (!error && data?.user) return { data, error: null } as any;
                     // 🔴 الجلسةُ صحيحةٌ وصلت، وفشل تثبيتُها محلياً (تخزينٌ ممنوع
                     //    مثلاً). الرمزُ **أُنفق**، فالارتدادُ فشلٌ ثانٍ مؤكَّد.
-                    return { error: { message: 'تم التحقّق لكن تعذّر حفظ الجلسة على هذا المتصفّح. جرّب نافذةً عادية (لا خفيّة) أو متصفّحاً آخر.' } } as any;
+                    return fail('تم التحقّق لكن تعذّر حفظ الجلسة على هذا المتصفّح. جرّب نافذةً عادية (لا خفيّة) أو متصفّحاً آخر.',
+                        'You were verified, but this browser could not save the session. Try a normal (non-private) window or another browser.');
                 }
                 const code = String((srv as any)?.error || '');
-                if (code === 'rate_limited') return { error: { message: String((srv as any)?.message || 'محاولات كثيرة — أعد المحاولة بعد قليل.') } } as any;
-                if (code === 'captcha_failed') return { error: { message: 'تعذّر التحقّق من أنك لست روبوتاً. أعد المحاولة.' } } as any;
+                if (code === 'rate_limited') {
+                    // نصُّ الحدّ من القاعدة (عربيّ، وأحدُ ثلاثته يذكر البريدَ أصلاً) — فلا يُكرَّر السطر.
+                    const ar = String((srv as any)?.message || 'محاولات كثيرة — أعد المحاولة بعد قليل.');
+                    return fail(/بريدك/.test(ar) ? ar : ar + ' ' + EMAIL_HINT_AR,
+                        'Too many attempts — please try again shortly. ' + EMAIL_HINT_EN);
+                }
+                if (code === 'captcha_failed') return fail('تعذّر التحقّق من أنك لست روبوتاً. أعد المحاولة.',
+                    "We couldn't confirm you're not a robot. Please try again.");
                 // 🔴 v16.82 (ملاحظةُ ناصر) — حُذف التلميحُ «وإن كان حسابك إدارياً
                 //    فادخل بالبريد». كان يُبرَّر بأنه «ثابتٌ للجميع فلا يكشف
                 //    وجودَ حساب» — وذلك صحيحٌ ولا يكفي: هو يُعلن **طريقةَ دخول
                 //    الإدارة** لكلّ من أخطأ كلمةً مرّةً واحدة، أي يدلّ المهاجمَ
                 //    على السطح الذي يستحقّ المحاولة. والرسالةُ الآن واحدةٌ
                 //    للجميع بلا دلالةٍ على بنية النظام.
-                if (code === 'invalid_credentials') return { error: { message: 'كلمة المرور أو رقم الجوال غير صحيح، حاول مرة أخرى.' } } as any;
+                // v17.32 — ومعها سطرُ البريد المحايد أعلاه (لا يذكر الإدارةَ ولا يفرّق بين الحالات).
+                if (code === 'invalid_credentials') return fail('كلمة المرور أو رقم الجوال غير صحيح، حاول مرة أخرى. ' + EMAIL_HINT_AR,
+                    'Wrong password or phone number — please try again. ' + EMAIL_HINT_EN);
                 // 🪤 `auth_unavailable` = ردٌّ ٥xx من قوقل‑تروو **بعد** أن رأى
                 //    الرمز، فقد يكون أُنفق ⇒ لا يُرتدّ، ويُقال للمستخدم الحقيقة.
-                if (code === 'auth_unavailable') return { error: { message: 'خدمةُ الدخول غير متاحة الآن. حاول بعد دقيقة.' } } as any;
+                if (code === 'auth_unavailable') return fail('خدمةُ الدخول غير متاحة الآن. حاول بعد دقيقة.',
+                    'The sign-in service is unavailable right now. Try again in a minute.');
                 // وما بقي (`gate_failed` · `auth_unreachable` · خطأُ شبكة) يسقط
                 // إلى الرسالة الصريحة أدناه — لا إلى نداءٍ ثانٍ من المتصفّح.
             } catch { /* شبكةٌ أو دالّةٌ غائبة ⇒ الرسالةُ أدناه */ }
@@ -526,10 +549,11 @@ export const authService = {
             //    الخادميّ — وقد قِيس (دخولٌ حقيقيٌّ ناجح ٢٠٢٦-١١-١١ ٠٢:٢٤)،
             //    ثمّ سُحب منحُ `anon` عنها. والارتدادُ إلى دالّةٍ مسحوبةٍ أسوأُ
             //    من عدمه: يُحوّل فشلَ كابتشا عابراً إلى فشلٍ دائمٍ لبقيّة الجلسة.
-            // 🪤 وتلميحُ «جرّب البريد» صار داخل رسالة `invalid_credentials`
-            //    أعلاه **ثابتاً للجميع**: التفريقُ بين «رقمٌ لا يُحَلّ» و«كلمةٌ
-            //    خاطئة» كان هو نفسُه تسريباً عن وجود الحساب.
-            return { error: { message: 'تعذّر الدخول الآن. تأكّد من اتصالك وأعد المحاولة بعد قليل.' } } as any;
+            // 🪤 وتلميحُ «ادخل ببريدك» داخل رسالة `invalid_credentials` أعلاه **ثابتاً للجميع**
+            //    (v17.32؛ وكان هذا التعليقُ يقوله منذ v15.92 وv16.82 قد حذفه): التفريقُ بين «رقمٌ
+            //    لا يُحَلّ» و«كلمةٌ خاطئة» كان هو نفسُه تسريباً عن وجود الحساب.
+            return fail('تعذّر الدخول الآن. تأكّد من اتصالك وأعد المحاولة بعد قليل.',
+                "Couldn't sign you in right now. Check your connection and try again shortly.");
         } else {
             return await supabase.auth.signInWithPassword({ email: identifier, password, options: opts } as any);
         }

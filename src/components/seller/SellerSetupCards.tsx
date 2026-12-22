@@ -40,7 +40,7 @@ export const SellerSetupCards: React.FC<{
     onAlert: (msg: string) => void;
     workingHours: unknown;
     hoursSaving: boolean;
-    onSaveHours: (v: unknown) => void;
+    onSaveHours: (v: unknown) => Promise<boolean> | void;
     locked: boolean;
 }> = ({ userId, isRTL, onAlert, workingHours, hoursSaving, onSaveHours, locked }) => (
     <div style={{ marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -52,7 +52,8 @@ export const SellerSetupCards: React.FC<{
         <VerifyLock locked={locked} note="تُفتح ساعاتُ العمل وسياسةُ الاسترداد وما تحتها بعد توثيق متجرك — وبطاقةُ التوثيق أعلى الصفحة.">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div id="setup-hours">
-                    <WorkingHoursEditor value={workingHours as never} isRTL={isRTL} saving={hoursSaving} onSave={onSaveHours as never} />
+                    {/* v17.32 (SEG32-4) — المحرّرُ يُهيَّأ مرّةً من `value`: حسابٌ يتبدّل في مكانه يُعيد تركيبَه، فلا تبقى ساعاتُ الأوّل فيه وتُحفظ للثاني. */}
+                    <WorkingHoursEditor key={userId} value={workingHours as never} isRTL={isRTL} saving={hoursSaving} onSave={onSaveHours as never} />
                 </div>
                 {/* v14.18 — سياسة الاسترداد والاستبدال وشروط المتجر: تُعرض
                     للمشتري في صفحة المتجر وفي صفحة العرض **قبل الحجز**. */}

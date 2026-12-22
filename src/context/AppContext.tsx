@@ -8,8 +8,8 @@ import { startLiveWatch as startWatch, stopLiveWatch as stopWatch, WatchHandle }
 import { arCount, DAYS, PIECES } from '../utils/arPlural'; import { minutesOrLongerGen } from '../utils/bookingHold';
 import { lsGet, lsSet, lsRemove } from '../utils/safeStorage'; import { ovPad } from '../utils/overlay';
 import { dealRepository, DEALS_PAGE_SIZE, type DealCursor } from '../repositories/dealRepository';
-import { userRepository, mapUserRowToProfile } from '../repositories/userRepository';
-import { authService, UserProfile, dropImpersonationBackup, dropOrphanImpersonationBackup } from '../services/authService';
+import { userRepository, mapPublicSellerRow } from '../repositories/userRepository';
+import { authService, dropImpersonationBackup, dropOrphanImpersonationBackup } from '../services/authService';
 import { dealService } from '../services/dealService';
 import { notificationRepository, type AppNotification } from '../repositories/notificationRepository';
 import { bookingRepository } from '../repositories/bookingRepository';
@@ -32,6 +32,7 @@ import { RATE_DISMISS_KEY, loadRateDismissed, pickRatingPrompt } from './ratingP
 import { mergeDealPages } from './dealMerge';
 import { useOpenOrdersBadge } from './useOpenOrdersBadge';
 import { createAuthListener, optimisticProfileOf } from './authListener';
+import { useProfileWrites, type ProfileFieldsPatch } from './profileWrites';
 import { analyticsAllowed, syncAnalyticsConsentFromAccount } from '../services/analyticsConsent';
 import { readSnapshot, writeSnapshot, clearSnapshots } from '../utils/snapshotCache';
 import { guestFavorites } from '../utils/favoritesStore';
@@ -104,9 +105,14 @@ interface AppContextType {
     favorites: string[];
     toggleFavorite: (dealId: string) => Promise<void>;
     followedMerchants: string[];
-    toggleFollowMerchant: (merchantId: string) => Promise<void>;
+    /**
+     * v17.32 — متابعةٌ (`true`) أو إلغاؤها (`false`) **كما عرضها الزرُّ المنقور** — لا تبديلٌ
+     * يُستنتج بعد النقرة. `true` = هي الآن في الحساب (أو جهازُ الزائر)، والفشلُ يُقال من هنا.
+     */
+    setFollowMerchant: (merchantId: string, follow: boolean) => Promise<boolean>;
     blockedMerchants: string[];
-    toggleBlockMerchant: (merchantId: string) => Promise<void>;
+    /** مرآةٌ محلّيّة بعد أن كتب `blockService` الحجبَ (`true`) أو رفعَه (`false`). */
+    setBlockMerchant: (merchantId: string, blocked: boolean) => Promise<void>;
     notifications: Notification[];
     /** عدد غير المقروء من الجدول كلّه لا من النافذة المحمّلة (v14.26). */
     notifUnread: number;
@@ -124,12 +130,10 @@ interface AppContextType {
     setTopLocation: (loc: TopLocation) => void;
     homeCity: HomeCity | null;
     setHomeCity: (c: HomeCity | null) => void;
-    notifKeywords: string[];
-    addNotifKeyword: (kw: string) => void;
-    removeNotifKeyword: (kw: string) => void;
     smartAlerts: SmartAlertRule[];
     addSmartAlert: (rule: SmartAlertRule) => Promise<boolean>;
-    removeSmartAlert: (idx: number) => Promise<boolean>;
+    /** v17.32 — يحذف التنبيهَ المعروض نفسَه (بقيمته)، لا ما يقع في موضعه لحظةَ الكتابة. */
+    removeSmartAlert: (rule: SmartAlertRule) => Promise<boolean>;
     bookings: any[];
     bookDeal: (deal: Deal, quantity?: number, userId?: string, prepTime?: string, notes?: string, selectedOptions?: Array<{ g: string; c: string; qty?: number }>, locationId?: string | null, paymentMethod?: 'cod' | 'online', fulfillment?: 'pickup' | 'delivery', deliveryAddress?: Record<string, any> | null) => any;
     /** v14.79 — تُرجع نجاحاً صريحاً: `false` يعني أن القاعدة رفضت أو أن الحالة لم تتغيّر. */
@@ -162,7 +166,8 @@ interface AppContextType {
     updateStoreProfile: (storeId: string, profile: StoreProfile) => void;
     /** v13.80 — اجلب ملفات المتاجر الناقصة بمعرّفاتها (دفعة واحدة، بلا تكرار). */
     ensureStoreProfiles: (ids: (string | undefined | null)[]) => void;
-    updateProfile: (data: Partial<UserProfile>) => Promise<void>;
+    /** v17.32 — يكتب الحقولَ الممرَّرة وحدها، ويرمي `ProfileWriteError` برسالةٍ بلغة الواجهة. و`expectId`: حسابُ النموذج. */
+    updateProfile: (data: ProfileFieldsPatch, expectId: string) => Promise<void>;
     checkMarketingAlerts: (lat?: number, lng?: number) => Promise<void>;
     liveLocation: { lat: number; lng: number } | null;
     locationPermission: 'unknown' | 'granted' | 'prompt' | 'denied' | 'unsupported';
@@ -327,8 +332,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         favoritesRef.current = f;
         writeSnapshot('fav_' + uid, f);
     }, []);
-    const [followedMerchants, setFollowedMerchants] = useState<string[]>([]);
-    const [blockedMerchants, setBlockedMerchants] = useState<string[]>([]);
     const [notifications, setNotifications] = useState<Notification[]>([]);
     const [bookings, setBookings] = useState<any[]>([]);
     const [lastBookingEvent, setLastBookingEvent] = useState<{ type: 'INSERT' | 'UPDATE' | 'DELETE'; row: any; seq: number } | null>(null);
@@ -463,12 +466,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } catch { /* private mode / quota — keep in memory only */ }
     }, []);
 
-    const [notifKeywords, setNotifKeywords] = useState<string[]>([]);
-    const [smartAlerts, setSmartAlerts] = useState<SmartAlertRule[]>([]);
-
+    // 🔴 v17.32 — كتّابُ الملفّ الشخصيّ وقوائمُه (`profileWrites.ts`): حقلٌ بحقل لا الملفُّ كلُّه،
+    //    وكلُّ نقرةٍ نيّةٌ تُكتب فوق ما في الخادم لحظتَها بكتابةٍ مشروطة، ولكلّ حسابٍ قوائمُه.
+    //    والقوائمُ الثلاث حالتُها هناك وحدها: لا يكتبها السياقُ مباشرةً.
     const [storeProfiles, setStoreProfiles] = useState<Record<string, StoreProfile>>(
         () => readSnapshot<Record<string, StoreProfile>>('sellers') || {}
     );
+    // يُحدّث ملفَّ متجرٍ في الذاكرة ولا يُنشئه: لا ملفَّ متجرٍ لمن لا متجرَ له.
+    const updateStoreProfile = useCallback((storeId: string, profile: StoreProfile) => {
+        setStoreProfiles(prev => (prev[storeId] ? { ...prev, [storeId]: { ...prev[storeId], ...profile } } : prev));
+    }, []);
+    const mirrorStoreContact = useCallback((uid: string, contactPhone: string) => {
+        updateStoreProfile(uid, { contactPhone });
+    }, [updateStoreProfile]);
+
+    const { followedMerchants, smartAlerts, blockedMerchants,
+        setFollowMerchant, setBlockMerchant, addSmartAlert, removeSmartAlert, setLanguage, updateProfile,
+        listsLoaded } = useProfileWrites({ user, userRef, setUser, setLanguageState, isAuthReady, alertRef: customAlertRef,
+        mirrorStoreContact });
 
     /**
      * v13.80 — جلب ملفات المتاجر **عند الحاجة** بدل تنزيل الدليل كله.
@@ -846,13 +861,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                             // auth listener used to re-do all of this on
                             // INITIAL_SESSION (every page open) — that duplicate
                             // pass is now skipped (see onAuthStateChange).
-                            setFollowedMerchants(currentUser.followedMerchants || []);
-                            setBlockedMerchants((currentUser as any).blockedMerchants || []);
-                            setNotifKeywords(currentUser.notifKeywords || []);
-                            setSmartAlerts((currentUser as any).smartAlerts || []);
-                            const cuLang = (currentUser as any).preferredLang;
-                            if (cuLang === 'ar' || cuLang === 'en') {
-                                setLanguageState(cuLang);
+                            // 🔴 v17.32 — ملفٌّ مصطنع (تعذّر جلبُ الصفّ) لا يصير أساساً: قائمتاه
+                            //    الفارغتان ولغتُه الافتراضيّة ليست قوائمَ الحساب ولا لغتَه.
+                            if (!currentUser.synthetic) {
+                                listsLoaded(currentUser.id, currentUser);
+                                const cuLang = currentUser.preferredLang;
+                                if (cuLang === 'ar' || cuLang === 'en') setLanguageState(cuLang);
                             }
                             // Mark this id as hydrated so a SIGNED_IN that
                             // Supabase re-fires on focus doesn't re-pull.
@@ -957,7 +971,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                         dropImpersonationBackup(); setImpersonating(null);
                         setUser(null); authService.setUser(null as any);
                         setBookings([]); setNotifications([]); setFavorites([]);
-                        setFollowedMerchants([]); setBranches([]);
+                        setBranches([]);   // والقوائمُ الثلاث يُفرغها تبدّلُ الحساب في `profileWrites.ts`
                         setIsAuthReady(true);
                         clearSnapshots();   // جهازٌ مشترك لا يرسم قوائمَ الحساب السابق
                     },
@@ -977,13 +991,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     },
                     hydrate: async (spUser, isCurrent) => {
                         const uid = spUser.id;
-                        const existingProfile = await userRepository.findById(uid).catch(() => null);
+                        const fetched = await userRepository.findById(uid).catch(() => null);
                         if (!isCurrent()) return;
+                        // 🔴 v17.32 — `findById` يرتدّ عند التعذّر إلى ما في الذاكرة، وقد يكون الهويّةَ المصطنعة.
+                        const existingProfile = fetched && !fetched.synthetic ? fetched : null;
                         const profile = existingProfile || optimisticProfileOf(spUser);
                         if (existingProfile) {
                             setUser(existingProfile);
-                            setFollowedMerchants(existingProfile.followedMerchants || []);
-                            setBlockedMerchants((existingProfile as any).blockedMerchants || []);
+                            listsLoaded(uid, existingProfile);
                         }
                         // استرجاعُ حسابٍ محذوفٍ في مهلة الثلاثين يوماً (v9.17).
                         try {
@@ -1016,16 +1031,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                         bookingRepository.getByUser(uid, dealsRef.current).then(b => { if (isCurrent()) { setBookings(b); writeSnapshot('bk_' + uid, b); } }).catch(() => {});
                         notificationRepository.browsePage(null, 100).then(p => { if (isCurrent()) { setNotifications(p.rows); setNotifUnread(p.unreadTotal); writeSnapshot('notif_' + uid, p.rows); } }).catch(() => {});
                         hydrateFavorites(uid, isCurrent).catch(() => {});
-                        userRepository.getFollowedMerchants().then(f => { if (isCurrent()) setFollowedMerchants(f); }).catch(() => {});
+                        // 🔴 v17.32 — وأُسقطت قراءةٌ ثانيةٌ للمتابعات كانت تُعيد `[]` عند أيّ تعذّر فتُفرغ القائمة.
                         // الفروعُ لمنتقي «📍 لوكيشن سابق» — للتاجر والمدير وحدهما.
                         if (profile.userType === 'seller' || profile.userType === 'admin') {
                             branchRepository.listByMerchant(uid).then(b => { if (isCurrent()) setBranches(b); }).catch(() => {});
                         } else {
                             setBranches([]);
                         }
-                        setNotifKeywords(profile.notifKeywords || []);
-                        setSmartAlerts((profile as any).smartAlerts || []);
-                        const pref = (profile as any).preferredLang;
+                        const pref = existingProfile?.preferredLang;   // لغةُ الحساب لا افتراضُ الهويّة المصطنعة
                         if (pref === 'ar' || pref === 'en') setLanguageState(pref);
                         // تنظيفٌ موجَّه — قناةُ المزامنة العامّة تبقى للزائر أيضاً.
                         supabase.getChannels()
@@ -1139,52 +1152,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
     }, [user, showRealTimeAlert]);
 
-    const toggleFollowMerchant = useCallback(async (merchantId: string) => {
-        const newFollows = followedMerchants.includes(merchantId)
-            ? followedMerchants.filter(f => f !== merchantId)
-            : [...followedMerchants, merchantId];
-        
-        // 1. Update State (Optimistic)
-        setFollowedMerchants(newFollows);
-        
-        if (user) {
-            // 2. Update cached user profile in memory
-            const updatedUser = { ...user, followedMerchants: newFollows };
-            setUser(updatedUser);
-            authService.setUser(updatedUser);
-            
-            // 3. Update Supabase (Final Truth)
-            // Trigger tr_follow_notification (migration v8.6) will handle the notification instantly
-            await userRepository.saveProfile(updatedUser);
-        }
-    }, [followedMerchants, user]);
-
-    // Buyer blocks a merchant: their deals must vanish from Home/Nearby
-    // and never trigger a smart-alert notification. The notification side
-    // is enforced server-side (handle_deal_smart_notifications /
-    // handle_smart_alerts_backfill skip blocked_merchants); the client
-    // filters the lists. Blocking a followed store also drops the follow
-    // (following a blocked store is contradictory).
-    const toggleBlockMerchant = useCallback(async (merchantId: string) => {
-        const isBlocked = blockedMerchants.includes(merchantId);
-        const newBlocked = isBlocked
-            ? blockedMerchants.filter(b => b !== merchantId)
-            : [...blockedMerchants, merchantId];
-        const newFollows = (!isBlocked && followedMerchants.includes(merchantId))
-            ? followedMerchants.filter(f => f !== merchantId)
-            : followedMerchants;
-
-        setBlockedMerchants(newBlocked);
-        if (newFollows !== followedMerchants) setFollowedMerchants(newFollows);
-
-        if (user) {
-            const updatedUser = { ...user, blockedMerchants: newBlocked, followedMerchants: newFollows };
-            setUser(updatedUser);
-            authService.setUser(updatedUser);
-            await userRepository.saveProfile(updatedUser);
-        }
-    }, [blockedMerchants, followedMerchants, user]);
-
     /**
      * v14.63 — «المفضلة» صارت خاصّية حقيقية. ثلاثة فروق جوهرية عن القديم:
      *  ١) **نداءٌ واحد لكل نقرة** بدل قراءة-مفارقة-كتابة (أربع جولات شبكة)،
@@ -1222,38 +1189,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
     }, []);
 
-    const updateStoreProfile = useCallback((storeId: string, profile: StoreProfile) => {
-        // Optimistic local update — UI reacts immediately.
-        setStoreProfiles(prev => ({ ...prev, [storeId]: { ...prev[storeId], ...profile } }));
-
-        // Persist to DB. Only the seller themselves can write their own row
-        // (RLS), so skip the network call for stores owned by someone else.
-        if (!user || user.id !== storeId) return;
-
-        const merged: any = {
-            ...user,
-            contactPhone: profile.contactPhone ?? profile.phone ?? user.contactPhone,
-            phone: profile.phone ?? user.phone,
-            email: profile.email ?? user.email,
-            avatar_url: (profile as any).avatar_url ?? (profile as any).avatar ?? user.avatar_url,
-            bio: profile.bio ?? user.bio,
-            address: profile.address ?? user.address,
-            workingHours: (profile as any).workingHours ?? (user as any).workingHours,
-        };
-        setUser(merged);
-        authService.setUser(merged);
-        userRepository.saveProfile(merged).catch(err => {
-            console.error('Failed to persist store profile to DB:', err);
-        });
-    }, [user]);
-
-    const updateProfile = useCallback(async (data: Partial<UserProfile>) => {
-        if (!user) return;
-        const updated = { ...user, ...data };
-        setUser(updated);
-        await userRepository.saveProfile(updated);
-    }, [user]);
-
+    /**
+     * مرآةٌ محلّيّة لبطاقة متجرٍ في الذاكرة — **لا تكتب في القاعدة** (v17.32).
+     * 🔴 كانت تبني الملفَّ كلَّه من نسخةٍ في الذاكرة وتكتبه بلا انتظار، فتمحو ما
+     *    لم يُمرَّر وتسكت عن الفشل. الحفظُ صار `updateProfile` بالحقل، ثمّ هذه.
+     * 🪤 وتدمج في ملفٍّ محمَّلٍ وحده: مدخلٌ جزئيّ (`{ workingHours }`) لمتجرٍ لم يُجلب يُوقف
+     *    جلبَه أبداً (`ensureStoreProfiles` يتخطّى كلَّ معرّفٍ له مدخل) — والجلبُ يحمل ما كُتب.
+     */
     const checkMarketingAlerts = useCallback(async (lat?: number, lng?: number) => {
         if (!user) return;
 
@@ -1608,10 +1550,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setImpersonating(null);
         setUser(null);
         setFavorites([]);
-        setFollowedMerchants([]);
         setNotifications([]);
         setBookings([]);
-        setSmartAlerts([]);
         clearSnapshots();
         // Drop the device's push subscription so the previous account
         // doesn't keep receiving alerts on this hardware.
@@ -1753,7 +1693,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clearSnapshots();
         setUser(null);
         setFavorites([]);
-        setFollowedMerchants([]);
         setNotifications([]);
         setBookings([]);
     }, []);
@@ -2183,63 +2122,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setDeals(prev => prev.map(d => d.id === dealId ? { ...d, ratings: restore } : d));
         }
     }, []);
-
-    const addNotifKeyword = useCallback((kw: string) => {
-        if (!notifKeywords.includes(kw)) {
-            const updated = [...notifKeywords, kw];
-            setNotifKeywords(updated);
-            // Server is source of truth — no localStorage needed
-            if (user) {
-                userRepository.saveProfile({ ...user, notifKeywords: updated });
-            }
-        }
-    }, [notifKeywords, user]);
-
-    const removeNotifKeyword = useCallback((kw: string) => {
-        const updated = notifKeywords.filter(k => k !== kw);
-        setNotifKeywords(updated);
-        // Server is source of truth — no localStorage needed
-        if (user) {
-            userRepository.saveProfile({ ...user, notifKeywords: updated });
-        }
-    }, [notifKeywords, user]);
-
-    // v10.66 — these were previously fire-and-forget. On iOS Safari the
-    // Supabase JS SDK's auth-refresh inTabLock can hang for tens of seconds
-    // after a backgrounded tab returns, causing saveProfile() to reject
-    // silently. The UI showed the rule "added" while the DB held nothing,
-    // and the seller would later wonder why no notification ever arrived.
-    // Now we await the round-trip, revert local state on failure, and let
-    // the caller (Profile.handleAdd) show a clear toast either way.
-    const addSmartAlert = useCallback(async (rule: SmartAlertRule): Promise<boolean> => {
-        if (!user) return false;
-        const previous = smartAlerts;
-        const updated = [...smartAlerts, rule];
-        setSmartAlerts(updated);
-        try {
-            await userRepository.saveProfile({ ...user, smartAlerts: updated });
-            return true;
-        } catch (err) {
-            logger.error('Failed to save smart alert:', err);
-            setSmartAlerts(previous);
-            return false;
-        }
-    }, [smartAlerts, user]);
-
-    const removeSmartAlert = useCallback(async (idx: number): Promise<boolean> => {
-        if (!user) return false;
-        const previous = smartAlerts;
-        const updated = smartAlerts.filter((_, i) => i !== idx);
-        setSmartAlerts(updated);
-        try {
-            await userRepository.saveProfile({ ...user, smartAlerts: updated });
-            return true;
-        } catch (err) {
-            logger.error('Failed to remove smart alert:', err);
-            setSmartAlerts(previous);
-            return false;
-        }
-    }, [smartAlerts, user]);
 
     // Booking logic - uses generateBarcode from helpers
     const bookDeal = useCallback((deal: Deal, quantity: number = 1, userId: string = 'anon', prepTime?: string, notes?: string, selectedOptions?: Array<{ g: string; c: string; qty?: number }>, locationId?: string | null, paymentMethod?: 'cod' | 'online', fulfillment?: 'pickup' | 'delivery', deliveryAddress?: Record<string, any> | null) => {
@@ -2695,18 +2577,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     useEffect(() => { ingestDealsRef.current = ingestDeals; }, [ingestDeals]);
     useEffect(() => { checkRatingRef.current = () => { void checkPendingRatingPrompts(); }; }, [checkPendingRatingPrompts]);
 
-    const setLanguage = useCallback((lang: 'ar' | 'en') => {
-        setLanguageState(lang);
-        // Persist preference on the server when signed in. Local
-        // storage is no longer the source of truth — see migration v8.13.
-        if (user) {
-            const updated = { ...user, preferredLang: lang };
-            setUser(updated);
-            authService.setUser(updated);
-            userRepository.saveProfile(updated).catch(() => {});
-        }
-    }, [user]);
-
     // Stable refs for the realtime handlers. The central realtime effect
     // below must NOT re-subscribe every time these callbacks change identity.
     // `addNotification`/`showRealTimeAlert` are rebuilt whenever the `user`
@@ -2984,21 +2854,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                         setStoreProfiles(prev => {
                             const next = { ...prev };
                             if (payload.eventType === 'DELETE' || newUser?.deleted_at) delete next[sid];
-                            else if (newUser) next[sid] = { ...(prev as any)[sid], ...mapUserRowToProfile(newUser) };
+                            // v17.32 — الحقولُ العامّة وحدها: صفُّ `users` الكامل يحمل جوّالَ الدخول (`mapPublicSellerRow`).
+                            else if (newUser) next[sid] = { ...(prev as any)[sid], ...mapPublicSellerRow(newUser) };
                             return next;
                         });
                     }
                 }
                 // Update current user if it's me
                 if (user?.id && newUser?.id === user.id && payload.eventType === 'UPDATE') {
-                     const newFollowed = Array.isArray(newUser.followed_merchants) ? newUser.followed_merchants : undefined;
-                     if (newFollowed) {
-                         setFollowedMerchants(newFollowed);
-                     }
-                     const newBlocked = Array.isArray(newUser.blocked_merchants) ? newUser.blocked_merchants : undefined;
-                     if (newBlocked) {
-                         setBlockedMerchants(newBlocked);
-                     }
+                     // 🔴 v17.32 — القوائمُ من أيّ جهازٍ أو بوت إشارةٌ (`listsLoaded`): إن خالفت ما نعرفه
+                     //    قُرئ الصفُّ طازجاً — فصدى كتابةٍ أقدم لا يُرجع قائمةً إلى ما قبل نقرةٍ اكتملت.
+                     listsLoaded(user.id, {
+                         followedMerchants: newUser.followed_merchants,
+                         smartAlerts: newUser.smart_alerts,
+                         blockedMerchants: newUser.blocked_merchants,
+                     });
                      setUser((prev: any) => ({
                          ...prev,
                          name: newUser.name,
@@ -3007,8 +2877,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                          bio: newUser.bio,
                          avatar_url: newUser.avatar_url,
                          contactPhone: newUser.contact_phone,
-                         followedMerchants: newFollowed || prev.followedMerchants,
-                         blockedMerchants: newBlocked || prev.blockedMerchants,
                          // v14.06 — عنوان التوصيل يُحدَّث من أي جهاز آخر أيضاً
                          // (غيّره على الجوال فيسري على المتصفح بلا إعادة تحميل).
                          deliveryAddress: (newUser.delivery_address && typeof newUser.delivery_address === 'object')
@@ -3206,8 +3074,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deals, loading, isAuthReady, addDeal, updateDeal, deleteDeal,
         user, logout, deleteAccount,
         favorites, toggleFavorite,
-        followedMerchants, toggleFollowMerchant,
-        blockedMerchants, toggleBlockMerchant,
+        followedMerchants, setFollowMerchant,
+        blockedMerchants, setBlockMerchant,
         notifications, notifUnread, storeOpenOrders, addNotification, markNotifRead, markAllNotifsRead,
         bookings, bookDeal, cancelBooking, completeBooking, acknowledgeBooking,
         sendBookingMessage, fetchBookingMessages, markBookingMessagesRead,
@@ -3215,7 +3083,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addRating, updateRating, addReply, toggleRatingLike, removeRating,
         topLocation, setTopLocation,
         homeCity, setHomeCity,
-        notifKeywords, addNotifKeyword, removeNotifKeyword,
         smartAlerts, addSmartAlert, removeSmartAlert,
         storeProfiles, sponsors, updateStoreProfile, ensureStoreProfiles, updateProfile, checkMarketingAlerts,
         liveLocation, locationPermission, locationIsFresh, requestLiveLocation,
@@ -3235,8 +3102,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deals, loading, isAuthReady, addDeal, updateDeal, deleteDeal,
         user, logout, deleteAccount,
         favorites, toggleFavorite,
-        followedMerchants, toggleFollowMerchant,
-        blockedMerchants, toggleBlockMerchant,
+        followedMerchants, setFollowMerchant,
+        blockedMerchants, setBlockMerchant,
         notifications, notifUnread, storeOpenOrders, addNotification, markNotifRead, markAllNotifsRead,
         bookings, bookDeal, cancelBooking, completeBooking, acknowledgeBooking,
         sendBookingMessage, fetchBookingMessages, markBookingMessagesRead,
@@ -3244,7 +3111,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addRating, updateRating, addReply, toggleRatingLike, removeRating,
         topLocation, setTopLocation,
         homeCity, setHomeCity,
-        notifKeywords, addNotifKeyword, removeNotifKeyword,
         smartAlerts, addSmartAlert, removeSmartAlert,
         storeProfiles, sponsors, updateStoreProfile, ensureStoreProfiles, updateProfile, checkMarketingAlerts,
         liveLocation, locationPermission, locationIsFresh, requestLiveLocation,
@@ -3603,7 +3469,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                                         </button>
                                     </div>
                                     <button
-                                        onClick={() => toggleFollowMerchant(ratingPrompt.storeId)}
+                                        onClick={() => setFollowMerchant(ratingPrompt.storeId, !followedMerchants.includes(ratingPrompt.storeId))}
                                         style={{
                                             width: '100%', padding: 14, borderRadius: 16, border: 'none',
                                             background: followedMerchants.includes(ratingPrompt.storeId)

@@ -34,7 +34,7 @@ import { useBookingBrowse } from '../hooks/useBookingBrowse';
 import { useBooking } from '../hooks/useBooking';
 import { DEFAULT_MAX_LOCATIONS, packageLabel } from '../data/packages';
 import { dealLocationCount, refreshDealLifespan, needsLifespanRefresh, fetchStoreMaxBranches, clearSoldOut } from '../utils/dealRenewal';
-import { validationService } from '../services/validationService';
+import { validationService } from '../services/validationService'; import { authService } from '../services/authService';
 import { logger } from '../utils/logger'; import { jumpToAnchor, anchorJumpLive } from '../utils/anchorJump';
 import { normalizeArabicNumerals, toHijri, withTimeout, TimeoutError, sanitizeDecimalInput, getCurrentPositionSafe, geoErrorMessage, isDealExpiredByTime } from '../utils/helpers';
 import { arCount, PHOTOS, FILES, DAYS, SECTIONS, PIECES, TIMES, MINUTES } from '../utils/arPlural';
@@ -376,19 +376,21 @@ const SellerDashboard: React.FC = () => {
     // ساعات عمل المحل — تُحفظ في ملف التاجر (ثابتة عبر المنتجات حتى يغيّرها). v11.77
     const [hoursSaving, setHoursSaving] = useState(false);
     const myWorkingHours = (storeProfiles[user?.id || ''] as any)?.workingHours ?? (user as any)?.workingHours;
-    const handleSaveHours = useCallback(async (wh: any) => {
-        if (!user) return;
+    const handleSaveHours = useCallback(async (wh: any): Promise<boolean> => {
+        if (!user) return false;
         setHoursSaving(true);
         try {
+            // 🔴 v17.32 — «✅» بعد أن تقول القاعدة نعم: كان كاتبٌ لا يُنتظر يسقط بصمت لكلّ تاجر.
+            await updateProfile({ workingHours: wh }, user.id);
             updateStoreProfile(user.id, { workingHours: wh } as any);
+            // v17.32 (VB-4) — وتبدّل الحسابُ والجوابُ في الطريق: حُفظت لصاحبها، فلا «✅» للحاضر عن ساعاتٍ ليست له ولا يُعاد مسارُه.
+            if ((authService.getUser()?.id ?? user.id) !== user.id) { await customAlert(isRTL ? '⚠️ تبدّل الحسابُ المسجَّل في هذا المتصفّح أثناء الحفظ: حُفظت ساعاتُ العمل للحساب السابق، ولم تتغيّر ساعاتُ هذا الحساب.' : "⚠️ The signed-in account changed in this browser while saving: the working hours were saved to the previous account, and this account's hours did not change."); return true; }
+            notifySetupGapsChanged();   // v14.69 — المسار المرشد يُعيد القراءة من القاعدة
             await customAlert(isRTL ? '✅ تم حفظ ساعات العمل' : '✅ Working hours saved');
-            // v14.69 — المسار المرشد يُعيد القراءة من القاعدة. `updateStoreProfile`
-            // لا تُنتظَر (تكتب في الخلفية)، لكن التنبيه أعلاه لا يُغلق إلا بلمسة
-            // المستخدم — فالكتابة قد وصلت. ولو لم تصل بقيت الخطوة «متبقّية»
-            // حتى القراءة التالية: تأخّرٌ يصحّح نفسه، لا ادّعاءُ إنجاز.
-            notifySetupGapsChanged();
-        } finally { setHoursSaving(false); }
-    }, [user, updateStoreProfile, customAlert, isRTL]);
+            return true;
+        } catch (e: any) { await customAlert('⚠️ ' + (e?.message || (isRTL ? 'تعذّر حفظ ساعات العمل.' : 'Could not save the working hours.'))); return false; }
+        finally { setHoursSaving(false); }
+    }, [user, updateProfile, updateStoreProfile, customAlert, isRTL]);
     const [ordersFilter, setOrdersFilter] = useState<'active' | 'history'>('active');
     const [orderSearch, setOrderSearch] = useState('');   // v16.28 — بحثُ الطلبات
     // Reviews tab — inline reply state. activeReplyId picks
@@ -1218,7 +1220,9 @@ const SellerDashboard: React.FC = () => {
 
                 // النقطة تتبع الموقع: لا تتحرّك إلا إذا استقرّ الموقع في القاعدة.
                 if (branchOutcome === 'added' || branchOutcome === 'updated') {
-                    await withTimeout(updateProfile({ lat, lng, googleMapsLink }), 30000);
+                    // 🔴 v17.32 — الموقعُ حُفظ؛ فإن لم يتحرّك الدبّوسُ يُقال هذا وسببُه، لا «فشل حفظ الموقع».
+                    const pinErr: any = await updateProfile({ lat, lng, googleMapsLink }, user?.id ?? '').then(() => null, (e) => e);
+                    if (pinErr) { await customAlert((isRTL ? '📍 حُفظ الموقع في «مواقعي المحفوظة»، لكنّ دبّوس متجرك على الخريطة لم يتحرّك. ' : '📍 The location was saved, but your map pin did not move. ') + (pinErr?.message || '')); return; }
                 }
 
                 if (branchOutcome === 'cap') {
@@ -1260,7 +1264,6 @@ const SellerDashboard: React.FC = () => {
     };
 
     const normalizedDiscountedPrice = normalizeArabicNumerals(discountedPrice);
-
 
     // Inline price-sanity check. Computed every render so the form gives
     // instant red-border feedback the moment the seller mistypes — the
@@ -2052,7 +2055,6 @@ const SellerDashboard: React.FC = () => {
         setView('form');
         window.scrollTo({ top: 0, behavior: 'auto' });
     };
-
 
     const submitAction = async (stayOnForm: boolean, forcePublish: boolean = true) => {
         if (isSaving) return;
@@ -3641,8 +3643,8 @@ const SellerDashboard: React.FC = () => {
                                 </div>
                                 <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginTop: 4, lineHeight: 1.7 }}>
                                     {isRTL
-                                        ? 'يُؤخذ من ملف متجرك تلقائياً ويظهر على كل عروضك. لتغييره: «حسابي ← بيانات الحساب» — ويمرّ بموافقة الإدارة.'
-                                        : 'Taken from your store profile and shown on every deal. To change it, use Account settings — it needs admin approval.'}
+                                        ? 'يُؤخذ من ملف متجرك تلقائياً ويظهر على كل عروضك. لتغييره: «حسابي ← الإعدادات ← بيانات الحساب» — ويمرّ بموافقة الإدارة.'
+                                        : 'Taken from your store profile and shown on every deal. To change it: Profile → Settings → Account Info — it needs admin approval.'}
                                 </div>
                             </div>
                         </div>
@@ -3692,7 +3694,6 @@ const SellerDashboard: React.FC = () => {
                             </div>
                         </div>
 
-
                         <DealPriceFields
                             isRTL={isRTL}
                             setOriginalPrice={setOriginalPrice}
@@ -3721,7 +3722,6 @@ const SellerDashboard: React.FC = () => {
                                     : 'Discount price must be lower than the original price. TAKI is for real offers only.'}
                             </div>
                         )}
-
 
                         {/* v12.55 — «موعد بدء العرض» فوق نظام الانتهاء (البدء قبل
                             الانتهاء منطقياً — طلب ناصر) وبمنتقيات موحدة: نفس منتقي
@@ -4347,7 +4347,6 @@ const SellerDashboard: React.FC = () => {
                         </details>
                             );
                         })()}
-
 
                         {/* v11.20 — Coming Soon scheduling. Toggle is OFF by
                             default; turning it ON reveals the datetime picker

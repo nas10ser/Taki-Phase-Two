@@ -1,6 +1,7 @@
 // ⚠️ أول استيراد عمداً: وحدةُ كشف مسار الاستعادة تقرأ تجزئة العنوان لحظة
 // تحميلها، ويجب أن يسبق ذلك تهيئةَ عميل supabase الذي يمسح التجزئة.
 import { isPasswordRecovery } from './utils/passwordRecovery';
+import { emailChangeLanding, EMAIL_CHANGE_LANDING_TEXT, isExpiredLinkHash, LINK_EXPIRED_TEXT } from './utils/emailChangeLanding';
 import { returnTo } from './utils/returnTo';
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Switch, Route, Redirect, useHistory, useLocation } from 'react-router-dom';
@@ -87,6 +88,8 @@ const AuthRedirector = () => {
     const history = useHistory();
     const location = useLocation();
     const isRTL = language === 'ar';
+    // v17.32 — رسالةُ العائد من رابط تغيير البريد تُقال مرّةً لكلّ رابط: التأثيرُ أدناه يُعاد عند وصول الحساب.
+    const emailLandingSaid = React.useRef('');
 
     // Helper: determine user type from context user OR directly from Supabase session metadata
     const getUserType = async (): Promise<string> => {
@@ -119,7 +122,8 @@ const AuthRedirector = () => {
                 const phoneMissing = !row?.phone || String(row.phone).length < 9;
                 const effectiveType = row?.user_type || uType;
                 const shopMissing = effectiveType === 'seller' && !row?.shop;
-                if (phoneMissing || shopMissing) return '/complete-profile';
+                // v17.32 — الأدمنُ لا يُساق إلى «أكمل بياناتك»: الشاشةُ تكتب نوعَ الحساب.
+                if (effectiveType !== 'admin' && (phoneMissing || shopMissing)) return '/complete-profile';
             }
         } catch {}
         // v14.28 — الوجهة التي جاء منها الزائر أولى بالعودة من الرئيسية.
@@ -134,6 +138,14 @@ const AuthRedirector = () => {
         let timer: ReturnType<typeof setTimeout>;
         if (location.hash) {
             logger.info('🔗 AuthRedirector: Hash detected:', location.hash.substring(0, 50) + '...');
+            // 🔴 v17.32 — تغييرُ البريد برابطين (`utils/emailChangeLanding.ts`): الأوّلُ لا يُغيّر شيئاً، فيُقال
+            //    لصاحبه أن يفتح الآخر — وكان يهبط بلا كلمة فيظنّ التغييرَ تمّ وهو معلّق.
+            const landing = emailChangeLanding(location.hash);
+            if (landing && emailLandingSaid.current !== location.hash) {
+                emailLandingSaid.current = location.hash;
+                customAlert(EMAIL_CHANGE_LANDING_TEXT[landing][isRTL ? 0 : 1]);
+                if (landing === 'half') history.replace(location.pathname + location.search);
+            }
             // 🔴 v14.03 — رابط الاستعادة تجزئته تحوي `access_token` أيضاً، فكان
             // هذا الشرط يبتلعه ويحوّل المستخدم للرئيسية بعد ثانية — قبل أن
             // يُطلب منه تعيين كلمة مرور. هذا هو سبب «الرابط دخّلني مباشرة».
@@ -156,7 +168,9 @@ const AuthRedirector = () => {
                 const params = new URLSearchParams(location.hash.replace('#', ''));
                 const errorDesc = params.get('error_description') || '';
                 const decodedError = decodeURIComponent(errorDesc.replace(/\+/g, ' '));
-                customAlert(isRTL ? '⚠️ خطأ في الرابط: ' + decodedError : '⚠️ Link Error: ' + decodedError);
+                // v17.32 — المنتهي والمستعمَلُ (أشيعُ الحالتين) يُقال بلغة الواجهة؛ وما سواه يبقى كما يصل.
+                customAlert(isExpiredLinkHash(location.hash) ? LINK_EXPIRED_TEXT[isRTL ? 0 : 1]
+                    : isRTL ? '⚠️ خطأ في الرابط: ' + decodedError : '⚠️ Link Error: ' + decodedError);
                 history.replace('/register');
             }
         }
@@ -210,14 +224,20 @@ const AuthRedirector = () => {
             // correct landing page.
             const phoneMissing = !user.phone || String(user.phone).length < 9;
             const shopMissing = user.userType === 'seller' && !user.shop;
-            const profileIncomplete = phoneMissing || shopMissing;
+            // 🔴 v17.32 — والأدمنُ مستثنىً: أدمنٌ بلا جوّال (حسابُ تيليجرام رُقّي مثلاً) كان يُساق إليها على
+            //    كلّ مسار، وحفظُها يكتب نوعَ الحساب «مشترٍ» أو «تاجر» فيفقد لوحةَ الإدارة.
+            const profileIncomplete = user.userType !== 'admin' && (phoneMissing || shopMissing);
+            // 🔴 v17.32 — والحكمُ بالاتّجاهين من صفّ الحساب وحده، لا من الهويّة المتفائلة (`synthetic`): تلك
+            //    تُبنى من بيانات الجلسة، وحسابُ تيليجرام لا جوّالَ فيها ⇒ كان يُساق إلى «أكمل بياناتك» عند كلّ
+            //    فتحة، ثمّ يُعاد إلى الرئيسية حين يصل صفُّه بجوّاله — فيفقد الصفحةَ التي فتحها (قِيس في متصفّح).
+            const rowKnown = !user.synthetic;
 
-            if (profileIncomplete && location.pathname !== '/complete-profile') {
+            if (rowKnown && profileIncomplete && location.pathname !== '/complete-profile') {
                 history.replace('/complete-profile');
                 return;
             }
 
-            if (location.pathname === '/register' || (!profileIncomplete && location.pathname === '/complete-profile')) {
+            if (location.pathname === '/register' || (rowKnown && !profileIncomplete && location.pathname === '/complete-profile')) {
                 const dest = user.userType === 'admin' ? '/admin'
                            : user.userType === 'seller' ? '/seller'
                            : '/';

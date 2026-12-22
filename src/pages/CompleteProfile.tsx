@@ -1,11 +1,12 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useHistory } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { authService } from '../services/authService';
 import { validationService } from '../services/validationService';
 import { normalizeArabicNumerals } from '../utils/helpers';
-import { supabase } from '../services/supabaseClient';
 import { useBandSurface } from '../utils/statusBand';
+import { completionDefaults, mirrorAuthMetadata, planProfileCompletion, readAccountBasics } from '../repositories/profileWrite';
+import { samePhone } from '../../shared/phone';
 
 // Shown after a user signs in via Google/Apple OAuth. The OAuth provider
 // gives us email + name but never the Saudi phone number, the buyer/seller
@@ -19,10 +20,29 @@ const CompleteProfile: React.FC = () => {
     const isRTL = language === 'ar';
     const t = useCallback((ar: string, en: string) => (isRTL ? ar : en), [isRTL]);
 
+    /**
+     * 🔴 v17.32 — الشاشةُ تُكمل ما نقص ولا تُعيد كتابةَ ما في الحساب: كانت تبدأ فارغةً كلَّها، فتاجرٌ
+     *    له جوّالٌ يكتبه فيُقال «مسجَّلٌ مسبقاً» (يُعَدّ صفُّه هو)، وله اسمُ متجرٍ يُعيد كتابتَه فيرفضه
+     *    حارسُ تغيير الاسم. الآن يُعرض ما في الحساب، والتاجرُ لا يُسأل عن نوعه، واسمُ متجرٍ قائمٌ
+     *    يُعرض ولا يُحرَّر. وما يُكتب يُقرَّر على صفّ الحساب لحظةَ الحفظ (`planProfileCompletion`).
+     */
+    const defaults = completionDefaults(user);
+    // 🔴 v17.32 (SC-4) — رقمُ التواصل العامّ يتبع هذا الجوّال حين كان فارغاً أو هو جوّالَ الدخول نفسَه
+    //    (`planProfileCompletion`)، فيظهر للزبائن في صفحة المتجر — يُقال ذلك هنا قبل الحفظ لا بعد النشر.
+    const contactFollowsPhone = !String(user?.contactPhone || '').trim() || samePhone(user?.contactPhone, user?.phone);
     const [name, setName] = useState('');
-    const [phone, setPhone] = useState('');
-    const [userType, setUserType] = useState<'buyer' | 'seller' | ''>('');
+    const [phone, setPhone] = useState(defaults.phone);
+    const [userType, setUserType] = useState<'buyer' | 'seller' | ''>(defaults.seller ? 'seller' : '');
     const [shopName, setShopName] = useState('');
+    // الحسابُ قد يصل بعد أوّل رسم (إعادةُ التحميل): الحقلُ يتبعه ما لم يكتب فيه صاحبُه.
+    const nameEdited = useRef(false);
+    const phoneEdited = useRef(false);
+    useEffect(() => {
+        if (!phoneEdited.current) setPhone(defaults.phone);
+    }, [defaults.phone]);
+    useEffect(() => {
+        if (defaults.seller) setUserType('seller');
+    }, [defaults.seller]);
     const [phoneError, setPhoneError] = useState('');
     const [phoneChecking, setPhoneChecking] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -46,26 +66,32 @@ const CompleteProfile: React.FC = () => {
             history.replace('/register');
             return;
         }
+        // 🔴 v17.32 — الأدمنُ لا يُكمل هنا: الشاشةُ تكتب نوعَ الحساب، فكانت تُنزله مشترياً أو تاجراً.
+        if (user.userType === 'admin') {
+            history.replace('/admin');
+            return;
+        }
         const hasPhone = !!user.phone && user.phone.length >= 9;
         const hasShop = user.userType !== 'seller' || !!user.shop;
         if (hasPhone && hasShop) {
-            history.replace(user.userType === 'admin' ? '/admin' : user.userType === 'seller' ? '/seller' : '/');
+            history.replace(user.userType === 'seller' ? '/seller' : '/');
         }
     }, [user, history]);
 
     // Prefill name from the OAuth provider's metadata so the user doesn't
     // have to retype it. We still let them edit before submitting.
     useEffect(() => {
-        if (user?.name && user.name !== 'مستخدم' && !name) {
+        if (user?.name && user.name !== 'مستخدم' && !nameEdited.current) {
             setName(user.name);
         }
-    }, [user, name]);
+    }, [user?.name]);
 
     const isPasswordRequired = false; // OAuth flow — no password collected here
     const isPhoneFormatValid = phone.length === 10 && phone.startsWith('05') && validationService.isValidPhone(phone);
 
     const handlePhoneChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
         const digits = normalizeArabicNumerals(e.target.value).replace(/\D/g, '').slice(0, 10);
+        phoneEdited.current = true;
         setPhone(digits);
         if (digits.length === 0) { setPhoneError(''); return; }
         if (digits.length < 10) { setPhoneError(t('⚠️ يجب أن يتكون من 10 أرقام', '⚠️ Must be 10 digits')); return; }
@@ -75,6 +101,8 @@ const CompleteProfile: React.FC = () => {
 
     const handlePhoneBlur = useCallback(async () => {
         if (!isPhoneFormatValid) return;
+        // رقمُ الحساب نفسُه ليس «مسجَّلاً مسبقاً»: الفحصُ يَعُدّ صفَّ صاحبه.
+        if (samePhone(phone, user?.phone)) return;
         setPhoneChecking(true);
         try {
             const exists = await authService.checkPhoneExists(phone);
@@ -86,9 +114,10 @@ const CompleteProfile: React.FC = () => {
         } finally {
             setPhoneChecking(false);
         }
-    }, [phone, isPhoneFormatValid, t]);
+    }, [phone, isPhoneFormatValid, t, user?.phone]);
 
     const handleSubmit = async () => {
+        if (!user) return;
         if (!name.trim()) {
             await customAlert(t('يرجى إدخال الاسم الكامل', 'Please enter your full name'));
             return;
@@ -101,46 +130,44 @@ const CompleteProfile: React.FC = () => {
             setPhoneError(t('⚠️ رقم جوال غير صحيح', '⚠️ Invalid phone'));
             return;
         }
-        if (userType === 'seller' && !shopName.trim()) {
+        if (userType === 'seller' && !defaults.shop && !shopName.trim()) {
             await customAlert(t('يرجى إدخال اسم المحل', 'Please enter the shop name'));
             return;
         }
 
         setLoading(true);
         try {
-            // Phone uniqueness must be checked at submit time too — the user
-            // could have left the field, come back later, and the debounced
-            // blur check might have been stale.
-            const phoneTaken = await authService.checkPhoneExists(phone);
-            if (phoneTaken) {
+            const plan = planProfileCompletion(await readAccountBasics(user.id), {
+                name: validationService.sanitizeText(name, 50),
+                phone,
+                userType,
+                // ستّون محرفاً سقفُ قاعدة الاسم (`taki_guard_store_rename` · `merchant_request_store_name`)، والحقلُ
+                // لا يقبل أكثر منها — فالقصُّ هنا لا يقع، ولا يُرسَل اسمٌ يُقصّ بصمت.
+                shop: validationService.sanitizeText(shopName, 60),
+            }, defaults);
+            if (plan.kind === 'admin') { history.replace('/admin'); return; }
+
+            // Phone uniqueness is checked at submit time too — but only for a new
+            // number: the account's own phone is counted as "taken" by its own row.
+            if (plan.checkPhone && await authService.checkPhoneExists(phone)) {
                 setPhoneError(t('الجوال مسجل مسبقا', 'Phone is already registered'));
-                setLoading(false);
                 return;
             }
 
-            // Save to public.users via the partial-aware repository.
-            await updateProfile({
-                name: validationService.sanitizeText(name, 50),
-                phone,
-                userType: userType as 'buyer' | 'seller',
-                shop: userType === 'seller' ? validationService.sanitizeText(shopName, 80) : undefined,
-                contactPhone: phone,
-            });
+            await updateProfile(plan.patch, user.id);
 
-            // Mirror into auth user_metadata so the next session restore
-            // (and any trigger reading from raw_user_meta_data) sees the
-            // canonical values. The DB row is authoritative either way.
-            await supabase.auth.updateUser({
-                data: {
-                    name,
-                    phone,
-                    user_type: userType,
-                    shop: userType === 'seller' ? shopName : null,
-                }
+            // Mirror into auth user_metadata so the next session restore (and any trigger reading
+            // raw_user_meta_data) sees the canonical values. The DB row is authoritative either way:
+            // the mirror retries once, logs, and never fails a profile that was just saved (SC-6).
+            await mirrorAuthMetadata({
+                name: plan.patch.name,
+                phone,
+                user_type: plan.userType,
+                shop: plan.userType === 'seller' ? plan.shop : null,
             });
 
             await customAlert(t('✅ تم إكمال البيانات بنجاح!', '✅ Profile completed successfully!'));
-            history.replace(userType === 'seller' ? '/seller' : '/');
+            history.replace(plan.userType === 'seller' ? '/seller' : '/');
         } catch (err: any) {
             await customAlert(t(`خطأ: ${err?.message || err}`, `Error: ${err?.message || err}`));
         } finally {
@@ -176,7 +203,7 @@ const CompleteProfile: React.FC = () => {
         fontWeight: 700, transition: 'all 0.2s'
     });
 
-    const submitDisabled = loading || phoneChecking || !!phoneError || !name.trim() || !userType || !isPhoneFormatValid || (userType === 'seller' && !shopName.trim());
+    const submitDisabled = loading || phoneChecking || !!phoneError || !name.trim() || !userType || !isPhoneFormatValid || (userType === 'seller' && !defaults.shop && !shopName.trim());
 
     return (
         <div ref={bandRef} style={containerStyle}>
@@ -195,11 +222,11 @@ const CompleteProfile: React.FC = () => {
                 <div style={{ display: 'grid', gap: 16 }}>
                     <div>
                         <label style={labelStyle}>{t('الاسم الكامل', 'Full Name')} <span style={{ color: '#ef4444' }}>*</span></label>
-                        <input value={name} onChange={e => setName(e.target.value)}
+                        <input value={name} onChange={e => { nameEdited.current = true; setName(e.target.value); }}
                                placeholder={t('محمد أحمد', 'John Doe')} style={inputStyle} />
                     </div>
 
-                    <div>
+                    {!defaults.seller && (<div>
                         <label style={labelStyle}>{t('نوع الحساب', 'Account Type')} <span style={{ color: '#ef4444' }}>*</span></label>
                         <div style={{ display: 'flex', gap: 10 }}>
                             <button type="button" onClick={() => setUserType('buyer')} style={typeCardStyle(userType === 'buyer')}>
@@ -211,7 +238,7 @@ const CompleteProfile: React.FC = () => {
                                 {t('بائع / متجر', 'Seller')}
                             </button>
                         </div>
-                    </div>
+                    </div>)}
 
                     <div>
                         <label style={labelStyle}>{t('رقم الجوال', 'Phone Number')} <span style={{ color: '#ef4444' }}>*</span></label>
@@ -230,12 +257,28 @@ const CompleteProfile: React.FC = () => {
                                 ⏳ {t('جاري التحقق من التوفر...', 'Checking availability...')}
                             </div>
                         )}
+                        {userType === 'seller' && contactFollowsPhone && (
+                            <div style={{ marginTop: 8, fontSize: '0.75rem', color: 'rgba(180, 195, 220, 0.6)', lineHeight: 1.5 }}>
+                                {t('📞 يظهر هذا الرقم لزبائنك رقماً للتواصل مع متجرك. ولتغييره بعد إكمال بياناتك: «حسابي ← الإعدادات ← معلومات التواصل للمتجر».',
+                                   '📞 This number is shown to your customers as your store’s contact number. To change it after completing your details: Profile → Settings → Store Contact Info.')}
+                            </div>
+                        )}
                     </div>
 
-                    {userType === 'seller' && (
+                    {userType === 'seller' && defaults.shop && (
+                        <div>
+                            <label style={labelStyle}>{t('اسم المحل', 'Shop Name')}</label>
+                            <input value={defaults.shop} readOnly aria-readonly="true" style={{ ...inputStyle, opacity: 0.75, cursor: 'default' }} />
+                            <div style={{ marginTop: 8, fontSize: '0.75rem', color: 'rgba(180, 195, 220, 0.6)', lineHeight: 1.5 }}>
+                                {t('ولتغييره بعد إكمال بياناتك: «حسابي ← الإعدادات ← بيانات الحساب» — ويمرّ بموافقة الإدارة.',
+                                   'To change it after completing your details: Profile → Settings → Account Info — it needs admin approval.')}
+                            </div>
+                        </div>
+                    )}
+                    {userType === 'seller' && !defaults.shop && (
                         <div>
                             <label style={labelStyle}>{t('اسم المحل', 'Shop Name')} <span style={{ color: '#ef4444' }}>*</span></label>
-                            <input value={shopName} onChange={e => setShopName(e.target.value)}
+                            <input value={shopName} onChange={e => setShopName(e.target.value)} maxLength={60}
                                    placeholder={t('بوتيك الأناقة', 'Elegance Boutique')} style={inputStyle} />
                             <div style={{ marginTop: 8, fontSize: '0.75rem', color: 'rgba(180, 195, 220, 0.6)', lineHeight: 1.5 }}>
                                 {t('📍 سيتم تحديد موقع المتجر لاحقاً من داخل التطبيق',

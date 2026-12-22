@@ -18,10 +18,18 @@ import { blockService } from '../services/blockService';
 import VerifiedBadge from '../components/VerifiedBadge';
 import { notifySetupGapsChanged } from '../components/seller/SetupPath';
 import { getShopStatus, statusPill, todayHoursLabel, weekHoursLines } from '../utils/workingHours';
-import { getLovedBadge, waLink } from '../utils/helpers';
+import { getLovedBadge, waLink, withTimeout } from '../utils/helpers';
 import { toLatinDigits } from '../../shared/phone';
+import { priceClaimGuard } from '../utils/priceClaim';
+import { CONTACT_ERASE_CONFIRM, CONTACT_INVALID_TEXT, STORE_BIO_LABEL, storeCardFailText } from '../utils/accountEdit';
+import { contactEdit, contactInput, PROFILE_WRITE_TIMEOUT_MS, ProfileWriteError, saveStoreVat } from '../repositories/profileWrite';
+import { authService } from '../services/authService';
+import { isValidSaudiVat, vatDigits } from '../utils/saudiVat';
+import { useStoreTaxFields } from '../hooks/useStoreTaxFields';
+import { savedCard, useStoreCardFields } from '../hooks/useStoreCardFields';
+import { crByVerificationText } from '../utils/publishError';
 import StoreBranchRow from '../components/store/StoreBranchRow';
-import { dealLocationCount, refreshDealLifespan, needsLifespanRefresh, fetchStoreMaxBranches, clearSoldOut } from '../utils/dealRenewal';
+import { useStoreDealActions } from '../hooks/useStoreDealActions';
 import { lazyBoundary } from '../utils/lazyBoundary';
 import { DEFAULT_MAX_LOCATIONS } from '../data/packages';
 import { AVATAR } from '../utils/imageCompression';
@@ -38,7 +46,7 @@ const StoreDetails: React.FC = () => {
     const { id } = useParams<{ id: string }>();
     const history = useHistory();
     const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم طلاءَ الرأس
-    const { deals, language, user, effectiveUserType, followedMerchants, toggleFollowMerchant, blockedMerchants, toggleBlockMerchant, deleteDeal, updateDeal, storeProfiles, updateStoreProfile, ensureStoreProfiles, customAlert, customConfirm, addReply, ingestDeals } = useApp();
+    const { deals, language, user, effectiveUserType, followedMerchants, setFollowMerchant, blockedMerchants, setBlockMerchant, storeProfiles, updateStoreProfile, updateProfile, ensureStoreProfiles, customAlert, customConfirm, addReply, ingestDeals } = useApp();
 
     // v13.22 — عروض هذا المتجر باستعلام موجّه (النافذة المُرقّمة قد لا تحويها كلها)
     useEffect(() => {
@@ -63,11 +71,13 @@ const StoreDetails: React.FC = () => {
 
     const profile = storeProfiles[id] || {};
     /**
-     * v16.52 — رقمُ المتجر الموحّد: ما يرتدّ إليه أيُّ فرعٍ بلا رقمٍ خاصّ.
-     * 🪤 ونفسُ الترتيب الذي تستعمله بطاقةُ التواصل أسفل الصفحة
-     *    (`contactPhone` ثمّ `phone`) — فلا رقمان مختلفان في شاشةٍ واحدة.
+     * v16.52 — رقمُ المتجر الموحّد: ما يرتدّ إليه أيُّ فرعٍ بلا رقمٍ خاصّ، وما تعرضه بطاقةُ التواصل أسفل
+     * الصفحة والمحرّرُ — فلا رقمان مختلفان في شاشةٍ واحدة.
+     * 🔴 v17.32 — رقمُ التواصل العامّ وحده، بلا ارتدادٍ إلى `phone` (جوّال الدخول الخاصّ): الزائرُ لا يصله
+     *    أصلاً (`sellers_public` بلا `phone`)، وصاحبُ المتجر كان يراه زرَّ اتّصالٍ في «صفحتي» لا يراه زبونٌ
+     *    واحد، والمحرّرُ يُفتح عليه فيظنّه رقمَ تواصله المحفوظ. («صفحتي» مرآةُ ما يراه الزبون — v13.74.)
      */
-    const storeContactPhone = String((profile as any)?.contactPhone || (profile as any)?.phone || '');
+    const storeContactPhone = String((profile as any)?.contactPhone || '');
 
     // v13.94 — SEO لصفحة المتجر: LocalBusiness يخدم البحث المحلّي («أفضل عروض
     // <المتجر> في <المدينة>») وهو أقرب ما يقتبسه جوجل في نتائج الخرائط.
@@ -155,11 +165,21 @@ const StoreDetails: React.FC = () => {
             .catch(() => { /* best-effort */ });
     }, [id, user?.id]);
 
-    const [editPhone, setEditPhone] = useState(profile.phone || '');
-    // Provide phone number as default bio if empty
-    const defaultBio = profile.bio ? profile.bio : (isRTL 
-        ? `متخصصون في تقديم أفضل المنتجات والعروض الحصرية. نفخر بخدمتكم وتوفير تجربة تسوق استثنائية وبأسعار مجنونة وحصرية في تاكي.\n\nللتواصل الجوال: ${profile.phone || ''}` 
-        : `Specialized in providing the best products and exclusive deals. We take pride in serving you with an exceptional shopping experience.\n\nContact: ${profile.phone || ''}`);
+    const [editPhone, setEditPhone] = useState(storeContactPhone);
+    // v17.32 — ما فُتح به المحرّر: الرقمُ يُكتب إن غيّره التاجرُ عنه، لا إن خالف ملفّاً وصل بعد الفتح.
+    const editPhoneBase = useRef('');
+    // v17.32 (VS-CONTACT-NO-REFILL) — وما يصل بعد الفتح (ملفُّ المتجر في الطريق) يملأ الحقلَ الذي لم يمسّه التاجرُ هو وأساسَه، كالنبذة والعنوان
+    //    (`useStoreCardFields`)، ولا يمسّ ما كتبه. كان يبقى فارغاً ورقمُه ظاهرٌ على صفحته.
+    useEffect(() => {
+        if (editPhone === editPhoneBase.current && editPhone !== storeContactPhone) { editPhoneBase.current = storeContactPhone; setEditPhone(storeContactPhone); }
+    }, [storeContactPhone, editPhone]);
+    // 🔴 v17.32 — النبذةُ الافتراضيّة كلامُنا على لسان التاجر فلا تَعِد بشيء: كانت «وبأسعار مجنونة
+    //    وحصرية في تاكي» (ادّعاءٌ سعريّ) و«للتواصل الجوال:» برقمٍ فارغٍ لكلّ زائر (`sellers_public`
+    //    لا تحمل `phone`). والرقمُ نفسُ رقم بطاقة التواصل أسفل الصفحة.
+    // v17.32 (AUD-CONTACT-2) — والرقمُ معزولُ الاتّجاه (U+2066 … U+2069): «+971…» في سطرٍ عربيّ كانت تُرسم «971…+».
+    const defaultBio = profile.bio ? profile.bio : (isRTL
+        ? 'تصفّح عروض هذا المتجر واحجز ما يناسبك.' + (storeContactPhone ? `\n\nللتواصل: \u2066${storeContactPhone}\u2069` : '')
+        : 'Browse this store’s deals and book what suits you.' + (storeContactPhone ? `\n\nContact: \u2066${storeContactPhone}\u2069` : ''));
     // 🔴 v14.72 — كان `useState(defaultBio)`: أي أن مربّع التحرير يُولَد محشوّاً
     // بالنصّ التسويقي الجاهز حين لا نبذةَ للمتجر — أو حين لم يصل ملفُّ المتجر
     // بعد (وهو الشائع: `ensureStoreProfiles` غير متزامنة). فالنتيجتان:
@@ -168,39 +188,79 @@ const StoreDetails: React.FC = () => {
     //     نبذته** بالنصّ الجاهز. فقدُ بيانات، لا تجميل.
     // الآن: المربّع يبدأ بما كتبه هو فعلاً (أو فارغاً)، ويُزامَن عند كل فتح؛
     // و`defaultBio` تبقى للعرض وحده.
-    const [editBio, setEditBio] = useState(profile.bio || '');
-    const [editAddress, setEditAddress] = useState(profile.address || '');
-    // v13.35 — الرقم الضريبي للتاجر (توافق الهيئة): وجوده يحوّل سند طلباته
-    // المطبوع إلى «فاتورة ضريبية مبسطة» بQR. يُخزَّن في store_profiles.vat_number.
-    const [editVat, setEditVat] = useState('');
+    /**
+     * 🔴 v16.20 — حمولةُ صفحة المتجر في نداءٍ واحد بدل سبعة.
+     * وكان هنا `userRepository.findById(id)` ⇒ `users?select=*`، وقِيس أنها
+     * تعود **`[]` لكلّ زائر** (RLS تحصر `users` في صفّك أو الأدمن) — جولةُ
+     * شبكةٍ كاملةٌ في كلّ فتحةٍ بلا بايتٍ مفيد. الآن `owner` يأتي داخل
+     * الحمولة، وRLS تحكمه كما كانت تماماً: صفُّ المالك له، و`null` للزائر.
+     */
+    const page = useStorePage(id);
+    // 🔴 v17.32 (AUD-STORECARD-2) — النبذةُ والعنوانُ في `useStoreCardFields`: يُرسل منهما ما غيّره التاجرُ وحده. والعنوانُ
+    //    يُعرف من صفّ صاحب هذه الصفحة في الحمولة وحدها (الدليلُ العامّ بلا عنوان) — وما لم يُعرف فمقفلٌ لا يُرسل.
+    const storedAddress = page.owner && page.owner.id === id ? (page.owner.address || '') : null;
+    const card = useStoreCardFields({ bio: profile.bio || '', address: storedAddress });
+    // v17.32 (SCR-4) — النبذةُ التي فُتح بها المحرّر: فحصُ الادّعاء السعريّ لما غيّره التاجرُ وحده، كمشغّل القاعدة
+    //    (`tr_guard_store_price_claim` يفحصها حين تتغيّر — قاعدةُ «سجين» في v16.92). نبذةٌ قديمةٌ لم يمسّها كانت تمنعه
+    //    من حفظ رقمه الضريبيّ أو رقم التواصل حتى يُعيد كتابتها.
+    const { bio: editBio, setBio: setEditBio, bioBase: editBioBase } = card;
+    // v13.35 — الرقمُ الضريبيّ · v13.37 — والسجلُّ التجاريّ (للعرض وحده). يُقرآن عند كلّ فتحٍ للمحرّر، والرقمُ
+    // يُكتب إن غيّره التاجرُ عمّا فُتح عليه وحده — القواعدُ وأسبابُها في `useStoreTaxFields`.
+    const tax = useStoreTaxFields(id);
+    const [profileSaving, setProfileSaving] = useState(false);
+    /**
+     * 🔴 v17.32 (SCR-1 · STA-1) — جلسةُ المحرّر وصاحبُه. كلُّ فتحٍ وإغلاقٍ جلسةٌ جديدة (`editSession`)، وما يكتبه الحفظُ
+     *    بعد كلّ `await` لا يُكتب إلّا وجلستُه باقيةٌ وصاحبُ الصفحة هو الحسابُ المسجَّل الآن:
+     *    · حفظٌ طويلٌ يُغلَق المحرّرُ ويُفتح أثناءه كان يُكمل فيكتب أساسَي الفتح الجديد بما حفظه قبله — فيُمحى الرقمُ
+     *      الضريبيّ بالحفظ التالي أو يرجع رقمُ التواصل (قِيس بالكود الحقيقيّ). والزرُّ الآن لا يُغلِق ولا يَفتح أثناء الحفظ.
+     *    · وتبويبٌ آخر يخرج ويدخل بحسابٍ آخر والمحرّرُ مفتوح (يتبدّل الحسابُ هنا في مكانه): كان ما كُتب لمتجرٍ يُحفظ في
+     *      صفّ الحساب الآخر — رقمُ التواصل والنبذةُ والعنوان. الآن يُغلَق المحرّرُ ويتوقّف الحفظُ الجاري.
+     *    🪤 والهويّةُ من ذاكرة الجلسة (`authService.getUser()`، يكتبها مستمعُ الدخول لحظةَ الحدث) لا من حالة الشاشة —
+     *       تلك تتبعها بعد الرسم. ويبقى شقٌّ ضيّق: `merchant_set_store_card` تكتب لصاحب التوكن لحظةَ الإرسال.
+     */
+    const editSession = useRef(0);
+    const savingRef = useRef(false);
+    const ownerNow = (): boolean => !!id && (authService.getUser()?.id ?? user?.id) === id;
+    const closeStoreEditor = () => { editSession.current++; setIsEditingStore(false); };
+    useEffect(() => {
+        if (!isOwner) { editSession.current++; setIsEditingStore(false); }
+    }, [isOwner]);
+    /**
+     * يفتح المحرّرَ على ما هو محفوظٌ فعلاً — مسارٌ واحدٌ للزرّ ولخطوة مسار الإعداد (`?edit=1`).
+     * 🪤 كانا نسختين، وانحرفتا مرّتين: أسقطت إحداهما `store.address` (v14.72c)، ثمّ فُتح المحرّرُ على جوّال
+     *    الدخول في الاثنتين معاً (v17.32).
+     * 🔴 v17.32 (STORE-EDIT1-REOPEN) — وكلُّ فتحٍ يُحسب فتحَ `?edit=1`: تاجرٌ فتحه بيده وحمولتُه في الطريق وكتب، فلمّا وصلت أعاد
+     *    الأثرُ فتحَه فوق ما كتب (النبذة · رقم التواصل · الرقم الضريبيّ) — والحفظُ بعدها لا يُرسل شيئاً ويقول «تم حفظ التعديلات».
+     */
+    const openedFromPath = useRef(false);
+    const openStoreEditor = () => {
+        if (savingRef.current || !ownerNow()) return;
+        openedFromPath.current = true;
+        editSession.current++;
+        card.open();
+        editPhoneBase.current = storeContactPhone;
+        setEditPhone(storeContactPhone);
+        tax.load();
+        setIsEditingStore(true);
+    };
     // v14.72c — القدوم من خطوة «بطاقة المتجر» في مسار الإعداد: يُفتح المحرّر
     // فوراً ويُمرَّر إليه ما هو محفوظ فعلاً. 🪤 يُنتظر وصول ملفّ المتجر أوّلاً
     // (`profile.id`) وإلا فُتح المحرّر على حقولٍ فارغة ثم حفظها التاجر فوقها.
     const search = useLocation().search;
-    const openedFromPath = useRef(false);
     useEffect(() => {
         if (openedFromPath.current) return;
         if (!user?.id || user.id !== id) return;
         if (new URLSearchParams(search).get('edit') !== '1') return;
         if (!profile || !(profile as any).id) return;   // الملفّ لم يصل بعد
+        // v17.32 (AUD-STORECARD-2) — والحمولةُ كذلك: العنوانُ فيها وحدها، فالفتحُ قبلها كان يُفتح على بديلٍ فارغ.
+        // 🪤 وبعد الانتقال من متجرٍ آخر في الشاشة نفسِها يجري الأثرُ على رسمٍ ما زالت فيه حمولةُ ذاك (`ready`) فيُفتح قبل حمولة
+        //    هذا: والعنوانُ مقفلٌ «يُحمَّل» (`page.owner.id === id`) حتى تصل، ثمّ يُملأ لأنه لم يُمسّ (`staleNav` في الاختبار).
+        if (!page.ready) return;
         openedFromPath.current = true;
-        setEditBio(profile.bio || '');
-        setEditPhone(profile.contactPhone || profile.phone || '');
-        // 🪤 نفس مصادر الفتح اليدوي حرفاً بحرف: أسقطتُ `store.address` سهواً في
-        // v14.72c، فكان الحقل يخرج فارغاً في مسار `?edit=1` وحده — مسارانِ
-        // يفتحان الشاشة نفسها بحقلين مختلفين.
-        setEditAddress(profile.address || store.address || '');
-        setIsEditingStore(true);
-        import('../services/supabaseClient').then(({ supabase }) =>
-            supabase.from('store_profiles').select('vat_number, cr_number').eq('store_id', id).maybeSingle()
-                .then(({ data }) => {
-                    setEditVat((data as any)?.vat_number || '');
-                    setEditCr((data as any)?.cr_number || '');
-                }));
-    }, [search, user?.id, id, profile]);
-    // v13.37 — السجل التجاري: يظهر على الفاتورة القياسية التي يستلمها التاجر منّا
-    const [editCr, setEditCr] = useState('');
-    const [vatSaving, setVatSaving] = useState(false);
+        openStoreEditor();
+        // `openStoreEditor` تُبنى في كلّ رسم فإضافتُها تُعيد الأثرَ مع كلّ رسم — والعلَمُ وحده يمنع الفتحَ الثاني.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [search, user?.id, id, profile, page.ready]);
     const [isUploading, setIsUploading] = useState(false);
     const [viewTab, setViewTab] = useState<'active' | 'past' | 'reviews'>('active');
     // FB-style inline reply state for the Reviews tab — same pattern as
@@ -211,14 +271,13 @@ const StoreDetails: React.FC = () => {
     const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
 
     const toggleFollow = async () => {
-        const write = toggleFollowMerchant(id);
+        const following = !isFollowed;
+        const write = setFollowMerchant(id, following);
         setFollowWrite({ store: id, done: write });
-        if (!isFollowed) {
+        // 🔴 v17.32 — البشارةُ بعد الحفظ لا قبله: كانت تظهر والحفظُ يسقط. والفشلُ يقوله السياقُ بسببه.
+        if (await write && following) {
              customAlert(isRTL ? 'سيصلك تنبيه بأحدث عروض هذا المحل 🔔' : 'You will be notified of new deals from this store 🔔');
         }
-        // 🪤 الأثرُ أعلاه ينتظر الكتابةَ بصمت (يقيس في الحالين)، فيُنتظر هنا ثانيةً
-        //    كي يبقى فشلُ الحفظ ظاهراً للمراقبة كما كان قبل v17.24.
-        await write;
     };
 
     /**
@@ -226,7 +285,7 @@ const StoreDetails: React.FC = () => {
      * وحدها: مصفوفةٌ تقرؤها دوالُّ التصفية، **ولا تقرؤها أيُّ دالّةٍ تكتب
      * رسالة** ⇒ المتجرُ «المحظور» يبقى يُراسلك ويصلك إشعارُه. والمصدرُ الآن
      * `user_blocks` ويُفرَض بمشغّلٍ على جدول الرسائل نفسِه.
-     * 🪤 ونداءُ `toggleBlockMerchant` يبقى **بعد** نجاح القاعدة: هو من يُحدّث
+     * 🪤 ونداءُ `setBlockMerchant` يبقى **بعد** نجاح القاعدة: هو من يُحدّث
      *    حالةَ الواجهة فتُصفّى الخلاصةُ فوراً بلا إعادة تحميل.
      * 🪤 ولا يُخبر المتجرُ بالحجب — لا إشعارٌ ولا وسم — وإلّا صار الحجبُ
      *    دعوةً للانتقام.
@@ -246,7 +305,7 @@ const StoreDetails: React.FC = () => {
                 customAlert('⚠️ ' + (isRTL ? 'تعذّر الحظر — أعد المحاولة.' : 'Could not block — try again.'));
                 return;
             }
-            const write = toggleBlockMerchant(id);
+            const write = setBlockMerchant(id, true);
             // v17.24 — الحجبُ يُسقط المتابعة (هنا وفي مشغّل المرآة على القاعدة)،
             // فتُقاس الشارةُ بعد حفظه كما بعد إلغاء المتابعة تماماً.
             if (isFollowed) setFollowWrite({ store: id, done: write });
@@ -260,7 +319,7 @@ const StoreDetails: React.FC = () => {
                 customAlert('⚠️ ' + (isRTL ? 'تعذّر إلغاء الحظر — أعد المحاولة.' : 'Could not unblock — try again.'));
                 return;
             }
-            await toggleBlockMerchant(id);
+            await setBlockMerchant(id, false);
             customAlert(isRTL ? '✅ تم إلغاء حظر المتجر.' : '✅ Store unblocked.');
         }
     };
@@ -306,14 +365,7 @@ const StoreDetails: React.FC = () => {
         return null;
     }, [id, user, deals]);
 
-    /**
-     * 🔴 v16.20 — حمولةُ صفحة المتجر في نداءٍ واحد بدل سبعة.
-     * وكان هنا `userRepository.findById(id)` ⇒ `users?select=*`، وقِيس أنها
-     * تعود **`[]` لكلّ زائر** (RLS تحصر `users` في صفّك أو الأدمن) — جولةُ
-     * شبكةٍ كاملةٌ في كلّ فتحةٍ بلا بايتٍ مفيد. الآن `owner` يأتي داخل
-     * الحمولة، وRLS تحكمه كما كانت تماماً: صفُّ المالك له، و`null` للزائر.
-     */
-    const page = useStorePage(id);
+    // v17.32 (AUD-STORECARD-2) — الحمولةُ (`page`، v16.20) تُطلب أعلاه: حقلُ العنوان في المحرّر يقرأ صفَّ صاحبها.
     const storeFetchDone = page.ready;
     const fetchedStore = React.useMemo(() => {
         const u = page.owner;
@@ -333,42 +385,118 @@ const StoreDetails: React.FC = () => {
     const loadingStore = !store && !storeFetchDone;
 
     const handleSaveProfile = async () => {
-        // 🪤 v14.73d — `address` و`bio` **لا تُمرَّران** إلى `updateStoreProfile`:
-        // تلك تكتب `users` مباشرةً بلا انتظار، فكان في نفس المُعالِج كاتبان
-        // متنافسان على العمود نفسه بتطبيعين مختلفين (`''` مقابل `NULL`)، وبلا
-        // ترتيبٍ مضمون بينهما. الكاتب الوحيد لهما هو `merchant_set_store_card`.
-        // وما يبقى هنا هو الحالة المحلّية وحقولٌ لا يكتبها الـRPC.
-        updateStoreProfile(id, {
-            phone: editPhone,
-            contactPhone: editPhone,
-            email: profile.email,
-        });
-        // v14.71 — النبذة والعنوان يمرّان بالكاتب الموحَّد. قِيس على جدة: نبذةٌ
-        // تُحفظ من الموقع كان البوت يُرجع «∅ لا شيء» مكانها، لأن الموقع يكتب
-        // `users.bio` والبوتان يقرآن `store_profiles.bio`.
-        let ok = true;
+        if (savingRef.current || !ownerNow()) return;
+        // 🪤 v14.73d — `address` و`bio` كاتبُهما الوحيد `merchant_set_store_card` (أدناه).
+        // 🔴 v17.32 — ورقمُ التواصل يُكتب بالحقل ويُنتظر: كان يمرّ بكاتبٍ يكتب الملفَّ كلَّه بلا
+        //    انتظار فيسقط بصمت لكلّ تاجر، ومعه `phone` — رقمُ الدخول، وتغييرُه لبطاقة الحساب
+        //    وحدها بعد إعادة تحقّق. ولا يُكتب إلّا إن غيّره التاجرُ عمّا فُتح به المحرّر: ملفٌّ يصل بعد
+        //    الفتح ليس تغييراً منه، ومقارنتُه به كانت تمحو رقمَه بالفراغ الذي فُتح عليه الحقل.
+        // 🔴 v17.32 — وكلُّ فحصٍ قبل أوّل كتابة: كان رقمٌ ضريبيٌّ يُحفظ ثمّ يُرفض ما بعده، فيُقال «لم يُحفظ» عن نصف حفظ.
+        // 🔴 v17.32 — نبذةٌ فيها ادّعاءٌ سعريّ يُسمّى حقلُها هنا قبل الإرسال، ورفضُ القاعدة لها بسببه (`storeCardFailText`).
+        // 🔴 v17.32 (AUD-STORECARD-2) — من النبذة والعنوان ما غيّره التاجرُ وحده (`null`: تُبقيه القاعدة)، و`null` كلُّه: لا تغيير.
+        const cardArgs = card.args();
+        const bioClaim = editBio !== editBioBase.current
+            && priceClaimGuard([{ label: STORE_BIO_LABEL[isRTL ? 0 : 1], value: editBio }], isRTL);
+        if (bioClaim) { customAlert(bioClaim); return; }
+        // 🔴 v17.32 — الرقمُ الضريبيّ بالكاتب الموحّد (`saveStoreVat`) وإن غيّره التاجرُ وحده — انظر `useStoreTaxFields`.
+        //    كان `upsert` ملفوفاً بـ`catch` فارغ: يرفضه حارسُ الاشتراك لكلّ تاجر (42501) والشاشةُ تقول «تم الحفظ».
+        const vatBase = tax.base.current;
+        const vatNext = tax.vat.trim();
+        const vatChanged = vatBase !== null && vatNext !== vatBase;
+        if (vatChanged && vatNext && !isValidSaudiVat(vatNext)) {
+            customAlert(isRTL ? '⚠️ الرقم الضريبي غير صحيح — صحّحه أو اتركه فارغاً.' : '⚠️ Invalid VAT number — correct it or leave it empty.');
+            return;
+        }
+        // 🔴 v17.32 (SCR-3) — رقمٌ واحدٌ كاملٌ يُطلب (`contactEdit(…).valid`)، والجوّالُ السعوديّ يُحفظ `05…` أيّاً كانت كتابتُه.
+        const phone = contactEdit(editPhoneBase.current, editPhone);
+        if (!phone.valid) { customAlert('⚠️ ' + CONTACT_INVALID_TEXT[isRTL ? 0 : 1]); return; }
+        const session = editSession.current;
+        const live = (): boolean => editSession.current === session && ownerNow();
+        savingRef.current = true;
+        setProfileSaving(true);
         try {
-            const { supabase } = await import('../services/supabaseClient');
-            const { error } = await supabase.rpc('merchant_set_store_card', {
-                p_bio: editBio ?? '',
-                p_address: editAddress ?? '',
-            });
-            // 🔴 فخّ «الأزرار الصامتة» في CLAUDE.md: كان النداء ملفوفاً بـcatch
-            // فارغ وبلا فحص `error` — فلو فشل لرأى التاجر «✅ تم حفظ التعديلات»
-            // ولم يُحفظ شيء. كل كتابةٍ تُرجع `error` يجب فحصه.
-            if (error) ok = false;
-        } catch { ok = false; }
-        if (ok) notifySetupGapsChanged();
-        setIsEditingStore(false);
-        customAlert(ok
-            ? (isRTL ? '✅ تم حفظ التعديلات' : '✅ Changes saved')
-            : (isRTL ? '⚠️ تعذّر حفظ النبذة والعنوان — تحقّق من اتصالك وأعد المحاولة.'
-                     : '⚠️ Could not save the blurb and address — check your connection and try again.'));
+            // 🔴 v17.32 (SCR-2) — محوُ رقمٍ قائمٍ يُسأل عنه أوّلاً بنصّ «حسابي» نفسِه: كان «حفظ البيانات» يمحوه بلا كلمة.
+            if (phone.kind === 'erase' && !(await customConfirm(CONTACT_ERASE_CONFIRM[isRTL ? 0 : 1]))) return;
+            const failed: string[] = [];
+            let switched = false;
+            /** توقّفَ الحفظ لأن الحساب تبدّل: يُقال مرّةً واحدة، ولا يُكتب بعده شيء ولو عاد الحساب. */
+            const halt = (): false => {
+                if (!switched) failed.push(new ProfileWriteError('account_changed').message);
+                switched = true;
+                return false;
+            };
+            /** يُكتب ما بعدها إن بقي المحرّرُ لصاحبه. */
+            const go = (): boolean => !switched && (live() || halt());
+            if (vatChanged && go()) {
+                try {
+                    await saveStoreVat(id, vatNext || null);
+                    if (live()) tax.base.current = vatNext;
+                    notifySetupGapsChanged();   // «حدّد وضعك الضريبي» خطوةٌ في المسار المرشد
+                } catch (e: any) {
+                    failed.push((isRTL ? 'الرقم الضريبي: ' : 'VAT number: ') + (e?.message || ''));
+                }
+            }
+            if (phone.kind !== 'unchanged' && go()) {
+                try {
+                    await updateProfile({ contactPhone: phone.next }, id);   // ومعه ملفُّ المتجر الذي تقرؤه هذه الصفحة
+                    if (live()) editPhoneBase.current = phone.next;
+                } catch (e: any) {
+                    if (e?.reason === 'account_changed') halt();
+                    else failed.push((isRTL ? 'رقم التواصل: ' : 'Contact phone: ') + (e?.message || ''));
+                }
+            }
+            // v14.71 — النبذة والعنوان يمرّان بالكاتب الموحَّد. قِيس على جدة: نبذةٌ
+            // تُحفظ من الموقع كان البوت يُرجع «∅ لا شيء» مكانها، لأن الموقع يكتب
+            // `users.bio` والبوتان يقرآن `store_profiles.bio`.
+            // v17.32 (AUD-STORECARD-2) — ولا نداءَ إن لم يتغيّر منهما شيء. و`go()` أوّلاً كما كان: تبدُّلُ الحساب أثناء ما
+            //    قبلها يُقال ولو لم يبقَ ما يُكتب.
+            if (go() && cardArgs) {
+                let cardError: unknown = null;
+                let cardRow: { bio?: string | null; address?: string | null } | null = null;
+                try {
+                    const { supabase } = await import('../services/supabaseClient');
+                    // الدالّةُ تكتب لصاحب التوكن (`auth.uid()`): يُسأل قبلها مباشرةً — `go()` أعلاه سبقه `import`.
+                    if (!live()) throw new ProfileWriteError('account_changed');
+                    const { data, error } = await withTimeout(Promise.resolve(supabase.rpc('merchant_set_store_card', {
+                        p_bio: cardArgs.p_bio,
+                        p_address: cardArgs.p_address,
+                    })), PROFILE_WRITE_TIMEOUT_MS);
+                    // 🔴 فخّ «الأزرار الصامتة» في CLAUDE.md: كان النداء ملفوفاً بـcatch
+                    // فارغ وبلا فحص `error` — فلو فشل لرأى التاجر «✅ تم حفظ التعديلات»
+                    // ولم يُحفظ شيء. كل كتابةٍ تُرجع `error` يجب فحصه.
+                    cardError = error;
+                    if (!error && data && typeof data === 'object') cardRow = data as typeof cardRow;
+                } catch (e) { cardError = e || new Error('merchant_set_store_card threw'); }
+                if ((cardError as { reason?: unknown } | null)?.reason === 'account_changed') halt();
+                else {
+                    const cardFail = storeCardFailText(cardError, !isRTL);
+                    if (cardFail) failed.push(cardFail);
+                    else {
+                        card.sent(cardArgs);
+                        // 🔴 v17.32 (SEG32-6) — ما حُفظ تعرضه الصفحةُ ويُفتح به المحرّرُ التالي، كما أعادته القاعدةُ بعد تطبيعها
+                        //    (`taki_set_store_card`: تقليمٌ وسقفٌ والفراغُ NULL). كان يبقى ما قبله: النبذةُ حتى يصل التحديثُ
+                        //    اللحظيّ، والعنوانُ أبداً (لا يصل به) — فيُرسل الحفظُ التالي القديمَ فوق الجديد بلا كلمة.
+                        // v17.32 (AUD-STORECARD-2) — والصفُّ كلُّه ولو أُرسل نصفُه (هو المخزَّن: جهازٌ آخر غيّر النصفَ الآخر)، وبلا
+                        //    صفٍّ فما أُرسل وحده مطبَّعاً كما تطبّعه القاعدة (`savedCard`).
+                        const saved = savedCard(cardRow, cardArgs);
+                        if (saved.bio !== undefined) updateStoreProfile(id, { bio: saved.bio });
+                        if (saved.address !== undefined) page.patchOwner(id, { address: saved.address });
+                        notifySetupGapsChanged();
+                    }
+                }
+            }
+            // ما لم يُحفظ يبقى في المحرّر المفتوح، فيُعاد بضغطة.
+            if (!failed.length) closeStoreEditor();
+            customAlert(failed.length ? '⚠️ ' + failed.join('\n')
+                : phone.kind === 'erase'
+                    ? (isRTL ? '✅ تم حفظ التعديلات، وحُذف رقم التواصل من صفحة متجرك.' : '✅ Changes saved, and the contact number was removed from your store page.')
+                    : (isRTL ? '✅ تم حفظ التعديلات' : '✅ Changes saved'));
+        } finally {
+            savingRef.current = false;
+            setProfileSaving(false);
+        }
     };
 
-    // v12.73 (تصويب طلب ناصر): نافذة التأكيد تبقى — وبعد «موافق» التنفيذ
-    // فوري: بلا نافذة نجاح، الزر يعرض ⏳، والتبويب يتبدل تلقائياً.
-    const [busyDealId, setBusyDealId] = useState<string | null>(null);
     // v13.17 — «صفحتي» تُجدّد/تُفعّل العروض أيضاً، فتحتاج سقف الباقة نفسه الذي
     // تقرؤه لوحة التاجر (store_profiles.max_branches) لتوائم المواقع قبل الحفظ.
     // v16.20 — سقفُ الباقة يصل مع الحمولة؛ كان نداءً مستقلاً على `store_profiles`.
@@ -408,10 +536,13 @@ const StoreDetails: React.FC = () => {
     /** v14.74 — حفظ اسم الموقع وعنوانه. */
     const saveBranchCard = async (b: StoreBranch) => {
         setBranchBusy(b.id); setBranchMsg('');
+        // 🔴 v17.32 (AUD-CONTACT-1) — الرقمُ يُرسل إن غيّره التاجرُ عمّا فُتحت عليه البطاقةُ وحده: كان يُرسل دائماً فيُفحص من
+        //    جديد، فرقمٌ محفوظٌ لا يقبله فحصُ اليوم (رقمٌ موحّدٌ يبدأ بـ800) يمنع تعديلَ الاسم والعنوان. وبلا مفتاحٍ لا يمسّه المستودع.
+        const phoneEdited = branchDraft.phone !== (b.phone || '');
         const res = await branchRepository.setCard(b.id, {
             nameAr: branchDraft.nameAr,
             address: branchDraft.address,
-            phone: branchDraft.phone,
+            ...(phoneEdited ? { phone: branchDraft.phone } : {}),
         });
         if (res.ok) {
             setBranches(prev => prev.map(x => x.id === b.id
@@ -419,9 +550,9 @@ const StoreDetails: React.FC = () => {
                     ...x,
                     nameAr: branchDraft.nameAr.trim().slice(0, 80),
                     address: branchDraft.address.trim().slice(0, 200) || null,
-                    // 🪤 يُطبَّع هنا كما يُطبَّع في المستودع: لو بقيت النسخةُ
-                    //    المحلّية بأرقامٍ عربية لظهر الزرُّ معطوباً حتى التحديث.
-                    phone: toLatinDigits(branchDraft.phone).trim().slice(0, 24) || null,
+                    // 🪤 يُطبَّع هنا كما يُطبَّع في المستودع: لو بقيت النسخةُ المحلّية بأرقامٍ عربية لظهر الزرُّ معطوباً حتى التحديث.
+                    //    v17.32 (STORE-BRANCH-MIRROR) — وإن أُرسل وحده: رقمٌ لم يُمسّ لا يكتبه المستودعُ فيبقى كما وصل.
+                    ...(phoneEdited ? { phone: toLatinDigits(branchDraft.phone).trim().slice(0, 24) || null } : {}),
                 }
                 : x));
             setEditingBranchId(null);
@@ -442,114 +573,15 @@ const StoreDetails: React.FC = () => {
         setBranchBusy(null);
     };
 
-    /** v13.17/19 — العرض المتجاوز يُنقل لصفحة التعديل ليقرر التاجر بنفسه.
-     *  v13.19: السقف يُقرأ **من القاعدة لحظة الضغط** — الاعتماد على الحالة
-     *  (افتراضها ٣) كان يُسقط الاعتراض فترفض القاعدة وتتوالى ثلاث رسائل. */
-    const prepareDealForActivation = async (
-        deal: any,
-        opts: { restoreQuantity: boolean }
-    ): Promise<any | null> => {
-        const count = dealLocationCount(deal);
-        const liveMax = (user?.id ? await fetchStoreMaxBranches(user.id) : null) ?? ownerMaxLocations;
-        if (liveMax !== ownerMaxLocations) setOwnerMaxLocations(liveMax);
-        if (count > liveMax) {
-            await customAlert(isRTL
-                ? `⚠️ هذا العرض منشور في ${count} مواقع، وباقتك الحالية تسمح بـ${liveMax === 1 ? 'موقع واحد فقط' : `${liveMax} مواقع`}.\n\nسنفتح لك صفحة التعديل — أزل المواقع الزائدة من قسم «انشر نفس العرض في عدة مواقع» ثم احفظ. ولترقية باقتك اضغط على أي فرع إضافي هناك.`
-                : `⚠️ This deal spans ${count} locations; your plan allows ${liveMax}.\n\nOpening the edit form — remove the extra branches and save. To upgrade, tap any extra branch there.`);
-            history.push(`/seller?tab=form&edit=${deal.id}&origin=expired&source=store`);
-            return null;
-        }
-        let out = deal;
-        if (opts.restoreQuantity || needsLifespanRefresh(out)) {
-            out = refreshDealLifespan(out, opts.restoreQuantity);
-        }
-        return out;
-    };
-
-    const reActivateDeal = async (deal: any) => {
-        if (busyDealId) return;
-        const confirmed = await customConfirm(isRTL ? 'هل تريد تجديد هذا العرض ليعود للظهور في الصفحة الرئيسية؟' : 'Do you want to renew this deal to appear on the home page?');
-        if (!confirmed) return;
-        // v13.17 — مواءمة مع الباقة (قصّ المواقع الزائدة) + تجديد العمر والتاريخ
-        const prepared = await prepareDealForActivation(deal, { restoreQuantity: true });
-        if (!prepared) return;
-        setBusyDealId(deal.id);
-        try {
-            // 🔴 v16.49 — نفسُ علاج لوحة التاجر: `deals.sold_out` عمودٌ ثالثٌ لا
-            //    تكتبه حمولةُ الحفظ، و`isDealSoldOut` تقرؤه قبل الكمّية. (راجع
-            //    `clearSoldOut` في `utils/dealRenewal.ts` للقصّة كاملةً.)
-            await clearSoldOut(deal);
-            const ok = await updateDeal({
-                ...prepared,
-                status: 'active'
-            });
-            if (!ok) {
-                // Renew REJECTED by the DB (almost always: the deal's old
-                // location slot was deleted/changed and the location-cap
-                // trigger refuses to re-activate it). v12.72: open the EDIT
-                // FORM for this exact deal pre-filled (the deleted-location
-                // banner there lets the seller re-pick with one tap) —
-                // previously we dumped him on a blank dashboard form and it
-                // read as «حذفت كل بيانات العرض».
-                // v13.19 — `updateDeal` عرض السبب بالفعل، فلا نضيف رسالة ثانية:
-                // ننقله مباشرة لنموذج التعديل (رسالة واحدة فقط — طلب ناصر).
-                history.push(`/seller?tab=form&edit=${deal.id}&origin=expired&source=store`);
-                return;
-            }
-            setViewTab('active');
-        } finally {
-            setBusyDealId(null);
-        }
-    };
-
-    const togglePauseDeal = async (deal: any) => {
-        if (busyDealId) return;
-        const isCurrentlyPaused = deal.status === 'paused';
-        const confirmed = await customConfirm(isCurrentlyPaused
-            ? (isRTL ? 'هل تريد استئناف العرض ليعود نشطاً للمشترين؟' : 'Do you want to resume this deal and make it active for buyers?')
-            : (isRTL ? 'هل تريد إيقاف العرض مؤقتاً؟ سينتقل للعروض السابقة ولن يراه المشترون.' : 'Do you want to pause this deal? It will move to previous deals and buyers won\'t see it.'));
-        if (!confirmed) return;
-        // v13.17 — الاستئناف يمرّ بنفس المواءمة (قصّ المواقع + تجديد العمر إن انتهى)
-        let payload: any = deal;
-        if (isCurrentlyPaused) {
-            const prepared = await prepareDealForActivation(deal, { restoreQuantity: false });
-            if (!prepared) return;
-            payload = prepared;
-        }
-        setBusyDealId(deal.id);
-        try {
-            // v12.72 — الفشل يعرض سببه من updateDeal نفسه (كان يَعِد بالنجاح دائماً).
-            const ok = await updateDeal({
-                ...payload,
-                status: isCurrentlyPaused ? 'active' : 'paused'
-            });
-            if (!ok) {
-                // v13.16 (طلب ناصر): «تفعيل» المرفوض بحد المواقع كان يقف عند
-                // الرسالة — الآن ينقل التاجر لنموذج التعديل بكامل بيانات العرض
-                // (مثل «تجديد») ليختار موقعاً متاحاً ويحفظ.
-                // v13.19 — رسالة واحدة فقط: `updateDeal` شرح السبب، وننقله للتعديل.
-                if (isCurrentlyPaused) {
-                    history.push(`/seller?tab=form&edit=${deal.id}&origin=expired&source=store`);
-                }
-                return;
-            }
-            setViewTab(isCurrentlyPaused ? 'active' : 'past');
-        } finally {
-            setBusyDealId(null);
-        }
-    };
-
-    const handleDeleteDeal = async (dealId: string) => {
-        const confirmed = await customConfirm(isRTL ? 'هل تريد حذف هذا العرض نهائياً؟ لا يمكن التراجع عن هذه الخطوة.' : 'Are you sure you want to delete this deal permanently? This action cannot be undone.');
-        if (confirmed) {
-            await deleteDeal(dealId);
-            customAlert(isRTL ? '🗑️ تم حذف العرض بنجاح' : '🗑️ Deal deleted successfully');
-        }
-    };
+    const { busyDealId, reActivateDeal, togglePauseDeal, handleDeleteDeal } =
+        useStoreDealActions({ ownerMaxLocations, setOwnerMaxLocations, setViewTab });
 
     const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (!file) return;
+        // 🔴 v17.32 (STA-1) — والشعارُ كذلك: الرفعُ ثوانٍ، وحسابٌ تبدّل أثناءه لا يُكتب شعارُ هذا المتجر في بطاقته.
+        //    🪤 والمقياسُ صاحبُ الجلسة وحده لا جلسةُ المحرّر: الشعارُ لا يمرّ بالمحرّر، وحفظٌ ينجح أثناء الرفع يُغلقه
+        //    فيُبدّل جلستَه والحسابُ هو هو (SEG32-1: كان إنذاراً كاذباً ولم يُكتب الشعار).
         setIsUploading(true);
         try {
             const { storageService, uploadFailureMessage } = await import('../services/storageService');
@@ -561,12 +593,17 @@ const StoreDetails: React.FC = () => {
                 // فشعارٌ يُرفع هنا لا يراه أحدٌ في البوت. الآن كاتبٌ واحد
                 // للعمودين. والحالة المحلّية تُحدَّث كما كانت فلا تومض الصورة.
                 const { supabase } = await import('../services/supabaseClient');
+                if (!ownerNow()) {
+                    customAlert('⚠️ ' + new ProfileWriteError('account_changed').message);
+                    return;
+                }
                 const { error } = await supabase.rpc('merchant_set_store_card', { p_avatar_url: url });
                 if (error) {
                     customAlert(isRTL ? '⚠️ تعذّر حفظ الشعار. حاول مرّة أخرى.' : '⚠️ Could not save the logo. Please try again.');
                     return;
                 }
-                updateStoreProfile(id, { ...profile, avatar_url: url });
+                // v17.32 (SEG32-6) — الشعارُ وحده: نسخةُ الملفّ كاملةً من لحظة بدء الرفع كانت تُعيد ما حُفظ أثناءه.
+                updateStoreProfile(id, { avatar_url: url });
                 notifySetupGapsChanged();
             } else if (storageService.lastBlockReason === 'nsfw') {
                 // v12.31 — الصورة مرفوضة من فلتر المحتوى: لا fallback محلي.
@@ -728,25 +765,13 @@ const StoreDetails: React.FC = () => {
                     <button onClick={() => history.goBack()} style={{ background: 'rgba(80, 80, 90, 0.3)', border: 'none', color: 'white', padding: '8px 16px', borderRadius: 12, fontSize: '0.85rem', fontWeight: 800 }}>
                         {isRTL ? '→ رجوع' : '← Back'}
                     </button>
-                    {user?.id === store.id && (
-                        <button onClick={() => {
-                            // v13.11 — عند فتح التعديل، عبّئ حقل العنوان بالمحفوظ فعلاً
-                            if (!isEditingStore) {
-                                setEditAddress(profile.address || store.address || '');
-                                // v14.72 — تُزامَن عند الفتح لا عند أول رسم:
-                                // الملفّ قد يصل بعد التركيب بلحظات.
-                                setEditBio(profile.bio || '');
-                                setEditPhone(profile.contactPhone || profile.phone || '');
-                                // v13.35 — عبّئ الرقم الضريبي من القاعدة عند فتح التعديل
-                                import('../services/supabaseClient').then(({ supabase }) =>
-                                    supabase.from('store_profiles').select('vat_number, cr_number').eq('store_id', id).maybeSingle()
-                                        .then(({ data }) => {
-                                            setEditVat((data as any)?.vat_number || '');
-                                            setEditCr((data as any)?.cr_number || '');
-                                        }));
-                            }
-                            setIsEditingStore(!isEditingStore);
-                        }} style={{ background: isEditingStore ? '#ef4444' : 'rgba(80, 80, 95, 0.2)', color: 'white', border: 'none', borderRadius: 12, padding: '8px 16px', fontSize: '0.85rem', fontWeight: 800 }}>
+                    {isOwner && (
+                        <button disabled={profileSaving} onClick={() => {
+                            // v13.11 · v14.72 — الحقولُ تُزامَن عند الفتح لا عند أوّل رسم: الملفّ قد يصل بعد التركيب بلحظات.
+                            // v17.32 (SCR-1) — ولا يُغلَق ولا يُفتح أثناء الحفظ.
+                            if (isEditingStore) closeStoreEditor();
+                            else openStoreEditor();
+                        }} style={{ background: isEditingStore ? '#ef4444' : 'rgba(80, 80, 95, 0.2)', color: 'white', border: 'none', borderRadius: 12, padding: '8px 16px', fontSize: '0.85rem', fontWeight: 800, opacity: profileSaving ? 0.6 : 1 }}>
                             {isEditingStore ? (isRTL ? 'إلغاء' : 'Cancel') : (isRTL ? 'تعديل البروفايل' : 'Edit Profile')}
                         </button>
                     )}
@@ -758,7 +783,7 @@ const StoreDetails: React.FC = () => {
                         <div style={{ width: '100%', height: '100%', borderRadius: 28, background: ((profile as any).avatar_url || (profile as any).avatar) ? 'transparent' : 'rgba(80, 80, 90, 0.3)', border: '3px solid rgba(80, 80, 95, 0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '3rem', overflow: 'hidden', textTransform: 'uppercase' }}>
                             {((profile as any).avatar_url || (profile as any).avatar) ? <img src={(profile as any).avatar_url || (profile as any).avatar} loading="lazy" alt="Avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : store.name.charAt(0)}
                         </div>
-                        {user?.id === store.id && isEditingStore && (
+                        {isOwner && isEditingStore && (
                             <div
                                 style={{ position: 'absolute', bottom: -5, right: -5, background: 'var(--primary)', borderRadius: '50%', width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', border: '2px solid white', boxShadow: '0 4px 10px rgba(0,0,0,0.3)', WebkitTapHighlightColor: 'transparent', userSelect: 'none', overflow: 'hidden' }}
                             >
@@ -914,12 +939,12 @@ const StoreDetails: React.FC = () => {
                         <div style={{ fontSize: '0.9rem', fontWeight: 800, opacity: 0.6 }}>{isRTL ? 'نبذة عن المحل' : 'About Store'}</div>
                     </div>
                     
-                    {isEditingStore ? (
+                    {isOwner && isEditingStore ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
                             <textarea aria-label={isRTL ? 'نبذة المتجر' : 'Store bio'} value={editBio} onChange={e => setEditBio(e.target.value)} style={{ width: '100%', background: 'rgba(80, 80, 90, 0.2)', border: '1px solid rgba(80, 80, 90, 0.3)', color: 'white', padding: '12px', borderRadius: 14, fontSize: '0.95rem', minHeight: 80, outline: 'none' }} />
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                                 <label style={{ fontSize: '0.8rem', fontWeight: 800, opacity: 0.7 }}>{isRTL ? 'رقم التواصل:' : 'Contact Phone:'}</label>
-                                <input aria-label={isRTL ? 'جوال المتجر' : 'Store phone'} value={editPhone} onChange={e => setEditPhone(e.target.value)} style={{ background: 'rgba(80, 80, 90, 0.2)', border: '1px solid rgba(80, 80, 90, 0.3)', color: 'white', padding: '12px', borderRadius: 14, fontSize: '1rem', outline: 'none' }} />
+                                <input type="tel" aria-label={isRTL ? 'جوال المتجر' : 'Store phone'} value={editPhone} onChange={e => setEditPhone(contactInput(e.target.value))} placeholder="05xxxxxxxx" style={{ background: 'rgba(80, 80, 90, 0.2)', border: '1px solid rgba(80, 80, 90, 0.3)', color: 'white', padding: '12px', borderRadius: 14, fontSize: '1rem', outline: 'none' }} />
                             </div>
                             {/* 🔴 v14.73b (بلاغ ناصر: «يظهر اختيار الموقع رغم أنها موجودة
                                 بالأسفل») — الحقل لم يكن تكراراً لمواقع المتجر، بل شيئاً
@@ -936,7 +961,20 @@ const StoreDetails: React.FC = () => {
                                 يوحي بأن هذا هو موقع المحل. */}
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                                 <label style={{ fontSize: '0.8rem', fontWeight: 800, opacity: 0.7 }}>{isRTL ? 'عنوان المنشأة (يظهر على فاتورة اشتراكك — اختياري):' : 'Business address (appears on your subscription invoice — optional):'}</label>
-                                <input value={editAddress} onChange={e => setEditAddress(e.target.value)} placeholder={isRTL ? 'مثال: الخبر — حي العليا' : 'e.g. Khobar — Olaya'} style={{ background: 'rgba(80, 80, 90, 0.2)', border: '1px solid rgba(80, 80, 90, 0.3)', color: 'white', padding: '12px', borderRadius: 14, fontSize: '1rem', outline: 'none' }} />
+                                {/* v17.32 (AUD-STORECARD-2) — لا يُفتح على بديلٍ فارغ: ما لم يُعرف المحفوظُ (قبل الحمولة، أو حين تتعذّر) فمقفلٌ
+                                    يقول لماذا في سطرٍ تحته مربوطٍ به، ولا يُرسل. 🪤 وكان السببُ مثالَ الحقل نفسَه فيُقصّ في عرض الجوّال. */}
+                                <input aria-label={isRTL ? 'عنوان المنشأة' : 'Business address'} value={card.address} onChange={e => card.setAddress(e.target.value)}
+                                    disabled={!card.addressKnown} aria-busy={!page.ready}
+                                    aria-describedby={card.addressKnown ? undefined : 'store-address-reason'}
+                                    placeholder={card.addressKnown ? (isRTL ? 'مثال: الخبر — حي العليا' : 'e.g. Khobar — Olaya') : undefined}
+                                    style={{ background: 'rgba(80, 80, 90, 0.2)', border: '1px solid rgba(80, 80, 90, 0.3)', color: 'white', padding: '12px', borderRadius: 14, fontSize: '1rem', outline: 'none', opacity: card.addressKnown ? 1 : 0.6 }} />
+                                {!card.addressKnown && (
+                                    <div id="store-address-reason" style={{ fontSize: '0.78rem', opacity: 0.75, lineHeight: 1.7 }}>
+                                        {page.ready
+                                            ? (isRTL ? 'تعذّر تحميل عنوانك المحفوظ — أعد فتح الصفحة لتغييره.' : 'Your saved address could not be loaded — reopen the page to change it.')
+                                            : (isRTL ? 'جارٍ تحميل عنوانك المحفوظ…' : 'Loading your saved address…')}
+                                    </div>
+                                )}
                                 <div style={{ fontSize: '0.78rem', opacity: 0.75, lineHeight: 1.7 }}>
                                     {isRTL
                                         ? '📍 مواقع متجرك التي يراها المشتري ليست هنا — هي في بطاقة «مواقع المتجر» أسفل هذه الصفحة، وتُضاف من لوحة التاجر ← «مواقعي».'
@@ -948,44 +986,36 @@ const StoreDetails: React.FC = () => {
                                 تكن مسجّلاً في ضريبة القيمة المضافة. */}
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                                 <label style={{ fontSize: '0.8rem', fontWeight: 800, opacity: 0.7 }}>{isRTL ? 'الرقم الضريبي (اختياري — بعد التسجيل في الهيئة):' : 'VAT number (optional):'}</label>
-                                <input value={editVat} onChange={e => setEditVat(e.target.value.replace(/\D/g, '').slice(0, 15))} inputMode="numeric" placeholder="3XXXXXXXXXXXXXX3" style={{ background: 'rgba(80, 80, 90, 0.2)', border: '1px solid rgba(80, 80, 90, 0.3)', color: 'white', padding: '12px', borderRadius: 14, fontSize: '1rem', outline: 'none', direction: 'ltr' }} />
-                                {editVat && !/^3\d{13}3$/.test(editVat) && (
+                                <input value={tax.vat} onChange={e => tax.setVat(vatDigits(e.target.value))} inputMode="numeric"
+                                    disabled={tax.state !== 'ready'} aria-busy={tax.state === 'loading'}
+                                    placeholder={tax.state === 'loading' ? '…' : '3XXXXXXXXXXXXXX3'}
+                                    style={{ background: 'rgba(80, 80, 90, 0.2)', border: '1px solid rgba(80, 80, 90, 0.3)', color: 'white', padding: '12px', borderRadius: 14, fontSize: '1rem', outline: 'none', direction: 'ltr', opacity: tax.state === 'ready' ? 1 : 0.6 }} />
+                                {tax.state === 'failed' && (
+                                    <span role="status" style={{ fontSize: '0.75rem', fontWeight: 800, color: '#fca5a5', lineHeight: 1.7 }}>⚠️ {isRTL
+                                        ? 'تعذّر تحميل رقمك الضريبي، فلن يُغيَّر بهذا الحفظ. أغلق المحرّر وافتحه لإعادة المحاولة.'
+                                        : 'Your VAT number could not be loaded, so this save will not change it. Close the editor and open it again to retry.'}</span>
+                                )}
+                                {tax.vat && !isValidSaudiVat(tax.vat) && (
                                     <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#fca5a5' }}>⚠️ {isRTL ? 'يجب أن يكون ١٥ رقماً يبدأ وينتهي بـ3' : 'Must be 15 digits starting and ending with 3'}</span>
                                 )}
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                                <label style={{ fontSize: '0.8rem', fontWeight: 800, opacity: 0.7 }}>{isRTL ? 'السجل التجاري / وثيقة العمل الحر (اختياري):' : 'CR / freelance doc (optional):'}</label>
-                                <input value={editCr} onChange={e => setEditCr(e.target.value)} placeholder={isRTL ? 'يظهر على فاتورة اشتراكك' : 'Shown on your subscription invoice'} style={{ background: 'rgba(80, 80, 90, 0.2)', border: '1px solid rgba(80, 80, 90, 0.3)', color: 'white', padding: '12px', borderRadius: 14, fontSize: '1rem', outline: 'none' }} />
+                                <span style={{ fontSize: '0.8rem', fontWeight: 800, opacity: 0.7 }}>{isRTL ? 'السجل التجاري / وثيقة العمل الحر:' : 'CR / freelance document:'}</span>
+                                <div style={{ background: 'rgba(80, 80, 90, 0.12)', border: '1px dashed rgba(80, 80, 90, 0.35)', color: 'white', padding: '12px', borderRadius: 14, fontSize: '1rem', direction: 'ltr', textAlign: isRTL ? 'right' : 'left', opacity: 0.85 }}>
+                                    {tax.state === 'ready' ? (tax.cr || '—') : '…'}
+                                </div>
+                                <div style={{ fontSize: '0.78rem', opacity: 0.75, lineHeight: 1.7, whiteSpace: 'pre-line' }}>{crByVerificationText(isRTL)}</div>
                             </div>
-                            <button onClick={async () => {
-                                // الرقم الضريبي يُحفظ مباشرة في store_profiles (خارج saveProfile)
-                                if (editVat && !/^3\d{13}3$/.test(editVat)) {
-                                    customAlert(isRTL ? '⚠️ الرقم الضريبي غير صحيح — صحّحه أو اتركه فارغاً.' : '⚠️ Invalid VAT number.');
-                                    return;
-                                }
-                                setVatSaving(true);
-                                try {
-                                    const { supabase } = await import('../services/supabaseClient');
-                                    // upsert: من لا صفّ متجر له كان حفظه يضيع بصمت
-                                    await supabase.from('store_profiles').upsert({
-                                        store_id: id,
-                                        vat_number: editVat.trim() || null,
-                                        cr_number: editCr.trim() || null,
-                                        vat_status: editVat.trim() ? 'registered' : 'not_registered',
-                                    }, { onConflict: 'store_id' });
-                                } catch { /* غير حاجب للحفظ العام */ }
-                                setVatSaving(false);
-                                handleSaveProfile();
-                            }} disabled={vatSaving} style={{ background: 'var(--primary)', color: 'white', border: 'none', borderRadius: 14, padding: '14px', fontSize: '1rem', fontWeight: 900, opacity: vatSaving ? 0.6 : 1 }}>
-                                {vatSaving ? (isRTL ? 'جاري الحفظ…' : 'Saving…') : (isRTL ? 'حفظ البيانات' : 'Save Profile')}
+                            <button onClick={() => { void handleSaveProfile(); }} disabled={profileSaving} style={{ background: 'var(--primary)', color: 'white', border: 'none', borderRadius: 14, padding: '14px', fontSize: '1rem', fontWeight: 900, opacity: profileSaving ? 0.6 : 1 }}>
+                                {profileSaving ? (isRTL ? 'جاري الحفظ…' : 'Saving…') : (isRTL ? 'حفظ البيانات' : 'Save Profile')}
                             </button>
                         </div>
                     ) : (
                         <>
                             <p style={{ fontSize: '0.95rem', lineHeight: 1.6, margin: '0 0 20px', fontWeight: 500, opacity: 0.9 }}>{defaultBio}</p>
-                            {(profile.contactPhone || profile.phone) && (
+                            {storeContactPhone && (
                                 <div style={{ display: 'flex', gap: 10 }}>
-                                    <a href={`tel:${profile.contactPhone || profile.phone}`} style={{
+                                    <a href={`tel:${storeContactPhone}`} style={{
                                         flex: 1,
                                         background: 'rgba(255,255,255,0.92)',
                                         color: '#0f172a',
@@ -1000,8 +1030,8 @@ const StoreDetails: React.FC = () => {
                                     </a>
                                     {/* v14.77 — يظهر فقط حين يُشتقّ رقمٌ سليم: رابطٌ فارغ يُعيد
                                         تحميل الصفحة، ورابطٌ معطوب يفتح «الرقم غير صالح». */}
-                                    {waLink(profile.contactPhone || profile.phone) && (
-                                    <a href={waLink(profile.contactPhone || profile.phone)} target="_blank" rel="noopener noreferrer" style={{
+                                    {waLink(storeContactPhone) && (
+                                    <a href={waLink(storeContactPhone)} target="_blank" rel="noopener noreferrer" style={{
                                         flex: 1,
                                         background: '#25d366',
                                         color: '#fff',

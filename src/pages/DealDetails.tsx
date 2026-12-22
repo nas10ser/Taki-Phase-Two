@@ -168,7 +168,7 @@ const DealDetails: React.FC = () => {
 
     const history = useHistory();
     const {
-        deals, user, addRating, updateRating, addReply, toggleRatingLike, removeRating, language, toggleFollowMerchant, followedMerchants,
+        deals, user, addRating, updateRating, addReply, toggleRatingLike, removeRating, language, setFollowMerchant, followedMerchants,
         favorites, toggleFavorite, customAlert, customConfirm, bookings, acknowledgeBooking, completeBooking: ctxCompleteBooking,
         storeProfiles, liveLocation, requestLiveLocation, ingestDeals, darkMode, homeCity
     } = useApp();
@@ -735,7 +735,7 @@ const DealDetails: React.FC = () => {
     // يقع إلّا لعرضٍ متعدّدِ المواقع (صفحةُ موقعٍ واحد = صفر طلبِ شبكة).
     const branchPhones = useBranchPhones(dealLocations ? dealLocations.map(l => l.id) : []);
     const sp: any = storeProfiles[deal?.storeId || ''] || {};
-    const storePhone = String(sp.contactPhone || sp.phone || '');
+    const storePhone = String(sp.contactPhone || ''); // v17.32 — رقمُ التواصل العامّ وحده: `phone` جوّالُ الدخول الخاصّ لا يصل الزائرَ (`sellers_public`).
 
     /** أهداف التسعير: كل عنوان محفوظ، أو هدفٌ واحد حين لا عناوين (لنعرف هل المتجر يوصّل أصلاً). */
     const quoteTargets = useMemo(() => (
@@ -1810,7 +1810,7 @@ const DealDetails: React.FC = () => {
                         </svg>
                     </button>
                     <button onClick={() => { 
-                        if(user && deal) toggleFollowMerchant(deal.storeId); 
+                        if(user && deal) setFollowMerchant(deal.storeId, !isFollowed); 
                         else if(!user) goRegister(history); 
                     }}
                     aria-label={isFollowed ? (isRTL ? 'إلغاء متابعة المتجر' : 'Unfollow store') : (isRTL ? 'متابعة المتجر' : 'Follow store')}

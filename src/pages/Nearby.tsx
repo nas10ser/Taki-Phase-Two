@@ -119,7 +119,7 @@ const generateCirclePoints = (lat: number, lng: number, radiusKm: number, numPoi
 const Nearby: React.FC = () => {
     const history = useHistory();
     const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم طلاءَ الرأس
-    const { language, customAlert, topLocation, storeProfiles, followedMerchants, toggleFollowMerchant, blockedMerchants, liveLocation, locationIsFresh, locationPermission, requestLiveLocation, favorites, toggleFavorite } = useApp();
+    const { language, customAlert, topLocation, storeProfiles, followedMerchants, setFollowMerchant, blockedMerchants, liveLocation, locationIsFresh, locationPermission, requestLiveLocation, favorites, toggleFavorite } = useApp();
 
     // Deep-link filters (Telegram bot opens /nearby?lat&lng&radius&region&city&mall&cat).
     // The bot's Nearby page + smart-alert radius preview reuse THIS exact map so the
@@ -617,7 +617,7 @@ const Nearby: React.FC = () => {
                                     >
                                         <img src={store.avatar_url || '/logo-mark.png'} alt={store.shop || store.name} style={{ width: 64, height: 64, borderRadius: '50%', objectFit: 'cover', marginBottom: 10, border: '2px solid var(--gray-100)' }} />
                                         <div style={{ fontSize: '0.85rem', fontWeight: 900, color: 'var(--text-primary)', textAlign: 'center', marginBottom: 10, display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{store.shop || store.name}</div>
-                                        <button onClick={(e) => { e.stopPropagation(); toggleFollowMerchant(store.id); }} style={{ background: isFollowed ? 'var(--gray-100)' : 'var(--primary)', color: isFollowed ? 'var(--gray-600)' : 'white', border: 'none', borderRadius: 20, padding: '6px 12px', fontSize: '0.75rem', fontWeight: 800, width: '100%' }}>
+                                        <button onClick={(e) => { e.stopPropagation(); setFollowMerchant(store.id, !isFollowed); }} style={{ background: isFollowed ? 'var(--gray-100)' : 'var(--primary)', color: isFollowed ? 'var(--gray-600)' : 'white', border: 'none', borderRadius: 20, padding: '6px 12px', fontSize: '0.75rem', fontWeight: 800, width: '100%' }}>
                                             {isFollowed ? (isRTL ? 'متابع' : 'Following') : (isRTL ? '+ متابعة' : '+ Follow')}
                                         </button>
                                     </div>

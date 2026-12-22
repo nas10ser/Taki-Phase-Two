@@ -18,6 +18,9 @@ import WhatsAppLinkButton from '../components/WhatsAppLinkButton';
 import { isTelegramMiniApp, linkTelegramToCurrentUser } from '../services/telegramMiniApp';
 import { supabase } from '../services/supabaseClient';
 import { useBandSurface } from '../utils/statusBand';
+import { contactEdit, contactInput } from '../repositories/profileWrite';
+import { CONTACT_ERASE_CONFIRM, CONTACT_INVALID_TEXT, isSyntheticAuthEmail } from '../utils/accountEdit';
+import { useStoredField } from '../hooks/useStoredField';
 
 type ProfileTab = 'notifications' | 'followed' | 'settings';
 
@@ -57,7 +60,7 @@ const Profile: React.FC = () => {
         user, followedMerchants, deals, language, setLanguage, logout, deleteAccount,
         smartAlerts, addSmartAlert, removeSmartAlert,
         notifications, markNotifRead, bookings,
-        storeProfiles, updateStoreProfile, updateProfile, customAlert, customConfirm,
+        storeProfiles, updateProfile, customAlert, customConfirm,
         isAuthReady, effectiveUserType, platformSettings, liveLocation
     } = useApp();
 
@@ -200,8 +203,15 @@ const Profile: React.FC = () => {
     useEffect(() => {
         if (liveLocation) setPreciseCoords(prev => prev || { lat: liveLocation.lat, lng: liveLocation.lng });
     }, [liveLocation?.lat, liveLocation?.lng]);
-    const [contactPhone, setContactPhone] = useState(user?.contactPhone || user?.phone || '');
-    const [contactEmail, setContactEmail] = useState(user?.email || '');
+    /**
+     * 🔴 v17.32 — رقمُ التواصل العامّ (يظهر للزبائن في صفحة المتجر). كان الحقلُ يُهيَّأ مرّةً
+     *    عند أوّل رسم — وأوّلُ رسمٍ بعد إعادة التحميل يقع **قبل** وصول الحساب، فيبقى فارغاً،
+     *    و«حفظ» يكتب الفراغ فوق رقم المتجر ويقول «تمّ». وحين لا رقمَ كان يُملأ بجوّال الدخول
+     *    الخاصّ، فيَنشره «حفظ» بلا أن يقصده صاحبُه. الآن: أساسُه الرقمُ المحفوظ وحده، ويتبعه
+     *    ما لم يُعدَّل (`useStoredField`)، ولا يُكتب إلّا ما غيّره صاحبُه، ومحوُ رقمٍ قائمٍ يُسأل عنه أوّلاً.
+     */
+    const storedContact = user?.contactPhone || '';
+    const [contactPhone, editContactPhone, contactSaved] = useStoredField(storedContact, user?.id);
     const isRTL = language === 'ar';
 
     // v16.30 — بحثٌ في المتاجر المتابَعة: القائمةُ كاملةٌ في الذاكرة.
@@ -471,16 +481,35 @@ const Profile: React.FC = () => {
                                 <h3 style={{ fontSize: '1rem', fontWeight: 900, marginBottom: 15 }}>{isRTL ? 'معلومات التواصل للمتجر 🏪' : 'Store Contact Info 🏪'}</h3>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                                     <label style={{ fontSize: '0.8rem', fontWeight: 700, opacity: 0.7 }}>{isRTL ? 'رقم التواصل العام (يظهر للزبائن)' : 'Public Contact Phone (Shown to customers)'}</label>
-                                    <input type="tel" value={contactPhone} onChange={e => setContactPhone(normalizeArabicNumerals(e.target.value).replace(/\D/g, ''))} placeholder="05xxxxxxxx" style={{ width: '100%', padding: '14px', borderRadius: 12, border: '1.5px solid var(--gray-200)', fontSize: '0.9rem', outline: 'none', background: 'var(--body-bg)', color: 'var(--text-primary)', fontWeight: 600 }} />
-                                    
+                                    <input type="tel" value={contactPhone} onChange={e => editContactPhone(contactInput(e.target.value))} placeholder="05xxxxxxxx" style={{ width: '100%', padding: '14px', borderRadius: 12, border: '1.5px solid var(--gray-200)', fontSize: '0.9rem', outline: 'none', background: 'var(--body-bg)', color: 'var(--text-primary)', fontWeight: 600 }} />
+
                                     <label style={{ fontSize: '0.8rem', fontWeight: 700, opacity: 0.7, marginTop: 10 }}>{isRTL ? 'البريد للإشعارات' : 'Email for Notifications'}</label>
-                                    <input value={contactEmail} type="email" disabled aria-label={isRTL ? 'بريد الحساب' : 'Account email'} style={{ width: '100%', padding: '14px', borderRadius: 12, border: '1.5px solid var(--gray-200)', fontSize: '0.9rem', outline: 'none', background: 'var(--gray-100)', color: 'var(--text-secondary)', fontWeight: 600, cursor: 'not-allowed' }} />
-                                    
-                                    <button 
+                                    <input value={isSyntheticAuthEmail(user.email) ? '—' : (user.email || '')} type="email" disabled aria-label={isRTL ? 'بريد الحساب' : 'Account email'} style={{ width: '100%', padding: '14px', borderRadius: 12, border: '1.5px solid var(--gray-200)', fontSize: '0.9rem', outline: 'none', background: 'var(--gray-100)', color: 'var(--text-secondary)', fontWeight: 600, cursor: 'not-allowed' }} />
+
+                                    <button
                                         onClick={async () => {
-                                            await updateProfile({ contactPhone });
-                                            await customAlert(isRTL ? 'تم حفظ رقم التواصل بنجاح ✅' : 'Contact phone saved successfully ✅');
-                                        }} 
+                                            const { kind, next, valid } = contactEdit(storedContact, contactPhone);
+                                            if (kind === 'unchanged') {
+                                                await customAlert(isRTL ? 'لم يتغيّر رقم التواصل.' : 'The contact number has not changed.');
+                                                return;
+                                            }
+                                            // v17.32 (SCR-3) — رقمٌ واحدٌ كاملٌ يُطلب، بالقاعدة نفسِها في محرّر صفحة المتجر.
+                                            if (!valid) { await customAlert('⚠️ ' + CONTACT_INVALID_TEXT[isRTL ? 0 : 1]); return; }
+                                            // 🔴 v17.32 — محوُ رقمٍ قائمٍ يُسأل عنه، بنصٍّ واحدٍ مع محرّر صفحة المتجر (`CONTACT_ERASE_CONFIRM`).
+                                            //    والحسابُ الذي فُتح عليه الحقل هو الذي يُكتب له (`expectId`): تبويبٌ آخر قد يبدّله أثناء السؤال.
+                                            const owner = user?.id ?? '';
+                                            if (kind === 'erase' && !(await customConfirm(CONTACT_ERASE_CONFIRM[isRTL ? 0 : 1]))) return;
+                                            // v17.32 — الرفضُ يُقال بسببه (كان يُبتلع والزرُّ لا يقول شيئاً).
+                                            // ومعه ملفُّ المتجر الذي تقرؤه صفحةُ المتجر (`updateProfile`).
+                                            try { await updateProfile({ contactPhone: next }, owner); }
+                                            catch (e: any) { await customAlert('⚠️ ' + (e?.message || (isRTL ? 'تعذّر الحفظ.' : 'Could not save.'))); return; }
+                                            // ⑤ حفظٌ عاد بعد أن بدّل تبويبٌ آخر الحسابَ هنا: كُتب لصاحبه، ولا يدخل حقلَ الحساب الجديد
+                                            //    ولا يُقال «حُفظ» على شاشته (SEG32-3).
+                                            if (!contactSaved(next, owner)) return;
+                                            await customAlert(next
+                                                ? (isRTL ? 'تم حفظ رقم التواصل بنجاح ✅' : 'Contact phone saved successfully ✅')
+                                                : (isRTL ? 'حُذف رقم التواصل من صفحة متجرك ✅' : 'The contact number was removed from your store page ✅'));
+                                        }}
                                         style={{ width: '100%', padding: '16px', borderRadius: 14, background: 'var(--primary)', color: 'white', fontWeight: 900, border: 'none', marginTop: 12, fontSize: '1.1rem', boxShadow: '0 4px 15px rgba(16, 185, 129, 0.2)' }}>
                                         {isRTL ? 'حفظ التعديلات' : 'Save Changes'}
                                     </button>
@@ -584,7 +613,7 @@ const SmartAlertsCard: React.FC<{
     isRTL: boolean;
     smartAlerts: SmartAlertRule[];
     addSmartAlert: (rule: SmartAlertRule) => Promise<boolean>;
-    removeSmartAlert: (idx: number) => Promise<boolean>;
+    removeSmartAlert: (rule: SmartAlertRule) => Promise<boolean>;
     customAlert: (msg: string) => Promise<void>;
     filterRegion: string; setFilterRegion: (s: string) => void;
     filterCity: string; setFilterCity: (s: string) => void;
@@ -661,29 +690,18 @@ const SmartAlertsCard: React.FC<{
         setAdding(true);
         const ok = await addSmartAlert(rule);
         setAdding(false);
-        if (!ok) {
-            customAlert(isRTL
-                ? '❌ تعذّر حفظ التنبيه. تحقق من اتصال الإنترنت وحاول مجدداً.'
-                : '❌ Could not save the alert. Check your connection and try again.');
-            return;
-        }
+        if (!ok) return;   // v17.32 — السياقُ قال السببَ بعينه (لا «تحقّق من الإنترنت» لكلّ رفض)
         // Reset
         setFilterRegion(''); setFilterCity(''); setFilterMall('');
         setFilterCategories([]); setFilterKm(''); setNewKeyword('');
         setPreciseCoords(null);
         customAlert(isRTL
-            ? '✅ تم حفظ التنبيه. سيصلك إشعار فور نزول عرض مطابق (أو أي عرض نشط من آخر ٧ أيام).'
-            : '✅ Alert saved. You will get a notification the moment a deal matches (or any active deal from the last 7 days).');
+            ? '✅ تم حفظ التنبيه. سيصلك إشعار فور نزول عرض مطابق، وبما يطابقه من العروض النشطة التي نزلت مؤخّراً.'
+            : '✅ Alert saved. You will get a notification the moment a matching deal is posted, and for matching active deals posted recently.');
     };
 
-    const handleRemove = async (idx: number) => {
-        const ok = await removeSmartAlert(idx);
-        if (!ok) {
-            customAlert(isRTL
-                ? '❌ تعذّر الحذف. تحقق من الاتصال وحاول مجدداً.'
-                : '❌ Could not remove. Check your connection and try again.');
-        }
-    };
+    // v17.32 — يُحذف التنبيهُ المنقورُ صفُّه بقيمته (لا بموضعه)، والفشلُ يقوله السياقُ بسببه ويُعيده.
+    const handleRemove = async (rule: SmartAlertRule) => { await removeSmartAlert(rule); };
 
     const ruleLabel = (r: SmartAlertRule) => {
         const out: string[] = [];
@@ -821,7 +839,7 @@ const SmartAlertsCard: React.FC<{
                 ) : smartAlerts.map((rule, i) => (
                     <div key={i} style={{ background: 'var(--card-bg)', border: '1.5px solid var(--border-color)', padding: '12px 14px', borderRadius: 14, display: 'flex', alignItems: 'center', gap: 10 }}>
                         <span style={{ flex: 1, fontWeight: 700, fontSize: '0.85rem', color: 'var(--text-primary)' }}>{ruleLabel(rule)}</span>
-                        <button onClick={() => handleRemove(i)}
+                        <button onClick={() => handleRemove(rule)}
                             aria-label={isRTL ? 'حذف هذا التنبيه' : 'Remove this alert'}
                             style={{ background: 'rgba(239, 68, 68, 0.15)', border: 'none', color: 'var(--danger)', borderRadius: 8, padding: '6px 10px', fontSize: '0.85rem', fontWeight: 900, cursor: 'pointer' }}>
                             ✕

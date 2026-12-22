@@ -81,8 +81,7 @@ const BookingThread: React.FC<Props> = ({ barcode, myRole }) => {
         customConfirm,
         platformSettings,
         user,
-        blockedMerchants,
-        toggleBlockMerchant,
+        setBlockMerchant,
     } = useApp();
     const isRTL = language === 'ar';
     /** 0 = بلا حدّ. */
@@ -281,12 +280,9 @@ const BookingThread: React.FC<Props> = ({ barcode, myRole }) => {
                 }
             }
             // ومرآةُ الخلاصة للمشتري وحده: العمودُ مفتاحُه متجر، والمشغّلُ في
-            // القاعدة يتجاهل حظرَ مشترٍ. ويُوازَن بالحالة لا بالتبديل الأعمى
-            // كي لا يُضيف تبديلٌ ثانٍ ما أزاله الأوّل.
-            const want = !iBlocked;
-            if (myRole === 'buyer' && blockedMerchants.includes(otherId) !== want) {
-                await toggleBlockMerchant(otherId);
-            }
+            // القاعدة يتجاهل حظرَ مشترٍ. والحالةُ المطلوبة صريحة (v17.32) فلا
+            // يُضيف نداءٌ ثانٍ ما أزاله الأوّل.
+            if (myRole === 'buyer') await setBlockMerchant(otherId, !iBlocked);
         } finally {
             setBlockBusy(false);
         }

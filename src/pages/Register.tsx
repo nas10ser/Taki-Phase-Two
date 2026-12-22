@@ -8,9 +8,12 @@ import { authService, MIN_AGE } from '../services/authService';
 import { supabase } from '../services/supabaseClient';
 import { normalizeArabicNumerals, maskEmail } from '../utils/helpers';
 import { watchSlow } from '../utils/stuckGuard';
+import { CAPTCHA_UNFINISHED_TEXT, loginErrorText } from '../utils/accountEdit';
+import { ProfileWriteError, storeNameProblemReason } from '../repositories/profileWrite';
 import { isTelegramMiniApp, loginViaTelegram } from '../services/telegramMiniApp';
 import TurnstileWidget, { preloadTurnstile } from '../components/TurnstileWidget';
 import SignupDemographics, { type Gender, type AgeBand } from '../components/auth/SignupDemographics';
+import AuthTopBar, { type AuthMode } from '../components/auth/AuthTopBar';
 preloadTurnstile(); // v16.33 — جذرُ حزمة التسجيل: يُسخَّن سكربتُ التحقّق والمستخدمُ ما زال على شاشة البداية (السببُ المقيس في `TurnstileWidget.tsx`).
 import PasswordField, { pwIsStrong, pwChecks } from '../components/PasswordField';
 import { isPasswordRecovery, markPasswordRecovery, clearPasswordRecovery } from '../utils/passwordRecovery'; import { useBandSurface } from '../utils/statusBand';
@@ -98,7 +101,7 @@ const Register: React.FC = () => {
     // v14.03 — الوضع الابتدائي يُحسم **عند أول تركيب** من الحالة المخزَّنة، لا
     // من حدث قد يكون وقع قبل أن نُركَّب. هذا ما يجعل رابط البريد يفتح شاشة
     // التعيين يقيناً بدل أن يمرّ المستخدم إلى الرئيسية.
-    const [mode, setMode] = useState<'landing' | 'login' | 'type' | 'form' | 'verify' | 'reset'>(
+    const [mode, setMode] = useState<AuthMode>(
         () => (isPasswordRecovery() ? 'reset' : 'landing'));
     const [newPw, setNewPw] = useState(''); const [newPw2, setNewPw2] = useState('');
     const [resetCode, setResetCode] = useState('');
@@ -298,8 +301,7 @@ const Register: React.FC = () => {
         if (err) {
             const low = String(err.message || '').toLowerCase();
             await customAlert(low.includes('captcha')
-                ? t('🤖 انتهت صلاحية التحقّق من أنك لست روبوتاً. انتظر علامة الصح ثم أعد المحاولة.',
-                    '🤖 The human check expired. Wait for the green tick, then try again.')
+                ? t(...CAPTCHA_UNFINISHED_TEXT)
                 : t(`تعذّر إرسال رمز جديد: ${err.message}`, `Could not send a new code: ${err.message}`));
             return;
         }
@@ -541,17 +543,8 @@ const Register: React.FC = () => {
 
             if (error) {
                 renewCaptcha();   // الرمز أُنفق — المحاولة التالية تحتاج تحدّياً جديداً
-                let msg = typeof error === 'string' ? error : (error.message || 'بيانات الدخول غير صحيحة');
-                if (msg.toLowerCase().includes('captcha')) {
-                    await customAlert(t(
-                        '🤖 انتهت صلاحية التحقّق من أنك لست روبوتاً. انتظر ظهور علامة الصح ثم أعد المحاولة.',
-                        '🤖 The human check expired. Wait for the green tick, then try again.'));
-                    return;
-                }
-                if (msg.toLowerCase().includes('invalid login credentials')) {
-                    msg = 'كلمة المرور أو البريد/الجوال غير صحيح، يرجى المحاولة مرة أخرى.';
-                }
-                await customAlert(t(`⚠️ خطأ في الدخول: ${msg}`, `⚠️ Login Error: ${msg}`));
+                // v17.32 — النصُّ بلغتين من `loginErrorText` (كانت الشاشةُ تضع العربيّةَ في النسختين).
+                await customAlert(t(...loginErrorText(error)));
             } else if (!result?.data?.user) {
                 await customAlert(t(`⚠️ تعذر تسجيل الدخول، يرجى التأكد من صحة البيانات.`, `⚠️ Unable to login, please check your credentials.`));
             } else {
@@ -638,6 +631,19 @@ const Register: React.FC = () => {
                     setLoading(false);
                     setPhoneError(t('الجوال مسجل مسبقا', 'Phone is already registered'));
                     return;
+                }
+
+                // 🔴 v17.32 (DB-1) — اسمُ المتجر الأوّل بقواعد طابور الموافقة نفسِها (`taki_check_store_name`): مستعمَلٌ
+                //    لمتجرٍ آخر · كلمةٌ غيرُ مسموحة · طولٌ غيرُ صالح · ادّعاءٌ سعريّ — وكان التسجيلُ يقبل أيَّ اسم. ويُقال
+                //    هنا قبل إنشاء الحساب. وتعذّرُ الفحص لا يوقف التسجيل: مشغّلُ الإدراج في القاعدة يُفرغ الاسمَ المخالف،
+                //    فيُساق التاجرُ إلى «أكمل بياناتك» (`App.tsx`: تاجرٌ بلا اسم متجر) ويُفحص اسمُه هناك بالقواعد نفسِها.
+                if (userType === 'seller') {
+                    const { data: nameProblem } = await withTimeout(supabase.rpc('taki_check_store_name', { p_name: shopName.trim() }), 8000);
+                    if (typeof nameProblem === 'string' && nameProblem) {
+                        setLoading(false);
+                        await customAlert(new ProfileWriteError(storeNameProblemReason(nameProblem)).message);
+                        return;
+                    }
                 }
             } catch (e) {
                 // Silently ignore RLS or network errors during pre-checks
@@ -998,23 +1004,6 @@ const Register: React.FC = () => {
         direction: isRTL ? 'rtl' : 'ltr', position: 'relative', overflow: 'hidden', fontFamily: 'Tajawal, system-ui, -apple-system, sans-serif'
     };
 
-    const TopHeader = () => (
-        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 'calc(var(--taki-safe-top) + 14px) 20px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', zIndex: 50, direction: isRTL ? 'rtl' : 'ltr' }}>
-            {mode !== 'landing' ? (
-                <button onClick={() => setMode(mode === 'login' || mode === 'form' ? (mode === 'login' ? 'landing' : 'type') : 'landing')}
-                    aria-label={isRTL ? 'رجوع' : 'Back'}
-                    style={{ color: 'rgba(200, 200, 200, 1)', border: 'none', background: 'rgba(80, 80, 90, 0.2)', backdropFilter: 'blur(20px)', fontSize: '1.1rem', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 42, height: 42, borderRadius: '50%', transition: 'all 0.3s' }}>
-                    {isRTL ? '→' : '←'}
-                </button>
-            ) : <div />}
-            <button
-                onClick={() => setLanguage(language === 'ar' ? 'en' : 'ar')}
-                style={{ background: 'rgba(80, 80, 90, 0.2)', backdropFilter: 'blur(20px)', border: '1px solid rgba(80, 80, 90, 0.2)', color: 'rgba(200, 200, 200, 0.9)', padding: '10px 20px', borderRadius: 24, fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer', letterSpacing: 0.5, transition: 'all 0.3s' }}
-            >
-                {language === 'ar' ? 'English' : 'عربي'}
-            </button>
-        </div>
-    );
 
     if (mode === 'landing') {
         return (
@@ -1026,7 +1015,7 @@ const Register: React.FC = () => {
                     .auth-btn:hover { transform:translateY(-2px); box-shadow:0 8px 30px var(--primary-glow) !important; }
                     .auth-btn-secondary:hover { background:rgba(100, 100, 100, 0.15) !important; border-color:rgba(80, 80, 95, 0.3) !important; }
                 `}</style>
-                <TopHeader />
+                <AuthTopBar mode={mode} setMode={setMode} language={language} setLanguage={setLanguage} />
                 {/* Decorative orbs — wrapped in an absolutely-positioned, overflow-clipping div so the
                     400px orb can never push horizontal scroll on a 280px Galaxy Fold or 320px iPhone SE.
                     Sizes downscale via clamp() so they stay proportional on every phone. */}
@@ -1092,7 +1081,7 @@ const Register: React.FC = () => {
                     .type-card { transition: all 0.4s cubic-bezier(0.4,0,0.2,1) !important; }
                     .type-card:hover { transform:translateY(-3px); border-color:var(--accent) !important; background:rgba(80, 80, 90, 0.2) !important; box-shadow:0 12px 40px rgba(0,0,0,0.3) !important; }
                 `}</style>
-                <TopHeader />
+                <AuthTopBar mode={mode} setMode={setMode} language={language} setLanguage={setLanguage} />
                 <div style={{ animation: 'fadeUp 0.6s ease-out' }}>
                     <h2 style={{ fontSize: '1.6rem', fontWeight: 900, marginBottom: 8, marginTop: 90, textAlign: 'center', letterSpacing: -0.5 }}>{t('اختر نوع الحساب', 'Choose Account Type')}</h2>
                     <p style={{ opacity: 0.45, textAlign: 'center', fontSize: '0.88rem', marginBottom: 32 }}>{t('كيف تريد استخدام تاكي؟', 'How would you like to use TAKI?')}</p>
@@ -1178,7 +1167,7 @@ const Register: React.FC = () => {
                     .auth-submit:disabled { opacity:0.5; cursor:not-allowed; }
                     .apple-btn:hover { transform:translateY(-1px); box-shadow:0 8px 25px rgba(100, 100, 100, 0.15) !important; }
                 `}</style>
-                <TopHeader />
+                <AuthTopBar mode={mode} setMode={setMode} language={language} setLanguage={setLanguage} />
                 <div style={{ marginTop: 65, maxWidth: 400, width: '100%', animation: 'fadeUp 0.5s ease-out' }}>
                     <div style={{ textAlign: 'center', marginBottom: 28 }}>
                         <h2 style={{ fontSize: '1.6rem', fontWeight: 900, letterSpacing: -0.5, marginBottom: 6 }}>{isLogin ? t('تسجيل الدخول', 'Sign In') : t('إنشاء حساب', 'Create Account')}</h2>
@@ -1319,7 +1308,7 @@ const Register: React.FC = () => {
                         {!isLogin && userType === 'seller' && (
                             <div>
                                 <label style={labelStyle}>{t('اسم المحل', 'Shop Name')} <span style={{ color: '#ef4444' }}>*</span></label>
-                                <input value={shopName} onChange={e => setShopName(e.target.value)} placeholder={t('بوتيك الأناقة', 'Elegance Boutique')} style={inputStyle} />
+                                <input value={shopName} onChange={e => setShopName(e.target.value)} maxLength={60} placeholder={t('بوتيك الأناقة', 'Elegance Boutique')} style={inputStyle} />
                                 <div style={{ marginTop: 8, fontSize: '0.75rem', color: 'rgba(180, 195, 220, 0.6)', lineHeight: 1.5 }}>
                                     {t('📍 سيتم تحديد موقع المتجر لاحقاً من داخل التطبيق', '📍 Store location will be set later from inside the app')}
                                 </div>
@@ -1600,7 +1589,7 @@ const Register: React.FC = () => {
                     .verify-btn:hover:not(:disabled) { transform:translateY(-2px); box-shadow:0 8px 30px var(--primary-glow) !important; }
                     .verify-action:hover { background:rgba(80, 80, 95, 0.12) !important; border-color:rgba(80, 80, 95, 0.25) !important; }
                 `}</style>
-                <TopHeader />
+                <AuthTopBar mode={mode} setMode={setMode} language={language} setLanguage={setLanguage} />
                 <div style={{ marginTop: 80, textAlign: 'center', maxWidth: 420, width: '100%', padding: '0 20px', animation: 'fadeUp 0.6s ease-out' }}>
                     <div style={{ fontSize: '4rem', marginBottom: 20, animation: 'float 3s ease-in-out infinite' }}>✉️</div>
                     <h2 style={{ fontSize: '1.7rem', fontWeight: 900, marginBottom: 10, letterSpacing: -0.5 }}>{t('أكد حسابك', 'Confirm Your Account')}</h2>

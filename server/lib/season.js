@@ -23,12 +23,12 @@ const SEASONS = {
         en: '🇸🇦💚 National Day — green-day deals from your city',
     },
     school: {
-        ar: '🎒✏️ العودة للمدارس — جهّز أطفالك بأقل الأسعار',
-        en: '🎒✏️ Back to School — get the kids ready for less',
+        ar: '🎒✏️ العودة للمدارس — جهّز أطفالك للعام الدراسي',
+        en: '🎒✏️ Back to School — get the kids ready for the new school year',
     },
     white_friday: {
         ar: '🛍️🔥 الجمعة البيضاء — ذروة عروض السنة',
-        en: '🛍️🔥 White Friday — the year’s biggest sale',
+        en: '🛍️🔥 White Friday — the peak of the year’s offers',
     },
     summer: {
         ar: '☀️🍉 عروض الصيف — صيّف وارتاح مع عروض المساء',

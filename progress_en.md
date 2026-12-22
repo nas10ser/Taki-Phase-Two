@@ -38,7 +38,7 @@
 - ✅ Multi-weight fonts (300-900).
 
 ### 5. Bot Configuration
-- ✅ `botService.ts` — Ready service layer (register, login, publish, search, book, verify, nearby).
+- ✅ The Telegram and WhatsApp bots live in `server/bot.js` (the unused `botService.ts` layer was removed in v17.32).
 - ✅ `botQuestions.ts` — Seller (11 steps) and Buyer (5 steps) question flows.
 - ✅ `config.ts` — BOT_CONFIG for Telegram/WhatsApp.
 
@@ -58,7 +58,7 @@ src/
 ├── hooks/         useBooking
 ├── pages/         Home, Register, Profile, DealDetails, Bookings, Nearby, SellerDashboard, StoreDetails
 ├── repositories/  dealRepository, userRepository
-├── services/      authService, botService, dealService, storageService, validationService
+├── services/      authService, dealService, storageService, validationService
 └── App.tsx, index.tsx, config.ts, styles.css
 ```
 

@@ -11,11 +11,14 @@
  *         القراءة الطازجة فتكتب فوقها القديم (٦ ⇐ ٥ لكلّ سائلٍ بعدها).
  *
  * ── ما يُشغَّل هنا هو ما يُشحن ───────────────────────────────────────────
- *    `memoAsync.ts` · `userRepository.ts` (ومعه `saveProfile` الحقيقيُّ كاتباً)
- *    · `useStorePage.ts` (الحجزُ الحقيقيّ) — مترجمةً بـ`transpileModule`.
- *    وسوبابيس مزيَّفٌ يحسب العددَ **لحظةَ وصول الطلب** من صفوف
- *    `followed_merchants` كما تفعل `store_follower_count`، والكتابةُ تلتزم حين
- *    تُفتح بوّابتُها — فالترتيبُ محكومٌ بيد الاختبار لا متروكٌ لمؤقّتات.
+ *    `memoAsync.ts` · `userRepository.ts` · `profileWrite.ts` · و`profileWrites.ts` — خطّافُ الحساب
+ *    نفسُه: `setFollowMerchant` هو ما تُسلّمه صفحةُ المتجر إلى `followerCountAfter` (قراءةٌ طازجة
+ *    ثمّ كتابةٌ مشروطةٌ بالختم، وإعادةٌ إن تغيّر الصفّ، وفشلٌ يُقال ويُحسم `false` ولا يرمي) ·
+ *    `useStorePage.ts` (الحجزُ الحقيقيّ) — مترجمةً بـ`transpileModule`، والخطّافُ يُرسم بـReact
+ *    المصغَّر (`scripts/lib/miniReact.js`). (v17.32 — كان هنا كاتبٌ مكتوبٌ باليد يرمي عند الفشل،
+ *    والخطّافُ لا يرمي أبداً: فحصٌ على غير ما يُشحن.) وسوبابيس مزيَّفٌ يحسب العددَ **لحظةَ وصول
+ *    الطلب** من صفوف `followed_merchants` كما تفعل `store_follower_count`، والكتابةُ تلتزم
+ *    حين تُفتح بوّابتُها — فالترتيبُ محكومٌ بيد الاختبار لا متروكٌ لمؤقّتات.
  *
  * ── واختبارُ الاختبار مُدمَج: كسراتٌ تُحقن في المصدر ويجب أن يسقط كلٌّ منها
  *    **لسببه**: حذفُ الإبطال · القراءةُ قبل حسم الكتابة · حذفُ شرط «الطائرِ
@@ -30,6 +33,7 @@ const fs = require('fs');
 const path = require('path');
 const Module = require('module');
 const { walk } = require('./lib/walk');
+const { makeReact } = require('./lib/miniReact');
 const ROOT = path.join(__dirname, '..');
 const ts = require(path.join(ROOT, 'node_modules/typescript'));
 
@@ -57,6 +61,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const gate = () => { let open; const p = new Promise((r) => { open = r; }); return { p, open }; };
 
 const S = 'store-A';
+const VIEWER = { id: 'viewer', name: 'مشترٍ' };
 const OTHERS = 5;
 
 /** خادمٌ مزيَّف: `users.followed_merchants` ودالّتا العدّ والحمولة وكتابةُ الملفّ. */
@@ -64,10 +69,11 @@ const makeServer = () => {
     const srv = {
         users: [
             ...Array.from({ length: OTHERS }, (_, i) => ({ id: 'u' + i, followed_merchants: [S] })),
-            { id: 'viewer', followed_merchants: [] },
+            { id: 'viewer', followed_merchants: [], updated_at: 't0' },
         ],
-        calls: [], payloadGate: null, commitGate: null, failWrite: false,
+        calls: [], payloadGate: null, commitGate: null, failWrite: false, clock: 0,
     };
+    const lists = (u) => ({ followed_merchants: [...u.followed_merchants], smart_alerts: [], blocked_merchants: [], updated_at: u.updated_at });
     srv.count = (s) => srv.users.filter((u) => (u.followed_merchants || []).includes(s)).length;
     srv.supabase = {
         rpc: (fn, args) => {
@@ -80,14 +86,33 @@ const makeServer = () => {
             }
             return Promise.resolve({ data: null, error: { message: 'rpc غير متوقّعة: ' + fn } });
         },
+        // v17.32 — المتابعةُ قراءةٌ طازجة ثمّ `update(row).eq('id').eq('updated_at')` بشكل ردّ PostgREST:
+        //    صفوفٌ مكتوبة (صفرٌ إن تغيّر الختم)، وفشلُ الشبكة ردٌّ بحالة صفر لا استثناء.
         from: (table) => ({
-            upsert: (row) => (srv.commitGate ? srv.commitGate.p : tick()).then(() => {
-                if (table !== 'users') return { error: { message: 'جدول غير متوقّع: ' + table } };
-                if (srv.failWrite) return { error: { message: 'شبكة' } };
-                const u = srv.users.find((x) => x.id === row.id);
-                if (Array.isArray(row.followed_merchants)) u.followed_merchants = row.followed_merchants;
-                return { error: null };
-            }),
+            select: () => ({ eq: (col, uid) => ({ maybeSingle: () => tick().then(() => {
+                const u = table === 'users' && col === 'id' ? srv.users.find((x) => x.id === uid) : null;
+                return { data: u ? lists(u) : null, error: null, status: 200 };
+            }) }) }),
+            update: (row) => {
+                const where = [];
+                const b = {
+                    eq: (c, v) => { where.push(['eq', c, v]); return b; },
+                    is: (c, v) => { where.push(['is', c, v]); return b; },
+                    select: () => (srv.commitGate ? srv.commitGate.p : tick()).then(() => {
+                        const id = (where.find(([k, c]) => k === 'eq' && c === 'id') || [])[2];
+                        if (table !== 'users' || !id) return { data: null, error: { message: 'غير متوقّع: ' + table }, status: 400 };
+                        if (srv.failWrite) return { data: null, error: { message: 'TypeError: Failed to fetch', code: '' }, status: 0 };
+                        const u = srv.users.find((x) => x.id === id);
+                        if (!u) return { data: [], error: null, status: 200 };
+                        const at = where.find(([, c]) => c === 'updated_at');
+                        if (at && (at[0] === 'eq' ? u.updated_at !== at[2] : u.updated_at !== null)) return { data: [], error: null, status: 200 };
+                        if (Array.isArray(row.followed_merchants)) u.followed_merchants = row.followed_merchants;
+                        u.updated_at = 't' + (++srv.clock);
+                        return { data: [lists(u)], error: null, status: 200 };
+                    }),
+                };
+                return b;
+            },
         }),
     };
     return srv;
@@ -99,6 +124,7 @@ const makeServer = () => {
  */
 const load = (srv, mutations = {}) => {
     const cache = new Map();
+    const MR = makeReact();
     const stubs = {
         'services/supabaseClient': { supabase: srv.supabase },
         'services/authService': { authService: { setUser() {}, getUser() { return null; } } },
@@ -120,6 +146,7 @@ const load = (srv, mutations = {}) => {
         const mod = { exports: {} };
         cache.set(abs, mod);
         const req = (id) => {
+            if (id === 'react') return MR;
             for (const [k, v] of Object.entries(stubs)) if (id.endsWith('/' + k)) return v;
             if (id.startsWith('.')) {
                 const base = path.join(path.dirname(abs), id);
@@ -133,38 +160,47 @@ const load = (srv, mutations = {}) => {
     loadFile(path.join(ROOT, 'src/utils/memoAsync.ts'));
     const u = loadFile(path.join(ROOT, 'src/repositories/userRepository.ts'));
     const page = loadFile(path.join(ROOT, 'src/hooks/useStorePage.ts'));
-    return { R: u.userRepository, key: u.followerCountKey, page };
+    const { ProfileWriteError } = loadFile(path.join(ROOT, 'src/repositories/profileWrite.ts'));
+    const H = loadFile(path.join(ROOT, 'src/context/profileWrites.ts'));
+    /** الحسابُ كما يمرّره `AppContext` إلى الخطّاف، والتنبيهاتُ تُجمع لتُقرأ. */
+    const app = { user: { ...VIEWER }, alerts: [] };
+    const userRef = { current: app.user };
+    const setUser = (v) => { app.user = typeof v === 'function' ? v(app.user) : v; userRef.current = app.user; };
+    const W = MR.render(() => H.useProfileWrites({ user: app.user, userRef, setUser, setLanguageState: () => {},
+        isAuthReady: true, alertRef: { current: (msg) => { app.alerts.push(String(msg)); } } }));
+    /** زرُّ المتابعة كما في صفحة المتجر: `setFollowMerchant(id, following)` ووعدُه هو ما يُسلَّم للشارة. */
+    const follow = (on) => W.setFollowMerchant(S, on);
+    return { R: u.userRepository, key: u.followerCountKey, page, follow, alerts: app.alerts, ProfileWriteError };
 };
 
-const VIEWER = { id: 'viewer', name: 'مشترٍ' };
 
 /** ② فتحٌ ثمّ متابعةٌ ثمّ إلغاء — وفي كلٍّ يُطلب العددُ **قبل** أن تلتزم الكتابة. */
 const followFlow = async (mutations) => {
     const srv = makeServer();
-    const { R, page } = load(srv, mutations);
+    const { R, page, follow } = load(srv, mutations);
     page.startStorePage(S);
     const before = await R.getFollowerCount(S);          // ٥ — ومخزَّنٌ الآن دقيقة
-    const toggle = async (list) => {
+    const toggle = async (on) => {
         srv.commitGate = gate();
-        const write = R.saveProfile({ ...VIEWER, followedMerchants: list });
+        const write = follow(on);
         const shown = R.followerCountAfter(S, write);
-        await tick(); await tick();                        // خرج الطلبُ ولم تلتزم الكتابةُ بعد
+        for (let k = 0; k < 6; k++) await tick();          // خرج الطلبُ (قراءةٌ ثمّ كتابة) ولم تلتزم الكتابةُ بعد
         srv.commitGate.open();
         return shown;
     };
-    const afterFollow = await toggle([S]);
-    const afterUnfollow = await toggle([]);
+    const afterFollow = await toggle(true);
+    const afterUnfollow = await toggle(false);
     return { before, afterFollow, afterUnfollow };
 };
 
 /** ③ حمولةٌ بطيئةٌ حُسب عددُها قبل الحفظ، وتصل بعد القراءة الطازجة. */
 const raceFlow = async (mutations) => {
     const srv = makeServer();
-    const { R, page } = load(srv, mutations);
+    const { R, page, follow } = load(srv, mutations);
     srv.payloadGate = gate();
     page.startStorePage(S);                                 // حُسب العددُ (٥) ولم يصل
     const opening = R.getFollowerCount(S);                  // قراءةُ الفتح تنضمّ إليها
-    const fresh = await R.followerCountAfter(S, R.saveProfile({ ...VIEWER, followedMerchants: [S] }));
+    const fresh = await R.followerCountAfter(S, follow(true));
     srv.payloadGate.open();                                 // القديمةُ تُحسم الآن — بعد الطازجة
     const late = await opening;
     await tick();
@@ -172,6 +208,27 @@ const raceFlow = async (mutations) => {
     return { fresh, late, reopened };
 };
 
+/** ④ فشلُ الحفظ بانقطاع: كما تراه صفحةُ المتجر — الشارةُ والوعدُ والتنبيه. */
+const failFlow = async (mutations) => {
+    const srv = makeServer();
+    const { R, page, follow, alerts, ProfileWriteError } = load(srv, mutations);
+    page.startStorePage(S);
+    await R.getFollowerCount(S);
+    srv.failWrite = true;
+    const write = follow(true);
+    let n, threw = false, result, rejected = false;
+    try { n = await R.followerCountAfter(S, write); } catch { threw = true; }
+    try { result = await write; } catch { rejected = true; }
+    return { n, threw, result, rejected, alerts: alerts.slice(), cause: new ProfileWriteError('offline').message };
+};
+const failOk = (f) => f.n === 5 && !f.threw && f.result === false && !f.rejected
+    && f.alerts.length === 1 && f.alerts[0].includes(f.cause);
+
+// v17.32 (TS-4) — فشلُ الكتابة يُبتلع: الوعدُ «لم تُحفظ» ولا كلمة.
+const M_SILENT_FAIL = { 'src/context/profileWrites.ts': [{
+    anchor: "            if (userRef.current?.id === uid) report(e, op.list === 'follows' ? 'follow' : 'alert');\n",
+    to: '',
+}] };
 const M_NO_INVALIDATE = { 'src/repositories/userRepository.ts': [{
     anchor: '        invalidateAsyncMemo(followerCountKey(storeId));\n',
     to: '',
@@ -184,6 +241,11 @@ const M_READ_FIRST = { 'src/repositories/userRepository.ts': [{
       + '        const early = userRepository.getFollowerCount(storeId);\n'
       + '        await Promise.resolve(write).then(() => undefined, () => undefined);\n'
       + '        return early;\n',
+}] };
+// v17.32 (TS-4) — الخطّافُ يُحسم قبل أن تلتزم كتابتُه: الشارةُ تقرأ قبل الالتزام فتبقى على القديم.
+const M_HOOK_EARLY = { 'src/context/profileWrites.ts': [{
+    anchor: '        return job;\n    }, [account, publish, write]);',
+    to: '        return Promise.resolve(true);\n    }, [account, publish, write]);',
 }] };
 // 🪤 v17.25: السطرُ صار يحمل شرطَ «الجوابُ الفاشلُ لا يُخزَّن» أيضاً — والكسرةُ تنزع
 //    شرطَ «الطائرِ المسجَّل» **وحده** وتُبقي الآخر، فيسقط ③ لسببه لا لغيره.
@@ -217,24 +279,10 @@ const M_ANY_FLIGHT_WRITES = { 'src/utils/memoAsync.ts': [{
     check('③ حمولةٌ بدأت قبل الحفظ وعادت بعده لا تكتب القديمَ فوق الجديد',
         race.fresh === 6 && race.reopened === 6, JSON.stringify(race));
 
-    // ④ فشلُ الحفظ: الشارةُ على رقم الخادم، والفشلُ يبقى لمن أطلق الكتابة
-    stage = '④';
-    {
-        const srv = makeServer();
-        const { R, page } = load(srv);
-        page.startStorePage(S);
-        await R.getFollowerCount(S);
-        srv.failWrite = true;
-        const [err, warn] = [console.error, console.warn];
-        console.error = console.warn = () => {};
-        const write = R.saveProfile({ ...VIEWER, followedMerchants: [S] });
-        let n, threw = false, rejected = false;
-        try { n = await R.followerCountAfter(S, write); } catch { threw = true; }
-        try { await write; } catch { rejected = true; }
-        [console.error, console.warn] = [err, warn];
-        check('④ فشلُ الحفظ ⇒ الشارةُ على رقم الخادم (٥) والفشلُ لا يُبتلع عن مُطلِقه',
-            n === 5 && !threw && rejected, `العدد=${n} · رمت=${threw} · رُفضت الكتابة=${rejected}`);
-    }
+    // ④ فشلُ الحفظ: الشارةُ على رقم الخادم، والخطّافُ يحسم `false` ويقول السبب (لا يرمي — فلا يُنتظر رفض)
+    const ff = await attempt('④', failFlow);
+    check('④ فشلُ الحفظ ⇒ الشارةُ على رقم الخادم (٥)، والوعدُ يُحسم «لم تُحفظ» ويُقال سببُه مرّةً',
+        failOk(ff), JSON.stringify(ff));
 
     // ── 🔨 كسراتٌ مقصودة: يجب أن يسقط كلٌّ منها لسببه ──────────────────────
     console.log('\n🔨 كسراتٌ مقصودة');
@@ -244,6 +292,12 @@ const M_ANY_FLIGHT_WRITES = { 'src/utils/memoAsync.ts': [{
     const b2 = await attempt('🔨 القراءة أوّلاً', followFlow, M_READ_FIRST);
     check('القراءةُ قبل حسم الكتابة ⇒ رقمُ ما قبل الحفظ (٥)',
         b2.afterFollow === 5, `كان يجب أن يسقط ② — جاء ${JSON.stringify(b2)}`);
+    const b4 = await attempt('🔨 الخطّافُ يُحسم قبل الالتزام', followFlow, M_HOOK_EARLY);
+    check('خطّافٌ يُحسم قبل التزام كتابته ⇒ الشارةُ على ما قبل الحفظ (٥)',
+        b4.afterFollow === 5, `كان يجب أن يسقط ② — جاء ${JSON.stringify(b4)}`);
+    const b5 = await attempt('🔨 الفشلُ بلا كلمة', failFlow, M_SILENT_FAIL);
+    check('فشلٌ يُبتلع ⇒ «لم تُحفظ» بلا تنبيه',
+        !failOk(b5) && b5.result === false && b5.alerts.length === 0, `كان يجب أن يسقط ④ — جاء ${JSON.stringify(b5)}`);
     const b3 = await attempt('🔨 كلُّ طائرٍ يكتب', raceFlow, M_ANY_FLIGHT_WRITES);
     check('كلُّ طائرٍ يكتب ⇒ القديمُ (٥) يُقدَّم بعد الطازج',
         b3.fresh === 6 && b3.reopened === 5, `كان يجب أن يسقط ③ — جاء ${JSON.stringify(b3)}`);
@@ -271,15 +325,20 @@ const M_ANY_FLIGHT_WRITES = { 'src/utils/memoAsync.ts': [{
             deps,
             reads: s.split(READ).length - 1,
             afterWrite: effect.includes('userRepository.followerCountAfter('),
-            follow: /const (\w+) = toggleFollowMerchant\(id\);\s*setFollowWrite\(\{ store: id, done: \1 \}\);[\s\S]{0,400}?await \1;\s*\};/.test(s),
-            block: /const (\w+) = toggleBlockMerchant\(id\);\s*if \(isFollowed\) setFollowWrite\(\{ store: id, done: \1 \}\);\s*await \1;/.test(s),
+            // v17.32 — والبشارةُ لا تسبق الحفظ: تُقال بعد `await` الوعد نفسِه.
+            // والنيّةُ من الزرّ (v17.32): «تابِع» أو «ألغِ» كما رآه المستخدم، والحجبُ «احجب».
+            follow: /const (\w+) = setFollowMerchant\(id, (\w+)\);\s*setFollowWrite\(\{ store: id, done: \1 \}\);\s*if \(await \1 && \2\) \{\s*customAlert\(/.test(s),
+            block: /const (\w+) = setBlockMerchant\(id, true\);\s*if \(isFollowed\) setFollowWrite\(\{ store: id, done: \1 \}\);\s*await \1;/.test(s),
         };
     };
     const w = wiring(pageSrc);
     check('أثرٌ واحدٌ يقرأ العدد، ويقيس بعد الكتابة الملتزمة لا عند انقلاب isFollowed',
         JSON.stringify(w.deps) === JSON.stringify(['followWrite', 'id']) && w.reads === 1 && w.afterWrite,
         `التبعيّات=[${w.deps}] · قراءات=${w.reads} · يقيس بعد الكتابة=${w.afterWrite}`);
-    check('زرُّ المتابعة يُسلّم وعدَ كتابته ثمّ ينتظره (فلا يُبتلع فشلُه)', w.follow);
+    check('زرُّ المتابعة يُسلّم وعدَ كتابته، ولا يُبشّر إلّا بعد أن ينجح', w.follow);
+    const early = pageSrc.replace('        setFollowWrite({ store: id, done: write });\n        // 🔴 v17.32',
+        '        setFollowWrite({ store: id, done: write });\n        customAlert(\'🔔\');\n        // 🔴 v17.32');
+    check('🔨 كسرة: بشارةٌ قبل الحفظ تُسقط الفحص', early !== pageSrc && !wiring(early).follow, 'الكسرةُ لم تُحقن أو لم تُرصد');
     check('والحجبُ يُسلّم وعدَه حين يُسقط متابعةً', w.block);
 
     const back = pageSrc.replace('}, [id, followWrite]);', '}, [id, followWrite, isFollowed]);');

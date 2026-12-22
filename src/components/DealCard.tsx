@@ -48,7 +48,7 @@ const GENDER_EMOJI: { [key: string]: string } = {
 };
 
 const DealCard: React.FC<Props> = ({ deal, onClick, isSponsored, sponsorLabel, priority }) => {
-    const { toggleFollowMerchant, followedMerchants, language, storeProfiles, incrementDealClick, favorites, toggleFavorite } = useApp();
+    const { setFollowMerchant, followedMerchants, language, storeProfiles, incrementDealClick, favorites, toggleFavorite } = useApp();
     const shopStatus = getShopStatus((storeProfiles[deal.storeId] as any)?.workingHours);
     // v13.24 — العدّاد المثبَّت على الصف (trigger في القاعدة) هو المصدر متى وُجد،
     // فتسقط عن كل صفحة عروض جولةُ جلب صفوف التقييمات لحساب المتوسط. المسارات
@@ -96,7 +96,7 @@ const DealCard: React.FC<Props> = ({ deal, onClick, isSponsored, sponsorLabel, p
 
     const handleFollowClick = (e: React.MouseEvent) => {
         e.stopPropagation();
-        toggleFollowMerchant(deal.storeId);
+        setFollowMerchant(deal.storeId, !isFollowed);
         import('../services/analyticsTracker')
             // 🪤 كان يُسجَّل `click_favorite` وهو في الحقيقة متابعةُ متجر —
             // فكل متابعةٍ كانت تلوّث قياسَ المفضلة. القيمتان مسموحتان في قيد

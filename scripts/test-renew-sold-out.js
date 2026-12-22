@@ -93,7 +93,8 @@ const bodyOf = (src, name) => {
 };
 for (const [label, file] of [
     ['لوحةُ التاجر', 'src/pages/SellerDashboard.tsx'],
-    ['صفحةُ المتجر', 'src/pages/StoreDetails.tsx'],
+    // v17.32 — أزرارُ عروض «صفحتي» خرجت إلى خطّافها، فالمقاسُ هناك؛ والصفحةُ تناديه ولا تحمل نسخةً ثانية.
+    ['صفحةُ المتجر', 'src/hooks/useStoreDealActions.ts'],
 ]) {
     const body = bodyOf(strip(fs.readFileSync(path.join(root, file), 'utf8')), 'reActivateDeal');
     const at  = body.indexOf('await clearSoldOut(');
@@ -103,6 +104,13 @@ for (const [label, file] of [
         at === -1 ? 'لا نداءَ إطفاءٍ في جسم «تجديد»'
         : upd === -1 ? 'لم يُعثر على الحفظ في جسم «تجديد»'
         : 'النداءُ بعد الحفظ ⇒ إعادةُ القراءة تلتقط القيمةَ القديمة');
+}
+
+{
+    const page = strip(fs.readFileSync(path.join(root, 'src/pages/StoreDetails.tsx'), 'utf8'));
+    check('صفحةُ المتجر تأخذ «تجديد» من الخطّاف ولا تعرّف نسخةً ثانية',
+        /useStoreDealActions\(\{/.test(page) && !/const reActivateDeal = async/.test(page),
+        'نسخةٌ في الصفحة لا يقيسها الفحصُ أعلاه — تنحرف عنه بصمت');
 }
 
 console.log(`\n${fail ? '❌' : '✅'} تجديدُ عرضٍ نفدت كمّيته: ${pass} ناجحاً · ${fail} فاشلاً`);

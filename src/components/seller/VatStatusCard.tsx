@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../../services/supabaseClient';
-import { isValidSaudiVat } from '../../utils/zatcaQr';
+import { isValidSaudiVat, vatDigits } from '../../utils/saudiVat';
+import { saveStoreVat } from '../../repositories/profileWrite';
 import { useVatMode } from '../../hooks/useVatMode';
 import { notifySetupGapsChanged } from './SetupPath';
 
@@ -75,8 +76,11 @@ const VatStatusCard: React.FC<{ userId: string; isRTL: boolean; onAlert: (m: str
     useEffect(() => {
         let alive = true;
         supabase.from('store_profiles').select('vat_number, vat_status').eq('store_id', userId).maybeSingle()
-            .then(({ data }) => {
+            .then(({ data, error }) => {
                 if (!alive) return;
+                // 🔴 v17.32 — قراءةٌ فاشلةٌ ليست «لم يُجب»: كانت تُحسب صفّاً فارغاً فتكتب «غيرَ محدَّد» فوق
+                //    الحالة المحفوظة، فيُسأل تاجرٌ مسجّلٌ من جديد. يبقى ما عُرض، ويُرسم السؤالُ إن لم يكن شيء.
+                if (error) { setSettled(true); return; }
                 const num = String((data as any)?.vat_number || '');
                 const st = String((data as any)?.vat_status || '');
                 const next: Snapshot = {
@@ -93,6 +97,21 @@ const VatStatusCard: React.FC<{ userId: string; isRTL: boolean; onAlert: (m: str
         return () => { alive = false; };
     }, [userId]);
 
+    /** يحفظ ويقول سببَ الرفض إن رُفض. يُعيد `true` إن حُفظ. */
+    const save = async (vat: string | null): Promise<boolean> => {
+        setSaving(true);
+        try {
+            await saveStoreVat(userId, vat);
+            return true;
+        } catch (e: any) {
+            onAlert((isRTL ? '❌ لم يُحفظ وضعك الضريبي: ' : '❌ Your VAT status was not saved: ')
+                + (e?.message || (isRTL ? 'تعذّر الحفظ.' : 'Could not save.')));
+            return false;
+        } finally {
+            setSaving(false);
+        }
+    };
+
     const saveRegistered = async () => {
         const n = draft.trim();
         if (!isValidSaudiVat(n)) {
@@ -101,13 +120,9 @@ const VatStatusCard: React.FC<{ userId: string; isRTL: boolean; onAlert: (m: str
                 : '⚠️ VAT number must be 15 digits starting and ending with 3.');
             return;
         }
-        setSaving(true);
-        // upsert لا update: التاجر الذي لم يُنشئ ملف متجره بعد لا صفّ له،
-        // فـUPDATE يمسّ صفر صفوف **بصمت** ويظن أنه حفظ. (كُشف بالاختبار)
-        const { error } = await supabase.from('store_profiles')
-            .upsert({ store_id: userId, vat_number: n, vat_status: 'registered' }, { onConflict: 'store_id' });
-        setSaving(false);
-        if (error) { onAlert(isRTL ? '❌ تعذّر الحفظ، حاول مجدداً.' : '❌ Could not save.'); return; }
+        // 🔴 v17.32 — كان `upsert` هنا، والإدراجُ يرفضه حارسُ الاشتراك لكلّ تاجر (42501) فلم يُحفظ رقمٌ قطّ:
+        //    الكاتبُ الموحّد يُحدّث الصفَّ ويُثبت أنه تغيّر، ويقول سببَ الرفض. (`saveStoreVat`)
+        if (!(await save(n))) return;
         setVatNumber(n); setStatus('registered'); setEditing(false);
         writeCache(userId, { status: 'registered', vatNumber: n });
         notifySetupGapsChanged();   // v14.69 — «حدّد وضعك الضريبي» خطوةٌ في المسار المرشد
@@ -117,12 +132,10 @@ const VatStatusCard: React.FC<{ userId: string; isRTL: boolean; onAlert: (m: str
     };
 
     const saveNotRegistered = async () => {
-        setSaving(true);
-        const { error } = await supabase.from('store_profiles')
-            .upsert({ store_id: userId, vat_number: null, vat_status: 'not_registered' }, { onConflict: 'store_id' });
-        setSaving(false);
-        if (error) { onAlert(isRTL ? '❌ تعذّر الحفظ.' : '❌ Could not save.'); return; }
-        setVatNumber(''); setStatus('not_registered');
+        if (!(await save(null))) return;
+        // 🔴 v17.32 — يُغلق التعديلُ كما في «نعم»: كان يبقى مفتوحاً على السؤال بعد الحفظ فيبدو أن شيئاً لم يُحفظ.
+        //    (عيبٌ أقدم أخفاه أن الحفظَ لم ينجح قطّ — أمسكه اختبارُ المتصفّح.)
+        setVatNumber(''); setStatus('not_registered'); setEditing(false);
         writeCache(userId, { status: 'not_registered', vatNumber: '' });
         notifySetupGapsChanged();   // إجابة «غير مسجّل» إجابةٌ كاملة — فالخطوة تكتمل بها
     };
@@ -255,7 +268,7 @@ const VatStatusCard: React.FC<{ userId: string; isRTL: boolean; onAlert: (m: str
 
             <input
                 value={draft}
-                onChange={e => setDraft(e.target.value.replace(/\D/g, '').slice(0, 15))}
+                onChange={e => setDraft(vatDigits(e.target.value))}
                 inputMode="numeric"
                 placeholder="3XXXXXXXXXXXXXX3"
                 style={{

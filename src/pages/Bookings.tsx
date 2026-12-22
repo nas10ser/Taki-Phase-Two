@@ -324,7 +324,7 @@ const Bookings: React.FC = () => {
      */
     const storePhoneOf = (b: any): string => {
         const sp: any = storeProfiles[String(b?.deal?.storeId || '')] || {};
-        return String(sp.contactPhone || sp.phone || '');
+        return String(sp.contactPhone || '');   // v17.32 — العامّ وحده (`sellers_public` بلا `phone`)
     };
 
     const branchPhones = useBranchPhones(

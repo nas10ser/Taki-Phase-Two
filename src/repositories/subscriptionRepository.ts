@@ -38,52 +38,9 @@ export const subscriptionRepository = {
         };
     },
 
-    /**
-     * Self-serve activation/renew (v11.38). Writes the full mirror so the status
-     * card has price + start date, re-enables auto-renew and clears any
-     * cancellation. v12.32 — deliberately does NOT restore frozen deals:
-     * بعد أي انتهاء أو تغيير باقة تبقى كل العروض متوقفة حتى يفعّلها التاجر
-     * بنفسه واحداً واحداً (فيُعاد فحص حد المواقع بالباقة الحالية عند كل تفعيل
-     * — قاعدة ناصر لسد ثغرة النزول من باقة كبيرة لصغيرة).
-     */
-    async updateSubscription(
-        storeId: string,
-        plan: string,
-        days: number,
-        opts?: { amount?: number; maxBranches?: number },
-    ): Promise<void> {
-        const now = new Date();
-        const expiresAt = new Date();
-        expiresAt.setDate(expiresAt.getDate() + days);
-
-        const payload: Record<string, any> = {
-            store_id: storeId,
-            subscription_plan: plan,
-            subscription_started_at: now.toISOString(),
-            subscription_expires_at: expiresAt.toISOString(),
-            auto_renew: true,
-            subscription_canceled_at: null,
-            updated_at: now.toISOString(),
-        };
-        if (typeof opts?.amount === 'number') payload.subscription_amount = opts.amount;
-        if (typeof opts?.maxBranches === 'number') payload.max_branches = opts.maxBranches;
-
-        const { error } = await supabase.from('store_profiles').upsert(payload);
-        if (error) throw error;
-    },
-
-    async grantCustomSubscription(storeId: string, plan: string, expiresAt: string): Promise<void> {
-        const { error } = await supabase
-            .from('store_profiles')
-            .upsert({
-                store_id: storeId,
-                subscription_plan: plan,
-                subscription_expires_at: expiresAt,
-                updated_at: new Date().toISOString()
-            });
-
-        if (error) throw error;
-    },
+    // 🔴 v17.32 — حُذف `updateSubscription` و`grantCustomSubscription`: بلا منادٍ، وكلاهما `upsert` على صفّ
+    //    المتجر — إدراجٌ يرفضه حارسُ الاشتراك (`tr_guard_store_billing_ins`) لكلّ تاجر. الاشتراكُ يُكتب في
+    //    القاعدة وحدها (`admin_apply_subscription` · مسارُ الدفع)، و`test-profile-writes.js` يمنع عودةَ الإدراج.
 
     /**
      * Cancel (keep the paid period) or resume auto-renew (v11.38).

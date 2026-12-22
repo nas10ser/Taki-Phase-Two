@@ -129,10 +129,10 @@ export function optimisticProfileOf(spUser: User): UserProfile {
         address: meta.address || '',
         savings: 0,
         bookingsCount: 0,
-        notifKeywords: [],
         smartAlerts: [],
         preferredLang: 'ar',
         followedMerchants: [],
         blockedMerchants: [],
+        synthetic: true,   // v17.32 — ليس صفَّ الحساب: لا يُكتب منه ولا يُرطَّب به
     };
 }

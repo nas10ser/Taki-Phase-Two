@@ -23,11 +23,11 @@
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
 
 <tr><td align="center" style="font-family:-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;font-size:22px;font-weight:700;color:#f1f5f9;padding-bottom:14px;line-height:1.5;">
-{{ if $en }}Confirm your new email address{{ else }}أكِّد بريدك الإلكتروني الجديد{{ end }}
+{{ if $en }}Confirm your email change{{ else }}أكِّد تغيير بريدك الإلكتروني{{ end }}
 </td></tr>
 
 <tr><td align="center" style="font-family:-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;font-size:15px;color:#cbd5e1;line-height:1.9;padding-bottom:28px;">
-{{ if $en }}A request was made to change the email address on your TAKI account to {{ .NewEmail }}. Tap the button below to confirm the change.{{ else }}وصلنا طلب لتغيير البريد الإلكتروني لحسابك في تاكي إلى {{ .NewEmail }}. اضغط الزر بالأسفل لتأكيد التغيير.{{ end }}
+{{ if $en }}A request was made to change the email on your TAKI account from <span dir="ltr">{{ .Email }}</span> to <span dir="ltr">{{ .NewEmail }}</span>. To protect your account, the change is confirmed from both addresses: we sent a link to each, and your email changes only after both links are opened, in any order. Tap the button below to confirm from this address.{{ else }}وصلنا طلبٌ لتغيير بريد حسابك في تاكي من <span dir="ltr">{{ .Email }}</span> إلى <span dir="ltr">{{ .NewEmail }}</span>. ولأمان حسابك يُؤكَّد التغييرُ من البريدين معاً: أرسلنا رابطاً إلى كلٍّ منهما، ولا يتغيّر بريدك إلّا بعد فتح الرابطين كليهما، بأيّ ترتيب. اضغط الزر بالأسفل لتأكيده من هذا البريد.{{ end }}
 </td></tr>
 
 <tr><td align="center" style="padding-bottom:28px;">
@@ -35,14 +35,6 @@
 <td bgcolor="#10b981" style="background-color:#10b981;border-radius:10px;">
 <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:15px 40px;font-family:-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;font-size:16px;font-weight:700;color:#052e21;text-decoration:none;border-radius:10px;">{{ if $en }}Confirm the change{{ else }}تأكيد التغيير{{ end }}</a>
 </td></tr></table>
-</td></tr>
-
-<tr><td align="center" style="font-family:-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;font-size:13px;color:#94a3b8;padding-bottom:10px;">
-{{ if $en }}Or enter this code in the app:{{ else }}أو أدخل هذا الرمز في التطبيق:{{ end }}
-</td></tr>
-
-<tr><td align="center" style="padding-bottom:24px;">
-<span dir="ltr" style="display:inline-block;font-family:'SF Mono',Menlo,Consolas,monospace;font-size:26px;font-weight:700;letter-spacing:8px;color:#10b981;background-color:#0f172a;border-radius:10px;padding:12px 22px;">{{ .Token }}</span>
 </td></tr>
 
 <tr><td align="center" style="font-family:-apple-system,'Segoe UI',Tahoma,Arial,sans-serif;font-size:12px;color:#64748b;line-height:1.8;border-top:1px solid #334155;padding-top:20px;">

@@ -22,7 +22,7 @@
  *    أجوبتُها في `memoAsync` بنفس مفاتيحها، فيصير سؤالُها إصابةً بلا شبكة.
  *    وهذا أقلُّ خطراً من إعادة توصيل ثلاثة مكوّناتٍ تعمل.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
 import { reserveAsyncMemo } from '../utils/memoAsync';
 import { followerCountKey } from '../repositories/userRepository';
@@ -39,6 +39,17 @@ export interface StorePageData {
     maxBranches: number | null;
     /** `true` بعد أوّل جوابٍ — تفرّق بين «لم يصل» و«لا متجر». */
     ready: boolean;
+}
+
+export type StoreOwnerRow = NonNullable<StorePageData['owner']>;
+
+export interface StorePage extends StorePageData {
+    /**
+     * 🔴 v17.32 (SEG32-6) — صفُّ المالك في الحمولة لقطةٌ عند الفتح، والعنوانُ لا يصله تحديثٌ لحظيّ (ليس من أعمدة الدليل
+     *    العامّ). فما حفظته الصفحةُ يُكتب فيه هنا، وإلّا فتح المحرّرُ التالي على العنوان القديم فأعاده الحفظُ فوق الجديد بصمت.
+     *    ويُكتب في صفّ ذلك المتجر وحده: حفظٌ يعود بعد الانتقال إلى متجرٍ آخر لا يمسّ صفَّه.
+     */
+    patchOwner: (storeId: string, fields: Partial<Omit<StoreOwnerRow, 'id'>>) => void;
 }
 
 const EMPTY: StorePageData = {
@@ -80,7 +91,7 @@ export const startStorePage = (storeId: string): Promise<any> => {
     return p;
 };
 
-export const useStorePage = (storeId?: string | null): StorePageData => {
+export const useStorePage = (storeId?: string | null): StorePage => {
     const [data, setData] = useState<StorePageData>(EMPTY);
 
     // 🔴 أثناء **التصيير** لا في الأثر: آثارُ الأبناء تسبق أثرَ الأب، فلو
@@ -106,7 +117,10 @@ export const useStorePage = (storeId?: string | null): StorePageData => {
         return () => { alive = false; };
     }, [promise]);
 
-    return data;
+    const patchOwner = useCallback((sid: string, fields: Partial<Omit<StoreOwnerRow, 'id'>>) => {
+        setData((d) => (d.owner && d.owner.id === sid ? { ...d, owner: { ...d.owner, ...fields } } : d));
+    }, []);
+    return useMemo(() => ({ ...data, patchOwner }), [data, patchOwner]);
 };
 
 export default useStorePage;

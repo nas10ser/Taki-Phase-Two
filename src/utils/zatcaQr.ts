@@ -52,9 +52,8 @@ export const zatcaQrDataUrl = async (f: ZatcaFields): Promise<string> => {
     }
 };
 
-/** صيغة الرقم الضريبي السعودي: ١٥ رقماً يبدأ وينتهي بـ«3». */
-export const isValidSaudiVat = (v?: string | null): boolean =>
-    /^3\d{13}3$/.test(String(v || '').trim());
+/** صيغة الرقم الضريبي السعودي — مصدرُها `saudiVat.ts` (v17.32: ملفٌّ بلا مكتبة QR). */
+export { isValidSaudiVat } from './saudiVat';
 
 /** QR لفاتورة اشتراك — بنفس أرقام buildInvoiceHtml حرفياً (مصدر واحد). */
 export const invoiceQrForPayment = async (p: InvoicePayment, s: InvoiceTaxSettings): Promise<string> => {

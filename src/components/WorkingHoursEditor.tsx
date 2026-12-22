@@ -10,7 +10,8 @@ interface Props {
     value?: WorkingHours | null;
     isRTL: boolean;
     saving?: boolean;
-    onSave: (wh: WorkingHours) => void;
+    /** v17.32 — `false` = لم يُحفظ: يبقى المحرّرُ مفتوحاً على ما كُتب فيه. */
+    onSave: (wh: WorkingHours) => Promise<boolean> | void;
 }
 
 // Display order Sun→Sat (Saudi week). Friday/Saturday last so the weekend reads naturally.
@@ -46,7 +47,7 @@ const WorkingHoursEditor: React.FC<Props> = ({ value, isRTL, saving, onSave }) =
             }
         }
         setErr('');
-        onSave({ enabled, days }); setExpanded(false);
+        void Promise.resolve(onSave({ enabled, days })).then((ok) => { if (ok !== false) setExpanded(false); });
     };
 
     const setShift = (d: number, idx: number, which: 0 | 1, val: string) => {

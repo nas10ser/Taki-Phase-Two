@@ -90,6 +90,32 @@ const toRow = (b: Partial<StoreBranch> & { merchantId: string; nameAr: string })
     return row;
 };
 
+/**
+ * v17.32 (AUD-CONTACT-1) — هل يُحفظ هذا رقماً لفرع؟ **قاعدةُ صلاحية**، لا سؤالُ «ألهُ واتساب؟».
+ *
+ * 🔴 كان الشرطُ `!waNumber(raw) && …`: يُقبل الرقمُ إن أنتج رابطَ واتساب. فلمّا صار `waNumber` يُرجع
+ *    فراغاً للمجّانيّ 800 (v17.32 · SEG32-5 — وهو صوابٌ هناك: لا يُراسَل) صار رقمُ 800 **يُرفض** هنا،
+ *    وقد قبله v17.31 ويقبله الخادم: فرعٌ رقمُه 800 لا يُحفظ، وفرعٌ حُفظ به من قبل لا يُعدَّل اسمُه
+ *    ولا عنوانُه من صفحة المتجر (يُعاد إرسالُ رقمه مع كلّ حفظ).
+ * 🔴 وفي الاتّجاه الآخر كان يقبل ما يردّه `taki_norm_branch_phone` (أكثرُ من خمسَ عشرةَ خانة: «00» أمام
+ *    رقمٍ دوليٍّ طويل، أو أصفارٌ زائدةٌ بعد 966) فيعود الحفظُ برمز `BRANCH_PHONE_INVALID`، ويقرأ التاجرُ
+ *    «حاول مرّةً أخرى بعد قليل» — والإعادةُ لا تُصلح رقماً.
+ * ⇒ شرطان معاً:
+ *    ① ما يقبله الخادم: جوّالٌ بلا صفرٍ (تسعُ خانات) أو من عشرٍ إلى خمسَ عشرةَ خانة — صيغُه الخمسُ في
+ *       `JEDDAH_v16_53_branch_contact.sql` تؤول إلى هذين. فرقمُ 920 (تسعُ خاناتٍ لا تبدأ بـ5) يُردّ هنا.
+ *       ويبقى بنصّه كاملاً وإن أغنى ② اليومَ عن حدّه الأدنى: هو ما يمنع أن يُرسَل ما يردّه الخادم إن
+ *       اتّسع ② يوماً.
+ *    ② وممّا يقبله، ما كان v17.31 يقبله: رقمٌ له واتساب · أو ثابتٌ بمفتاح منطقة · أو مجّانيٌّ 800، وبـ00
+ *       قبله أيضاً (كان `waNumber` يُسقط الصفرين فيقرؤه دوليّاً، والخادمُ يقبل اثنتي عشرةَ خانة).
+ *    فالمقبولُ = (مقبولُ v17.31) ∩ (مقبولُ الخادم) لكلّ ما يسعه الحقل — لا ينقص ولا يزيد. يقيسه
+ *    `scripts/test-branch-card.js`.
+ */
+const isBranchPhone = (raw: string): boolean => {
+    const d = raw.replace(/\D/g, '');
+    if (!/^5\d{8}$/.test(d) && !/^\d{10,15}$/.test(d)) return false;
+    return waNumber(raw) !== '' || /^(011|012|013|014|016|017)\d{7}$/.test(d) || /^(?:00)?800\d{7}$/.test(d);
+};
+
 export const branchRepository = {
     async listByMerchant(merchantId: string): Promise<StoreBranch[]> {
         const { data, error } = await supabase
@@ -211,18 +237,17 @@ export const branchRepository = {
             row.address = String(patch.address ?? '').trim().slice(0, 200) || null;
         }
         if (patch.phone !== undefined) {
-            const raw = toLatinDigits(String(patch.phone ?? '')).trim();
+            // v17.32 (AUD-CONTACT-1) — يُقصّ **قبل** الفحص: يُفحص ما يُرسَل، فهو ما يفحصه الخادم.
+            const raw = toLatinDigits(String(patch.phone ?? '')).trim().slice(0, 24);
             if (!raw) {
                 row.phone = null;                       // محوٌ مقصود ⇒ يرتدّ للموحّد
             } else {
-                // 🪤 يُرفض الرقمُ الذي لا يُنتج رابطَ واتساب صالحاً **ولا** رقماً
-                //    محلّياً معقولاً: زرٌّ يقود إلى «الرقم غير صالح» أسوأ من لا زرّ
-                //    (درس v14.77) — والتاجرُ يُصحّحه الآن لا بعد شكوى مشترٍ.
-                const digits = raw.replace(/\D/g, '');
-                if (!waNumber(raw) && !/^0?5\d{8}$/.test(digits) && !/^(011|012|013|014|016|017)\d{7}$/.test(digits)) {
+                // 🪤 يُرفض هنا ما لا يصحّ رقماً للفرع (`isBranchPhone`) — والتاجرُ يُصحّحه الآن، لا بعد
+                //    ردٍّ عامٍّ من الخادم ولا بعد شكوى مشترٍ (درس v14.77).
+                if (!isBranchPhone(raw)) {
                     return { ok: false, error: 'رقم الفرع غير صالح — اكتبه هكذا: 05XXXXXXXX أو 011XXXXXXX.' };
                 }
-                row.phone = raw.slice(0, 24);
+                row.phone = raw;
             }
         }
         if (Object.keys(row).length === 0) return { ok: true };
