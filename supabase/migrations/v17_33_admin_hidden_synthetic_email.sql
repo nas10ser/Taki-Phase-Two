@@ -36,11 +36,14 @@
 --    رعاياتُ عروضه (`sponsorships`) · تثبيتُه (`pinned_stores`) · وفروعُه (`store_branches` —
 --    تحمل عنواناً ورقمَ تواصلٍ وموقعاً، وسياسةُ قراءتها مفتوحة، و`taki_store_page` تُعيدها لأيّ
 --    سائل).
---    والبانراتُ (`banners`) التي تشير إلى متجر الإدارة أو إلى عرضٍ من عروضه تُطفأ ويُفرَّغ منها ما
---    يشير إليه: بانرٌ منشورٌ كان سيبقى على الرئيسية يقود إلى صفحةِ متجرٍ لم يعد موجوداً — وحذفُ
---    العرض النهائيُّ يُفرغ `deal_id` (المفتاحُ الأجنبيّ `ON DELETE SET NULL`) فيبقى البانرُ منشوراً
---    بلا أثرٍ يدلّ على صاحبه، ولذلك تُلتقط قبل حذف العروض. والبانرُ نفسُه يبقى في لوحة المدير
---    مطفأً: يُعاد توجيهُه وتفعيلُه من هناك.
+--    والبانراتُ (`banners`) لا يُطفأ منها شيء — أمرُ ناصر (٢٣ ديسمبر ٢٠٢٦): «لا تخفي البنر الذي يضعه
+--    الادمن». فكلُّ بانرٍ يبقى كما وضعته الإدارة: ظهورُه وصورتُه ومدّتُه وترتيبُه ورابطُه. والذي يُفرَّغ
+--    وجهتُه وحدها حين كانت تقود إلى متجر الإدارة أو إلى عرضٍ من عروضه: صفُّ البانر يقرؤه كلُّ زائر
+--    (والبوتان عبر `bot_active_banners`) فكان سينشر معرّفَ حساب الإدارة، والنقرةُ كانت ستقود إلى
+--    صفحةِ متجرٍ أو عرضٍ لم يعد موجوداً. فالبانرُ بعدها صورةٌ منشورةٌ بلا وجهة (أو برابطه `target_url`
+--    إن كان له رابط) تُعاد وجهتُه من لوحة المدير. وما كان يشير إليه محفوظٌ في نسخة الاسترجاع — ولذلك
+--    تُلتقط قبل حذف العروض: الحذفُ النهائيُّ يُفرغ `deal_id` (المفتاحُ الأجنبيّ `ON DELETE SET NULL`)
+--    فيضيع أثرُ ما كان يشير إليه.
 --    وأرقامُ الجوّال تُمحى من حساب الأدمن الأعلى ومتجره: `users.phone` و`users.contact_phone`
 --    و`store_profiles.phone` (والأخيرُ يقرؤه أيُّ مستخدمٍ مسجَّل، و`bot_store_contact` و
 --    `bot_booking_contact` تُعيدان أوّلَ الثلاثة حضوراً — فكان رقمُ دخول الحساب يصل مشتريَ
@@ -177,13 +180,6 @@ BEGIN
            (SELECT count(*) FROM public.users u
              WHERE u.user_type = 'admin' AND COALESCE(u.is_super_admin, false)
                AND (NULLIF(btrim(u.phone), '') IS NOT NULL OR NULLIF(btrim(u.contact_phone), '') IS NOT NULL))::int AS admin_phones,
-           (SELECT count(*) FROM public.banners b
-             WHERE b.is_active
-               AND NOT EXISTS (SELECT 1 FROM public.users a WHERE a.id = b.store_id AND a.user_type = 'admin')
-               AND NOT EXISTS (SELECT 1 FROM public.deals d
-                                WHERE d.id = b.deal_id
-                                  AND d.store_id IN (SELECT id FROM public.users WHERE user_type = 'admin')))::int
-                                                                                                                 AS other_banners,
            has_table_privilege('anon', 'public.sponsors', 'SELECT')                                              AS anon_reads_sponsors,
            (SELECT count(*) FROM pg_policy WHERE polrelid = 'public.sponsors'::regclass)::int                    AS sponsor_policies;
 END
@@ -285,14 +281,41 @@ DROP VIEW _v1733_dir_old;
 DROP VIEW _v1733_dir_new;
 
 -- ④ عروضُ حسابات الإدارة: تُحذف كما يحذفها الموقع
---    القفلُ يمنع نشرَ عرضٍ جديدٍ بين العدّ والتثبيت (ومعه يُنشأ الحارسُ في ⑤ بلا سباق).
-LOCK TABLE public.deals IN SHARE ROW EXCLUSIVE MODE;
+--    القفلُ يمنع نشرَ عرضٍ جديدٍ بين العدّ والتثبيت (ومعه يُنشأ الحارسُ في ⑤ بلا سباق). والبانراتُ
+--    تُقفل معه — بعد العروض، بالترتيب الذي يأخذه حذفُ العرض (مفتاحُه الأجنبيّ) وكرونُ انتهاء
+--    الاشتراك — فلا يكتب فيها أحدٌ بين أخذ مرجعها والتحقّق منه. القراءةُ لا يحجبها هذا القفل.
+LOCK TABLE public.deals, public.banners IN SHARE ROW EXCLUSIVE MODE;
+
+-- مرجعُ البانرات — يُؤخذ الآن تحت القفل وقبل أيّ تغيير، ويُقارَن به في ⑦ب: لا يتغيّر في أيّ بانرٍ
+-- شيءٌ سوى الوجهة التي كانت تقود إلى الإدارة (أمرُ ناصر ٢٣ ديسمبر ٢٠٢٦ — انظر الرأس ⑤).
+CREATE TEMP TABLE _v1733_banner_ref ON COMMIT DROP AS
+SELECT (SELECT count(*) FROM public.banners b
+         WHERE EXISTS (SELECT 1 FROM public.users a WHERE a.id = b.store_id AND a.user_type = 'admin')
+            OR EXISTS (SELECT 1 FROM public.deals d
+                        WHERE d.id = b.deal_id
+                          AND d.store_id IN (SELECT id FROM public.users WHERE user_type = 'admin')))::int AS admin_banners,
+       (SELECT count(*) FROM public.banners b WHERE b.is_active)::int                                    AS active_banners,
+       -- بصمةُ كلّ بانرٍ بكلّ أعمدته عدا الوجهتين: تبقى كما هي (لا يُطفأ بانرٌ ولا يُمسّ ولا يُحذف)
+       (SELECT md5(COALESCE(string_agg((to_jsonb(b) - 'store_id' - 'deal_id')::text, E'\n' ORDER BY b.id), ''))
+          FROM public.banners b)                                                                         AS rest_md5,
+       -- بصمةُ الوجهات كما يجب أن تصير: ما يقود إلى الإدارة يُفرَّغ، وغيرُه كما هو
+       (SELECT md5(COALESCE(string_agg(
+                   b.id::text || '|'
+                   || CASE WHEN EXISTS (SELECT 1 FROM public.users a WHERE a.id = b.store_id AND a.user_type = 'admin')
+                           THEN '' ELSE COALESCE(b.store_id, '') END || '|'
+                   || CASE WHEN EXISTS (SELECT 1 FROM public.deals d
+                                         WHERE d.id = b.deal_id
+                                           AND d.store_id IN (SELECT id FROM public.users WHERE user_type = 'admin'))
+                           THEN '' ELSE COALESCE(b.deal_id, '') END,
+                   E'\n' ORDER BY b.id), ''))
+          FROM public.banners b)                                                                         AS ptr_want_md5;
 
 CREATE TEMP TABLE _v1733_deals ON COMMIT DROP AS
 SELECT 0::int AS windows_off, 0::int AS soft_deleted, 0::int AS hard_deleted, 0::int AS kept, 0::int AS open_bookings;
 
 -- البانراتُ التي تشير إلى حساب إدارةٍ أو إلى عرضٍ من عروضه — تُلتقط الآن، قبل أن يُفرغ حذفُ العرض
--- النهائيُّ عمودَ `deal_id` (انظر الرأس ⑤). تُطفأ وتُنسخ في ⑦ب بعد إنشاء جدول النسخة.
+-- النهائيُّ عمودَ `deal_id` (انظر الرأس ⑤). تُفرَّغ وجهتُها وتُنسخ في ⑦ب بعد إنشاء جدول النسخة،
+-- ولا يُطفأ منها شيء.
 CREATE TEMP TABLE _v1733_banners ON COMMIT DROP AS
 SELECT b.id, b.store_id, b.deal_id, b.is_active,
        (a.id IS NOT NULL) AS store_is_admin,
@@ -658,12 +681,12 @@ BEGIN
     SELECT 'v17.33', g.merchant_id, 'store_branch', to_jsonb(g) FROM gone g;
     GET DIAGNOSTICS v_br = ROW_COUNT;
 
-    -- البانراتُ الملتقطةُ في ④: تُطفأ، ويُفرَّغ منها العمودُ الذي كان يشير إلى الإدارة وحده (عمودٌ يشير
-    -- إلى تاجرٍ يبقى كما هو). وما كان عليه كلٌّ منها في النسخة — قبل حذف العروض، لا بعده.
+    -- البانراتُ الملتقطةُ في ④: يُفرَّغ منها العمودُ الذي كان يشير إلى الإدارة وحده (عمودٌ يشير إلى تاجرٍ
+    -- يبقى كما هو) — ولا يُكتب في هذه الجملة عمودٌ غيرُ الوجهتين: البانرُ يبقى منشوراً كما وضعته الإدارة.
+    -- وما كان عليه كلٌّ منها في النسخة — قبل حذف العروض، لا بعده.
     WITH hit AS (
         UPDATE public.banners b
-           SET is_active = false,
-               store_id  = CASE WHEN o.store_is_admin THEN NULL ELSE b.store_id END,
+           SET store_id  = CASE WHEN o.store_is_admin THEN NULL ELSE b.store_id END,
                deal_id   = CASE WHEN o.deal_is_admin  THEN NULL ELSE b.deal_id  END
           FROM _v1733_banners o
          WHERE b.id = o.id
@@ -745,10 +768,23 @@ BEGIN
        IS DISTINCT FROM (SELECT merchant_branches FROM _v1733_before) THEN
         RAISE EXCEPTION '🔴 v17.33: عددُ فروع التجّار تغيّر — لا يجوز أن يمسّها شيء';
     END IF;
-    -- بانراتُ التجّار والمنصّة: المنشورُ منها الآن هو ما كان منشوراً ولا يشير إلى الإدارة
-    IF (SELECT count(*) FROM public.banners b WHERE b.is_active)
-       IS DISTINCT FROM (SELECT other_banners FROM _v1733_before) THEN
-        RAISE EXCEPTION '🔴 v17.33: عددُ البانرات المنشورة التي لا تشير إلى الإدارة تغيّر — لا يجوز أن يمسّها شيء';
+    -- البانرات: لا يتغيّر في أيّ بانرٍ شيءٌ سوى الوجهة التي كانت تقود إلى الإدارة. المراجعُ الثلاثة أُخذت
+    -- في ④ تحت القفل وقبل أيّ تغيير: عددُ ما كان يشير إلى الإدارة · بصمةُ كلّ الأعمدة عدا الوجهتين ·
+    -- وبصمةُ الوجهات كما يجب أن تصير.
+    IF (SELECT count(*) FROM _v1733_banners) IS DISTINCT FROM (SELECT admin_banners FROM _v1733_banner_ref) THEN
+        RAISE EXCEPTION '🔴 v17.33: التُقط من البانرات (%) غيرُ ما كان يشير إلى الإدارة قبل أيّ تغيير (%)',
+            (SELECT count(*) FROM _v1733_banners), (SELECT admin_banners FROM _v1733_banner_ref);
+    END IF;
+    IF (SELECT md5(COALESCE(string_agg((to_jsonb(b) - 'store_id' - 'deal_id')::text, E'\n' ORDER BY b.id), ''))
+          FROM public.banners b)
+       IS DISTINCT FROM (SELECT rest_md5 FROM _v1733_banner_ref) THEN
+        RAISE EXCEPTION '🔴 v17.33: تغيّر في بانرٍ شيءٌ غيرُ وجهته (ظهورُه · صورتُه · مدّتُه · ترتيبُه · رابطُه) أو حُذف بانر — لا يجوز أن يمسّه شيء';
+    END IF;
+    IF (SELECT md5(COALESCE(string_agg(b.id::text || '|' || COALESCE(b.store_id, '') || '|' || COALESCE(b.deal_id, ''),
+                                       E'\n' ORDER BY b.id), ''))
+          FROM public.banners b)
+       IS DISTINCT FROM (SELECT ptr_want_md5 FROM _v1733_banner_ref) THEN
+        RAISE EXCEPTION '🔴 v17.33: وجهاتُ البانرات ليست ما يجب — يُفرَّغ ما كان يقود إلى الإدارة وحده، ووجهةُ التاجر تبقى';
     END IF;
     -- النسخةُ كاملة: لكلّ نوعٍ صفوفٌ بعدد ما كان قبل الحذف (`now()` وقتُ المعاملة، واحدٌ لكلّ صفوفها)
     SELECT string_agg(k.kind || ':' || (SELECT count(*) FROM public.taki_restore_copies c
@@ -766,7 +802,7 @@ BEGIN
                                   WHERE c.source = 'v17.33' AND c.created_at = now() AND c.kind = 'store_profile_phone') THEN
         RAISE EXCEPTION '🔴 v17.33: رقمٌ نُسخ ولم يُمحَ (حساب % · بطاقةُ متجر %)', v_ph, v_pp;
     END IF;
-    RAISE NOTICE '✅ متجرُ الإدارة في الجداول المفتوحة: رعاية % · رعاياتُ عروض % · تثبيت % · فروع % · بانراتٌ أُطفئت % · أرقامٌ مُحيت: حساب % · بطاقةُ متجر %',
+    RAISE NOTICE '✅ متجرُ الإدارة في الجداول المفتوحة: رعاية % · رعاياتُ عروض % · تثبيت % · فروع % · بانراتٌ أُفرغت وجهتُها % · أرقامٌ مُحيت: حساب % · بطاقةُ متجر %',
         v_sp, v_spn, v_pin, v_br, v_bn, v_ph, v_pp;
 END
 $sp$;
@@ -1055,11 +1091,11 @@ SELECT 'أُزيل من متجر الإدارة: رعاية · رعاياتُ ع
        (SELECT sponsors::text || ' · ' || sponsorships::text || ' · ' || pins::text || ' · ' || branches::text
           FROM _v1733_public)
 UNION ALL
-SELECT 'بانراتٌ كانت تشير إلى متجر الإدارة أو عرضٍ من عروضه: أُطفئت في هذا التشغيل (تبقى في لوحة المدير مطفأةً)',
+SELECT 'بانراتٌ كانت تقود إلى متجر الإدارة أو عرضٍ من عروضه: بقيت كما هي وأُفرغت وجهتُها وحدها في هذا التشغيل',
        (SELECT banners::text FROM _v1733_public)
 UNION ALL
-SELECT 'بانراتٌ منشورةٌ لا تشير إلى الإدارة (قبل ← بعد، ويجب أن يتساويا)',
-       (SELECT other_banners FROM _v1733_before)::text || ' ← '
+SELECT 'البانراتُ المنشورة (قبل ← بعد، ويجب أن يتساويا: لا يُطفأ بانر)',
+       (SELECT active_banners FROM _v1733_banner_ref)::text || ' ← '
        || (SELECT count(*) FROM public.banners WHERE is_active)::text
 UNION ALL
 SELECT 'فروعُ التجّار (قبل ← بعد، ويجب أن يتساويا)',

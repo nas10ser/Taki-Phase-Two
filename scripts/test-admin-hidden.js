@@ -17,6 +17,8 @@
  * ③ `telegramLoginFailureText`: زرُّ «متابعة سريعة عبر تيليجرام» يقول لحساب الإدارة السببَ بلغتين.
  * ④ الهجرة: أوّلُ سطرٍ `\set ON_ERROR_STOP on` · حارسُ المختبر · الحارسُ يسأل `taki_is_system_caller()` لا
  *    `current_user` · المشغّلُ على النشر · الدليلُ العامّ للتجّار وحدهم.
+ *    والبانرات (أمرُ ناصر ٢٣ ديسمبر ٢٠٢٦: «لا تخفي البنر الذي يضعه الادمن»): لا يُطفأ بانرٌ ولا يُحذف — تُفرَّغ
+ *    الوجهةُ التي تقود إلى الإدارة وحدها، والهجرةُ تتحقّق أن لا شيءَ غيرَها تغيّر في أيّ بانر.
  * 🔨 كسرات: كلُّ حارسٍ يُنزع وحده من نسخةٍ في الذاكرة فيسقط فحصُه هو.
  */
 process.exitCode = 1;
@@ -359,17 +361,34 @@ function migrationCases(sql) {
     // والاكتمالُ يُقاس بعدٍّ سابقٍ مستقلّ (لا بعدد ما أُدرج في النسخة نفسِها)
     out.completeness = /INTO v_want;[\s\S]*WITH gone AS \(/.test(code)
         && /IF v_kept IS DISTINCT FROM v_want THEN\s+RAISE EXCEPTION/.test(code);
-    // ── البانرات: تُلتقط قبل حذف العروض (الحذفُ النهائيُّ يُفرغ `deal_id` بالمفتاح الأجنبيّ) · تُطفأ
-    //    ويُفرَّغ منها العمودُ الذي يشير إلى الإدارة وحده · بنسخةٍ في الجملة نفسِها · ويُتحقَّق بعدها ──
-    const capture = code.indexOf('CREATE TEMP TABLE _v1733_banners ON COMMIT DROP AS');
-    const hardDelete = code.indexOf('DELETE FROM public.deals WHERE id = r.id;');
+    // ── البانرات (أمرُ ناصر ٢٣ ديسمبر ٢٠٢٦: «لا تخفي البنر الذي يضعه الادمن») ──
+    //    لا يُطفأ بانرٌ ولا يُحذف: تُفرَّغ الوجهةُ التي تقود إلى الإدارة وحدها، بنسخةٍ في الجملة نفسِها.
+    //    الجدولُ يُقفل مع العروض (بعدها) ومرجعُه يُؤخذ تحت القفل قبل أيّ تغيير · والالتقاطُ قبل حذف العروض
+    //    (الحذفُ النهائيُّ يُفرغ `deal_id` بالمفتاح الأجنبيّ) · ويُتحقَّق بعدها ببصمتين: كلُّ الأعمدة عدا
+    //    الوجهتين كما كانت، والوجهاتُ كما يجب أن تصير.
+    const at = (needle) => code.indexOf(needle);
+    const lock = at('LOCK TABLE public.deals, public.banners IN SHARE ROW EXCLUSIVE MODE;');
+    const ref = at('CREATE TEMP TABLE _v1733_banner_ref ON COMMIT DROP AS');
+    const capture = at('CREATE TEMP TABLE _v1733_banners ON COMMIT DROP AS');
+    const hardDelete = at('DELETE FROM public.deals WHERE id = r.id;');
+    const firstDealWrite = code.search(/\b(UPDATE|DELETE FROM|INSERT INTO) public\.deals\b/);
+    const firstBannerWrite = code.search(/\b(UPDATE|DELETE FROM|INSERT INTO) public\.banners\b/);
+    out.bannersLocked = lock > 0 && ref > lock && capture > ref
+        && firstDealWrite > ref && firstBannerWrite > ref
+        && (code.match(/\bLOCK TABLE\b/g) || []).length === 1;
     out.bannersCapturedFirst = capture > 0 && hardDelete > 0 && capture < hardDelete
         && /WHERE a\.id IS NOT NULL OR d\.id IS NOT NULL;/.test(code);
-    out.bannersOffWithCopy = /WITH hit AS \(\s*UPDATE public\.banners b\s+SET is_active = false,\s+store_id\s+= CASE WHEN o\.store_is_admin THEN NULL ELSE b\.store_id END,\s+deal_id\s+= CASE WHEN o\.deal_is_admin\s+THEN NULL ELSE b\.deal_id\s+END\s+FROM _v1733_banners o\s+WHERE b\.id = o\.id\s+RETURNING [^)]*\)\s*INSERT INTO public\.taki_restore_copies \(source, owner_id, kind, payload\)\s*SELECT 'v17\.33', h\.owner_id, 'banner',/.test(code)
-        && (code.match(/UPDATE public\.banners\b/g) || []).length === 1 && !/DELETE FROM public\.banners\b/.test(code);
+    out.bannersPointerOnly = /WITH hit AS \(\s*UPDATE public\.banners b\s+SET store_id\s+= CASE WHEN o\.store_is_admin THEN NULL ELSE b\.store_id END,\s+deal_id\s+= CASE WHEN o\.deal_is_admin\s+THEN NULL ELSE b\.deal_id\s+END\s+FROM _v1733_banners o\s+WHERE b\.id = o\.id\s+RETURNING [^)]*\)\s*INSERT INTO public\.taki_restore_copies \(source, owner_id, kind, payload\)\s*SELECT 'v17\.33', h\.owner_id, 'banner',/.test(code)
+        && (code.match(/\bUPDATE public\.banners\b/g) || []).length === 1
+        && !/\b(DELETE FROM|INSERT INTO|TRUNCATE(?: TABLE)?) public\.banners\b/.test(code)
+        && !/\bis_active\s*=/.test(code);
+    const REST = "(to_jsonb(b) - 'store_id' - 'deal_id')::text, E'\\n' ORDER BY b.id";
     out.bannersVerified = /SELECT 'banner:' \|\| \(SELECT count\(\*\) FROM _v1733_banners\)/.test(code)
         && /\(VALUES \('banner'\), \('pinned_store'\)/.test(code)
-        && /IF \(SELECT count\(\*\) FROM public\.banners b WHERE b\.is_active\)\s+IS DISTINCT FROM \(SELECT other_banners FROM _v1733_before\) THEN\s+RAISE EXCEPTION/.test(code)
+        && /IF \(SELECT count\(\*\) FROM _v1733_banners\) IS DISTINCT FROM \(SELECT admin_banners FROM _v1733_banner_ref\) THEN\s+RAISE EXCEPTION/.test(code)
+        && code.split(REST).length - 1 === 2
+        && /FROM public\.banners b\)\s+IS DISTINCT FROM \(SELECT rest_md5 FROM _v1733_banner_ref\) THEN\s+RAISE EXCEPTION/.test(code)
+        && /b\.id::text \|\| '\|' \|\| COALESCE\(b\.store_id, ''\) \|\| '\|' \|\| COALESCE\(b\.deal_id, ''\),\s+E'\\n' ORDER BY b\.id\), ''\)\)\s+FROM public\.banners b\)\s+IS DISTINCT FROM \(SELECT ptr_want_md5 FROM _v1733_banner_ref\) THEN\s+RAISE EXCEPTION/.test(code)
         && /IF v_n <> 0 THEN RAISE EXCEPTION '🔴 v17\.33: بقي بانرٌ يشير إلى حساب إدارةٍ/.test(code);
     return out;
 }
@@ -388,9 +407,10 @@ const MIGRATION_CHECKS = [
     ['copyBeforeDelete', 'كلُّ حذفٍ من الجداول الأربعة جملةٌ واحدة تكتب نسخةَ ما حُذف'],
     ['phonesSuperOnly', 'محوُ الأرقام للأدمن الأعلى وحده، ومن النسخة المكتوبة نفسِها'],
     ['completeness', 'واكتمالُ النسخة يُقاس بعدٍّ سابقٍ للحذف'],
-    ['bannersCapturedFirst', 'البانراتُ التي تشير إلى الإدارة تُلتقط قبل حذف العروض'],
-    ['bannersOffWithCopy', 'وتُطفأ ويُفرَّغ منها مؤشّرُ الإدارة وحده، بنسخةٍ في الجملة نفسِها (ولا بانرَ يُحذف)'],
-    ['bannersVerified', 'ويُتحقَّق: النسخةُ بعدد الملتقَط · بانراتُ غير الإدارة كما كانت · ولا بانرَ يشير إلى الإدارة'],
+    ['bannersLocked', 'البانراتُ تُقفل مع العروض (بعدها)، ومرجعُها يُؤخذ تحت القفل قبل أيّ كتابة'],
+    ['bannersCapturedFirst', 'والتي تشير إلى الإدارة تُلتقط قبل حذف العروض'],
+    ['bannersPointerOnly', 'لا يُطفأ بانرٌ ولا يُحذف: تُفرَّغ الوجهةُ التي تقود إلى الإدارة وحدها، بنسخةٍ في الجملة نفسِها'],
+    ['bannersVerified', 'ويُتحقَّق: النسخةُ بعدد الملتقَط · لا يتغيّر في بانرٍ غيرُ وجهته · الوجهاتُ كما يجب · ولا بانرَ يشير إلى الإدارة'],
 ];
 
 const report = (title, list, got) => {
@@ -486,16 +506,35 @@ const breakOf = makeBreakOf(check);
             migrationCases, ['completeness'], ['copyBeforeDelete', 'phonesSuperOnly']),
         breakOf('البانراتُ تُلتقط بعد حذف العروض ⇒ يسقط ④', sql, BANNER_CAPTURE, '',
             (x) => migrationCases(x.replace('$deals$;\n', () => '$deals$;\n' + BANNER_CAPTURE)),
-            ['bannersCapturedFirst'], ['bannersOffWithCopy', 'bannersVerified', 'copyBeforeDelete']),
+            ['bannersCapturedFirst'], ['bannersPointerOnly', 'bannersVerified', 'copyBeforeDelete']),
+        breakOf('بانرُ الإدارة يُطفأ (ما منعه أمرُ ناصر) ⇒ يسقط ④', sql,
+            '           SET store_id  = CASE WHEN o.store_is_admin', '           SET is_active = false,\n               store_id  = CASE WHEN o.store_is_admin',
+            migrationCases, ['bannersPointerOnly'], ['bannersLocked', 'bannersCapturedFirst', 'bannersVerified']),
+        breakOf('بانرٌ يُطفأ في جملةٍ أخرى ⇒ يسقط ④', sql,
+            "    GET DIAGNOSTICS v_bn = ROW_COUNT;", "    GET DIAGNOSTICS v_bn = ROW_COUNT;\n    UPDATE public.banners SET is_active = false WHERE store_id IS NULL;",
+            migrationCases, ['bannersPointerOnly'], ['bannersCapturedFirst', 'bannersVerified']),
         breakOf('مؤشّرُ التاجر على البانر يُفرَّغ مع مؤشّر الإدارة ⇒ يسقط ④', sql,
             'store_id  = CASE WHEN o.store_is_admin THEN NULL ELSE b.store_id END,', 'store_id  = NULL,',
-            migrationCases, ['bannersOffWithCopy'], ['bannersCapturedFirst', 'bannersVerified']),
-        breakOf('بانرٌ يُحذف بدل أن يُطفأ ⇒ يسقط ④', sql,
+            migrationCases, ['bannersPointerOnly'], ['bannersCapturedFirst', 'bannersVerified']),
+        breakOf('بانرٌ يُحذف ⇒ يسقط ④', sql,
             "    GET DIAGNOSTICS v_bn = ROW_COUNT;", "    GET DIAGNOSTICS v_bn = ROW_COUNT;\n    DELETE FROM public.banners WHERE NOT is_active;",
-            migrationCases, ['bannersOffWithCopy'], ['bannersCapturedFirst', 'copyBeforeDelete']),
+            migrationCases, ['bannersPointerOnly'], ['bannersCapturedFirst', 'copyBeforeDelete']),
+        breakOf('البانراتُ خارج القفل ⇒ يسقط ④', sql,
+            'LOCK TABLE public.deals, public.banners IN SHARE ROW EXCLUSIVE MODE;', 'LOCK TABLE public.deals IN SHARE ROW EXCLUSIVE MODE;',
+            migrationCases, ['bannersLocked'], ['bannersCapturedFirst', 'bannersPointerOnly', 'bannersVerified']),
+        breakOf('فحصُ «لا يتغيّر في بانرٍ غيرُ وجهته» معطَّل ⇒ يسقط ④', sql,
+            'IS DISTINCT FROM (SELECT rest_md5 FROM _v1733_banner_ref) THEN', 'IS DISTINCT FROM (SELECT rest_md5 FROM _v1733_banner_ref) AND false THEN',
+            migrationCases, ['bannersVerified'], ['bannersPointerOnly', 'bannersLocked']),
+        breakOf('بصمةُ المرجع تستثني عموداً ثالثاً (الظهور) ⇒ يسقط ④', sql,
+            "       (SELECT md5(COALESCE(string_agg((to_jsonb(b) - 'store_id' - 'deal_id')::text, E'\\n' ORDER BY b.id), ''))\n          FROM public.banners b)                                                                         AS rest_md5,",
+            "       (SELECT md5(COALESCE(string_agg((to_jsonb(b) - 'store_id' - 'deal_id' - 'is_active')::text, E'\\n' ORDER BY b.id), ''))\n          FROM public.banners b)                                                                         AS rest_md5,",
+            migrationCases, ['bannersVerified'], ['bannersPointerOnly', 'bannersLocked']),
+        breakOf('فحصُ الوجهات معطَّل ⇒ يسقط ④', sql,
+            'IS DISTINCT FROM (SELECT ptr_want_md5 FROM _v1733_banner_ref) THEN', 'IS DISTINCT FROM (SELECT ptr_want_md5 FROM _v1733_banner_ref) AND false THEN',
+            migrationCases, ['bannersVerified'], ['bannersPointerOnly', 'bannersLocked']),
         breakOf('التحقّقُ الأخير لا يسأل عن البانرات ⇒ يسقط ④', sql,
             "IF v_n <> 0 THEN RAISE EXCEPTION '🔴 v17.33: بقي بانرٌ يشير إلى حساب إدارةٍ", "IF false THEN RAISE EXCEPTION '🔴 v17.33: بقي بانرٌ يشير إلى حساب إدارةٍ",
-            migrationCases, ['bannersVerified'], ['bannersOffWithCopy', 'completeness']),
+            migrationCases, ['bannersVerified'], ['bannersPointerOnly', 'completeness']),
         breakOf('الدليلُ بـ«غير المشتري» ⇒ يسقط ④', sql,
             "WHERE u.user_type = 'seller'", "WHERE u.user_type <> 'buyer'",
             migrationCases, ['directorySellersOnly'], ['systemCaller']),
