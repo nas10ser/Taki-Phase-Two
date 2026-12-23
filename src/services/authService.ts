@@ -466,9 +466,6 @@ export const authService = {
                 normalizedPhone = '0' + normalizedPhone.slice(3);
             }
 
-            // النمط القديم: الحسابات المسجّلة بالجوال وحده بريدها <الجوال>@taki.app
-            const dummyEmail = `${normalizedPhone}@taki.app`;
-
             // 🔴 v13.96 — كان هنا **سباق**: نداءا دخول متوازيان (البريد من الـRPC،
             // والبريد الوهمي القديم) وأوّلهما ينجح يفوز. صار السباق مستحيلاً بعد
             // تفعيل Turnstile: **الرمز يُستهلك مرة واحدة**، فالنداء الثاني يصل
@@ -621,6 +618,12 @@ export const authService = {
             ar: 'لم نجد حساباً بهذا الرقم يمكن استعادته. اكتب بريدك الإلكتروني في الخانة أعلاه.',
             en: 'No recoverable account for this number. Enter your email address in the field above.',
         };
+        // v17.33 — حسابٌ أنشأه دخولُ تيليجرام: لا بريدَ له يستقبل رمزاً، والخادمُ لا يُرسل شيئاً.
+        const TELEGRAM_ACCOUNT = {
+            stop: true,
+            ar: 'هذا الحساب أُنشئ بالدخول عبر تيليجرام، وليس له بريدٌ يستقبل رمز الاستعادة. افتح تاكي من تيليجرام لتدخل إليه.',
+            en: 'This account was created by signing in with Telegram and has no email inbox for a reset code. Open TAKI from Telegram to sign in.',
+        };
         let srv: any = null;
         try {
             const r = await supabase.functions.invoke('phone-login', { body: {
@@ -630,6 +633,7 @@ export const authService = {
             const fe: any = r.error;
             if (!srv && fe?.context?.json) { try { srv = await fe.context.json(); } catch { /* ليس json */ } }
         } catch { /* شبكةٌ ⇒ ارتداد */ }
+        if (srv?.ok === true && srv?.found === false && srv?.reason === 'telegram') return TELEGRAM_ACCOUNT;
         if (srv?.ok === true && srv?.found === false) return NOT_FOUND;
         if (srv?.ok === true && srv?.masked) {
             return { stop: true, masked: String(srv.masked),

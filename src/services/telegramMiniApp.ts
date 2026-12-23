@@ -155,8 +155,11 @@ export function getInitData(): string {
  * Function will create the account if none exists. NEVER call this implicitly on
  * app open — that was the forced-new-account bug (v11.71). Resolves true if
  * authenticated afterwards.
+ *
+ * v17.33 — `onRefusal` يُنادى برمز الرفض حين ترفض الدالّةُ الدخولَ بسببٍ معروف (اليوم:
+ * `admin_email_only` — حسابُ الإدارة يدخل بالبريد وحده)، فيقول المنادي السببَ بدل «تعذّر إنشاء حساب».
  */
-export async function loginViaTelegram(): Promise<boolean> {
+export async function loginViaTelegram(onRefusal?: (code: string) => void): Promise<boolean> {
     await ensureTelegramSdk();
     const initData = getInitData();
     if (!initData) return false;
@@ -164,12 +167,30 @@ export async function loginViaTelegram(): Promise<boolean> {
         const { data: sess } = await supabase.auth.getSession();
         if (sess?.session) return true;
         const { data, error } = await supabase.functions.invoke('telegram-auth', { body: { initData, allowCreate: true } });
-        if (error || !data?.hashed_token) return false;
+        if (error || !data?.hashed_token) {
+            if (!error && data?.code === 'admin_email_only') onRefusal?.('admin_email_only');
+            return false;
+        }
         const { error: vErr } = await supabase.auth.verifyOtp({ type: 'magiclink', token_hash: data.hashed_token });
         return !vErr;
     } catch {
         return false;
     }
+}
+
+/**
+ * ما يُقال حين لا يُدخل زرُّ «متابعة سريعة عبر تيليجرام» صاحبَه (v17.33). `refusal` رمزُ الرفض الذي
+ * سلّمته `loginViaTelegram` لمناديها، أو فراغٌ لكلّ فشلٍ آخر.
+ */
+export function telegramLoginFailureText(refusal: string, isAr: boolean): string {
+    if (refusal === 'admin_email_only') {
+        return isAr
+            ? '⚠️ هذا الحساب يدخل بالبريد الإلكتروني وكلمة المرور فقط، لا عبر تيليجرام.'
+            : '⚠️ This account signs in with email and password only, not through Telegram.';
+    }
+    return isAr
+        ? '⚠️ تعذّر إنشاء حساب عبر تيليجرام، حاول مجدداً أو سجّل بالبريد.'
+        : '⚠️ Could not create a Telegram account, try again or use email.';
 }
 
 /**

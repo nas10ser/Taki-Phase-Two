@@ -192,12 +192,18 @@ const suite = async ({ A, L, src }) => {
         `القاعدة ${cap && cap.slice(1).join('–')} · النصّ «${badAr}» / «${badEn}» · حقلُ البطاقة ${cardCap && cardCap[1]}`);
 
     // ── ④ حسابُ تيليجرام بلا كلمة سرّ ──────────────────────────────────────────
-    const tpl = (src.tg.match(/`(tg\$\{[^}]+\}@[^`]+)`/) || [])[1];
-    const made = tpl && tpl.replace(/\$\{[^}]+\}/, '5512345678');
-    check('synthetic:made', made && A.isSyntheticAuthEmail(made), `telegram-auth يصنع «${tpl}» ⇒ ${made}`);
-    check('synthetic:pos', ['TG42@Telegram.Taki.App', ' tg7@telegram.taki.app '].every((x) => A.isSyntheticAuthEmail(x)), 'حالةُ الحروف والمسافات');
-    const negs = ['evil-tg1@telegram.taki.app', 'tg1@telegram.taki.app.evil.com', 'tg@telegram.taki.app', 'tg1x@telegram.taki.app',
-        'tg1@telegram-taki.app', 'someone@example.com', '', null, undefined];
+    // v17.33 — النطاقُ ثابتٌ مسمّى في الدالّة (`SYNTHETIC_EMAIL_HOST`)، والقالبُ يبنيه منه: يُقرأ الاثنان، فلا يمرّ
+    //   الفحصُ على قالبٍ لم يعد يستعمل الثابت ولا على ثابتٍ لا يعرفه الموقع.
+    const host = (src.tg.match(/const SYNTHETIC_EMAIL_HOST = "([^"]+)";/) || [])[1];
+    const tpl = (src.tg.match(/`(tg\$\{telegramId\}@\$\{SYNTHETIC_EMAIL_HOST\})`/) || [])[1];
+    const made = host && tpl && tpl.replace('${telegramId}', '5512345678').replace('${SYNTHETIC_EMAIL_HOST}', host);
+    check('synthetic:made', made && A.isSyntheticAuthEmail(made), `telegram-auth يصنع «${tpl}» على «${host}» ⇒ ${made}`);
+    // القديمُ `telegram.taki.app` يبقى معروفاً: حسابٌ لم تبلغه الهجرة، أو جلسةٌ تحمل رمزاً أقدم منها.
+    check('synthetic:pos', ['TG42@Telegram.Taki.Invalid', ' tg7@telegram.taki.invalid ', 'TG42@Telegram.Taki.App', ' tg7@telegram.taki.app ']
+        .every((x) => A.isSyntheticAuthEmail(x)), 'النطاقان · حالةُ الحروف والمسافات');
+    const negs = ['evil-tg1@telegram.taki.invalid', 'tg1@telegram.taki.invalid.evil.com', 'tg@telegram.taki.invalid', 'tg1x@telegram.taki.invalid',
+        'evil-tg1@telegram.taki.app', 'tg1@telegram.taki.app.evil.com', 'tg@telegram.taki.app', 'tg1x@telegram.taki.app',
+        'tg1@telegram-taki.app', 'tg1@telegram.taki.com', '0551234567@taki.invalid', 'someone@example.com', '', null, undefined];
     check('synthetic:neg', negs.every((x) => !A.isSyntheticAuthEmail(x)), negs.filter((x) => A.isSyntheticAuthEmail(x)).join(' · '));
 
     // ── ⑤ العائدُ من رابطَي تغيير البريد (المسجَّلَين من GoTrue) ───────────────────
@@ -287,8 +293,11 @@ const BREAKS = [
     { why: 'رمزٌ جديدٌ في القاعدة', file: FILES.db, anchor: "RETURN jsonb_build_object('ok', false, 'error', 'SAME_NAME');",
         to: "RETURN jsonb_build_object('ok', false, 'error', 'SAME_NAME');\n  RETURN jsonb_build_object('ok', false, 'error', 'NAME_LOCKED');", expect: ['rename:codes'] },
     { why: 'سقفٌ في النصّ يخالف القاعدة', file: AE, anchor: "'اسم المتجر يجب أن يكون بين حرفين و٦٠ حرفاً.'", to: "'اسم المتجر يجب أن يكون بين حرفين و٥٠ حرفاً.'", expect: ['rename:cap'] },
-    { why: 'مرساتا البريد المصطنع', file: AE, anchor: '/^tg\\d+@telegram\\.taki\\.app$/i', to: '/tg\\d+@telegram\\.taki\\.app/i', expect: ['synthetic:neg'] },
-    { why: 'نطاقٌ آخر يصنعه telegram-auth', file: FILES.tg, anchor: '`tg${telegramId}@telegram.taki.app`', to: '`tg${telegramId}@tg.takisa.net`', expect: ['synthetic:made'] },
+    { why: 'مرساتا البريد المصطنع', file: AE, anchor: '/^tg\\d+@telegram\\.taki\\.(?:invalid|app)$/i', to: '/tg\\d+@telegram\\.taki\\.(?:invalid|app)/i', expect: ['synthetic:neg'] },
+    { why: 'الموقعُ لا يعرف النطاقَ الجديد', file: AE, anchor: '/^tg\\d+@telegram\\.taki\\.(?:invalid|app)$/i', to: '/^tg\\d+@telegram\\.taki\\.app$/i', expect: ['synthetic:made', 'synthetic:pos'] },
+    { why: 'ولا القديم (حسابٌ لم تبلغه الهجرة)', file: AE, anchor: '/^tg\\d+@telegram\\.taki\\.(?:invalid|app)$/i', to: '/^tg\\d+@telegram\\.taki\\.invalid$/i', expect: ['synthetic:pos'] },
+    { why: 'نطاقٌ آخر يصنعه telegram-auth', file: FILES.tg, anchor: 'const SYNTHETIC_EMAIL_HOST = "telegram.taki.invalid";', to: 'const SYNTHETIC_EMAIL_HOST = "tg.takisa.net";', expect: ['synthetic:made'] },
+    { why: 'قالبٌ لا يبنيه من الثابت', file: FILES.tg, anchor: '`tg${telegramId}@${SYNTHETIC_EMAIL_HOST}`', to: '`tg${telegramId}@telegram.taki.app`', expect: ['synthetic:made'] },
     { why: '«تمّ» بلا جلسة', file: LD, anchor: "if (p.get('type') === 'email_change' && p.get('access_token')) return 'done';",
         to: "if (p.get('type') === 'email_change') return 'done';", expect: ['landing:neg'] },
     { why: 'رسالةُ الرابط الأوّل لا تُعرف', file: LD, anchor: '/^Confirmation link accepted\\b/i', to: '/^Confirmation link accepted$/i', expect: ['landing:half'] },

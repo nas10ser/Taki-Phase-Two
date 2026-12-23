@@ -61,6 +61,14 @@ export function publishErrorMessage(msg: string, isRTL: boolean): string | null 
             : '⚠️ This is not a merchant account, so it cannot publish a deal.\n\nIf you are a merchant, contact TAKI support to switch your account to a store account.';
     }
 
+    // ── P0035 — حسابُ الإدارة لا ينشر (v17.33 · `taki_guard_admin_not_merchant`) ─
+    // 🪤 بالرمز أو بجملة الحارس بعينها: رسالتُه عربيّةٌ فكانت تُعرض كما هي للواجهة الإنجليزيّة.
+    if (/\bP0035\b/.test(raw) || /حساب الاداره لا ينشر/.test(n.replace(/ة/g, 'ه'))) {
+        return isRTL
+            ? '⚠️ حساب الإدارة لا ينشر عروضاً.\n\nادخل بحساب تاجر وانشر العرض منه.'
+            : '⚠️ The admin account does not publish deals.\n\nSign in with a merchant account and publish the deal from it.';
+    }
+
     // ── P0024 — متجرٌ غير موثّق (يُفحص قبل P0023: نصّه يذكر «التوثيق» أيضاً) ─
     if (/\bP0024\b/.test(raw) || /غير موثق/.test(n)) {
         return isRTL

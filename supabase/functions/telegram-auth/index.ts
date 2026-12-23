@@ -31,6 +31,11 @@ const CORS: Record<string, string> = {
 };
 const json = (b: unknown, s: number) => new Response(JSON.stringify(b), { status: s, headers: CORS });
 
+// v17.33 — نطاقُ البريد المصطنع لحسابات تيليجرام. يُقرأ في موضعين آخرين ويجب أن يطابقاه:
+// `isSyntheticAuthEmail` في `src/utils/accountEdit.ts` وهجرةُ `v17_33_admin_hidden_synthetic_email.sql`
+// (و`scripts/test-synthetic-email.js` يقارن الثلاثة).
+const SYNTHETIC_EMAIL_HOST = "telegram.taki.invalid";
+
 function hexToBytes(hex: string): Uint8Array {
   const out = new Uint8Array(hex.length / 2);
   for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
@@ -142,20 +147,40 @@ Deno.serve(async (req) => {
     }
 
     // ── mode 'login' — find this Telegram identity's account ──
-    const syntheticEmail = `tg${telegramId}@telegram.taki.app`;
+    // 🔴 v17.33 — العنوانُ المصطنع على نطاقٍ **لا يستقبل بريداً أبداً**: `.invalid` محجوزٌ في
+    //    RFC 2606/6761 فلا يُسجَّل ولا يُحلّ. كان `telegram.taki.app` — ونطاقُ `taki.app` ليس لنا:
+    //    فأيُّ رسالةٍ يُرسلها GoTrue إلى العنوان (رابطُ استعادة كلمة المرور · رابطُ الدخول · تأكيدُ
+    //    تغيير البريد) كانت تذهب إلى مَن يملك ذلك النطاق، وبها يُفتح الحساب.
+    //    والحساباتُ القائمة تُنقل بهجرة v17_33، و`au.user.email` أدناه يُبقي كلَّ حسابٍ على عنوانه المخزَّن.
+    const syntheticEmail = `tg${telegramId}@${SYNTHETIC_EMAIL_HOST}`;
     let email: string | null = null;
     let userId: string | null = null;
     let isNew = false;
 
     const { data: existing } = await admin
-      .from("users").select("id").eq("telegram_id", telegramId).maybeSingle();
+      .from("users").select("id, user_type").eq("telegram_id", telegramId).maybeSingle();
+
+    // 🔴 v17.33 — حسابُ الإدارة يدخل ببريده وكلمة سرّه وحدهما (أمرُ ناصر ٢٢ ديسمبر ٢٠٢٦).
+    //    الردُّ بشكل «لا حسابَ مربوطاً» عمداً: كلُّ نسخةٍ منشورةٍ من الموقع والتطبيق تقرأ غيابَ
+    //    `hashed_token` فتعرض شاشةَ الدخول العاديّة — فلا تنكسر نسخةٌ قديمة، ولا يُنشأ حسابٌ ثانٍ
+    //    بـ`allowCreate` لمعرّف تيليجرام مربوطٍ بالإدارة. (والربطُ `mode: link` يبقى: هو لإشعارات البوت.)
+    if (existing?.id && existing.user_type === "admin") {
+      return json({ exists: false, code: "admin_email_only" }, 200);
+    }
 
     if (existing?.id) {
       userId = existing.id;
-      const { data: au } = await admin.auth.admin.getUserById(userId);
-      email = au?.user?.email || syntheticEmail;
-      if (!au?.user?.email) {
-        await admin.auth.admin.updateUserById(userId, { email: syntheticEmail, email_confirm: true });
+      // 🔴 v17.33 — قراءةٌ فاشلة ليست «حساباً بلا بريد». المكتبةُ لا ترمي عند تعثّر GoTrue: تُعيد
+      //    `{ data: { user: null }, error }` (قِيس: خادمٌ لا يجيب ⇒ AuthRetryableFetchError، ومعرّفٌ
+      //    غائب ⇒ 404). وكان غيابُ البريد في الردّ يُقرأ «لا بريد» فيُكتب العنوانُ المصطنع فوق بريد
+      //    صاحب الحساب الحقيقيّ — بتعثّرٍ لحظيٍّ واحد يفقد بريدَه واستعادةَ كلمة سرّه.
+      const { data: au, error: gErr } = await admin.auth.admin.getUserById(userId);
+      if (gErr || !au?.user) return json({ error: "could not start session: account lookup failed" }, 500);
+      email = au.user.email || null;
+      if (!email) {
+        // وكتابةٌ مرفوضة (العنوانُ عند حسابٍ آخر) تُوقف الدخول: لا يُطلب رمزٌ لعنوانٍ ليس لهذا الحساب.
+        const { error: uErr } = await admin.auth.admin.updateUserById(userId, { email: syntheticEmail, email_confirm: true });
+        if (uErr) return json({ error: "could not start session: " + uErr.message }, 500);
         email = syntheticEmail;
       }
     } else if (!allowCreate) {
@@ -188,6 +213,12 @@ Deno.serve(async (req) => {
     });
     if (lErr || !link?.properties?.hashed_token) {
       return json({ error: "could not start session: " + (lErr?.message || "") }, 500);
+    }
+    // 🔴 v17.33 — الرمزُ يفتح حسابَ مَن يحمل العنوان في GoTrue، لا مَن ربطناه نحن بمعرّف تيليجرام:
+    //    `generateLink` يبحث بالبريد (وقِيس: يُنشئ حساباً جديداً إن لم يجد). فلا يُسلَّم رمزٌ إلّا وصاحبُه
+    //    هو الحسابُ الذي تحقّقنا منه — وإلّا دخل صاحبُ تيليجرام حسابَ غيره.
+    if (link.user?.id !== userId) {
+      return json({ error: "could not start session: account mismatch" }, 500);
     }
 
     return json({

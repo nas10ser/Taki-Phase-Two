@@ -52,6 +52,18 @@ function maskEmail(e: string): string {
 /** ردٌّ واحدٌ لكلّ فشلٍ في الاعتماد — لا يُفرّق بين رقمٍ مجهولٍ وكلمةٍ خاطئة. */
 const DENIED = { ok: false, error: "invalid_credentials" };
 
+/**
+ * 🔴 v17.33 — عنوانٌ بلا صندوق بريد: لا تُطلب له رسالةُ استعادةٍ أبداً.
+ *    حسابُ تيليجرام بريدُه مصطنع (`tg<المعرّف>@telegram.taki.…`)، وحسابُ جوّالٍ قديمٌ بريدُه
+ *    `<الجوال>@taki.…`. وكان «نسيت كلمة المرور» بالجوّال يطلب من GoTrue رسالةً إلى ذلك العنوان —
+ *    قِيس على GoTrue حقيقيّ: الرسالةُ تخرج وفيها رابطٌ يفتح الحساب. ونطاقُ `taki.app` ليس لنا،
+ *    فكانت تذهب إلى مَن يملكه. الآن: لا نداءَ لـ`/recover` أصلاً، ويُقال لصاحب الحساب ما يفعل.
+ *    🪤 والنطاقان معاً: القديمُ `taki.app` (حسابٌ لم تبلغه هجرةُ v17_33 بعد) والجديدُ `.invalid`
+ *       (محجوزٌ في RFC 2606 — ورسالةٌ إليه ارتدادٌ مؤكَّدٌ يُحسب على سمعة المُرسِل).
+ */
+const NO_MAILBOX = /(?:\.invalid|@(?:telegram\.)?taki\.app)$/i;
+const TELEGRAM_SYNTHETIC = /^tg\d+@telegram\.taki\.(?:invalid|app)$/i;
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
@@ -120,6 +132,12 @@ Deno.serve(async (req: Request) => {
   //    لا أمنٍ، وهو بندٌ مستقلٌّ بيد ناصر («رسالةُ الدخول تكشف وجود الحساب»).
   if (action === "recover") {
     if (!email) return json({ ok: true, found: false }, 200);
+    // v17.33 — بلا صندوق ⇒ لا رسالة. `found:false` تقرؤها كلُّ نسخةٍ منشورةٍ «لا حسابَ يمكن استعادتُه
+    // بهذا الرقم» (وهو صحيح)، و`reason` تقرؤها النسخةُ الجديدة فتقول لصاحب حساب تيليجرام من أين يدخل.
+    if (NO_MAILBOX.test(email)) {
+      const viaTelegram = TELEGRAM_SYNTHETIC.test(email);
+      return json(viaTelegram ? { ok: true, found: false, reason: "telegram" } : { ok: true, found: false }, 200);
+    }
     try {
       const res = await fetch(`${SUPABASE_URL}/auth/v1/recover`, {
         method: "POST",
@@ -152,7 +170,8 @@ Deno.serve(async (req: Request) => {
   // 🪤 و`/verify` ليست من مسارات الكابتشا عند GoTrue (هي `/signup` و`/token`
   //    و`/recover` و`/resend`)، فالرمزُ يُمرَّر إن وُجد ولا يُشترط.
   if (action === "verify") {
-    if (!email) return json(DENIED, 400);
+    // v17.33 — عنوانٌ بلا صندوق لم يُرسَل له رمزٌ قطّ: لا يُسأل GoTrue عنه.
+    if (!email || NO_MAILBOX.test(email)) return json(DENIED, 400);
     try {
       const res = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {
         method: "POST",

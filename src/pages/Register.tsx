@@ -10,7 +10,7 @@ import { normalizeArabicNumerals, maskEmail } from '../utils/helpers';
 import { watchSlow } from '../utils/stuckGuard';
 import { CAPTCHA_UNFINISHED_TEXT, loginErrorText } from '../utils/accountEdit';
 import { ProfileWriteError, storeNameProblemReason } from '../repositories/profileWrite';
-import { isTelegramMiniApp, loginViaTelegram } from '../services/telegramMiniApp';
+import { isTelegramMiniApp, loginViaTelegram, telegramLoginFailureText } from '../services/telegramMiniApp';
 import TurnstileWidget, { preloadTurnstile } from '../components/TurnstileWidget';
 import SignupDemographics, { type Gender, type AgeBand } from '../components/auth/SignupDemographics';
 import AuthTopBar, { type AuthMode } from '../components/auth/AuthTopBar';
@@ -73,7 +73,8 @@ const Register: React.FC = () => {
     }, []);
     const handleTelegramQuickStart = useCallback(async () => {
         try {
-            const ok = await loginViaTelegram();
+            let refusal = '';
+            const ok = await loginViaTelegram((code) => { refusal = code; });
             // v14.19 — هذا المسار كان يُنشئ حساباً **بلا أي أثر موافقة**: لا
             // إصدار ولا وقت ولا إقرار سنّ. النصّ فوق الزرّ يذكر الشروط،
             // فالإقرار قائم ويجب أن يُسجَّل مثله في مسار البريد تماماً.
@@ -85,11 +86,7 @@ const Register: React.FC = () => {
                     ? '⚠️ لم نتمكّن من حفظ موافقتك على الوثائق القانونية — سنطلبها مرّةً أخرى عند فتح التطبيق.'
                     : '⚠️ We could not save your legal consent — we will ask again next time you open the app.');
             }
-            if (!ok) {
-                await customAlert(language === 'ar'
-                    ? '⚠️ تعذّر إنشاء حساب عبر تيليجرام، حاول مجدداً أو سجّل بالبريد.'
-                    : '⚠️ Could not create a Telegram account, try again or use email.');
-            }
+            if (!ok) await customAlert(telegramLoginFailureText(refusal, language === 'ar'));
         } catch {
             await customAlert(language === 'ar' ? '⚠️ حدث خطأ، حاول لاحقاً.' : '⚠️ Something went wrong, try again later.');
         }

@@ -1,0 +1,15 @@
+# TAKI v17.33 — ما يُنشر على خادم جدة وبأيّ ترتيب. يقرؤه supabase/ops/release-jeddah.sh (الصيغةُ في رأسه).
+#
+# الدالّتان أوّلاً: الجديدتان تعملان على القاعدة قبل الهجرة وبعدها (جُرّب الحالان على GoTrue وPostgREST حقيقيَّين)،
+# والقديمتان على قاعدةٍ هاجرت لم تُجرَّبا.
+fn|telegram-auth/index.ts
+fn|phone-login/index.ts
+# قياسان بلا أثر: كلٌّ منهما يردّه أوّلُ فحصٍ في الدالّة قبل أن تمسّ القاعدة
+probe|telegram-auth|400|initData required|{}
+probe|phone-login|400|bad_action|{"action":"release-probe"}
+# ① إخفاءُ الإدارة · بريدُ تيليجرام إلى .invalid  ② حارسُ هويّة المحادثة
+# ③ قاعدةُ التكرار اليوميّ (تنتظر ① لأنها ترفض ما دامت عروضُ الإدارة تخالفها)  ④ رمزُ ربط تيليجرام وواتساب
+sql|v17_33_admin_hidden_synthetic_email.sql
+sql|v17_33b_chat_identity_guard.sql
+sql|v17_25_windows_days_or_date.sql
+sql|v17_33c_link_token_search_path.sql

@@ -20,9 +20,13 @@ const pick = (p: Pair, en: boolean): string => p[en ? 1 : 0];
  * حسابٌ أنشأه دخولُ تيليجرام: بريدُه في GoTrue مصطنعٌ وكلمةُ سرّه عشوائيّةٌ لم يعرفها صاحبُه قطّ
  * (`supabase/functions/telegram-auth`). فلا يجتاز إعادةَ المصادقة بكلمة السرّ أبداً — ويُقال له ذلك
  * بدل أن يُطلب منه ما لا يملكه، ولا يُعرض العنوانُ المصطنع كأنه بريدُه.
+ *
+ * 🔴 v17.33 — النطاقُ صار `telegram.taki.invalid`: `.invalid` محجوزٌ (RFC 2606) فلا يستقبل بريداً
+ *    أبداً. والقديمُ `telegram.taki.app` يُعرف هنا أيضاً: نطاقُ `taki.app` ليس لنا، وحسابٌ لم تبلغه
+ *    الهجرةُ بعدُ (أو جلسةٌ تحمل رمزاً أقدم منها) ما زال يحمله.
  */
 export const isSyntheticAuthEmail = (email: string | null | undefined): boolean =>
-    /^tg\d+@telegram\.taki\.app$/i.test(String(email || '').trim());
+    /^tg\d+@telegram\.taki\.(?:invalid|app)$/i.test(String(email || '').trim());
 
 /**
  * 🪤 اسمُ الزرّ كما يُرسم: «أرسل شكوى للإدارة» / «Send a complaint» في تذييل الصفحة (`SiteFooter.tsx`،
