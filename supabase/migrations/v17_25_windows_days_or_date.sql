@@ -391,9 +391,8 @@ BEGIN
 END
 $verify$;
 
-COMMIT;
-
--- ⑦ النتيجة — أوّلُ سطرٍ اسمُ الخادم
+-- ⑦ النتيجة — أوّلُ سطرٍ اسمُ الخادم. داخل المعاملة (v17.34b): لا جملةَ بعد التثبيت. جملةٌ تفشل بعده تُخرج psql بحالة
+--    «خطأٌ في السكربت» والهجرةُ ثابتة — وأداةُ النشر تقول عن تلك الحالة «رُفضت ولم تُبقِ أثراً».
 SELECT 'الخادم' AS "البند",
        COALESCE(host(inet_server_addr()), 'محلّي/مقبس') || ' · ' || current_database()
        || ' · PostgreSQL ' || current_setting('server_version') AS "الحالة"
@@ -419,3 +418,5 @@ SELECT 'عروضٌ بتكرارٍ مع غيرهما (يجب أن تكون صفر
  WHERE COALESCE((daily_windows->>'enabled')::boolean, false)
    AND expiry_type IS DISTINCT FROM 'duration'
    AND expiry_type IS DISTINCT FROM 'date';
+
+COMMIT;

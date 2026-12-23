@@ -18,7 +18,9 @@
  * ④ الهجرة: أوّلُ سطرٍ `\set ON_ERROR_STOP on` · حارسُ المختبر · الحارسُ يسأل `taki_is_system_caller()` لا
  *    `current_user` · المشغّلُ على النشر · الدليلُ العامّ للتجّار وحدهم.
  *    والبانرات (أمرُ ناصر ٢٣ ديسمبر ٢٠٢٦: «لا تخفي البنر الذي يضعه الادمن»): لا يُطفأ بانرٌ ولا يُحذف — تُفرَّغ
- *    الوجهةُ التي تقود إلى الإدارة وحدها، والهجرةُ تتحقّق أن لا شيءَ غيرَها تغيّر في أيّ بانر.
+ *    الوجهةُ التي تقود إلى الإدارة وحدها، والهجرةُ تتحقّق أن لا شيءَ غيرَها تغيّر في أيّ بانر — في آخر كتلةٍ
+ *    قبل التثبيت، ولا كتابةَ بعدها. ورعاياتُ العروض تُلتقط قبل حذف العروض (مفتاحُها يتسلسل) فتُنسخ من اللقطة.
+ *    وبصمةُ الملفّ هي بصمةُ ما جُرِّب على PostgreSQL حقيقيّ (`REHEARSED_SHA256`): تعديلٌ بلا تجربةٍ بعده يسقط هنا.
  * 🔨 كسرات: كلُّ حارسٍ يُنزع وحده من نسخةٍ في الذاكرة فيسقط فحصُه هو.
  */
 process.exitCode = 1;
@@ -33,6 +35,10 @@ const { makeBreakOf } = require('./lib/breakOf');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+// بصمةُ نصّ الهجرة الذي جُرِّب على PostgreSQL حقيقيّ (نموذجٌ بأعمدة الإنتاج: تشغيل · إعادة · مختبر · كسرات —
+// انظر progress.md). الفحوصُ النصّيّةُ أدناه لا تُثبت سلوكاً؛ فأيُّ تعديلٍ على الملفّ يُجرَّب من جديد ثمّ تُحدَّث هذه.
+const REHEARSED_SHA256 = '8bee3a2cbfe87808ca2c98250b9ce7d755855e90ecddcd93767c3a94035bd39d';
 
 let passed = 0;
 let failed = 0;
@@ -346,12 +352,69 @@ function migrationCases(sql) {
     out.restoreDiesWithOwner = /CREATE TRIGGER tr_zz_drop_restore_copies_on_anon\s+AFTER UPDATE OF is_anonymized ON public\.users\s+FOR EACH ROW WHEN \(COALESCE\(NEW\.is_anonymized, false\) AND NOT COALESCE\(OLD\.is_anonymized, false\)\)\s+EXECUTE FUNCTION public\.taki_drop_restore_copies_on_anon\(\);/.test(code)
         && /DELETE FROM public\.taki_restore_copies WHERE owner_id = NEW\.id;/.test(sqlBody(sql, 'taki_drop_restore_copies_on_anon'))
         && /owner_id\s+text\s+NOT NULL REFERENCES public\.users\(id\) ON DELETE CASCADE/.test(code);
-    // كلُّ حذفٍ من جداول متجر الإدارة الأربعة داخل جملةٍ واحدةٍ تكتب نسختَه ممّا حُذف بعينه
-    const TABLES = '(?:sponsors|sponsorships|pinned_stores|store_branches)';
-    const deletes = code.match(new RegExp(`DELETE FROM public\\.${TABLES}\\b`, 'g')) || [];
-    const archived = code.match(new RegExp(
-        `WITH gone AS \\(\\s*DELETE FROM public\\.${TABLES} [a-z]\\s+WHERE [^;]*?RETURNING [a-z]\\.\\*\\s*\\)\\s*INSERT INTO public\\.taki_restore_copies \\(source, owner_id, kind, payload\\)\\s*SELECT 'v17\\.33', g\\.[a-z_]+, '[a-z_]+', to_jsonb\\(g\\) FROM gone g;`, 'g')) || [];
-    out.copyBeforeDelete = deletes.length === 4 && archived.length === 4;
+    // كلُّ كتابةٍ في جدولٍ تُعرف بفعلها أيّاً كانت صيغتُه (`ONLY` · بلا اسم المخطّط · حروفٌ صغيرة)
+    const WRITE = (t, flags) => new RegExp(`\\b(?:UPDATE|DELETE\\s+FROM|INSERT\\s+INTO|MERGE\\s+INTO|TRUNCATE(?:\\s+TABLE)?|COPY)\\s+(?:ONLY\\s+)?(?:public\\.)?${t}\\b`, flags);
+    const at = (needle) => code.indexOf(needle);
+    const once = (needle) => code.split(needle).length - 1 === 1;
+    // نداءاتُ الدوالّ في مقطع: كلُّ اسمٍ يليه قوس، بعد نزع السلاسل (نصُّ رسالةٍ ليس نداءً). وكلماتُ SQL التي يليها
+    // قوسٌ تُستثنى بالاسم، وما سواها يجب أن يكون من قائمة السماح للمقطع — فدالّةٌ لنا لا تُنادى حيث يجب ألّا يُكتب.
+    const noStrings = (x) => x.replace(/'(?:[^']|'')*'/g, "''");
+    const callsOf = (x) => [...new Set((noStrings(x).match(/\b[A-Za-z_][A-Za-z_0-9.]*\s*\(/g) || []).map((m) => m.replace(/\s*\($/, '')))];
+    const SQL_WORDS = ['AND', 'OR', 'NOT', 'IN', 'IF', 'FROM', 'JOIN', 'SELECT', 'VALUES', 'WHEN', 'EXISTS', 'FILTER'];
+    const VERIFY_FNS = ['COALESCE', 'count', 'has_function_privilege', 'has_table_privilege', 'jsonb_build_object', 'md5', 'now',
+        'string_agg', 'to_jsonb', 'to_regclass', 'p', 'r'];   // `p(priv)` و`r(role)`: اسما عمودَي قائمتَي VALUES لا دالّتان
+    const TAIL_FNS = ['COALESCE', 'NULLIF', 'btrim', 'count', 'current_database', 'current_setting', 'has_table_privilege', 'host',
+        'inet_server_addr', 'jsonb_typeof', 'now', 'obj_description', 'position', 'string_agg'];
+    const hardDelete = at('DELETE FROM public.deals WHERE id = r.id;');
+    const firstDealWrite = code.search(WRITE('deals', 'i'));
+    const firstBannerWrite = code.search(WRITE('banners', 'i'));
+    // كلُّ حذفٍ من جداول متجر الإدارة الأربعة يكتب نسختَه. ثلاثةٌ في الجملة نفسِها ممّا حُذف بعينه (`RETURNING`)،
+    // ورعاياتُ العروض من لقطةٍ: مفتاحُها إلى العرض `ON DELETE CASCADE`، فما محاه حذفُ العرض لا يعود بـ`RETURNING`.
+    const deletes = code.match(WRITE('(?:sponsors|sponsorships|pinned_stores|store_branches)', 'gi')) || [];
+    const archivedOf = (t) => (code.match(new RegExp(
+        `WITH gone AS \\(\\s*DELETE FROM public\\.${t} [a-z]\\s+WHERE [^;]*?RETURNING [a-z]\\.\\*\\s*\\)\\s*INSERT INTO public\\.taki_restore_copies \\(source, owner_id, kind, payload\\)\\s*SELECT 'v17\\.33', g\\.[a-z_]+, '[a-z_]+', to_jsonb\\(g\\) FROM gone g;`, 'g')) || []).length;
+    const SPN_DELETE = 'DELETE FROM public.sponsorships x WHERE x.id IN (SELECT c.id FROM _v1733_spn c);';
+    out.copyBeforeDelete = deletes.length === 4 && ['sponsors', 'pinned_stores', 'store_branches'].every((t) => archivedOf(t) === 1)
+        && archivedOf('sponsorships') === 0 && once(SPN_DELETE);
+    // رعاياتُ العروض: اللقطةُ بالصفّ كاملاً، قبل أيّ كتابةٍ في العروض، لكلّ ما يتّصل بالإدارة (صاحبُها أو عرضُها)،
+    // وبعدٍّ مستقلٍّ بصيغةٍ أخرى. ثمّ النسخةُ من اللقطة، والحذفُ لما التُقط بعينه، والاكتمالُ بعدد اللقطة.
+    const spnTable = at('CREATE TEMP TABLE _v1733_spn (id text NOT NULL, owner_id text NOT NULL, payload jsonb NOT NULL) ON COMMIT DROP;');
+    const spnCapture = code.search(/INSERT INTO _v1733_spn \(id, owner_id, payload\)\s+SELECT x\.id, COALESCE\(m\.id, o\.store_id\), to_jsonb\(x\)\s+FROM public\.sponsorships x\s+LEFT JOIN public\.users m ON m\.id = x\.merchant_id AND m\.user_type = 'admin'\s+LEFT JOIN public\.deals o ON o\.id = x\.deal_id\s+AND o\.store_id IN \(SELECT id FROM public\.users WHERE user_type = 'admin'\)\s+WHERE m\.id IS NOT NULL OR o\.id IS NOT NULL;/);
+    out.sponsorshipsCapturedFirst = spnTable > 0 && spnCapture > spnTable && firstDealWrite > spnCapture
+        && (code.match(/\bINTO _v1733_spn\b/g) || []).length === 1
+        && /SELECT count\(\*\) INTO v_ref\s+FROM public\.sponsorships x\s+WHERE EXISTS \(SELECT 1 FROM public\.users a WHERE a\.id = x\.merchant_id AND a\.user_type = 'admin'\)\s+OR EXISTS \(SELECT 1 FROM public\.deals d\s+WHERE d\.id = x\.deal_id\s+AND d\.store_id IN \(SELECT id FROM public\.users WHERE user_type = 'admin'\)\);\s+IF v_got IS DISTINCT FROM v_ref THEN\s+RAISE EXCEPTION/.test(code);
+    const spnCopy = code.search(/INSERT INTO public\.taki_restore_copies \(source, owner_id, kind, payload\)\s+SELECT 'v17\.33', c\.owner_id, 'sponsorship', c\.payload FROM _v1733_spn c;\s+GET DIAGNOSTICS v_spn = ROW_COUNT;/);
+    const verifyStart = at('DO $verify$');
+    const verifyEnd = at('$verify$;');
+    const inVerify = (re) => { const i = code.search(re); return i > verifyStart && i < verifyEnd; };
+    out.sponsorshipsCopiedFromCapture = hardDelete > 0 && spnCopy > hardDelete && at(SPN_DELETE) > spnCopy
+        && (code.match(/'sponsorship', /g) || []).length === 1
+        && once("|| ' sponsorship:' || (SELECT count(*) FROM _v1733_spn)")
+        && inVerify(/SELECT count\(\*\) INTO v_n FROM public\.sponsorships x\s+WHERE x\.merchant_id IN \(SELECT id FROM public\.users WHERE user_type = 'admin'\)\s+OR x\.deal_id IN \(SELECT d\.id FROM public\.deals d\s+WHERE d\.store_id IN \(SELECT id FROM public\.users WHERE user_type = 'admin'\)\);\s+IF v_n <> 0 THEN RAISE EXCEPTION '🔴 v17\.33: بقيت رعايةُ عرضٍ تتّصل بحساب إدارة/);
+    // التحقّقُ الأخير آخرُ كتلةٍ تُنفَّذ: بعده إعلامُ PostgREST وجدولُ النتيجة (قراءةٌ واحدة) ثمّ التثبيت — فكتابةٌ
+    // تقع بعد الفحوص لا مكانَ لها. (ما في الذيل: جملتان فقط، بلا فعلِ كتابة، بلا `WITH`، بلا نداءِ دالّةٍ لنا.)
+    const commitAt = code.lastIndexOf('\nCOMMIT;');
+    const tail = verifyEnd > 0 && commitAt > verifyEnd ? code.slice(verifyEnd + '$verify$;'.length, commitAt) : '\u0000';
+    out.verifyLast = verifyStart > 0 && code.lastIndexOf('DO $') === verifyStart && once('DO $verify$') && once('$verify$;')
+        && /^\s*NOTIFY pgrst, 'reload schema';\s*SELECT\b[^;]*;\s*$/.test(tail)
+        && !/\b(?:INSERT|UPDATE|DELETE|TRUNCATE|ALTER|CREATE|DROP|GRANT|REVOKE|DO|CALL|MERGE|COPY|LOCK|SET|EXECUTE|PERFORM|WITH|INTO)\b/i.test(tail)
+        && !/\bpublic\.[a-z_0-9]+\s*\(/i.test(tail)
+        && callsOf(tail).every((f) => SQL_WORDS.includes(f) || TAIL_FNS.includes(f));
+    // والتحقّقُ الأخير نفسُه يقرأ ولا يكتب: كتابةٌ داخله بعد فحوصه (حذفُ نسخ الاسترجاع مثلاً) تقع بعد كلّ فحصٍ
+    // ولا يراها فحصُ «آخرُ كتلة». لا فعلَ كتابة · `INTO` لمتغيّره وحده · والدوالُّ من قائمة سماح.
+    const verifyBlock = verifyStart > 0 && verifyEnd > verifyStart ? code.slice(verifyStart, verifyEnd) : "\u0000 DELETE";
+    out.verifyReadOnly = !/\b(?:INSERT|UPDATE|DELETE|TRUNCATE|ALTER|CREATE|DROP|GRANT|REVOKE|CALL|MERGE|COPY|LOCK|SET|EXECUTE|PERFORM|WITH|NOTIFY|RETURNING)\b/i.test(noStrings(verifyBlock))
+        && (noStrings(verifyBlock).match(/\bINTO\s+[A-Za-z_][A-Za-z_0-9.]*/gi) || []).every((x) => /^INTO\s+v_n$/.test(x))
+        && callsOf(verifyBlock).every((f) => SQL_WORDS.includes(f) || VERIFY_FNS.includes(f));
+    // ولقطةُ رعايات العروض لا تُتخطّى والجدولُ قائم: الخروجُ المبكّر الوحيد في كتلتها لغياب الجدول، وقبل الالتقاط.
+    // (شرطٌ معكوسٌ هنا يُعيد العيبَ الأصليّ كاملاً: لقطةٌ فارغة ⇒ يمحو التسلسلُ الرعايات ⇒ والعدّان صفرٌ فتمرّ.)
+    const spnBlock = once('DO $spn$') && once('$spn$;') ? code.slice(at('DO $spn$'), at('$spn$;')) : '';
+    out.sponsorshipsGuardDirection = /\bBEGIN\s+IF to_regclass\('public\.sponsorships'\) IS NULL THEN\s+RETURN;\s+END IF;\s+INSERT INTO _v1733_spn \(/.test(spnBlock)
+        && (spnBlock.match(/\bRETURN\b/g) || []).length === 1
+        && (spnBlock.match(/\bto_regclass\b/g) || []).length === 1;
+    // مُجرِّدُ التعليقات هنا سطريٌّ (`--`): تعليقُ كتلةٍ كان سيُبقي نصَّه «كوداً» فتطابقه مرساةٌ والكودُ غائب
+    out.noBlockComments = !sql.includes('/*') && !sql.includes('*/');
+    out.rehearsedBytes = crypto.createHash('sha256').update(sql, 'utf8').digest('hex') === REHEARSED_SHA256;
     // الأرقام: للأدمن الأعلى وحده، والمحوُ من النسخة نفسِها (`FROM kept`) لا من شرطٍ مستقلّ
     const wipes = code.match(/SET phone = NULL(?:, contact_phone = NULL)?\s+FROM kept k\s+WHERE (?:u\.id|sp\.store_id) = k\.owner_id;/g) || [];
     const scoped = code.match(/WHERE u\.user_type = 'admin' AND COALESCE\(u\.is_super_admin, false\)\s+AND \(u\.phone IS NOT NULL OR u\.contact_phone IS NOT NULL\)\s+FOR UPDATE/g) || [];
@@ -366,21 +429,16 @@ function migrationCases(sql) {
     //    الجدولُ يُقفل مع العروض (بعدها) ومرجعُه يُؤخذ تحت القفل قبل أيّ تغيير · والالتقاطُ قبل حذف العروض
     //    (الحذفُ النهائيُّ يُفرغ `deal_id` بالمفتاح الأجنبيّ) · ويُتحقَّق بعدها ببصمتين: كلُّ الأعمدة عدا
     //    الوجهتين كما كانت، والوجهاتُ كما يجب أن تصير.
-    const at = (needle) => code.indexOf(needle);
     const lock = at('LOCK TABLE public.deals, public.banners IN SHARE ROW EXCLUSIVE MODE;');
     const ref = at('CREATE TEMP TABLE _v1733_banner_ref ON COMMIT DROP AS');
     const capture = at('CREATE TEMP TABLE _v1733_banners ON COMMIT DROP AS');
-    const hardDelete = at('DELETE FROM public.deals WHERE id = r.id;');
-    const firstDealWrite = code.search(/\b(UPDATE|DELETE FROM|INSERT INTO) public\.deals\b/);
-    const firstBannerWrite = code.search(/\b(UPDATE|DELETE FROM|INSERT INTO) public\.banners\b/);
     out.bannersLocked = lock > 0 && ref > lock && capture > ref
         && firstDealWrite > ref && firstBannerWrite > ref
         && (code.match(/\bLOCK TABLE\b/g) || []).length === 1;
-    out.bannersCapturedFirst = capture > 0 && hardDelete > 0 && capture < hardDelete
+    out.bannersCapturedFirst = capture > 0 && hardDelete > 0 && firstDealWrite > capture
         && /WHERE a\.id IS NOT NULL OR d\.id IS NOT NULL;/.test(code);
     out.bannersPointerOnly = /WITH hit AS \(\s*UPDATE public\.banners b\s+SET store_id\s+= CASE WHEN o\.store_is_admin THEN NULL ELSE b\.store_id END,\s+deal_id\s+= CASE WHEN o\.deal_is_admin\s+THEN NULL ELSE b\.deal_id\s+END\s+FROM _v1733_banners o\s+WHERE b\.id = o\.id\s+RETURNING [^)]*\)\s*INSERT INTO public\.taki_restore_copies \(source, owner_id, kind, payload\)\s*SELECT 'v17\.33', h\.owner_id, 'banner',/.test(code)
-        && (code.match(/\bUPDATE public\.banners\b/g) || []).length === 1
-        && !/\b(DELETE FROM|INSERT INTO|TRUNCATE(?: TABLE)?) public\.banners\b/.test(code)
+        && (code.match(WRITE('banners', 'gi')) || []).join('|') === 'UPDATE public.banners'
         && !/\bis_active\s*=/.test(code);
     const REST = "(to_jsonb(b) - 'store_id' - 'deal_id')::text, E'\\n' ORDER BY b.id";
     out.bannersVerified = /SELECT 'banner:' \|\| \(SELECT count\(\*\) FROM _v1733_banners\)/.test(code)
@@ -389,7 +447,14 @@ function migrationCases(sql) {
         && code.split(REST).length - 1 === 2
         && /FROM public\.banners b\)\s+IS DISTINCT FROM \(SELECT rest_md5 FROM _v1733_banner_ref\) THEN\s+RAISE EXCEPTION/.test(code)
         && /b\.id::text \|\| '\|' \|\| COALESCE\(b\.store_id, ''\) \|\| '\|' \|\| COALESCE\(b\.deal_id, ''\),\s+E'\\n' ORDER BY b\.id\), ''\)\)\s+FROM public\.banners b\)\s+IS DISTINCT FROM \(SELECT ptr_want_md5 FROM _v1733_banner_ref\) THEN\s+RAISE EXCEPTION/.test(code)
-        && /IF v_n <> 0 THEN RAISE EXCEPTION '🔴 v17\.33: بقي بانرٌ يشير إلى حساب إدارةٍ/.test(code);
+        && /IF v_n <> 0 THEN RAISE EXCEPTION '🔴 v17\.33: بقي بانرٌ يشير إلى حساب إدارةٍ/.test(code)
+        // والفحوصُ كلُّها داخل التحقّق الأخير (آخرُ ما يُنفَّذ): كتابةٌ في البانرات قبلها — أينما كانت — تُسقط الهجرة
+        && [/IF \(SELECT count\(\*\) FROM _v1733_banners\) IS DISTINCT FROM \(SELECT admin_banners FROM _v1733_banner_ref\) THEN/,
+            /IS DISTINCT FROM \(SELECT rest_md5 FROM _v1733_banner_ref\) THEN/,
+            /IS DISTINCT FROM \(SELECT ptr_want_md5 FROM _v1733_banner_ref\) THEN/,
+            /🔴 v17\.33: بقي بانرٌ يشير إلى حساب إدارةٍ/].every((re) => inVerify(re) && (code.match(new RegExp(re.source, 'g')) || []).length === 1)
+        // ونسخةُ الاسترجاع تحمل لكلّ بانرٍ التُقط ما كان عليه قبل التغيير (وجهتاه وظهورُه)
+        && inVerify(/FROM _v1733_banners o\s+WHERE NOT EXISTS \(SELECT 1 FROM public\.taki_restore_copies c\s+WHERE c\.source = 'v17\.33' AND c\.created_at = now\(\) AND c\.kind = 'banner'\s+AND c\.owner_id = o\.owner_id\s+AND c\.payload = jsonb_build_object\('id', o\.id, 'store_id', o\.store_id,\s+'deal_id', o\.deal_id, 'is_active', o\.is_active\)\);\s+IF v_n <> 0 THEN RAISE EXCEPTION '🔴 v17\.33: نسخةُ الاسترجاع لا تحمل ما كان عليه % بانراً قبل التغيير'/);
     return out;
 }
 const MIGRATION_CHECKS = [
@@ -404,13 +469,20 @@ const MIGRATION_CHECKS = [
     ['promoteCode', 'حارسُ التحويل إلى الإدارة برمزه (P0036) لا برمز النشر'],
     ['restoreClosed', 'نسخةُ الاسترجاع مغلقة: حمايةُ صفوفٍ بلا سياسة، وسحبُ كلّ منحٍ من الأدوار الثلاثة'],
     ['restoreDiesWithOwner', 'ونسخةُ الاسترجاع تُمحى عند تجهيل صاحبها (مشغّلٌ) وعند حذف صفّه (تسلسل)'],
-    ['copyBeforeDelete', 'كلُّ حذفٍ من الجداول الأربعة جملةٌ واحدة تكتب نسخةَ ما حُذف'],
+    ['rehearsedBytes', 'نصُّ الهجرة هو ما جُرِّب على PostgreSQL حقيقيّ، بايتاً ببايت'],
+    ['noBlockComments', 'ولا تعليقَ كتلةٍ فيها (المُجرِّدُ هنا سطريّ)'],
+    ['copyBeforeDelete', 'كلُّ حذفٍ من الجداول الأربعة يكتب نسختَه: ثلاثةٌ في الجملة نفسِها، ورعاياتُ العروض بما التُقط بعينه'],
+    ['sponsorshipsCapturedFirst', 'رعاياتُ العروض تُلتقط بصفّها قبل أيّ كتابةٍ في العروض (مفتاحُها يتسلسل) — صاحبُها أو عرضُها، بعدٍّ مستقلّ'],
+    ['sponsorshipsGuardDirection', 'ولقطتُها لا تُتخطّى والجدولُ قائم: الخروجُ المبكّر لغياب الجدول وحده، وقبل الالتقاط'],
+    ['sponsorshipsCopiedFromCapture', 'ونسختُها من اللقطة بعد حذف العروض، والاكتمالُ بعدد اللقطة، والتحقّقُ الأخير يرفض ما بقي متّصلاً بعرض إدارة'],
     ['phonesSuperOnly', 'محوُ الأرقام للأدمن الأعلى وحده، ومن النسخة المكتوبة نفسِها'],
     ['completeness', 'واكتمالُ النسخة يُقاس بعدٍّ سابقٍ للحذف'],
     ['bannersLocked', 'البانراتُ تُقفل مع العروض (بعدها)، ومرجعُها يُؤخذ تحت القفل قبل أيّ كتابة'],
     ['bannersCapturedFirst', 'والتي تشير إلى الإدارة تُلتقط قبل حذف العروض'],
     ['bannersPointerOnly', 'لا يُطفأ بانرٌ ولا يُحذف: تُفرَّغ الوجهةُ التي تقود إلى الإدارة وحدها، بنسخةٍ في الجملة نفسِها'],
-    ['bannersVerified', 'ويُتحقَّق: النسخةُ بعدد الملتقَط · لا يتغيّر في بانرٍ غيرُ وجهته · الوجهاتُ كما يجب · ولا بانرَ يشير إلى الإدارة'],
+    ['bannersVerified', 'ويُتحقَّق في آخر كتلة: النسخةُ بعدد الملتقَط وبما كان عليه · لا يتغيّر في بانرٍ غيرُ وجهته · الوجهاتُ كما يجب · ولا بانرَ يشير إلى الإدارة'],
+    ['verifyLast', 'والتحقّقُ الأخير آخرُ كتلةٍ قبل التثبيت: بعده إعلامٌ وجدولُ نتيجةٍ يُقرأ، ولا كتابة ولا نداءَ دالّةٍ لنا'],
+    ['verifyReadOnly', 'والتحقّقُ الأخير نفسُه يقرأ ولا يكتب: لا فعلَ كتابةٍ فيه، ودوالُّه من قائمة سماح'],
 ];
 
 const report = (title, list, got) => {
@@ -428,6 +500,10 @@ const breakOf = makeBreakOf(check);
     const capFrom = sql.indexOf('CREATE TEMP TABLE _v1733_banners ON COMMIT DROP AS');
     const capEnd = ' WHERE a.id IS NOT NULL OR d.id IS NOT NULL;\n';
     const BANNER_CAPTURE = capFrom < 0 ? '\u0000' : sql.slice(capFrom, sql.indexOf(capEnd, capFrom) + capEnd.length);
+    // وكتلةُ التقاط رعايات العروض، وفحصُ «لا يتغيّر في بانرٍ غيرُ وجهته» — كسرتاهما تنقلانهما من موضعهما
+    const block = (from, end) => { const a = sql.indexOf(from); const b = a < 0 ? -1 : sql.indexOf(end, a); return a < 0 || b < 0 ? '\u0000' : sql.slice(a, b + end.length); };
+    const SPN_CAPTURE = block('CREATE TEMP TABLE _v1733_spn (', '$spn$;\n');
+    const REST_ASSERT = block("    IF (SELECT md5(COALESCE(string_agg((to_jsonb(b) - 'store_id' - 'deal_id')::text, E'\\n' ORDER BY b.id), ''))\n          FROM public.banners b)\n       IS DISTINCT FROM (SELECT rest_md5 FROM _v1733_banner_ref) THEN", '    END IF;\n');
 
     report('① دالّةُ telegram-auth (بالتنفيذ)', TELEGRAM_CHECKS, await telegramCases(tgFn));
     report('② رسالةُ رفض النشر P0035', PUBLISH_CHECKS, publishCases(publishSrc, sql));
@@ -535,6 +611,67 @@ const breakOf = makeBreakOf(check);
         breakOf('التحقّقُ الأخير لا يسأل عن البانرات ⇒ يسقط ④', sql,
             "IF v_n <> 0 THEN RAISE EXCEPTION '🔴 v17.33: بقي بانرٌ يشير إلى حساب إدارةٍ", "IF false THEN RAISE EXCEPTION '🔴 v17.33: بقي بانرٌ يشير إلى حساب إدارةٍ",
             migrationCases, ['bannersVerified'], ['bannersPointerOnly', 'completeness']),
+        breakOf('رعاياتُ العروض تُلتقط بعد حذف العروض (فيمحوها التسلسلُ قبل أن تُنسخ) ⇒ يسقط ④', sql, SPN_CAPTURE, '',
+            (x) => migrationCases(x.replace('$deals$;\n', () => '$deals$;\n' + SPN_CAPTURE)),
+            ['sponsorshipsCapturedFirst'], ['sponsorshipsCopiedFromCapture', 'copyBeforeDelete', 'bannersCapturedFirst']),
+        breakOf('اللقطةُ بصاحب الرعاية وحده (رعايةُ تاجرٍ لعرض إدارةٍ تُمحى بلا نسخة) ⇒ يسقط ④', sql,
+            '     WHERE m.id IS NOT NULL OR o.id IS NOT NULL;', '     WHERE m.id IS NOT NULL;',
+            migrationCases, ['sponsorshipsCapturedFirst'], ['sponsorshipsCopiedFromCapture', 'bannersCapturedFirst']),
+        breakOf('عدُّ اللقطة المستقلُّ معطَّل ⇒ يسقط ④', sql,
+            'IF v_got IS DISTINCT FROM v_ref THEN', 'IF false THEN',
+            migrationCases, ['sponsorshipsCapturedFirst'], ['sponsorshipsCopiedFromCapture', 'completeness']),
+        breakOf('رعاياتُ العروض تُحذف بشرطٍ مستقلٍّ لا بما التُقط ⇒ يسقط ④', sql,
+            'DELETE FROM public.sponsorships x WHERE x.id IN (SELECT c.id FROM _v1733_spn c);',
+            "DELETE FROM public.sponsorships x WHERE x.merchant_id IN (SELECT id FROM public.users WHERE user_type = 'admin');",
+            migrationCases, ['copyBeforeDelete', 'sponsorshipsCopiedFromCapture'], ['sponsorshipsCapturedFirst', 'restoreClosed']),
+        breakOf('رعاياتُ العروض بالجملة القديمة (حذفٌ ونسخٌ بـRETURNING بعد أن محاها التسلسل) ⇒ يسقط ④', sql,
+            "    INSERT INTO public.taki_restore_copies (source, owner_id, kind, payload)\n    SELECT 'v17.33', c.owner_id, 'sponsorship', c.payload FROM _v1733_spn c;\n    GET DIAGNOSTICS v_spn = ROW_COUNT;",
+            "    WITH gone AS (\n        DELETE FROM public.sponsorships x\n         WHERE x.merchant_id IN (SELECT id FROM public.users WHERE user_type = 'admin')\n        RETURNING x.*\n    )\n    INSERT INTO public.taki_restore_copies (source, owner_id, kind, payload)\n    SELECT 'v17.33', g.merchant_id, 'sponsorship', to_jsonb(g) FROM gone g;\n    GET DIAGNOSTICS v_spn = ROW_COUNT;",
+            migrationCases, ['copyBeforeDelete', 'sponsorshipsCopiedFromCapture'], ['sponsorshipsCapturedFirst', 'phonesSuperOnly']),
+        breakOf('الاكتمالُ يعدّ رعايات العروض من الجدول بعد حذف العروض ⇒ يسقط ④', sql,
+            "|| ' sponsorship:' || (SELECT count(*) FROM _v1733_spn)",
+            "|| ' sponsorship:' || (SELECT count(*) FROM public.sponsorships x WHERE x.merchant_id IN (SELECT id FROM public.users WHERE user_type = 'admin'))",
+            migrationCases, ['sponsorshipsCopiedFromCapture'], ['sponsorshipsCapturedFirst', 'copyBeforeDelete', 'completeness']),
+        breakOf('التحقّقُ الأخير لا يسأل عن رعايةٍ على عرض إدارة ⇒ يسقط ④', sql,
+            "         WHERE x.merchant_id IN (SELECT id FROM public.users WHERE user_type = 'admin')\n            OR x.deal_id IN (SELECT d.id FROM public.deals d\n                              WHERE d.store_id IN (SELECT id FROM public.users WHERE user_type = 'admin'));\n        IF v_n <> 0 THEN RAISE EXCEPTION '🔴 v17.33: بقيت رعايةُ عرضٍ",
+            "         WHERE x.merchant_id IN (SELECT id FROM public.users WHERE user_type = 'admin');\n        IF v_n <> 0 THEN RAISE EXCEPTION '🔴 v17.33: بقيت رعايةُ عرضٍ",
+            migrationCases, ['sponsorshipsCopiedFromCapture'], ['sponsorshipsCapturedFirst', 'copyBeforeDelete']),
+        breakOf('فحصُ «لا يتغيّر في بانرٍ غيرُ وجهته» يُنقل إلى منتصف الهجرة (قبل ما قد يُكتب بعده) ⇒ يسقط ④', sql, REST_ASSERT, '',
+            (x) => migrationCases(x.replace('END\n$sp$;\n', () => REST_ASSERT + 'END\n$sp$;\n')),
+            ['bannersVerified'], ['bannersPointerOnly', 'bannersLocked', 'verifyLast']),
+        breakOf('كتابةٌ بعد التحقّق الأخير ⇒ يسقط ④', sql,
+            "$verify$;\n", "$verify$;\n\nDELETE FROM public.taki_restore_copies WHERE source = 'v17.33';\n",
+            migrationCases, ['verifyLast'], ['bannersVerified', 'bannersPointerOnly', 'sponsorshipsCopiedFromCapture']),
+        breakOf('كتلةٌ تُنفَّذ بعد التحقّق الأخير ⇒ يسقط ④', sql,
+            "$verify$;\n", "$verify$;\n\nDO $late$ BEGIN PERFORM 1; END $late$;\n",
+            migrationCases, ['verifyLast'], ['bannersVerified', 'sponsorshipsCopiedFromCapture']),
+        breakOf('جدولُ النتيجة يكتب (WITH … DELETE … RETURNING) ⇒ يسقط ④', sql,
+            "\nSELECT 'الخادم' AS \"البند\",", "\nWITH z AS (DELETE FROM public.taki_restore_copies RETURNING 1)\nSELECT 'الخادم' AS \"البند\",",
+            migrationCases, ['verifyLast'], ['bannersVerified']),
+        breakOf('لقطةُ الرعايات تُتخطّى والجدولُ قائم (شرطُ الخروج معكوس) ⇒ يسقط ④', sql,
+            "    IF to_regclass('public.sponsorships') IS NULL THEN\n        RETURN;", "    IF to_regclass('public.sponsorships') IS NOT NULL THEN\n        RETURN;",
+            migrationCases, ['sponsorshipsGuardDirection'], ['sponsorshipsCapturedFirst', 'sponsorshipsCopiedFromCapture', 'copyBeforeDelete']),
+        breakOf('خروجٌ مبكّرٌ ثانٍ بعد الالتقاط وقبل العدّ المستقلّ ⇒ يسقط ④', sql,
+            "    GET DIAGNOSTICS v_got = ROW_COUNT;", "    GET DIAGNOSTICS v_got = ROW_COUNT;\n    RETURN;",
+            migrationCases, ['sponsorshipsGuardDirection'], ['sponsorshipsCapturedFirst']),
+        breakOf('كتابةٌ داخل التحقّق الأخير بعد فحوصه ⇒ يسقط ④', sql,
+            "END\n$verify$;\n", "    DELETE FROM public.taki_restore_copies WHERE source = 'v17.33';\nEND\n$verify$;\n",
+            migrationCases, ['verifyReadOnly'], ['verifyLast', 'bannersVerified', 'sponsorshipsCopiedFromCapture']),
+        breakOf('التحقّقُ الأخير ينادي دالّةً لنا (تكتب) ⇒ يسقط ④', sql,
+            "END\n$verify$;\n", "    v_n := (taki_subscription_maintenance() ->> 'frozen')::int;\nEND\n$verify$;\n",
+            migrationCases, ['verifyReadOnly'], ['verifyLast', 'bannersVerified']),
+        breakOf('جدولُ النتيجة ينادي دالّةً لنا بلا اسم مخطّطها ⇒ يسقط ④', sql,
+            "\nSELECT 'الخادم' AS \"البند\",", "\nSELECT 'x' AS \"البند\", taki_subscription_maintenance()::text AS \"الحالة\"\nUNION ALL\nSELECT 'الخادم' AS \"البند\",",
+            migrationCases, ['verifyLast'], ['verifyReadOnly', 'bannersVerified']),
+        breakOf('بانرٌ يُطفأ بصيغةٍ أخرى (UPDATE ONLY) ⇒ يسقط ④', sql,
+            "    GET DIAGNOSTICS v_bn = ROW_COUNT;", "    GET DIAGNOSTICS v_bn = ROW_COUNT;\n    update only public.banners set display_order = 0;",
+            migrationCases, ['bannersPointerOnly'], ['bannersCapturedFirst', 'bannersVerified']),
+        breakOf('تعليقُ كتلةٍ في الهجرة ⇒ يسقط ④', sql,
+            'LOCK TABLE public.deals, public.banners IN SHARE ROW EXCLUSIVE MODE;', '/* LOCK */ LOCK TABLE public.deals, public.banners IN SHARE ROW EXCLUSIVE MODE;',
+            migrationCases, ['noBlockComments'], ['bannersLocked', 'stopFirst']),
+        breakOf('بايتٌ يتغيّر في الهجرة بعد تجربتها ⇒ يسقط ④', sql,
+            'NOTIFY pgrst, \'reload schema\';', 'NOTIFY pgrst, \'reload schema\'; ',
+            migrationCases, ['rehearsedBytes'], ['verifyLast', 'copyBeforeDelete', 'bannersVerified']),
         breakOf('الدليلُ بـ«غير المشتري» ⇒ يسقط ④', sql,
             "WHERE u.user_type = 'seller'", "WHERE u.user_type <> 'buyer'",
             migrationCases, ['directorySellersOnly'], ['systemCaller']),

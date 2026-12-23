@@ -1,0 +1,11 @@
+{
+  "note": "يكتبه `node scripts/test-release-jeddah.js --full` وحده عند نجاحٍ كامل — لا يُحرَّر باليد",
+  "inputs": {
+    "supabase/ops/release-jeddah.sh": "cc7afa547d742ccd9882930a4d175d813c9aaab5278abce2ce9cf3e570272c6f",
+    "scripts/test-release-jeddah.js": "3a6ef15fdbc110de22acf7956b189da7d6da10337547165f55bbfb496d7aeaea",
+    "scripts/lib/breakOf.js": "3396432a626249ef8c052f8cd22898e4c183aa8269ac38938422806f9f929d32",
+    "supabase/ops/releases/v17.33.release": "a7534c194474ad6f8ed5bad1e6fcf772fa176a9ed1690c3cc5cac3d47ff1fd0e"
+  },
+  "passed": 204,
+  "complete": true
+}
