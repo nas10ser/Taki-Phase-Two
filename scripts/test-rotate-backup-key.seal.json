@@ -1,0 +1,11 @@
+{
+  "note": "يكتبه bash scripts/test-rotate-backup-key.sh --seal وحده عند نجاحٍ كامل (السيناريوهاتُ والكسرات) — لا يُحرَّر باليد",
+  "inputs": {
+    "supabase/ops/rotate-backup-key.sh": "3864c5cb7ba6875e316c78d7ac396e222c70745db7df02dac3704a761966fe36",
+    "scripts/test-rotate-backup-key.sh": "48cf5c700fc79f17df36d7cf856172ec2c7239e10a53f25c04785f05e7f66f36"
+  },
+  "scenarios": 43,
+  "assertions": 1346,
+  "mutations": 26,
+  "complete": true
+}
