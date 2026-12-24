@@ -8,14 +8,22 @@
     python3 printprobe/paper.py <مجلّدُ الموقع المبنيّ بعد inject.js>
 
 يخدم المجلّدَ محلّيّاً، ويفتحه بعرض آيفون وآيباد، بالعربيّة والإنجليزيّة، ولكلٍّ ورقتاه (`PrintPaper`)، ثمّ يقيس من
-ملفّ PDF الناتج: المركزُ في وسط الورقة، والورقةُ الكاملةُ تُملأ. ويخرج ١ عند أوّل مخالفة.
+ملفّ PDF الناتج: المستندُ هو الذي على الورقة، ومركزُه في وسطها، والورقةُ الكاملةُ تُملأ. ويخرج ١ عند أوّل مخالفة.
+🪤 ولا يُطبع بعد عدد ثوانٍ: خادمٌ بطيءٌ طبع الموقعَ نفسَه قبل أن تُفتح الطبقة (v17.41)، ومرّت فاتورةُ الاشتراك وهي ليست
+هي. ⇒ تُسأل الصفحةُ حتى يصير المستندُ فيها، وتُقرأ من الورقة كلمةٌ لا توجد إلّا فيه.
 يلزمه على أوبونتو: gir1.2-webkit2-4.1 python3-gi xvfb poppler-utils
 """
 import functools, http.server, os, subprocess, sys, tempfile, threading
 
-WAIT_MS = 13000   # المسبارُ يفتح الطبقةَ بعد ٩ ثوانٍ من التحميل (`app.ts`)
+PATIENCE_MS = 90000   # المسبارُ يفتح الطبقةَ بعد ٩ ثوانٍ من التحميل (`app.ts`)، والخادمُ البطيءُ بعدها بكثير
+PAINTED = "(document.getElementById('taki-print-root')?.textContent || '').trim().length > 80"
 SCREENS = {'iPhone': (402, 874), 'iPad': (834, 1210)}
-DOCS = {'إيصال عربيّ': '', 'إيصال إنجليزيّ': '?lang=en', 'فاتورة اشتراك': '?doc=page'}
+# المستند: عنوانُه · نصٌّ فيه وحده · أضيقُ عرضٍ مقبولٍ وأوسعُه (نسبةً إلى الورقة)
+DOCS = {
+    'إيصال عربيّ': ('', '6281234567890', 0.3, 0.5),
+    'إيصال إنجليزيّ': ('?lang=en', '6281234567890', 0.3, 0.5),
+    'فاتورة اشتراك': ('?doc=page', '115.00', 0.7, 0.9),
+}
 INK = 245         # ما هو أغمقُ من هذا مطبوع (الإطاراتُ الفاتحةُ جزءٌ من المستند)
 
 
@@ -31,7 +39,7 @@ def print_one(url, width, height, out):
     view.set_size_request(width, height)
     window.add(view)
     window.show_all()
-    seen = {'loaded': False, 'answer': None}
+    seen = {'loaded': False, 'painted': False, 'answer': None}
 
     def stop(answer):
         seen['answer'] = seen['answer'] or answer
@@ -55,13 +63,26 @@ def print_one(url, width, height, out):
         job.print_()
         return False
 
+    def ask():
+        view.evaluate_javascript(PAINTED, -1, None, None, None, told)
+        return False
+
+    def told(_, result):
+        try:
+            ready = view.evaluate_javascript_finish(result).to_boolean()
+        except GLib.Error:
+            ready = False
+        seen['painted'] = seen['painted'] or ready
+        # نصفُ ثانيةٍ بعد ظهور المستند: خطوطُه تصل بعد نصّه.
+        GLib.timeout_add(500 if ready else 250, to_pdf if ready else ask)
+
     def loaded(_, event):
         if event == WebKit2.LoadEvent.FINISHED and not seen['loaded']:
             seen['loaded'] = True
-            GLib.timeout_add(WAIT_MS, to_pdf)
+            ask()
 
     view.connect('load-changed', loaded)
-    GLib.timeout_add(WAIT_MS + 30000, lambda: stop('انتهت المهلة'))
+    GLib.timeout_add(PATIENCE_MS, lambda: stop('لم تنتهِ الطباعة' if seen['painted'] else 'لم تُفتح طبقةُ الفاتورة'))
     view.load_uri(url)
     Gtk.main()
     if seen['answer'] != 'ok':
@@ -69,14 +90,15 @@ def print_one(url, width, height, out):
 
 
 def measure(pdf):
-    """(أوّلُ عمودٍ مطبوع · آخرُه) نسبةً إلى عرض الورقة."""
+    """(أوّلُ عمودٍ مطبوع · آخرُه) نسبةً إلى عرض الورقة، ومعهما نصُّها."""
     base = pdf[:-4]
     subprocess.run(['pdftoppm', '-r', '72', '-gray', '-f', '1', '-l', '1', '-singlefile', pdf, base], check=True)
+    text = subprocess.run(['pdftotext', '-f', '1', '-l', '1', pdf, '-'], check=True, capture_output=True, text=True).stdout
     with open(base + '.pgm', 'rb') as f:
         _, size, _, pixels = f.read().split(b'\n', 3)
     w, h = map(int, size.split())
     inked = [x for x in range(w) if any(pixels[y * w + x] < INK for y in range(h))]
-    return (inked[0] / w, inked[-1] / w) if inked else None
+    return (inked[0] / w, inked[-1] / w, text) if inked else None
 
 
 class Site(http.server.SimpleHTTPRequestHandler):
@@ -107,21 +129,27 @@ def main(site):
     runs, bad = [], 0
     with tempfile.TemporaryDirectory() as tmp:
         for screen, (w, h) in SCREENS.items():
-            for doc, query in DOCS.items():
+            for doc, (query, *_) in DOCS.items():
                 pdf = os.path.join(tmp, f'{len(runs)}.pdf')
                 url = f'http://127.0.0.1:{server.server_port}/{query}'
                 runs.append((screen, doc, pdf, subprocess.Popen(
                     ['xvfb-run', '-a', sys.executable, __file__, '--one', url, str(w), str(h), pdf],
-                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)))
+                    env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)))   # xvfb-run يدمج المخرجَين
         for screen, doc, pdf, child in runs:
-            _, err = child.communicate(timeout=120)
-            span = measure(pdf) if child.returncode == 0 and os.path.exists(pdf) else None
-            if not span:
+            said, _ = child.communicate(timeout=PATIENCE_MS / 1000 + 60)
+            sheet = measure(pdf) if child.returncode == 0 and os.path.exists(pdf) else None
+            if not sheet:
                 bad += 1
-                print(f'  ✗ {screen} · {doc}: لا ورقةَ خرجت — {err.strip().splitlines()[-1:] or "بلا رسالة"}')
+                print(f'  ✗ {screen} · {doc}: لا ورقةَ خرجت — {(said.strip() or "بلا رسالة").splitlines()[-1]}')
                 continue
-            centre, width = sum(span) / 2, span[1] - span[0]
-            ok = abs(centre - 0.5) < 0.02 and (width > 0.7 if doc == 'فاتورة اشتراك' else 0.3 < width < 0.5)
+            first, last, text = sheet
+            _, mark, narrow, wide = DOCS[doc]
+            if mark not in text:
+                bad += 1
+                print(f'  ✗ {screen} · {doc}: على الورقة شيءٌ غيرُ المستند')
+                continue
+            centre, width = (first + last) / 2, last - first
+            ok = abs(centre - 0.5) < 0.02 and narrow < width < wide
             bad += not ok
             print(f'  {"✓" if ok else "✗"} {screen} · {doc}: المركزُ {centre:.3f} والعرضُ {width:.3f} من الورقة')
     print(f'\n{"❌" if bad else "✅"} {len(runs) - bad} في وسط الورقة · {bad} ليس كذلك\n')

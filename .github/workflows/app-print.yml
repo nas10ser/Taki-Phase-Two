@@ -64,7 +64,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, xcode-27]
+        # 🪤 صورةُ macos-26 لم تجد جهازاً متاحاً مرّتين فأُلغي عملُها؛ وصورةُ ١٥ فيها محاكي ٢٦ وأداةُ بنائه.
+        include:
+          - { runner: macos-15, xcode: Xcode_26.3.app }
+          - { runner: xcode-27, xcode: '' }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
 
@@ -75,6 +78,10 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+
+      - name: أداةُ بناء أبل لهذا النظام
+        if: matrix.xcode != ''
+        run: echo "DEVELOPER_DIR=/Applications/${{ matrix.xcode }}/Contents/Developer" >> "${GITHUB_ENV}"
 
       - name: ما على هذا الجهاز
         run: |
