@@ -162,6 +162,8 @@ read_denied "أرقام جوّالات وبُرُد المستخدمين" "/rest
 read_denied "الحجوزات (باركود + بيانات المشتري)" "/rest/v1/bookings?select=barcode,user_id&limit=1"
 read_denied "رسائل المحادثات"                   "/rest/v1/booking_messages?select=barcode,body&limit=1"
 read_denied "الإشعارات"                          "/rest/v1/notifications?select=id,user_id&limit=1"
+read_denied "أجهزة إشعارات المتصفّح"              "/rest/v1/push_subscriptions?select=id,user_id&limit=1"
+read_denied "أجهزة إشعارات التطبيقين"             "/rest/v1/device_push_tokens?select=id,user_id&limit=1"
 read_denied "مفاتيح بوابات الدفع للتجار"        "/rest/v1/merchant_gateways?select=*&limit=1"
 read_denied "أحداث التحليلات"                    "/rest/v1/store_analytics_events?select=*&limit=1"
 read_denied "مشاركات المسابقات (بيانات شخصية)"  "/rest/v1/contest_entries?select=*&limit=1"

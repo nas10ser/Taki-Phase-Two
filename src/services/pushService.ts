@@ -23,6 +23,9 @@
  *   • والسؤالُ الأوّل لا يكون إلّا بضغطة: هكذا تشترط المتصفّحات.
  *   • وداخل تطبيق المتجر لا Web Push أصلاً ⇒ لا تُعرض دعوةٌ إليه: كان الآيفون يُقال له
  *     «ثبّت تاكي من سفاري» وهو يستعمل تاكي المثبَّت (قِيس في المتصفّح ٢٤ ديسمبر ٢٠٢٦).
+ *
+ * v17.40 — وللتطبيقين قناتُهما (أبل وجوجل) في `native/devicePush.ts`، تُنادى من هنا وحده: من ينادي
+ *   `ensure` و`unsubscribe` لا يعرف أين يعمل.
  */
 
 import { supabase } from './supabaseClient';
@@ -31,7 +34,8 @@ import { isNative } from '../native/capacitor';
 
 /** أيحتاج هذا الجهازُ شيئاً من صاحبه كي تصله الإشعارات؟ — تقودُ ما يُعرض له. */
 export type PushState =
-    | 'unsupported'     // متصفّح بلا Push، أو تطبيقُ المتجر (له قناتُه)
+    | 'unsupported'     // متصفّح بلا Push، أو تطبيقُ المتجر (تتولّاه قناتُه بلا بطاقة)
+    | 'app-denied'      // تطبيقُ المتجر وإشعاراتُه مغلقةٌ في إعدادات الجوّال
     | 'ios-needs-install' // آيفون: لا إشعارات إلا بعد «إضافة إلى الشاشة الرئيسية»
     | 'denied'          // المستخدم رفض — لا يُعاد السؤال، يُفتح من إعدادات المتصفّح
     | 'off'             // لم يُسأل بعد: تلزمه ضغطة
@@ -135,6 +139,12 @@ async function persist(sub: PushSubscription, userId: string): Promise<Saved> {
 /** إلغاءُ الخروج الذي ما زال يعمل: دخولٌ يتبعه فوراً ينتظره، وإلّا ألغى اشتراكَ الداخل. */
 let leaving: Promise<void> | null = null;
 
+/** قناةُ تطبيقَي المتجرين. */
+const inApp = () => import('../native/devicePush');
+/** آخرُ جوابٍ من الجوّال (`status` متزامنة، وسؤالُه ليس كذلك — وقد ينتظر ضغطةَ صاحبه). */
+let appDenied = false;
+const watchers = new Set<() => void>();
+
 /** يشترك إن لم يكن مشتركاً، ويربط الجهازَ بصاحب الجلسة. الإذنُ ممنوحٌ قبل النداء. */
 async function connect(userId: string): Promise<boolean> {
     if (leaving) await leaving;
@@ -167,7 +177,8 @@ async function connect(userId: string): Promise<boolean> {
 export const pushService = {
     /** ماذا نعرض للمستخدم على هذا الجهاز تحديداً؟ */
     status: (): PushState => {
-        if (typeof window === 'undefined' || isNative()) return 'unsupported';
+        if (typeof window === 'undefined') return 'unsupported';
+        if (isNative()) return appDenied ? 'app-denied' : 'unsupported';
         // آيفون لا يوصّل إشعاراً إلا للتطبيق المثبَّت — قوله صراحةً أفضل من صمت.
         if (isIOS() && !isStandalone()) return 'ios-needs-install';
         if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) return 'unsupported';
@@ -196,13 +207,25 @@ export const pushService = {
      */
     ensure: async (userId: string): Promise<boolean> => {
         try {
-            return pushService.status() === 'on' && await connect(userId);
+            if (!isNative()) return pushService.status() === 'on' && await connect(userId);
+            if (leaving) await leaving;
+            const answer = await (await inApp()).ensure(userId);
+            appDenied = answer === 'denied';
+            watchers.forEach((tell) => tell());
+            return answer === 'on';
         } catch { return false; /* صامتة عمداً: لم يطلبها أحدٌ بضغطة */ }
+    },
+
+    /** يُنادى حين يُعرف جوابُ الجوّال، وتُقرأ `status` بعده. يُرجع ما يُوقف النداء. */
+    watch: (tell: () => void): (() => void) => {
+        watchers.add(tell);
+        return () => { watchers.delete(tell); };
     },
 
     /** الخروجُ من الحساب: لا تصل إشعاراتُه إلى هذا الجهاز بعده. */
     unsubscribe: (): Promise<void> => {
         leaving = (async () => {
+            if (isNative()) { await (await inApp()).leave(); return; }
             const sub = await (await getRegistration())?.pushManager?.getSubscription();
             if (!sub) return;
             const endpoint = sub.endpoint;

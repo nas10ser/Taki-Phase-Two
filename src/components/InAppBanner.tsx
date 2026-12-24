@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { useHistory } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { notificationPath } from '../utils/notificationPath';
 
 /**
  * Non-blocking top notification banner. Replaces the old blocking center
@@ -13,7 +14,7 @@ import { useApp } from '../context/AppContext';
 const AUTO_DISMISS_MS = 5000;
 
 const InAppBanner: React.FC = () => {
-    const { inAppBanner, dismissInAppBanner, language } = useApp();
+    const { inAppBanner, dismissInAppBanner, markNotifRead, language } = useApp();
     const history = useHistory();
     const isRTL = language === 'ar';
 
@@ -25,21 +26,12 @@ const InAppBanner: React.FC = () => {
 
     if (!inAppBanner) return null;
 
-    const meta = inAppBanner.metadata || {};
-    const barcode: string | undefined = meta.barcode;
-    const dealId: string | undefined = meta.dealId;
-    const audience: 'seller' | 'buyer' | 'admin' | undefined = meta.audience;
-    const followerId: string | undefined = meta.followerId;
-
-    // Same destination rules as the Notifications list so a tap lands where
-    // the booking + its chat thread live.
-    const dest: string | null =
-        audience === 'seller' && barcode ? `/seller?tab=orders&barcode=${barcode}`
-        : audience === 'buyer' && barcode ? `/bookings?barcode=${barcode}`
-        : barcode ? `/bookings?barcode=${barcode}`
-        : dealId ? `/deal/${dealId}`
-        : followerId ? '/profile'
-        : '/notifications';
+    // v17.40 — وجهةُ القائمة نفسُها (وكانت هنا نسخةٌ ثالثةٌ منها تخالفها)، ويُعلَّم مقروءاً مثلَها.
+    const open = () => {
+        dismissInAppBanner();
+        markNotifRead(inAppBanner.id);
+        history.push(notificationPath(inAppBanner, inAppBanner.userId) ?? '/notifications');
+    };
 
     const title = isRTL ? inAppBanner.title.ar : inAppBanner.title.en;
     const body = isRTL ? inAppBanner.body.ar : inAppBanner.body.en;
@@ -62,8 +54,8 @@ const InAppBanner: React.FC = () => {
             <div
                 role="button"
                 tabIndex={0}
-                onClick={() => { dismissInAppBanner(); if (dest) history.push(dest); }}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); dismissInAppBanner(); if (dest) history.push(dest); } }}
+                onClick={open}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}
                 className="animate-fade-in"
                 style={{
                     pointerEvents: 'auto',

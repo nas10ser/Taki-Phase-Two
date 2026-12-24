@@ -11,7 +11,7 @@ import { dealRepository, DEALS_PAGE_SIZE, type DealCursor } from '../repositorie
 import { userRepository, mapPublicSellerRow } from '../repositories/userRepository';
 import { authService, dropImpersonationBackup, dropOrphanImpersonationBackup } from '../services/authService';
 import { dealService } from '../services/dealService';
-import { notificationRepository, type AppNotification } from '../repositories/notificationRepository';
+import { notificationRepository, notificationFromRow, type AppNotification } from '../repositories/notificationRepository';
 import { bookingRepository } from '../repositories/bookingRepository';
 import { runStopImpersonating } from './stopImpersonating';
 import { LovedVote } from '../components/LovedVote';
@@ -25,6 +25,7 @@ import { realtimeService } from '../services/realtimeService';
 import { playSound as playSoundOnce } from '../services/notificationSound';
 import { readImpersonation, type ImpersonationState } from '../utils/impersonationSession';
 import { useOrderAlertTone } from '../hooks/useOrderAlertTone';
+import { useNotificationArrival } from '../hooks/useNotificationArrival';
 import { supabase } from '../services/supabaseClient';
 import { clearAsyncMemo } from '../utils/memoAsync';
 import { readGeoCache, writeGeoCache, mapGeoRow } from '../utils/geoCache';
@@ -182,7 +183,7 @@ interface AppContextType {
     // Non-blocking top banner for incoming realtime notifications (booking,
     // message, etc.). Replaces the old blocking center "موافق" box so a
     // merchant with hundreds of orders can keep working. Auto-dismisses.
-    inAppBanner: { id: string; title: { ar: string; en: string }; body: { ar: string; en: string }; metadata?: any } | null;
+    inAppBanner: Notification | null;
     dismissInAppBanner: () => void;
     // Admin "view-as" impersonation. Reflects what role the UI should
     // render — the underlying user.userType stays unchanged. null = real role.
@@ -405,11 +406,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const [ratingComment, setRatingComment] = useState('');
     const [ratingSubmitting, setRatingSubmitting] = useState(false);
 
-    // Non-blocking realtime banner (booking/message). One slot — the newest
-    // replaces the previous; the <InAppBanner> component auto-dismisses it.
-    const [inAppBanner, setInAppBanner] = useState<{ id: string; title: { ar: string; en: string }; body: { ar: string; en: string }; metadata?: any } | null>(null);
+    const listNotification = useCallback((n: Notification) => {
+        setNotifications(prev => (prev.some(p => p.id === n.id) ? prev : [n, ...prev]));
+    }, []);
+    const { inAppBanner, dismissInAppBanner, soundNotification, arrive } = useNotificationArrival(user?.id, listNotification);
     useOrderAlertTone(bookings, user?.id);   // v16.57 — نغمةٌ تتكرّر حتى يُجاب الطلب
-    const dismissInAppBanner = useCallback(() => setInAppBanner(null), []);
 
     const customAlert = useCallback((message: string): Promise<void> => {
         return new Promise(resolve => {
@@ -1079,38 +1080,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setTopLocationState(loc);
     }, []);
 
-    // v16.63 — المهلةُ انتقلت إلى `notificationSound.playSound` نفسِها: كانت
-    // هنا فتحرس الإشعاراتِ وحدها، ونداءُ الرسالة الواردة يتجاوزها فتتراكب
-    // النغمتان. ومختنقٌ واحدٌ يحرس كلَّ منادٍ — حاضراً وقادماً.
-    const playNotificationSound = playSoundOnce;
-
-    // De-dupe للعرض المرئي: addNotification يعرض التنبيه محلياً ثم يحفظ الصف
-    // بنفس الـid، والبث اللحظي يعيد نفس الصف بعد ~ثانية فكان يُعرض مرة ثانية
-    // (لقطة ناصر: إشعاران متطابقان). الصوت كان محمياً بمؤقّت — العرض لم يكن.
-    const shownAlertIdsRef = useRef<Map<string, number>>(new Map());
-    const alertNotShownBefore = useCallback((key?: string) => {
-        if (!key) return true;
-        const now = Date.now();
-        const m = shownAlertIdsRef.current;
-        m.forEach((t, k) => { if (now - t > 300000) m.delete(k); });   // تنظيف كل ٥ دقائق
-        if (m.has(key)) return false;
-        m.set(key, now);
-        return true;
-    }, []);
-
-    // Notification display helper — dedupeKey = معرّف الإشعار (نفسه محلياً وفي صدى البث)
-    const showRealTimeAlert = useCallback((title: {ar: string, en: string}, body: {ar: string, en: string}, dedupeKey?: string) => {
-        if (!alertNotShownBefore(dedupeKey)) return;
-        if ('Notification' in window && Notification.permission === 'granted') {
-            const isAr = language === 'ar';
-            new Notification(isAr ? title.ar : title.en, {
-                body: isAr ? body.ar : body.en,
-                icon: '/logo192.png'
-            });
-        }
-        playNotificationSound();
-    }, [language, playNotificationSound, alertNotShownBefore]);
-
     const addNotification = useCallback(async (userId: string, title: { ar: string, en: string }, body: { ar: string, en: string }, type: Notification['type'] = 'system', metadata?: any) => {
         const newNotif: Notification = {
             id: (typeof crypto !== 'undefined' && (crypto as any).randomUUID)
@@ -1146,9 +1115,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // Native alert + sound only when the recipient is the local user.
         // نمرر id الإشعار — صدى البث اللحظي يحمل نفسه فلا يُعرض مرتين (v12.19).
         if (user && user.id === userId) {
-            showRealTimeAlert(title, body, newNotif.id);
+            soundNotification(newNotif.id);
         }
-    }, [user, showRealTimeAlert]);
+    }, [user, soundNotification]);
 
     /**
      * v14.63 — «المفضلة» صارت خاصّية حقيقية. ثلاثة فروق جوهرية عن القديم:
@@ -2577,7 +2546,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // Stable refs for the realtime handlers. The central realtime effect
     // below must NOT re-subscribe every time these callbacks change identity.
-    // `addNotification`/`showRealTimeAlert` are rebuilt whenever the `user`
+    // `addNotification` is rebuilt whenever the `user`
     // object is replaced — and that happens 3-4× during a single login
     // (null → getCurrentUser → optimistic JWT profile → canonical DB row →
     // language hydrate). Each re-subscribe tore down and rebuilt every
@@ -2585,7 +2554,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // dropped until the user manually refreshed (the "لازم أحدّث 3 مرات"
     // bug). Routing handlers through refs lets the effect depend on
     // `user?.id` alone and keep channels stable for the whole session.
-    const showRealTimeAlertRef = useRef(showRealTimeAlert);
     const addNotificationRef = useRef(addNotification);
     const reconcileStatusRef = useRef(reconcileStatus);
     const refreshDealsRef = useRef(refreshDeals);
@@ -2593,7 +2561,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // v13.80 — آخر حدث ريل‑تايم على `bookings` يخصّ هذا المستخدم، بعدّاد
     // تسلسلي حتى يميّز المستهلك حدثين متطابقين متتاليين (نفس الصفّ، نفس الحالة).
     const bookingEventSeqRef = useRef(0);
-    useEffect(() => { showRealTimeAlertRef.current = showRealTimeAlert; }, [showRealTimeAlert]);
     useEffect(() => { addNotificationRef.current = addNotification; }, [addNotification]);
     useEffect(() => { reconcileStatusRef.current = reconcileStatus; }, [reconcileStatus]);
 
@@ -2601,32 +2568,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     useEffect(() => {
         const disconnect = realtimeService.connect({
             userId: user?.id || null,
-            onNotificationInsert: (payload) => {
-                const n = payload.new as any;
-                const mapped: Notification = {
-                    id: n.id,
-                    userId: n.user_id,
-                    title: { ar: n.title_ar, en: n.title_en },
-                    body: { ar: n.body_ar, en: n.body_en },
-                    type: n.type,
-                    isRead: !!n.is_read,
-                    createdAt: new Date(n.created_at).getTime(),
-                    metadata: n.meta_data
-                };
-                setNotifications(prev => {
-                    if (prev.find(p => p.id === mapped.id)) return prev;
-                    return [mapped, ...prev];
-                });
-                if (user?.id === n.user_id) {
-                    // OS notification (if permitted) + the non-blocking in-app
-                    // top banner. The banner is what guarantees the BUYER sees
-                    // a "new message" heads-up too — previously they got
-                    // nothing visible because only the seller had the (now
-                    // removed) center box and the OS path is permission-gated.
-                    showRealTimeAlertRef.current(mapped.title, mapped.body, mapped.id);
-                    setInAppBanner({ id: mapped.id, title: mapped.title, body: mapped.body, metadata: mapped.metadata });
-                }
-            },
+            onNotificationInsert: (payload) => arrive(notificationFromRow(payload.new)),
             onNotificationUpdate: (payload) => {
                 if (payload.eventType === 'DELETE') {
                     setNotifications(prev => prev.filter(n => n.id !== payload.old.id));
@@ -2933,8 +2875,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
 
         return () => disconnect();
-        // Depend ONLY on the user id. The handlers above read the latest
-        // showRealTimeAlert/addNotification/reconcileStatus via refs, so the
+        // Depend ONLY on the user id (`arrive` never changes). The other handlers
+        // above read the latest addNotification/reconcileStatus via refs, so the
         // realtime channels are created once per signed-in user and stay
         // subscribed for the whole session instead of being torn down and
         // rebuilt every time an unrelated callback changes identity.

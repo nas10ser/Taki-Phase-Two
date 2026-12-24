@@ -69,6 +69,14 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
+
+        <!--
+          إشعاراتُ الجهاز (v17.40): ما يرسمه أندرويد بنفسه والتطبيقُ مغلق.
+          والقناةُ تُنشأ في `src/native/devicePush.ts` بالمعرّف نفسِه، ويُسمّيها الخادمُ في كلّ إشعار.
+        -->
+        <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_taki" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/notification_accent" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="taki" />
     </application>
 
     <!-- ═══ الأذونات ═══ -->

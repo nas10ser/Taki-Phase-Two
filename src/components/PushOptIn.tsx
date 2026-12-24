@@ -12,7 +12,9 @@
  * ثلاث حالات يقولها صراحةً بدل الصمت:
  *   • آيفون غير مثبَّت ⇒ لا إشعارات أصلاً حتى «إضافة إلى الشاشة الرئيسية».
  *   • مرفوض سابقاً ⇒ لا يستطيع الموقع إعادة السؤال؛ يُفتح من إعدادات المتصفّح.
- *   • متصفّح لا يدعمها (وتطبيقُ المتجر) ⇒ لا نعرض شيئاً (لا نَعِد بما لا نستطيع).
+ *   • متصفّح لا يدعمها ⇒ لا نعرض شيئاً (لا نَعِد بما لا نستطيع).
+ *   • v17.40 — وتطبيقُ المتجر يسأل بنفسه عند أوّل دخولٍ ويُسجّل الجهازَ تلقائيّاً، فلا يُعرض فيه شيءٌ
+ *     إلّا لمن أغلقها: التطبيقُ لا يستطيع إعادةَ السؤال، فيُقال له أين يفتحها.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
@@ -40,7 +42,21 @@ const PushOptIn: React.FC<{ place: Place }> = ({ place }) => {
     const [dismissed, setDismissed] = useState(() => wasDismissed(place));
     const uid = user?.id;
 
-    useEffect(() => { setState(pushService.status()); }, [uid]);
+    useEffect(() => {
+        const show = () => setState(pushService.status());
+        show();
+        return pushService.watch(show);
+    }, [uid]);
+
+    // عاد من إعدادات الجوّال بعد أن فتحها هناك: يُسجَّل الجهازُ وتختفي البطاقة بلا إعادة فتح التطبيق.
+    useEffect(() => {
+        if (state !== 'app-denied' || !uid || impersonating) return;
+        const again = () => {
+            if (document.visibilityState === 'visible') void pushService.ensure(uid);
+        };
+        document.addEventListener('visibilitychange', again);
+        return () => document.removeEventListener('visibilitychange', again);
+    }, [state, uid, impersonating]);
 
     const enable = useCallback(async () => {
         if (!uid) return;
@@ -73,22 +89,24 @@ const PushOptIn: React.FC<{ place: Place }> = ({ place }) => {
     if (!uid || impersonating || dismissed || state === 'on' || state === 'unsupported') return null;
 
     const ios = state === 'ios-needs-install';
-    const denied = state === 'denied';
+    const inApp = state === 'app-denied';
+    const denied = state === 'denied' || inApp;
     const title = {
         orders: isRTL ? 'تنبيه على جهازك عند تحديث طلبك' : 'Get an alert on your device when your order changes',
         store: isRTL ? 'تنبيه على جهازك عند كلّ طلبٍ جديد' : 'Get an alert on your device for every new order',
         inbox: isRTL ? 'استقبل هذه الإشعارات على جهازك' : 'Receive these notifications on your device',
     }[place];
+    const closed = isRTL ? (inApp ? 'والتطبيق مغلق' : 'والموقع مغلق') : (inApp ? 'the app closed' : 'the site closed');
     const what = {
         orders: isRTL
-            ? `يصلك تنبيه عند قبول التاجر لطلبك،${deliveryOn ? ' وعند انطلاق المندوب،' : ''} وقبل انتهاء مهلة الحجز، ومع التنبيهات التي تُنشئها بنفسك — حتى والموقع مغلق.`
-            : `You are alerted when the merchant accepts your order${deliveryOn ? ', when the courier departs,' : ''} before the booking window ends, and for the alerts you create yourself — even with the site closed.`,
+            ? `يصلك تنبيه عند قبول التاجر لطلبك،${deliveryOn ? ' وعند انطلاق المندوب،' : ''} وقبل انتهاء مهلة الحجز، ومع التنبيهات التي تُنشئها بنفسك — حتى ${closed}.`
+            : `You are alerted when the merchant accepts your order,${deliveryOn ? ' when the courier departs,' : ''} before the booking window ends, and for the alerts you create yourself — even with ${closed}.`,
         store: isRTL
-            ? 'يصلك الطلبُ الجديد ورسائلُ المشترين حتى والموقع مغلق.'
-            : 'New orders and buyers’ messages reach you even with the site closed.',
+            ? `يصلك الطلبُ الجديد ورسائلُ المشترين حتى ${closed}.`
+            : `New orders and buyers’ messages reach you even with ${closed}.`,
         inbox: isRTL
-            ? 'تصلك إشعاراتُ طلباتك وحسابك والتنبيهاتُ التي تُنشئها حتى والموقع مغلق.'
-            : 'Notifications about your orders, your account and the alerts you create reach you even with the site closed.',
+            ? `تصلك إشعاراتُ طلباتك وحسابك والتنبيهاتُ التي تُنشئها حتى ${closed}.`
+            : `Notifications about your orders, your account and the alerts you create reach you even with ${closed}.`,
     }[place];
 
     return (
@@ -103,6 +121,7 @@ const PushOptIn: React.FC<{ place: Place }> = ({ place }) => {
             <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 900, fontSize: '0.92rem', color: 'var(--text-primary)' }}>
                     {ios ? (isRTL ? 'لاستقبال الإشعارات: ثبّت تاكي أولاً' : 'To receive notifications: install TAKI first')
+                        : inApp ? (isRTL ? 'إشعارات تاكي مغلقة في جوالك' : 'TAKI notifications are off on your phone')
                         : denied ? (isRTL ? 'الإشعارات محظورة في متصفّحك' : 'Notifications are blocked in your browser')
                             : title}
                 </div>
@@ -111,6 +130,10 @@ const PushOptIn: React.FC<{ place: Place }> = ({ place }) => {
                         ? (isRTL
                             ? 'الآيفون لا يوصّل إشعارات المواقع إلا للتطبيقات المثبَّتة. من سفاري: زرّ المشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية»، ثم افتح تاكي من الأيقونة وفعّلها من هنا.'
                             : 'On iPhone, website notifications work only for installed apps. In Safari: Share ⬆️ → «Add to Home Screen», then open TAKI from the icon and enable it here.')
+                        : inApp
+                            ? `${isRTL
+                                ? 'لتشغيلها: افتح إعدادات جوالك ← الإشعارات ← تاكي، واسمح بها. وبعدها'
+                                : 'To turn them on: open your phone’s Settings → Notifications → TAKI, and allow them. Once allowed:'} ${what}`
                         : denied
                             ? (isRTL
                                 ? 'لا يستطيع الموقع إعادة السؤال بعد الحظر. من شريط العنوان: أيقونة القفل 🔒 ← إعدادات الموقع ← الإشعارات ← السماح.'

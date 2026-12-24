@@ -108,9 +108,9 @@ const config: CapacitorConfig = {
             overlaysWebView: false,
         },
         PushNotifications: {
-            // الصوتُ والشارةُ والتنبيهُ — والإذنُ يُطلب بزرٍّ صريح لا عند الفتح
-            // (قاعدةٌ قائمة في المنصّة منذ v14.13).
-            presentationOptions: ['badge', 'sound', 'alert'],
+            // والتطبيقُ مفتوحٌ لا يعرض النظامُ شيئاً: شريطُ التنبيه والنغمةُ من الصفحة نفسِها
+            // (`InAppBanner`)، وإلّا وصل التنبيهُ الواحد مرّتين.
+            presentationOptions: [],
         },
         Keyboard: { resize: 'native' },
     },

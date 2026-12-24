@@ -1,4 +1,5 @@
 import UIKit
+import UserNotifications
 import Capacitor
 
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
@@ -12,6 +13,19 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window?.makeKeyAndVisible()
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
+
+        // v17.40 — the app was closed and this launch is a tap on a notification.
+        // "When UIKit connects a scene in order to process a notification, it puts the
+        // response object in this property" (Apple, UIScene.ConnectionOptions), and the
+        // notification center only guarantees its own callback to a delegate assigned
+        // before launch finishes. Capacitor assigns its delegate when the bridge is
+        // built, which with scenes is here, after that. So the response is handed to
+        // the push plugin, which keeps it until the page listens. If the system calls
+        // the delegate as well, the page opens the destination once (`devicePush.ts`).
+        if let response = connectionOptions.notificationResponse {
+            (window?.rootViewController as? CAPBridgeViewController)?
+                .bridge?.notificationRouter.pushNotificationHandler?.didReceive(response: response)
+        }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {

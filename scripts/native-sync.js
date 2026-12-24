@@ -124,6 +124,17 @@ for (const rel of targets) {
 
 if (!patched) { console.error('❌ لم تُنقل أيُّ حزمةٍ إلى المنصّتين.'); process.exit(1); }
 
+// ٢ب) v17.40 — هل ضُمّت Firebase إلى نسخة أندرويد؟ التسجيلُ للإشعارات بلا Firebase يُسقط التطبيقَ كلَّه،
+//     ولا تعرف الصفحةُ ذلك من نفسها ⇒ تُوسَم حين يوجد ملفُّها، ولا يُسجَّل الجهازُ بلا الوسم
+//     (`src/native/devicePush.ts`). فيُوضع الملفُّ **قبل** هذا السكربت (سيرُ بناء أندرويد).
+const androidPage = path.join(ROOT, targets[1]);
+if (fs.existsSync(path.join(ROOT, 'android/app/google-services.json')) && fs.existsSync(androidPage)) {
+    const html = fs.readFileSync(androidPage, 'utf8').replace('</head>', '<meta name="taki-fcm" content="1"></head>');
+    if (!html.includes('name="taki-fcm"')) { console.error('❌ لم تُوسَم صفحةُ أندرويد بـFirebase.'); process.exit(1); }
+    fs.writeFileSync(androidPage, html);
+    console.log('   ✓ أندرويد: إشعاراتُ الجهاز (Firebase)');
+}
+
 // ٣) التحقّق: يُقرأ الناتجُ لا النيّة.
 let bad = 0;
 for (const rel of targets) {

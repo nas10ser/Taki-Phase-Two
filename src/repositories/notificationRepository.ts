@@ -24,13 +24,13 @@ export interface NotifPage {
     cursor: { at: string; id: string } | null;
 }
 
-const fromRow = (n: any): AppNotification => ({
+export const notificationFromRow = (n: any): AppNotification => ({
     id: n.id,
     userId: n.user_id,
     title: { ar: n.title_ar, en: n.title_en },
     body: { ar: n.body_ar, en: n.body_en },
     type: n.type as any,
-    isRead: n.is_read,
+    isRead: !!n.is_read,
     createdAt: new Date(n.created_at).getTime(),
     metadata: n.meta_data,
 });
@@ -68,7 +68,7 @@ export const notificationRepository = {
             const raw: any[] = Array.isArray(d.rows) ? d.rows : [];
             const last = raw[raw.length - 1];
             return {
-                rows: raw.map(fromRow),
+                rows: raw.map(notificationFromRow),
                 hasMore: !!d.has_more,
                 unreadTotal: Number(d.unread_total) || 0,
                 total: Number(d.total) || 0,
@@ -100,6 +100,14 @@ export const notificationRepository = {
         return data?.length || 0;
     },
 
+    /** إشعارٌ واحد بمعرّفه — لصاحبه وحده (سياسةُ الجدول). `null`: لا وجودَ له أو تعذّرت القراءة. */
+    byId: async (id: string): Promise<AppNotification | null> => {
+        try {
+            const { data } = await supabase.from('notifications').select('*').eq('id', id).maybeSingle();
+            return data ? notificationFromRow(data) : null;
+        } catch { return null; }
+    },
+
     fetchByUserId: async (userId: string): Promise<AppNotification[]> => {
         try {
             const { data, error } = await supabase
@@ -111,7 +119,7 @@ export const notificationRepository = {
 
             if (error) throw error;
 
-            return (data || []).map(fromRow);
+            return (data || []).map(notificationFromRow);
         } catch (error) {
             console.warn('❌ Failed to fetch notifications:', error);
             return [];

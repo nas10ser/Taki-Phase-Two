@@ -14,6 +14,7 @@ import { useApp } from '../../context/AppContext';
 import HoldHours from '../../components/HoldHours';
 import OperatorIdentityBlock from '../../components/OperatorIdentityBlock';
 import { useOperatorIdentity } from '../../data/operatorIdentity';
+import { isNative } from '../../native/capacitor';
 
 interface QA {
     q: string;
@@ -29,6 +30,10 @@ const IfDelivery: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const { platformSettings } = useApp();
     return platformSettings?.deliveryEnabled === true ? <>{children}</> : null;
 };
+
+/** v17.40 — طريقٌ يختلف بين موقع تاكي وتطبيقه: يُكتب لكلٍّ ما يراه أمامه. ومحرّكاتُ البحث تأخذ نصَّ الموقع. */
+const OnSite: React.FC<{ children: React.ReactNode }> = ({ children }) => (isNative() ? null : <>{children}</>);
+const InApp: React.FC<{ children: React.ReactNode }> = ({ children }) => (isNative() ? <>{children}</> : null);
 
 const Item: React.FC<QA> = ({ q, a }) => (
     <details className="group bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl overflow-hidden transition-shadow open:shadow-md">
@@ -261,7 +266,7 @@ const buyerFAQ_AR: QA[] = [
     },
     {
         q: 'كيف أستقبل إشعارات طلبي على جوّالي، وكيف أوقفها؟',
-        a: <p>من موقع تاكي: اضغط «🔔 تفعيل الإشعارات» في صفحة «حجوزاتي» أو «الإشعارات» (وللتاجر في «الطلبات») ثمّ وافق حين يسألك جهازك — <strong>مرّةً واحدة</strong>. وبعدها تبقى مفعّلةً تلقائيّاً على ذلك الجهاز كلّما دخلت إلى حسابك منه. وعلى الآيفون: أضف تاكي إلى الشاشة الرئيسية أوّلاً ثمّ افتحه من أيقونته. ولإيقافها في أيّ وقت: من إعدادات الإشعارات في جهازك أو متصفّحك.</p>,
+        a: <><OnSite><p>من موقع تاكي: اضغط «🔔 تفعيل الإشعارات» في صفحة «حجوزاتي» أو «الإشعارات» (وللتاجر في «الطلبات») ثمّ وافق حين يسألك جهازك — <strong>مرّةً واحدة</strong>. وبعدها تبقى مفعّلةً تلقائيّاً على ذلك الجهاز كلّما دخلت إلى حسابك منه. وعلى الآيفون: أضف تاكي إلى الشاشة الرئيسية أوّلاً ثمّ افتحه من أيقونته. ولإيقافها في أيّ وقت: من إعدادات الإشعارات في جهازك أو متصفّحك.</p></OnSite><InApp><p>حين تدخل إلى حسابك يسألك جوّالك عن الإشعارات <strong>مرّةً واحدة</strong>: وافق، ولا يلزمك غيرُ ذلك — فتبقى مفعّلةً تلقائيّاً على هذا الجوّال كلّما دخلت إلى حسابك منه. وإن رفضتَها يومَها أو أردتَ إيقافها: افتح إعدادات جوّالك ← الإشعارات ← تاكي.</p></InApp></>,
     },
     {
         q: 'كيف أحصل على تنبيهات للعروض المهمّة؟',
@@ -407,7 +412,7 @@ const buyerFAQ_EN: QA[] = [
     },
     {
         q: 'How do I receive my order notifications on my phone, and how do I stop them?',
-        a: <p>On the TAKI website: press «🔔 Enable notifications» on the «My Bookings» or «Notifications» page (merchants: in «Orders»), then agree when your device asks — <strong>once</strong>. After that they stay on automatically on that device whenever you sign in to your account there. On an iPhone: add TAKI to your Home Screen first, then open it from its icon. To stop them at any time, use the notification settings of your device or browser.</p>,
+        a: <><OnSite><p>On the TAKI website: press «🔔 Enable notifications» on the «My Bookings» or «Notifications» page (merchants: in «Orders»), then agree when your device asks — <strong>once</strong>. After that they stay on automatically on that device whenever you sign in to your account there. On an iPhone: add TAKI to your Home Screen first, then open it from its icon. To stop them at any time, use the notification settings of your device or browser.</p></OnSite><InApp><p>When you sign in, your phone asks about notifications <strong>once</strong>: agree, and nothing else is needed — they then stay on automatically on this phone whenever you sign in to your account on it. If you declined at the time, or want to turn them off: open your phone’s Settings → Notifications → TAKI.</p></InApp></>,
     },
     {
         q: 'How do I get alerts for offers that matter to me?',

@@ -5,8 +5,10 @@
  * الدالّةُ تُترجَم بـTypeScript ثمّ تُنفَّذ، والرقعةُ ثلاثُ نقاطٍ لا غير:
  *   · `Deno.serve(handler)` ⇒ يُلتقط المعالج ويُعاد.
  *   · `Deno.env.get(name)`  ⇒ من `env` الممرَّر (والغائبُ `undefined` كما في Deno).
- *   · استيرادُ `https://esm.sh/@supabase/supabase-js@2` ⇒ `{ createClient }` الممرَّر.
- * وأيُّ استيرادٍ آخر يرمي: دالّةٌ تستورد ما لا نعرفه لا تُختبر بصمتٍ على نصفها.
+ *   · استيرادُ عميل القاعدة (`esm.sh` أو `npm:`) ⇒ `{ createClient }` الممرَّر.
+ * وأيُّ استيرادٍ آخر يُمرَّر في `imports` بنصّه ورقمِ إصداره، وإلّا يرمي: دالّةٌ تستورد ما لا
+ * نعرفه لا تُختبر بصمتٍ على نصفها.
+ * و`globals` أسماءٌ عامّةٌ تُحجب عن هذه النسخة وحدها (ساعةٌ ثابتة · سجلٌّ يُقرأ) — لا تُمسّ العامّةُ نفسُها.
  * و`fetch` يُمرَّر اسماً محلّياً فيحجب العامّ: نداءٌ إلى الشبكة من اختبارٍ خطأٌ يُرى لا يُنتظر.
  *
  * 🪤 الخادمُ الوهميُّ لا يكون أرحمَ من الحقيقيّ (درسُ v17.25): عميلُ القاعدة الذي يُمرَّر هنا يرمي على
@@ -18,15 +20,16 @@ const path = require('path');
 const ts = require('typescript');
 
 const SUPABASE_IMPORT = 'https://esm.sh/@supabase/supabase-js@2';
+const SUPABASE_IMPORTS = [SUPABASE_IMPORT, 'npm:@supabase/supabase-js@2'];
 
 /** يُحمّل الدالّة من نصّها (لا من مسارها) — فتُشغَّل الكسراتُ على نصٍّ معدَّلٍ بلا كتابة ملفّ. */
-function loadEdgeSource(source, { env = {}, createClient, fetch: fetchImpl, label = 'edge function' } = {}) {
-    const out = ts.transpileModule(source, {
+function loadEdgeSource(source, { env = {}, createClient, fetch: fetchImpl, imports = {}, globals = {}, label = 'edge function' } = {}) {
+    const js = ts.transpileModule(source, {
         compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
         reportDiagnostics: true,
     });
-    if (out.diagnostics && out.diagnostics.length) {
-        throw new Error(`${label}: لا تُترجَم — ` + out.diagnostics
+    if (js.diagnostics && js.diagnostics.length) {
+        throw new Error(`${label}: لا تُترجَم — ` + js.diagnostics
             .map((d) => ts.flattenDiagnosticMessageText(d.messageText, ' ')).join(' | '));
     }
     let handler = null;
@@ -35,14 +38,15 @@ function loadEdgeSource(source, { env = {}, createClient, fetch: fetchImpl, labe
         serve: (h) => { handler = h; },
     };
     const req = (id) => {
-        if (id === SUPABASE_IMPORT) {
+        if (Object.prototype.hasOwnProperty.call(imports, id)) return imports[id];
+        if (SUPABASE_IMPORTS.includes(id)) {
             if (typeof createClient !== 'function') throw new Error(`${label}: تستورد عميلَ القاعدة ولم يُمرَّر createClient`);
             return { createClient };
         }
         throw new Error(`${label}: استيرادٌ غيرُ متوقَّع «${id}»`);
     };
     const netFetch = fetchImpl || (() => { throw new Error(`${label}: نداءُ شبكةٍ بلا fetch ممرَّر`); });
-    new Function('require', 'exports', 'Deno', 'fetch', out.outputText)(req, {}, Deno, netFetch);
+    new Function('require', 'exports', 'Deno', 'fetch', ...Object.keys(globals), js.outputText)(req, {}, Deno, netFetch, ...Object.values(globals));
     if (typeof handler !== 'function') throw new Error(`${label}: لم تنادِ Deno.serve`);
     return handler;
 }
@@ -66,6 +70,9 @@ async function post(handler, body, headers = {}) {
  * كلُّ نداءٍ يُسجَّل في `calls` بترتيبه. والاستعلامُ يدعم ما تستعمله دوالُّنا وحده:
  *   select(cols).eq(col,v).maybeSingle() · insert(row) · upsert(row,opts)
  *   update(patch).eq(col,v) · update(patch).or(expr).neq(col,v)
+ *   select(cols).eq(col,v)[.in(col,list)][.order(col,opts)][.limit(n)] ⇒ قائمة
+ *   delete({count})[.eq(col,v)][.lte(col,v)] ⇒ `count` لمن طلبه وحده
+ * وجدولٌ قيمتُه `{ error }` تتعذّر قراءتُه: يعود `{ data: null, error }` ولا يرمي — كالحقيقيّ.
  * و`select` يُعيد الأعمدةَ المسمّاة وحدها — فدالّةٌ تقرأ عموداً لم تطلبه ترى `undefined` كما في PostgREST.
  */
 function strictAdmin({ tables = {}, auth = {}, rpc = {} } = {}) {
@@ -84,10 +91,12 @@ function strictAdmin({ tables = {}, auth = {}, rpc = {} } = {}) {
         return o;
     };
     const from = (table) => {
-        const st = { table, op: null, cols: '*', patch: null, filters: [] };
+        const st = { table, op: null, cols: '*', patch: null, filters: [], order: null, limit: Infinity, count: false };
         const match = (row) => st.filters.every(([k, col, v]) => {
             if (k === 'eq') return row[col] === v;
             if (k === 'neq') return row[col] !== v;
+            if (k === 'in') return v.includes(row[col]);
+            if (k === 'lte') return row[col] <= v;
             if (k === 'or') {
                 return String(col).split(',').some((part) => {
                     const m = /^([a-z_]+)\.eq\.(.+)$/.exec(part.trim());
@@ -98,6 +107,22 @@ function strictAdmin({ tables = {}, auth = {}, rpc = {} } = {}) {
             throw new Error(`مرشِّحٌ غيرُ مدعوم: ${k}`);
         });
         const run = () => {
+            if (rows(table).error) return { data: null, error: rows(table).error, count: null };
+            if (st.op === 'select') {
+                const hit = rows(table).filter(match);
+                if (st.order) hit.sort((a, b) => (a[st.order[0]] < b[st.order[0]] ? -1 : 1) * (st.order[1] ? 1 : -1));
+                const got = hit.slice(0, st.limit);
+                calls.push({ kind: 'select', table, cols: st.cols, filters: st.filters, count: got.length });
+                return { data: got.map((r) => pick(r, st.cols)), error: null };
+            }
+            if (st.op === 'delete') {
+                if (!st.filters.length) throw new Error(`حذفٌ بلا مرشِّح على ${table}`);
+                const list = rows(table);
+                const hit = list.filter(match);
+                hit.forEach((r) => list.splice(list.indexOf(r), 1));
+                calls.push({ kind: 'delete', table, filters: st.filters, count: hit.length });
+                return { data: null, error: null, count: st.count ? hit.length : null };
+            }
             if (st.op === 'update') {
                 const hit = rows(table).filter(match);
                 hit.forEach((r) => Object.assign(r, st.patch));
@@ -109,11 +134,17 @@ function strictAdmin({ tables = {}, auth = {}, rpc = {} } = {}) {
         const q = {
             select(cols = '*') { if (st.op) throw new Error('select بعد عمليّةٍ أخرى'); st.op = 'select'; st.cols = cols; return q; },
             update(patch) { st.op = 'update'; st.patch = patch; return q; },
+            delete(opts) { st.op = 'delete'; st.count = opts?.count === 'exact'; return q; },
+            in(col, list) { st.filters.push(['in', col, list]); return q; },
+            lte(col, v) { st.filters.push(['lte', col, v]); return q; },
+            order(col, opts) { st.order = [col, opts?.ascending !== false]; return q; },
+            limit(n) { st.limit = n; return q; },
             eq(col, v) { st.filters.push(['eq', col, v]); return q; },
             neq(col, v) { st.filters.push(['neq', col, v]); return q; },
             or(expr) { st.filters.push(['or', expr, null]); return q; },
             async maybeSingle() {
                 if (st.op !== 'select') throw new Error('maybeSingle بلا select');
+                if (rows(table).error) return { data: null, error: rows(table).error };
                 const hit = rows(table).filter(match);
                 calls.push({ kind: 'select', table, cols: st.cols, filters: st.filters, count: hit.length });
                 if (hit.length > 1) return { data: null, error: { message: 'multiple rows' } };

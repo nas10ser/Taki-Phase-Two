@@ -13,7 +13,7 @@
      وسياسةَ الخصوصية في الموقع. وأيُّ تضاربٍ بين الثلاثة سببُ رفض.
   🔴 و`NSPrivacyTracking = false` صحيحةٌ عندنا: لا شبكةَ إعلاناتٍ ولا معرّفَ
      إعلانيّ ولا مشاركةَ بيانات مع وسيط — والقياسُ داخليٌّ بالكامل
-     (`analytics_events` على خادمنا) وله مفتاحُ إيقافٍ في «حسابي».
+     (`analytics_events` على خادمنا) وله مفتاحُ إيقافٍ في سياسة الخصوصية (القسم ٩).
   🪤 وأسبابُ الواجهات أدناه ليست تخميناً: هي ما تستعمله مكتبةُ Capacitor
      وإضافاتُها (تفضيلاتُ المستخدم · طوابعُ ملفّاتٍ يملكها التطبيق ·
      مساحةُ القرص عند رفع صورة · وقتُ الإقلاع لقياس الأداء).
@@ -72,6 +72,15 @@
             <key>NSPrivacyCollectedDataTypePurposes</key>
             <array><string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string></array>
         </dict>
+        <!-- موضعُ فتح التطبيق مقرَّباً (نحو كيلومتر): لقياس الاستخدام وحده، ولمن أذِن بموقعه -->
+        <dict>
+            <key>NSPrivacyCollectedDataType</key>
+            <string>NSPrivacyCollectedDataTypeCoarseLocation</string>
+            <key>NSPrivacyCollectedDataTypeLinked</key><true/>
+            <key>NSPrivacyCollectedDataTypeTracking</key><false/>
+            <key>NSPrivacyCollectedDataTypePurposes</key>
+            <array><string>NSPrivacyCollectedDataTypePurposeAnalytics</string></array>
+        </dict>
         <!-- الصور: صورُ العروض للتجّار، ومرفقاتُ المحادثة -->
         <dict>
             <key>NSPrivacyCollectedDataType</key>
@@ -81,7 +90,25 @@
             <key>NSPrivacyCollectedDataTypePurposes</key>
             <array><string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string></array>
         </dict>
-        <!-- محادثةُ الطلب بين المشتري والتاجر -->
+        <!-- محادثةُ الطلب بين المشتري والتاجر (أبل: كلُّ رسالةٍ خاصّةٍ داخل التطبيق من هذا الصنف) -->
+        <dict>
+            <key>NSPrivacyCollectedDataType</key>
+            <string>NSPrivacyCollectedDataTypeEmailsOrTextMessages</string>
+            <key>NSPrivacyCollectedDataTypeLinked</key><true/>
+            <key>NSPrivacyCollectedDataTypeTracking</key><false/>
+            <key>NSPrivacyCollectedDataTypePurposes</key>
+            <array><string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string></array>
+        </dict>
+        <!-- التقييماتُ وما يُكتب في الحقول الحرّة -->
+        <dict>
+            <key>NSPrivacyCollectedDataType</key>
+            <string>NSPrivacyCollectedDataTypeOtherUserContent</string>
+            <key>NSPrivacyCollectedDataTypeLinked</key><true/>
+            <key>NSPrivacyCollectedDataTypeTracking</key><false/>
+            <key>NSPrivacyCollectedDataTypePurposes</key>
+            <array><string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string></array>
+        </dict>
+        <!-- الشكاوى ومرفقاتُها -->
         <dict>
             <key>NSPrivacyCollectedDataType</key>
             <string>NSPrivacyCollectedDataTypeCustomerSupport</string>
@@ -98,6 +125,33 @@
             <key>NSPrivacyCollectedDataTypeTracking</key><false/>
             <key>NSPrivacyCollectedDataTypePurposes</key>
             <array><string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string></array>
+        </dict>
+        <!-- معرّفُ الحساب -->
+        <dict>
+            <key>NSPrivacyCollectedDataType</key>
+            <string>NSPrivacyCollectedDataTypeUserID</string>
+            <key>NSPrivacyCollectedDataTypeLinked</key><true/>
+            <key>NSPrivacyCollectedDataTypeTracking</key><false/>
+            <key>NSPrivacyCollectedDataTypePurposes</key>
+            <array><string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string><string>NSPrivacyCollectedDataTypePurposeAnalytics</string></array>
+        </dict>
+        <!-- رمزُ الجهاز الذي تُصدره أبل: يُحفظ بعد إذن الإشعارات، ولإيصالها وحده -->
+        <dict>
+            <key>NSPrivacyCollectedDataType</key>
+            <string>NSPrivacyCollectedDataTypeDeviceID</string>
+            <key>NSPrivacyCollectedDataTypeLinked</key><true/>
+            <key>NSPrivacyCollectedDataTypeTracking</key><false/>
+            <key>NSPrivacyCollectedDataTypePurposes</key>
+            <array><string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string></array>
+        </dict>
+        <!-- كلماتُ البحث: تُحفظ مع قياس الاستخدام ولها مفتاحُ إيقافه -->
+        <dict>
+            <key>NSPrivacyCollectedDataType</key>
+            <string>NSPrivacyCollectedDataTypeSearchHistory</string>
+            <key>NSPrivacyCollectedDataTypeLinked</key><true/>
+            <key>NSPrivacyCollectedDataTypeTracking</key><false/>
+            <key>NSPrivacyCollectedDataTypePurposes</key>
+            <array><string>NSPrivacyCollectedDataTypePurposeAnalytics</string></array>
         </dict>
         <!-- بياناتُ الاستعمال والأعطال: داخليّةٌ، لها مفتاحُ إيقاف -->
         <dict>

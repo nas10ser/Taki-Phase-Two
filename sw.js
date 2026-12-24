@@ -17,7 +17,7 @@
 // the install/activate handlers never fire and users keep getting cached
 // HTML / CSS from the previous release. (Bug observed v10.1–v10.14: 14
 // deploys all kept serving v10.0 builds because nobody bumped this.)
-const CACHE_NAME = 'taki-cache-v17.39';
+const CACHE_NAME = 'taki-cache-v17.40';
 // 🔴 v14.05 — كان فيها '/manifest.json' وهو **404** (الاسم الصحيح
 // manifest.webmanifest). و`cache.addAll` **يرفض الدفعة كاملة** إن فشل عنصر
 // واحد ⇒ فشل التثبيت في كل تحديث، ثم يمسح التفعيلُ المخزونَ القديم فلا يبقى
@@ -334,17 +334,18 @@ self.addEventListener('push', event => {
   // النسختان ar/en تبقيان احتياطاً لأي رسالة من إصدار أقدم.
   const title = payload.title || payload.titleAr || payload.titleEn || 'TAKI';
   const body  = payload.body  || payload.bodyAr  || payload.bodyEn  || '';
-  const data  = payload.data || {};
-  // v15.79 — الوجهةُ تُفحَص عند المَصدر أيضاً، فلا يُخزَّن في الإشعار نفسه
-  // عنوانٌ يخرج من الموقع.
-  const url   = safePath(data.dealId ? `/deal/${data.dealId}` : data.url) || '/profile';
+  // v17.40 — الضغطةُ تفتح **الإشعارَ نفسَه**، ووجهتُه (الطلب · العرض · الحملة) يقرّرها الموقعُ من صفّه
+  // (`src/utils/notificationPath.ts`). وكانت تُستنتج هنا فيفتح إشعارُ الطلب صفحةَ العرض أو «حسابي».
+  const id  = typeof payload.notifId === 'string' ? payload.notifId : '';
+  const url = id ? `/notifications?open=${encodeURIComponent(id)}` : '/notifications';
 
   event.waitUntil(self.registration.showNotification(title, {
     body,
     icon: '/logo192.png',
     badge: '/logo192.png',
-    data: { url, ...data },
-    tag: data.dealId || payload.notifId || 'taki-generic',
+    data: { url },
+    // 🪤 وسمٌ لكلّ إشعار: كان وسمُ العرض (`dealId`)، فالطلبُ الثاني على العرض نفسِه يحلّ محلّ الأوّل بلا صوت.
+    tag: id || 'taki-generic',
     renotify: false,
     requireInteraction: false
   }));

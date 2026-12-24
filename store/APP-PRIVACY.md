@@ -13,17 +13,19 @@
 
 | البيانات | تُجمع؟ | مرتبطةٌ بالهويّة؟ | للتتبُّع؟ | الغرضُ المُعلَن |
 |---|---|---|---|---|
-| **Contact Info** — البريد · الاسم · الجوّال | نعم | نعم | لا | App Functionality |
-| **Location — Precise** | نعم | نعم | لا | App Functionality |
-| **Location — Coarse** | نعم | نعم | لا | App Functionality |
-| **User Content** — الصور · الرسائل | نعم | نعم | لا | App Functionality · Customer Support |
-| **Identifiers — User ID** | نعم | نعم | لا | App Functionality |
-| **Purchases** — سجلُّ الحجوزات | نعم | نعم | لا | App Functionality |
-| **Usage Data** — تفاعلُ المنتج | نعم | نعم | لا | Analytics |
-| **Diagnostics** — تقاريرُ الأعطال | نعم | **لا** | لا | App Functionality |
+| **Contact Info** — الاسم `Name` · البريد `EmailAddress` · الجوّال `PhoneNumber` · عنوانُ من طلب التوصيل `PhysicalAddress` | نعم | نعم | لا | App Functionality |
+| **Location — Precise** `PreciseLocation` — «القريب منّي» والعنوانُ المحفوظ | نعم | نعم | لا | App Functionality |
+| **Location — Coarse** `CoarseLocation` — موضعُ فتح التطبيق مقرَّباً | نعم | نعم | لا | Analytics |
+| **User Content** — الصور `PhotosorVideos` · محادثةُ الطلب `EmailsOrTextMessages` · الشكاوى `CustomerSupport` · التقييماتُ والنصوصُ الحرّة `OtherUserContent` | نعم | نعم | لا | App Functionality |
+| **Search History** `SearchHistory` — كلماتُ البحث | نعم | نعم | لا | Analytics |
+| **Identifiers — User ID** `UserID` | نعم | نعم | لا | App Functionality · Analytics |
+| **Identifiers — Device ID** `DeviceID` — رمزُ إشعارات الجهاز (v17.40) | نعم، بعد إذن الإشعارات | نعم | لا | App Functionality |
+| **Purchases** `PurchaseHistory` — سجلُّ الحجوزات | نعم | نعم | لا | App Functionality |
+| **Usage Data** `ProductInteraction` — تفاعلُ المنتج | نعم | نعم | لا | Analytics |
+| **Diagnostics** `CrashData` — تقاريرُ الأعطال | نعم | **لا** | لا | App Functionality |
 
 **ولا يُؤشَّر شيءٌ من:** Health · Financial Info (بطاقةُ الدفع لا تمرّ بنا —
-الدفعُ إلى بوّابة التاجر مباشرةً بمفاتيحه) · Contacts · Search History ·
+الدفعُ إلى بوّابة التاجر مباشرةً بمفاتيحه) · Contacts ·
 Browsing History · Sensitive Info · Other Data.
 
 ---
@@ -40,7 +42,8 @@ Browsing History · Sensitive Info · Other Data.
 
 **الأنواعُ المؤشَّرة:** الموقع (تقريبيٌّ ودقيق) · المعلوماتُ الشخصيّة (الاسم ·
 البريد · الجوّال · العنوان) · الرسائلُ داخل التطبيق · الصورُ · سجلُّ الطلبات ·
-تفاعلُ التطبيق · سجلّاتُ الأعطال · مُعرِّفات.
+تفاعلُ التطبيق · كلماتُ البحث داخله · سجلّاتُ الأعطال · مُعرِّفات (معرّفُ الحساب · ورمزُ إشعارات الجهاز
+بعد الإذن بها، v17.40).
 
 **ولكلٍّ منها:** مطلوبٌ لعمل التطبيق (عدا التحليلاتِ وإشعاراتِ العروض —
 **اختياريّتان بمفتاحٍ في سياسة الخصوصية (القسم ٩)**).
@@ -56,6 +59,7 @@ Browsing History · Sensitive Info · Other Data.
 | **تيليجرام / واتساب** | مُعرِّفُ المحادثة (وهو الجوّال في واتساب) ومحتوى الرسائل — **لمن ربط حسابه بالبوت وحده** | بياناتُ من لم يربط |
 | **مزوّدُ البريد** (Resend) | البريدُ ونصُّ الرسالة | ما عدا ذلك |
 | **مراقبةُ الأعطال** (Sentry) | أثرُ العطل، **بلا هويّة** | الاسم · البريد · الجوّال |
+| **خدمتا إيصال الإشعارات** (Apple APNs · Google FCM، v17.40) | رمزُ الجهاز الذي أصدرته الخدمةُ نفسُها، وعنوانُ الإشعار ونصُّه ومعرّفُه — **لمن أذِن بالإشعارات وحده** | معرّفُ الحساب · البريد · الجوّال (ما لم يكن في نصّ الإشعار نفسِه) |
 
 🔴 **وما تغيّر في v16.65:** كان الإحداثيُّ الدقيق (ستُّ خانات) يخرج **من جهاز
 المشتري** إلى مزوّد بيانات الخرائط، وأحدُ مسارَيه تلقائيٌّ بلا ضغطة. صار يخرج

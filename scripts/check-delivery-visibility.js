@@ -56,7 +56,7 @@ const STUBS = {
         updateProfile: async () => true, customAlert: async () => {}, customConfirm: async () => true,
     }) },
     'services/supabaseClient': { supabase },
-    'services/pushService': { pushService: { status: () => world.push, enable: async () => 'on' } },
+    'services/pushService': { pushService: { status: () => world.push, enable: async () => 'on', watch: () => () => {} } },
     'repositories/refundRepository': { refundRepository: { storePolicies: async () => world.policies, setBookingHolds: async () => ({ ok: true }) } },
     'components/OperatorIdentityBlock': { __esModule: true, default: nothing },
     'components/AnalyticsToggleRow': { __esModule: true, default: nothing },
@@ -217,7 +217,10 @@ const answersOf = (builderSrc, faqSrc) => {
 };
 const schemaCases = (builderSrc) => {
     const all = answersOf(builderSrc, read(FAQ));
+    const every = answersOf(builderSrc.replace('const MAX = 20;', 'const MAX = 999;'), read(FAQ));
     return {
+        // v17.40 — ما يخصّ من في تطبيق الجوّال (`InApp`) لا يُقال لباحثٍ يصل الموقع.
+        siteOnly: every.length > 20 && every.some((a) => a.includes('من موقع تاكي: اضغط')) && !every.some((a) => a.includes('يسألك جوّالك عن الإشعارات')),
         enough: all.length === 20 && all.every((a) => a.length > 40),
         silent: !named(all).length,
         whole: !all.some((a) => BROKEN.test(a) || /[<>{}\u0000]/.test(a)),
@@ -382,10 +385,11 @@ const botCases = (file) => (src) => {
 
     console.log('\n④ ما يُبنى بلا إعداداتٍ حيّة');
     const fq = schemaCases(read(BUILDER));
-    check('مخطّطُ الأسئلة لمحرّكات البحث: عشرون جواباً بلا ذكرٍ له ولا جملةٍ مكسورة', all(fq), said(fq));
+    check('مخطّطُ الأسئلة لمحرّكات البحث: عشرون جواباً بلا ذكرٍ له ولا جملةٍ مكسورة ولا كلامٍ لمن في التطبيق', all(fq), said(fq));
     for (const f of ['index.html', 'api/page.js', 'offline.html']) check(`${f} بلا ذكرٍ له`, staticCases(read(f)).silent);
     breaks.push(
-        breakOf('المخطَّطُ يحمل ما بين وسمَي IfDelivery', read(BUILDER), "    .replace(/<IfDelivery>[\\s\\S]*?<\\/IfDelivery>/g, '')\n", '', schemaCases, ['silent'], ['enough']),
+        breakOf('المخطَّطُ يحمل ما بين وسمَي IfDelivery', read(BUILDER), '(IfDelivery|InApp)', '(InApp)', schemaCases, ['silent'], ['enough', 'siteOnly']),
+        breakOf('والمخطَّطُ يحمل كلامَ من في التطبيق', read(BUILDER), '(IfDelivery|InApp)', '(IfDelivery)', schemaCases, ['siteOnly'], ['enough', 'silent', 'whole']),
         breakOf('المخطَّطُ يحمل جملةً رقمُها غائب', read(BUILDER), '.filter((x) => !x.includes(LIVE))', '', schemaCases, ['whole'], ['enough', 'silent']),
         breakOf('صفحةُ الدخول تذكره', read('index.html'), '<body', '<p>توصيلٌ إلى بابك</p><body', staticCases, ['silent'], []),
     );

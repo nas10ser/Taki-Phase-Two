@@ -6,7 +6,9 @@ import Navbar from '../components/Navbar';
 import BottomNav from '../components/BottomNav';
 import SearchInput from '../components/SearchInput';
 import PushOptIn from '../components/PushOptIn';
-import { safeInternalPath } from '../utils/returnTo';
+import { goRegister } from '../utils/returnTo';
+import { notificationPath } from '../utils/notificationPath';
+import { useOpenNotification } from '../hooks/useOpenNotification';
 
 const Notifications: React.FC = () => {
     const history = useHistory();
@@ -30,12 +32,13 @@ const Notifications: React.FC = () => {
     const [q, setQ] = useState('');
     const [busyId, setBusyId] = useState<string | null>(null);
     const feed = useNotifBrowse(user?.id, notifications, q);
+    const opening = useOpenNotification(user?.id, markNotifRead);
 
     // Wait for the auth gate before deciding the visitor is a guest.
     // Without this check, a refresh on /notifications briefly shows the
     // "Please sign in" screen for ~1-2s while Supabase rehydrates the
     // session — even for fully-logged-in users.
-    if (!isAuthReady || loading) {
+    if (!isAuthReady || loading || (opening && user)) {
         return (
             <div style={{ padding: 'calc(var(--taki-safe-top) + 20px) 20px 20px', textAlign: 'center', direction: isRTL ? 'rtl' : 'ltr' }}>
                 {isRTL ? 'جاري التحميل...' : 'Loading...'}
@@ -49,7 +52,7 @@ const Notifications: React.FC = () => {
                 <div style={{ fontSize: '3rem', marginBottom: 20 }}>🔒</div>
                 <h2>{isRTL ? 'يرجى تسجيل الدخول' : 'Please Sign In'}</h2>
                 <button 
-                    onClick={() => history.push('/register')}
+                    onClick={() => goRegister(history)}
                     style={{
                         marginTop: 20, padding: '12px 24px', borderRadius: 12,
                         background: 'var(--primary)', color: 'white', border: 'none',
@@ -137,79 +140,7 @@ const Notifications: React.FC = () => {
                     {myNotifications.length > 0 ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                             {myNotifications.map(n => {
-                                const dealId = n.metadata?.dealId;
-                                const barcode = n.metadata?.barcode;
-                                const storeId = (n.metadata as any)?.storeId as string | undefined;
-                                const followerId = n.metadata?.followerId;
-                                // Booking notifications are tagged at write time with
-                                // meta_data.audience = 'seller' | 'buyer' | 'admin'
-                                // (set by the DB trigger handle_booking_notification).
-                                // The audience — NOT the current user's role — decides
-                                // the destination, because one user can be a seller AND
-                                // an admin at the same time. A "📦 طلب حجز جديد!" addressed
-                                // to the seller must land on the seller dashboard order
-                                // card, even when the recipient is also an admin.
-                                //
-                                // Admin booking notifications: if the same person is also
-                                // the seller (storeId === user.id), open the order card
-                                // directly — that's almost always what they want to see.
-                                // Otherwise open the universal booking receipt
-                                // (/booking/:barcode) — full details in-app, and it
-                                // never 404s even after the underlying deal is deleted.
-                                const isBookingNotif = n.type === 'booking';
-                                const audience = (n.metadata as any)?.audience as 'seller' | 'buyer' | 'admin' | undefined;
-                                // v12.35 — broadcast notifications (contest announcements,
-                                // platform-mode changes, campaigns) can carry an explicit
-                                // INTERNAL destination in meta_data.actionUrl.
-                                // 🔴 v15.79 — كان الشرطُ `startsWith('/')` وحده، وهو
-                                // **لا يُنفّذ ما يقوله تعليقُه**: `//host` و`/\host`
-                                // كلاهما يبدأ بشرطةٍ مائلة وكلاهما يخرج من الموقع.
-                                // والحكمُ الآن من `utils/returnTo` — نسخةٌ واحدة تحكم
-                                // كلَّ توجيهٍ داخليّ، فلا تنحرف نسختان.
-                                const rawActionUrl = (n.metadata as any)?.actionUrl;
-                                const actionUrl = safeInternalPath(
-                                    typeof rawActionUrl === 'string' ? rawActionUrl : null);
-                                // Booking-related notifications (creation confirmation, seller
-                                // acknowledgement, chat messages, completion, cancellation) must
-                                // land on the page where the booking + its chat thread lives:
-                                //   - buyer audience → /bookings?barcode=…   (auto-expands card + scrolls + highlights)
-                                //   - seller audience → /seller?tab=orders&barcode=…
-                                //   - admin audience → seller dash if same user, else admin overview
-                                // Before v10.69 the buyer flow opened /deal/{id} which sent the
-                                // user back to the product page even when they tapped "💬 رسالة
-                                // جديدة" — the chat is on Bookings, not on the deal page.
-                                // Report-threshold admin alert → the new
-                                // Reports & Complaints center tab.
-                                const isReportNotif = n.type === 'report';
-                                const dest = !isBookingNotif && actionUrl
-                                    ? actionUrl
-                                    : isReportNotif
-                                    ? '/admin?tab=reports'
-                                    : isBookingNotif && audience === 'seller' && barcode
-                                    ? `/seller?tab=orders&barcode=${barcode}`
-                                    : isBookingNotif && audience === 'buyer' && barcode
-                                        ? `/bookings?barcode=${barcode}`
-                                        : isBookingNotif && audience === 'admin' && storeId === user.id && barcode
-                                            ? `/seller?tab=orders&barcode=${barcode}`
-                                            : isBookingNotif && audience === 'admin' && barcode
-                                                // Admin sale alerts open the universal in-app receipt
-                                                // (resolved by barcode). Before v11.57 this branch went to
-                                                // /deal/{id}, which showed "العرض غير موجود" the moment the
-                                                // deal was deleted (a finished promo or a bot test deal).
-                                                ? `/booking/${barcode}`
-                                                : isBookingNotif && audience === 'admin'
-                                                    ? '/admin?tab=overview'
-                                                    : isBookingNotif && barcode
-                                                        ? `/booking/${barcode}`
-                                                        : isBookingNotif
-                                                            ? '/bookings'
-                                                            : dealId
-                                                                ? `/deal/${dealId}${barcode ? `?barcode=${barcode}` : ''}`
-                                                                : n.type === 'follow' || followerId
-                                                                    ? '/profile'
-                                                                    : n.type === 'marketing'
-                                                                        ? '/'
-                                                                        : null;
+                                const dest = notificationPath(n, user.id);
 
                                 const isHighPriority = !n.isRead && (
                                     n.type === 'follow' || 

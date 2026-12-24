@@ -319,7 +319,7 @@ process.on('beforeExit', () => { if (!done) { console.error('❌ توقّف ال
     const inv = (name, from, to, mustFail, mustPass) => breakOf(name, read(OPT), from, to, inviteCases, mustFail, mustPass);
     const inPage = (f) => (src) => placeCases({ [f]: src });
     const breaks = [
-        svc('تطبيقُ المتجر يُعامَل كسفاري', " || isNative()) return 'unsupported'", ") return 'unsupported'", ['storeApp'], ['status', 'relogin']),
+        svc('تطبيقُ المتجر يُعامَل كسفاري', "        if (isNative()) return appDenied ? 'app-denied' : 'unsupported';\n", '', ['storeApp'], ['status', 'relogin']),
         svc('الدخولُ لا يُعيد الاشتراك (كما كان)', '    const key = await vapidKey();\n', '    return false;\n    const key = await vapidKey();\n', ['relogin', 'lateDelete', 'handedOver', 'oneTap'], ['status', 'refusal', 'neverAsksAlone']),
         svc('يسأل عن الإذن وحده', "return pushService.status() === 'on' && await connect(userId);", "return (await pushService.enable(userId)) === 'on';", ['neverAsksAlone'], ['relogin', 'oneTap']),
         svc('لا ينتظر الخروجَ الجاري', '    if (leaving) await leaving;\n', '', ['quickReturn'], ['relogin', 'handedOver']),
@@ -336,7 +336,7 @@ process.on('beforeExit', () => { if (!done) { console.error('❌ توقّف ال
         inv('الفشلُ صامت', "        } else {\n            await customAlert(isRTL\n                ? '⚠️ تعذّر", "        } else if (next === 'unsupported') {\n            await customAlert(isRTL\n                ? '⚠️ تعذّر", ['failureIsSaid'], ['oneTapThenGone']),
         inv('إخفاءٌ واحدٌ يُخفيها في كلّ موضع', "store: 'TAKI_PUSH_OPTIN_DISMISSED_STORE'", "store: 'TAKI_PUSH_OPTIN_DISMISSED'", ['dismissal'], ['places']),
         inv('والإخفاءُ لا يبقى', "try { localStorage.setItem(DISMISS_KEY[place], '1'); } catch { /* private mode */ }", '', ['dismissal'], ['places']),
-        inv('جملةٌ عربيّةٌ للإنجليزيّ', "'New orders and buyers’ messages reach you even with the site closed.'", "'يصلك الطلبُ الجديد'", ['english'], ['oneTapThenGone']),
+        inv('جملةٌ عربيّةٌ للإنجليزيّ', '`New orders and buyers’ messages reach you even with ${closed}.`', "'يصلك الطلبُ الجديد'", ['english'], ['oneTapThenGone']),
         breakOf('بطاقةُ «حسابي» تعود', read('src/pages/Profile.tsx'), 'export default Profile;', 'export const X = () => <PushOptIn place="inbox" />;\nexport default Profile;', inPage('src/pages/Profile.tsx'), ['notInAccount'], ['placed']),
         breakOf('دعوةُ التاجر تُحذف', read('src/pages/SellerDashboard.tsx'), '<PushOptIn place="store" />', '', inPage('src/pages/SellerDashboard.tsx'), ['placed'], ['notInAccount']),
         breakOf('المعاينةُ تربط الجهازَ بحساب غيره', read(APP), 'if (user?.id && !impersonating) pushService.ensure', 'if (user?.id) pushService.ensure', inPage(APP), ['everyOpen'], ['stopsAtLogout']),

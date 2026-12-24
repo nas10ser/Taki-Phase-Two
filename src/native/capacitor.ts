@@ -29,6 +29,9 @@ type Platform = 'ios' | 'android' | 'web';
 export const NATIVE_AUTH_SCHEME = 'net.takisa.app';
 export const NATIVE_AUTH_REDIRECT = `${NATIVE_AUTH_SCHEME}://auth/callback`;
 
+/** إشعارُ جهازٍ وصل والتطبيقُ مفتوح — `detail` معرّفُه (`devicePush.ts` ⇐ `useNotificationArrival`). */
+export const PUSH_ARRIVED_EVENT = 'taki:push-arrived';
+
 interface CapGlobal {
     isNativePlatform?: () => boolean;
     getPlatform?: () => Platform;
@@ -73,6 +76,10 @@ export async function initNative(opts: {
             await SplashScreen.hide({ fadeOutDuration: 220 });
         } catch { /* الإعدادُ يُخفيها تلقائياً على أيّ حال */ }
     })();
+
+    // ── إشعاراتُ الجهاز (v17.40): لمسةٌ على إشعارٍ تفتح ما يخصّه. وقبل بقيّة الإضافات: من لمس
+    //    إشعاراً ينتظر وجهتَه، ولا شأنَ له بلون شريط الحالة.
+    void import('./devicePush').then((m) => m.start(opts.onDeepLink)).catch(() => { /* تطبيقٌ بلا إشعاراتِ جهاز */ });
 
     // ── شريطُ الحالة ──────────────────────────────────────────────────────
     // 🪤 ولا `await` عارٍ بعد اليوم: نداءُ إضافةٍ يتعلّق كان يوقف كلَّ ما بعده.
@@ -187,62 +194,6 @@ export async function scanBarcodeNative(): Promise<string | null | undefined> {
         return barcodes[0].rawValue ?? null;
     } catch {
         return undefined;    // ارتدادٌ معلَن إلى ماسح الويب
-    }
-}
-
-/**
- * نتيجةُ تسجيلِ الإشعارات.
- * • `granted`     — وصل رمزُ الجهاز فعلاً وحُفظ.
- * • `denied`      — رفض المستخدمُ الإذن.
- * • `no-token`    — أُذن ولم يصل رمزٌ (جسرٌ مفقود · بلا Firebase · بلا شبكة).
- * • `unavailable` — لا منصّةَ أصليّة أو سقطت الإضافة.
- */
-export type NativePushResult = 'granted' | 'denied' | 'no-token' | 'unavailable';
-
-/**
- * تسجيلُ الجهاز للإشعارات الأصليّة (APNs / FCM).
- * 🔴 ولماذا هذا لا يُغني عنه Web Push: آيفون لا يُسلّم Web Push إلا لتطبيقٍ
- *    **مثبَّتٍ من المتصفّح**، ولا يُسلّمه إطلاقاً داخل تطبيقٍ من المتجر.
- *    فالإشعاراتُ في تطبيق أبل تمرّ بـAPNs حصراً.
- * 🪤 والإذنُ يُطلب **بزرٍّ صريح** لا عند الإقلاع — قاعدةٌ قائمة في المنصّة
- *    منذ v14.13، وأبل ترفض طلبَ الإذن بلا سياق.
- */
-export async function registerNativePush(
-    save: (token: string, platform: 'ios' | 'android') => Promise<void>,
-): Promise<NativePushResult> {
-    if (!isNative()) return 'unavailable';
-    try {
-        const { PushNotifications } = await import('@capacitor/push-notifications');
-        let perm = await PushNotifications.checkPermissions();
-        if (perm.receive === 'prompt' || perm.receive === 'prompt-with-rationale') {
-            perm = await PushNotifications.requestPermissions();
-        }
-        if (perm.receive !== 'granted') return 'denied';
-
-        const platform = nativePlatform() === 'ios' ? 'ios' : 'android';
-
-        // 🔴 **ينتظر الرمزَ، لا الإذن.** كان هنا `return 'granted'` بعد
-        //    `register()` مباشرةً — فتقول الواجهةُ «✅ تم تفعيل الإشعارات»
-        //    وقد لا يوجد رمزُ جهازٍ إطلاقاً. و«نجاحٌ واثقٌ كاذب» أغلى من
-        //    فجوةٍ ظاهرة: لا أحدَ يبحث عن عيبٍ أُعلن إصلاحُه.
-        const token = await new Promise<string | null>((resolve) => {
-            let done = false;
-            const finish = (v: string | null) => { if (!done) { done = true; resolve(v); } };
-            // 🪤 ويُسجَّل المستمعان **قبل** `register()`: الرمزُ قد يصل في
-            //    نفس الدورة على جهازٍ سجّل سابقاً، فمستمعٌ يُضاف بعدها يفوته.
-            void PushNotifications.addListener('registration', (t) => finish(t.value));
-            void PushNotifications.addListener('registrationError', () => finish(null));
-            void PushNotifications.register().catch(() => finish(null));
-            // مهلةٌ قصوى: APNs/FCM قد يصمتان تماماً (بلا شبكة، أو جسرُ
-            // AppDelegate مفقود) — وبلا مهلةٍ يبقى الزرُّ «جاري…» إلى الأبد.
-            setTimeout(() => finish(null), 12000);
-        });
-
-        if (!token) return 'no-token';
-        await save(token, platform);
-        return 'granted';
-    } catch {
-        return 'unavailable';
     }
 }
 
