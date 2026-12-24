@@ -232,9 +232,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
      * كل فتح — و`ErrorBoundary` (مكوّن صنف لا يصل إلى السياق) يقرأ وسم اللغة
      * من المستند، فكان يعرض جدارَ خطأٍ عربياً لمستخدمٍ إنجليزي.
      * الخادم يبقى المرجع: `preferred_lang` يدهس هذه القيمة متى وصل.
+     * v17.39 — و`?lang=` يسبقها: وثيقةٌ يفتحها التطبيقُ في متصفّحٍ لا يعرف لغةَ صاحبه.
      */
     const [language, setLanguageState] = useState<'ar' | 'en'>(() => {
-        try { return localStorage.getItem('taki_lang') === 'en' ? 'en' : 'ar'; } catch { return 'ar'; }
+        try { return (new URLSearchParams(window.location.search).get('lang') || localStorage.getItem('taki_lang')) === 'en' ? 'en' : 'ar'; } catch { return 'ar'; }
     });
 
     // Hydrate the public deal feed synchronously from the last snapshot so
@@ -683,15 +684,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         try { localStorage.setItem('TAKI_DARK_MODE', darkMode ? '1' : '0'); } catch { /* ignore */ }
     }, [darkMode]);
 
-    // v14.13 — لا يُطلب إذن الإشعارات عند الفتح بعد اليوم. 🪤 كان يُطلب لحظة
-    // الإقلاع مقابل لا شيء يراه المستخدم، وأغلب الناس يرفضون، والرفض على الويب
-    // شبه نهائي (لا يُعاد السؤال أبداً) — فكنّا نحرق الطلبة الوحيدة على لا شيء.
-    // الطلب انتقل إلى زرّ صريح بعد أول حجز ناجح («تفعيل الإشعارات» في حجوزاتي
-    // وفي الحساب). وهنا نكتفي بتحديث اشتراكٍ قائم لمن فعّلها فعلاً، كي يبقى
-    // صفّه حيّاً ولا يكنسه تنظيف التسعين يوماً.
+    // v14.13 — لا يُطلب إذنُ الإشعارات عند الفتح (سؤالٌ بلا سببٍ يُرفض، والرفضُ شبهُ نهائيّ): يُطلب بضغطةٍ
+    // في `PushOptIn`. v17.39 — ومن أذِن مرّةً يبقى جهازُه مشتركاً من تلقاء نفسه باسم الحساب الداخل الآن.
+    // 🪤 ولا أثناء «التصفّح كحسابٍ آخر»: الجهازُ جهازُ المدير، وإلّا وصلته إشعاراتُ غيره وانقطعت إشعاراتُه.
     useEffect(() => {
-        pushService.refreshIfEnabled().catch(() => {});
-    }, []);
+        if (user?.id && !impersonating) pushService.ensure(user.id);
+    }, [user?.id, impersonating]);
 
     const toggleDarkMode = useCallback(() => {
         // v12.54 — «مرونة ٤K» (طلب ناصر): على الأجهزة الداعمة (iOS 18+/Chrome)

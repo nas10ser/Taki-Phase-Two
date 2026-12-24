@@ -85,7 +85,7 @@ let inFlight = false;
  * وما بعده تحديثٌ خفيف (الخادم لا يُنشئ صفّاً ثانياً).
  */
 export const trackVisit = (path: string): void => {
-    if (!analyticsAllowed()) return;   // v14.82 — مفتاح «حسابي ← الخصوصية»
+    if (!analyticsAllowed()) return;   // v14.82 — المفتاحُ في سياسة الخصوصية (القسم ٩)
     const sid = sessionId();
     if (!sid) return;
 

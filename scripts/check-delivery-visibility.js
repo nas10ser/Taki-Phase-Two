@@ -19,15 +19,12 @@
 process.exitCode = 1;
 const fs = require('fs');
 const path = require('path');
-const Module = require('module');
-const { makeReact } = require('./lib/miniReact');
 const { makeBreakOf } = require('./lib/breakOf');
+const realModules = require('./lib/realModules');
 
-const ROOT = path.resolve(__dirname, '..');
+const { ROOT, read, textOf } = realModules;
 const ts = require(path.join(ROOT, 'node_modules', 'typescript'));
 const React = require(path.join(ROOT, 'node_modules', 'react'));
-const { renderToStaticMarkup } = require(path.join(ROOT, 'node_modules', 'react-dom', 'server'));
-const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 
 let pass = 0, fail = 0;
 const check = (n, ok, d) => { console.log(`${ok ? '  ✓' : '  ✗'} ${n}`); if (!ok && d) console.log('      ' + d); ok ? pass++ : fail++; };
@@ -59,74 +56,25 @@ const STUBS = {
         updateProfile: async () => true, customAlert: async () => {}, customConfirm: async () => true,
     }) },
     'services/supabaseClient': { supabase },
-    'services/pushService': { pushService: { status: async () => world.push, enable: async () => ({ ok: true }), disable: async () => {} } },
+    'services/pushService': { pushService: { status: () => world.push, enable: async () => 'on' } },
     'repositories/refundRepository': { refundRepository: { storePolicies: async () => world.policies, setBookingHolds: async () => ({ ok: true }) } },
     'components/OperatorIdentityBlock': { __esModule: true, default: nothing },
     'components/AnalyticsToggleRow': { __esModule: true, default: nothing },
+    'components/PromoPushToggleRow': { __esModule: true, default: nothing },
     './MapAutoResize': { __esModule: true, default: nothing },
     'data/operatorIdentity': { useOperatorIdentity: () => ({ legalName: '', vatNumber: '', crNumber: '', emails: {} }) },
     'utils/leafletSetup': { TAKI_TILE_URL: '', TAKI_TILE_ATTRIBUTION: '', TAKI_TILE_MAX_ZOOM: 19 },
     'utils/reverseGeocode': { reverseGeocode: async () => null },
 };
-const stubOf = (id) => {
-    const k = Object.keys(STUBS).find((s) => id === s || id.replace(/^(\.\.?\/)+/, '') === s);
-    return k ? STUBS[k] : null;
-};
-const compiled = new Map();
-const compile = (file, src) => {
-    const key = `${file}\n${src}`;
-    if (!compiled.has(key)) {
-        compiled.set(key, ts.transpileModule(src, {
-            fileName: file,
-            compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React, esModuleInterop: true },
-        }).outputText);
-    }
-    return compiled.get(key);
-};
 /** مُحمِّلٌ جديدٌ لكلّ حالة؛ `patched` = مصادرُ مكسورةٌ عمداً بمساراتها. */
-const makeLoader = (patched = {}) => {
-    const cache = new Map();
-    const load = (rel) => {
-        const file = ['', '.tsx', '.ts', '.js'].map((e) => rel + e).find((f) => fs.existsSync(path.join(ROOT, f)) && fs.statSync(path.join(ROOT, f)).isFile());
-        if (!file) throw new Error(`ملفٌّ غيرُ موجود: ${rel}`);
-        if (file.endsWith('.js')) return require(path.join(ROOT, file));   // `shared/` كما يقرؤها البوت
-        if (cache.has(file)) return cache.get(file).exports;
-        const m = new Module(path.join(ROOT, file), null);
-        cache.set(file, m);
-        const req = (id) => {
-            const s = stubOf(id);
-            if (s) return s;
-            return id.startsWith('.') ? load(path.join(path.dirname(file), id)) : require(path.join(ROOT, 'node_modules', id));
-        };
-        try { new Function('exports', 'require', 'module', compile(file, patched[file] ?? read(file)))(m.exports, req, m); }
-        catch (e) { cache.delete(file); throw e; }
-        return m.exports;
-    };
-    return load;
-};
-/** ما يقرؤه الإنسان: نصُّ الصفحة وعناوينُ الأزرار، وسطرٌ لكلّ كتلة. */
-const textOf = (el) => {
-    const html = renderToStaticMarkup(el);
-    const attrs = [...html.matchAll(/\s(?:aria-label|title|placeholder|alt)="([^"]*)"/g)].map((m) => m[1]);
-    return [html.replace(/<\/?(?:strong|em|b|i|a|code|span)\b[^>]*>/g, '').replace(/<[^>]+>/g, '\n'), ...attrs].join('\n')
-        .replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
-        .split('\n').map((x) => x.trim()).filter(Boolean);
-};
+const makeLoader = (patched = {}) => realModules.makeLoader({ stubs: STUBS, patched });
 /** مكوّنٌ بخطّافات: يُرسم، وتجري آثارُه، ثمّ يُرسم بما وصل. */
-const settle = () => new Promise((r) => setTimeout(r, 0));
 const mounted = async (C, props) => {
-    const mini = makeReact();
-    const hooks = { useState: mini.useState, useRef: mini.useRef, useCallback: mini.useCallback, useEffect: mini.useEffect, useLayoutEffect: mini.useEffect, useMemo: (fn) => fn() };
-    const draw = () => {
-        const real = Object.fromEntries(Object.keys(hooks).map((k) => [k, React[k]]));
-        Object.assign(React, hooks);
-        try { return mini.render(() => C(props)); } finally { Object.assign(React, real); }
-    };
-    const lines = () => { const el = draw(); return el ? textOf(el) : []; };
-    const first = lines();
-    await settle(); lines(); await settle();
-    const after = lines();
-    mini.unmount();
+    const ui = realModules.live(C, props);
+    const first = ui.lines();
+    await ui.settle(2);
+    const after = ui.lines();
+    ui.close();
     return { first, after };
 };
 const settingsOf = (load, on) => ({ ...load('src/context/platformSettings').defaultPlatformSettings(''), ...(on === null ? {} : { deliveryEnabled: on }) });
@@ -218,11 +166,13 @@ const pushCases = async (src) => {
     const load = makeLoader({ [PUSH]: src });
     const Card = load('src/components/PushOptIn').default;
     for (const lang of ['ar', 'en']) for (const push of ['off', 'denied', 'ios-needs-install']) {
-        inWorld(load, lang, false, { push });
-        const off = (await mounted(Card, {})).after;
-        if (!off.length || named(off).length) out.hidden = false;
+        for (const place of ['orders', 'store', 'inbox']) {
+            inWorld(load, lang, false, { push });
+            const off = (await mounted(Card, { place })).after;
+            if (!off.length || named(off).length) out.hidden = false;
+        }
         inWorld(load, lang, true, { push });
-        if (push === 'off' && !named((await mounted(Card, {})).after).length) out.shownWhenOn = false;
+        if (push === 'off' && !named((await mounted(Card, { place: 'orders' })).after).length) out.shownWhenOn = false;
     }
     return out;
 };

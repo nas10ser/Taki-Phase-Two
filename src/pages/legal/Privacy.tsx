@@ -10,6 +10,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import AnalyticsToggleRow from '../../components/AnalyticsToggleRow';
+import PromoPushToggleRow from '../../components/PromoPushToggleRow';
 import { LEGAL_VERSION } from '../../data/legalVersion';
 import { LegalLayout, Section, Paragraph, Bullets } from './LegalLayout';
 import { useApp } from '../../context/AppContext';
@@ -140,6 +141,7 @@ const Privacy: React.FC = () => {
                     <><strong>بيانات الاستخدام والبيانات الفنّية</strong>: الصفحات التي تَزورها، الأنشطة على المنصّة، نوع الجهاز ونظام التشغيل، إعدادات اللغة، عنوان بروتوكول الإنترنت (IP).</>,
                     <><strong>بيانات الموقع الجغرافي</strong>: عند تفعيلك خدمات الموقع لعرض العروض القريبة («حولي»)؛ وإن أبقيت خدمة الموقع مفعّلة فقد يُحدَّث موقعك أثناء استخدام التطبيق لتحسين النتائج القريبة — ويمكنك إيقافها من إعدادات جهازك في أيّ وقت. وحين نقرأ وصفَ عنوانك من الخريطة (الحيّ والشارع) <strong>فالقراءة تجري على خادمنا لا من جهازك</strong>، ولا يُرسل إلى مزوّد بيانات الخرائط إلّا <strong>نقطةٌ تقريبيّة مجرّدة من هويّتك</strong> — لا حسابك ولا جهازك ولا عنوانك الدقيق.</>,
                     <><strong>بيانات الاستخدام التحليلية</strong>: مشاهدات العروض، النقرات، عمليات البحث، وفترات فتح التطبيق — تُعالَج بشكل مجمّع لتحسين الخدمة، وتُعرض إحصاءات الجمهور على مستوى المدن والمناطق فقط دون كشف مواقع فردية.</>,
+                    <><strong>اشتراك الإشعارات على جهازك</strong> (حين تأذن بها): عنوان الاستلام الذي يُصدره متصفّحك أو جهازك ومفتاحا تشفيره ونوع المتصفّح، مربوطةً بحسابك، لتصل إشعاراتك إلى جهازك وحده.</>,
                     <><strong>مشاركات المسابقات والاستبيانات</strong>: إجاباتك تُحفظ للإدارة فقط ولا تُعرض للعموم، وتُعلَن نتائج السحوبات بهوية مموّهة.</>,
                     <><strong>محتوى التواصل</strong>: محادثاتك مع التجار/المشترين عبر شات الحجز، تقييماتك، شكاويك.</>,
                     ...(deliveryOn ? [<><strong>بيانات التوصيل</strong> (عند طلب التوصيل فقط): عنوان التسليم ووصفه ومدينته وجوّال التواصل وإحداثياته. يُحفظ داخل الطلب لأنّه جزء من مستنده وفاتورته. ويمكنك حفظ عناوين في حسابك لتسهيل الطلب التالي، وحذفها متى شئت.</>,
@@ -156,6 +158,7 @@ const Privacy: React.FC = () => {
                     <><strong>Usage and technical data</strong>: pages you visit, activity on the platform, device type and operating system, language settings, and IP address.</>,
                     <><strong>Geolocation data</strong>: where you enable location services to surface nearby offers («Nearby»); if you keep location services on, your position may be refreshed while using the app to improve nearby results — you can turn this off from your device settings at any time. When we read your address description from the map (district and street), <strong>that reading happens on our server, not from your device</strong>, and nothing reaches the map-data provider except an <strong>approximate point stripped of your identity</strong> — not your account, not your device, and not your exact address.</>,
                     <><strong>Analytics usage data</strong>: offer views, clicks, searches and app-open sessions — processed in aggregate to improve the service; audience statistics are presented at city and region level only, with no individual locations disclosed.</>,
+                    <><strong>Your device’s notification subscription</strong> (when you allow notifications): the push address issued by your browser or device, its two encryption keys and the browser type, linked to your account so that your notifications reach your device only.</>,
                     <><strong>Contest and survey entries</strong>: your answers are kept for the administration only and are never displayed publicly, and draw results are announced with masked identities.</>,
                     <><strong>Communications content</strong>: your conversations with merchants/buyers via the booking chat, your reviews, and your complaints.</>,
                     ...(deliveryOn ? [<><strong>Delivery data</strong> (only when you request delivery): the delivery address, its description, city, contact mobile and coordinates. It is stored inside the order because it forms part of its record and invoice. You may also save addresses in your account for the next order and delete them whenever you wish.</>,
@@ -206,7 +209,8 @@ const Privacy: React.FC = () => {
                 <Bullets items={isRTL ? [
                     'تشغيل المنصّة وتمكينك من تَصفّح العروض والحجز والتواصل مع الطرف الآخر.',
                     'التحقّق من هويّتك ومن استيفاء شروط الأهلية.',
-                    'إرسال التنبيهات والإشعارات الضرورية أو ذات الصلة بالخدمات والعروض، عبر القنوات التي تَختارها.',
+                    'إرسال إشعارات الخدمة والتنبيهات التي تُنشئها بنفسك، عبر القنوات التي تَختارها.',
+                    'إرسال عروض تاكي وإعلاناتها إلى جوّالك — لمن وافق على ذلك صراحةً وحده (القسم ٩).',
                     'تخصيص تجربتك بناءً على اهتماماتك وتفاعلاتك.',
                     'تحسين الخدمات وقياس الأداء وتطوير الميزات.',
                     'الامتثال للأنظمة المعمول بها، ومعالجة البلاغات والشكاوى.',
@@ -215,7 +219,8 @@ const Privacy: React.FC = () => {
                 ] : [
                     'Operating the platform and enabling you to browse offers, book, and communicate with the other party.',
                     'Verifying your identity and that you satisfy the eligibility conditions.',
-                    'Sending necessary or service-related notifications and alerts on the channels you have chosen.',
+                    'Sending service notifications, and the alerts you create yourself, on the channels you have chosen.',
+                    'Sending TAKI offers and announcements to your phone — only if you have expressly agreed (section 9).',
                     'Personalising your experience based on your interests and interactions.',
                     'Improving the services, measuring performance, and developing new features.',
                     'Complying with applicable laws and processing reports and complaints.',
@@ -280,14 +285,14 @@ const Privacy: React.FC = () => {
                     'الاطّلاع على البيانات التي نَجمعها عنك والغرض من جمعها.',
                     'طلب تصحيح أيّ بيانات غير دقيقة.',
                     <>طلب إتلاف بياناتك إلى الحدّ الذي تَسمح به الأنظمة، مع احتفاظنا بما تَقتضيه التزاماتنا النظامية والمالية والأمنية. ولحذف حسابك وبياناتك الشخصية <strong>بنفسك وفوراً</strong> صفحةٌ مستقلّة: <Link to="/delete-account" className="underline font-bold">حذف الحساب</Link>.</>,
-                    'سحب موافقتك على المعالجة في الأغراض التي تَستند إليها (كالتسويق المباشر أو الموقع الجغرافي). ولقياس الاستخدام مفتاحُ إيقافٍ مباشر في القسم ٩ أدناه وفي «حسابي ← الإشعارات» — يعمل فوراً بلا طلبٍ منّا. وللتسويق المباشر على جوّالك مفتاحٌ مستقلّ في «حسابي ← الإشعارات» باسم «عروض وإعلانات تاكي» — مُطفأٌ افتراضاً، فلا يصل جوّالَك إعلانٌ ولا حملةٌ ترويجيّة إلّا بعد أن تُفعّله بنفسك، ويُطفأ في أيّ لحظة.',
+                    <>سحب موافقتك على المعالجة في الأغراض التي تَستند إليها (كالتسويق المباشر أو الموقع الجغرافي). ولقياس الاستخدام ولعروض تاكي على جوّالك مفتاحُ إيقافٍ مباشر في <Link to="/privacy#choices" className="underline font-bold">القسم ٩</Link> — يعمل فوراً بلا طلبٍ منّا. وعروضُ تاكي وإعلاناتها لا تصل جوّالَك أصلاً ما لم توافق عليها صراحةً.</>,
                     'الاعتراض على معالجة معيّنة لا تَستند إلى عقد أو نظام.',
                     'تقديم شكوى إلى الجهة المختصّة بحماية البيانات الشخصية في المملكة العربية السعودية.',
                 ] : [
                     'Access to the data we collect about you and the purpose of collecting it.',
                     'Request correction of any inaccurate data.',
                     <>Request destruction of your data to the extent permitted by law, while we retain what is required by our regulatory, financial and security obligations. To delete your account and personal data <strong>yourself, immediately</strong>, there is a dedicated page: <Link to="/delete-account" className="underline font-bold">Delete account</Link>.</>,
-                    'Withdraw your consent to processing for the purposes that rely on it (such as direct marketing or geolocation). Usage analytics has a direct off switch in section 9 below and in Profile → Notifications — it takes effect immediately, with no request to us. Direct marketing to your phone has its own separate switch in Profile → Notifications, «TAKI offers and announcements» — off by default, so no ad or promotional campaign reaches your phone unless you turn it on yourself, and it can be turned off at any moment.',
+                    <>Withdraw your consent to processing for the purposes that rely on it (such as direct marketing or geolocation). Usage measurement and TAKI offers on your phone each have a direct off switch in <Link to="/privacy#choices" className="underline font-bold">section 9</Link> — it takes effect immediately, with no request to us. TAKI offers and announcements do not reach your phone at all unless you expressly agree to them.</>,
                     'Object to a specific processing activity not based on contract or law.',
                     'File a complaint with the competent personal-data-protection authority in the Kingdom of Saudi Arabia.',
                 ]} />
@@ -409,19 +414,13 @@ const Privacy: React.FC = () => {
                 </Paragraph>
             </Section>
 
-            <Section n={9} title={isRTL ? 'ملفّات تعريف الارتباط (Cookies) وتقنيات مماثلة' : 'Cookies and similar technologies'}>
+            <Section n={9} id="choices" title={isRTL ? 'ملفّات الارتباط وقياس الاستخدام والإشعارات والتسويق' : 'Cookies, usage measurement, notifications and marketing'}>
                 <Paragraph>
                     {isRTL ? (
                         <>
                             نَستخدم تخزيناً محلّياً في متصفّحك لتشغيل الجلسة وحفظ تَفضيلاتك
                             وحماية المنصّة. ويُمكنك تَعديل إعدادات متصفّحك لرفضه أو حذفه،
                             علماً بأنّ ذلك قد يُؤثّر على بعض وظائف المنصّة.
-                            {' '}
-                            <strong>
-                                أمّا قياس الاستخدام فلا يمرّ بملفّات تعريف الارتباط، فلا
-                                تُوقفه إعدادات المتصفّح — ولذلك له مفتاحُ إيقافٍ صريح
-                                بالأسفل، يعمل فوراً ولمن لا حساب له أيضاً.
-                            </strong>
                         </>
                     ) : (
                         <>
@@ -429,22 +428,23 @@ const Privacy: React.FC = () => {
                             preferences and protect the platform. You can adjust your
                             browser settings to reject or delete it, but this may affect
                             some platform functionality.
-                            {' '}
-                            <strong>
-                                Usage analytics, however, does not go through cookies, so
-                                browser settings do not stop it — which is why it has an
-                                explicit off switch below that works immediately, including
-                                for visitors without an account.
-                            </strong>
                         </>
                     )}
                 </Paragraph>
-                {/* v14.82 — المفتاح **داخل الوثيقة نفسها**: من يقرأ حقّه في سحب
-                    الموافقة يجده هنا بلا بحث، والزائر بلا حساب يُحجب عن «حسابي»
-                    فلو وُضع هناك وحده لبقي أكثرُ المتتبَّعين بلا مخرج. نفس الحالة
-                    ونفس المكوّن — لا مفتاحان يتناقضان. */}
-                <div style={{ marginTop: 14 }}>
-                    <AnalyticsToggleRow compact />
+                {/* v17.39 (أمرُ ناصر) — الثلاثةُ تعمل تلقائيّاً بلا بطاقاتٍ في «حسابي»، ومكانُ بيانها وخياراتها هنا.
+                    والتسويقُ وحده لا يعمل بلا «نعم» صريحة: بندُ أبل ٤.٥.٤، ونظامُ حماية البيانات الشخصيّة. */}
+                <Bullets items={isRTL ? [
+                    <><strong>قياس الاستخدام</strong> يعمل تلقائيّاً لنعرف ما يُفيد المستخدمين والمتاجر: الصفحات ومصدر الزيارة والنقرات وعمليات البحث وفتح التطبيق — ومع الفتح موقعُك مقرَّباً إن كنت فعّلت خدمة الموقع — بلا اسمك ولا بريدك ولا رقم جوّالك. وإن كنت داخلاً إلى حسابك ارتبط بمعرّف الحساب. وهو <strong>لا يمرّ بملفّات تعريف الارتباط</strong>، فلا تُوقفه إعدادات المتصفّح؛ ولذلك له مفتاحُ إيقافٍ صريح بالأسفل، يعمل فوراً ولمن لا حساب له أيضاً.</>,
+                    <><strong>الإشعارات على جهازك</strong> (طلباتك ورسائلها والتنبيهات التي تُنشئها بنفسك) يلزمها إذنٌ واحد يطلبه جهازك أو متصفّحك، ثمّ تبقى مفعّلةً تلقائيّاً على ذلك الجهاز كلّما دخلت إلى حسابك منه، وتتوقّف عليه بخروجك من الحساب. وتُوقفها متى شئت من إعدادات الإشعارات في جهازك أو متصفّحك.</>,
+                    <><strong>عروض تاكي وإعلاناتها على جوّالك</strong> لا تُرسَل إلّا إن وافقت عليها صراحةً: نسألك عنها سؤالاً اختياريّاً غير مؤشَّرٍ عليه عند التسجيل أو عند قبول الوثائق. وهي موافقةٌ مستقلّةٌ عن إذن الإشعارات وعن قبول الشروط، ولا يتوقّف عليها استعمال المنصّة، وتُغيّرها في أيّ وقت من المفتاح بالأسفل بعد الدخول إلى حسابك. وتظهر الحملات داخل صندوق الإشعارات في المنصّة في الحالتين.</>,
+                ] : [
+                    <><strong>Usage measurement</strong> runs automatically so that we learn what helps users and stores: pages, where the visit came from, taps, searches and app opens — with your rounded position at the time of opening if you turned location services on — and without your name, email or mobile number. If you are signed in, it is linked to your account identifier. It <strong>does not go through cookies</strong>, so browser settings do not stop it — which is why it has an explicit off switch below that works immediately, including for visitors without an account.</>,
+                    <><strong>Notifications on your device</strong> (your orders and their messages, and the alerts you create yourself) need one permission, asked by your device or browser; after that they stay on automatically on that device whenever you sign in to your account there, and they stop there when you sign out. You can turn them off at any time from the notification settings of your device or browser.</>,
+                    <><strong>TAKI offers and announcements on your phone</strong> are sent only if you expressly agree: we ask an optional question, never ticked in advance, when you register or accept the documents. This consent is separate from the notification permission and from accepting the Terms, using the platform does not depend on it, and you can change it at any time with the switch below once you are signed in. Campaigns appear in the platform’s own notification inbox either way.</>,
+                ]} />
+                <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <AnalyticsToggleRow />
+                    <PromoPushToggleRow />
                 </div>
             </Section>
 

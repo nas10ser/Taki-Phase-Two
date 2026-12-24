@@ -46,6 +46,7 @@ const STUBS = {
         useParams: () => ({}),
     },
     '../../components/AnalyticsToggleRow': { __esModule: true, default: () => null },
+    '../../components/PromoPushToggleRow': { __esModule: true, default: () => null },
     '../../components/OperatorIdentityBlock': { __esModule: true, default: () => null },
     '../../data/operatorIdentity': { useOperatorIdentity: () => ({ legalName: '', vatNumber: '', crNumber: '', emails: {} }) },
 };

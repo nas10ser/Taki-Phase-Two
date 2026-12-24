@@ -49,7 +49,7 @@ import RefundPanel from '../components/seller/RefundPanel';
 import SellerSetupCards from '../components/seller/SellerSetupCards';
 import { useVerifyLock, VerifyLock } from '../components/seller/VerifyLock';
 import OrderCloseActions from '../components/seller/OrderCloseActions'; import OrdersToolbar, { emptyOrdersLabel } from '../components/seller/OrdersToolbar'; import DealsToolbar from '../components/seller/DealsToolbar'; import ListSearchRow from '../components/ListSearchRow'; import useListSearch from '../hooks/useListSearch';
-import { thumbUrl, imgFallback, thumbSrcSet } from '../utils/thumb'; import { lazyBoundary } from '../utils/lazyBoundary';
+import { thumbUrl, imgFallback, thumbSrcSet } from '../utils/thumb'; import { lazyBoundary } from '../utils/lazyBoundary'; import PushOptIn from '../components/PushOptIn';
 import { useBandSurface } from '../utils/statusBand';
 const StoreLocationPicker = lazyBoundary(() => import('../components/seller/StoreLocationPicker'));
 
@@ -4707,7 +4707,7 @@ const SellerDashboard: React.FC = () => {
                     </div>
                 ) : view === 'orders' ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                        {/* التبويبان + البحث — `OrdersToolbar` (v16.28). */}
+                        <PushOptIn place="store" />{/* v17.39 — ثمّ التبويبان + البحث: `OrdersToolbar` (v16.28). */}
                         <OrdersToolbar
                             filter={ordersFilter} onFilter={setOrdersFilter}
                             activeCount={activeOrdersTotal} pastCount={pastOrdersTotal}

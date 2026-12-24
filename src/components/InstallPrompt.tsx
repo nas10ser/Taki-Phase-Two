@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { isNative } from '../native/capacitor';
 
 /**
  * v12.35 — «ثبّت التطبيق» recommendation banner for MOBILE BROWSERS only.
@@ -10,6 +11,9 @@ import { useApp } from '../context/AppContext';
  *
  * Behavior matrix:
  *  - Already installed (standalone / navigator.standalone) ........ never shows
+ *  - Inside the App Store / Google Play app (v17.39) .............. never shows
+ *    (its web view is neither standalone nor a browser tab, so it used to be
+ *    told to install the app it was running in — measured 24 Dec 2026)
  *  - Inside the Telegram Mini App ................................. never shows
  *  - Desktop ...................................................... never shows
  *  - Android/Chrome ....... captures `beforeinstallprompt` and offers a real
@@ -49,7 +53,7 @@ const InstallPrompt: React.FC = () => {
 
     useEffect(() => {
         try {
-            if (isStandalone() || isTelegramWebApp() || !isMobile()) return;
+            if (isNative() || isStandalone() || isTelegramWebApp() || !isMobile()) return;
             if (localStorage.getItem(DONE_KEY) === '1') return;
             const snoozedUntil = Number(localStorage.getItem(SNOOZE_KEY) || 0);
             if (snoozedUntil > Date.now()) return;

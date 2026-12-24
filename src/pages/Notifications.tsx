@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import Navbar from '../components/Navbar';
 import BottomNav from '../components/BottomNav';
 import SearchInput from '../components/SearchInput';
+import PushOptIn from '../components/PushOptIn';
 import { safeInternalPath } from '../utils/returnTo';
 
 const Notifications: React.FC = () => {
@@ -70,6 +71,8 @@ const Notifications: React.FC = () => {
             <Navbar />
             
             <div style={{ padding: '20px 16px' }}>
+                {/* v17.39 — الطريقُ الدائم إلى إشعارات الجهاز لمن لم يأذن بعد (وتختفي بعد الإذن). */}
+                <PushOptIn place="inbox" />
                 <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 24, padding: 20, boxShadow: 'var(--shadow-sm)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
                         <h1 style={{ fontSize: '1.5rem', fontWeight: 900, margin: 0, display: 'flex', alignItems: 'center', gap: 12 }}>

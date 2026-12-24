@@ -579,7 +579,7 @@ const Bookings: React.FC = () => {
                 {/* v14.13 — زرّ تفعيل إشعارات الجوّال: هنا لا عند فتح التطبيق.
                     يظهر لمن له طلبٌ فعلاً، فالإشعار عنده له معنى محدَّد («قُبل
                     طلبك» · «انطلق المندوب» · «اقتربت المهلة»)، ويُخفى بضغطة. */}
-                {(activeTotal > 0 || pastTotal > 0) && <PushOptIn />}
+                {(activeTotal > 0 || pastTotal > 0) && <PushOptIn place="orders" />}
 
                 {/* Active Bookings Section */}
                 {filteredActive.length > 0 && (

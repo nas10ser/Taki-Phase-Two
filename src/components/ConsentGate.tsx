@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../services/supabaseClient';
 import { LEGAL_VERSION } from '../data/legalVersion';
 import { authService, MIN_AGE, CONSENT_EVENT, consentRecordedFor } from '../services/authService';
 import { isPasswordRecovery } from '../utils/passwordRecovery';
+import { getPromoPushOptIn, setPromoPushOptIn, promoNotSavedText } from '../services/promoPushConsent';
+import PromoConsentCheck from './PromoConsentCheck';
 
 /**
  * ConsentGate — السؤالُ الوحيد الذي يستطيع النظامُ أن يجيبه دائماً (v15.80)
@@ -38,6 +41,11 @@ import { isPasswordRecovery } from '../utils/passwordRecovery';
  *    ولا إعفاءَ للأدمن: الشروط §٢ تُلزم كلَّ مستخدم، وإعفاءُ دورٍ بابٌ خلفيّ.
  *    مخرجُ المالك هو المفتاحُ أعلاه، وهو محميٌّ له وحده في القاعدة.
  *
+ * 🔴 v17.39 — **ولا تُغطّي ما تطلب قراءتَه.** روابطُ الشروط والخصوصية والاسترداد
+ *    فيها تفتح تبويباً جديداً، والبوّابةُ كانت تظهر فيه فوق الوثيقة نفسِها (قِيس في
+ *    المتصفّح ٢٤ ديسمبر ٢٠٢٦ على الثلاث) — فيُطلب القبولُ على نصٍّ لا سبيلَ إلى قراءته.
+ *    ومعها بابا من لا يقبل: حذفُ الحساب والتواصل (`READ_FIRST`).
+ *
  * 🪤 وفشلُ الشبكة **لا يحجب**: قراءةٌ فاشلةٌ تُعاد بتباطؤٍ ولا تُقفل التطبيقَ
  *    على تاجرٍ يبيع. أمّا قراءةٌ **ناجحةٌ** بصفر صفوفٍ فتحجب (صفٌّ غائبٌ
  *    يعني حساباً بلا سجلّ).
@@ -45,8 +53,12 @@ import { isPasswordRecovery } from '../utils/passwordRecovery';
 
 const BRAND = '#10b981';
 
+/** ما يُقرأ قبل الموافقة، وبابا من لا يوافق — لا تظهر البوّابةُ فوقها. */
+const READ_FIRST = ['/terms', '/privacy', '/refund', '/delete-account', '/contact'];
+
 const ConsentGate: React.FC = () => {
-    const { user, isAuthReady, impersonating, language, logout } = useApp();
+    const { user, isAuthReady, impersonating, language, logout, customAlert } = useApp();
+    const { pathname } = useLocation();
     const isRTL = language === 'ar';
     const t = useCallback((ar: string, en: string) => (isRTL ? ar : en), [isRTL]);
 
@@ -54,13 +66,19 @@ const ConsentGate: React.FC = () => {
     const [checked, setChecked] = useState(false);
     const [saving, setSaving] = useState(false);
     const [err, setErr] = useState('');
+    // جوابُ «عروض تاكي على جوّالي» المحفوظ. `null` = لم يُعرف ⇒ لا يُسأل: مربّعٌ فارغٌ يقول «موقوفة» وقد تكون مفعَّلة.
+    const [savedPromo, setSavedPromo] = useState<boolean | null>(null);
+    // وما اختاره الآن. `null` = لم يلمسه ⇒ لا يُكتب.
+    const [promo, setPromo] = useState<boolean | null>(null);
     // مرجعٌ لا حالة: يُستعمل داخل مؤقّتاتِ إعادةِ المحاولة فلا يُعيد التركيب.
     const triesRef = useRef(0);
 
     const uid = user?.id;
     const muted = !isAuthReady || !uid || !!impersonating || isPasswordRecovery();
+    const shown = needed && !READ_FIRST.includes(pathname.replace(/\/+$/, ''));
 
     useEffect(() => {
+        setSavedPromo(null);
         if (muted) { setNeeded(false); return; }
 
         let dead = false;
@@ -95,11 +113,15 @@ const ConsentGate: React.FC = () => {
 
             // مفتاحُ الإطفاء — يُسأل فقط حين تكون البوّابةُ على وشك الظهور،
             // فلا يدفع كلُّ زائرٍ دورةَ شبكةٍ لا تعنيه.
-            const { data: ks, error: ksErr } = await supabase
-                .from('platform_settings')
-                .select('value')
-                .eq('key', 'consent_gate_enabled')
-                .maybeSingle();
+            // ومعه الجوابُ المحفوظ: سؤالٌ يصل بعد ظهورها يُزيح زرَّ «أوافق» من تحت الإصبع.
+            const [{ data: ks, error: ksErr }, promoOn] = await Promise.all([
+                supabase
+                    .from('platform_settings')
+                    .select('value')
+                    .eq('key', 'consent_gate_enabled')
+                    .maybeSingle(),
+                getPromoPushOptIn(),
+            ]);
             if (dead) return;
             // 🪤 وافتراضُه **مُشغَّل** (`!== false`) — عكسُ قاعدةِ v15.25
             //    عمداً وبسببٍ: فشلُ ميزةٍ تجاريّةٍ مغلقاً هو الآمن، أمّا بوّابةٌ
@@ -107,6 +129,7 @@ const ConsentGate: React.FC = () => {
             //    نُسيت ⇒ صفرُ صفوفٍ بلا خطأ) يسقط في الاتّجاه الآمن كذلك.
             //    ولا يُقفَل أحد: القبولُ متاحٌ أمامه في نفس الشاشة.
             const off = !ksErr && ks && (ks as { value: unknown }).value === false;
+            setSavedPromo(promoOn);
             setNeeded(!off);
         };
 
@@ -117,21 +140,32 @@ const ConsentGate: React.FC = () => {
         return () => { dead = true; clearTimeout(timer); window.removeEventListener(CONSENT_EVENT, onRecorded); };
     }, [muted, uid]);
 
+    // إجاباتُ هذه الشاشة لصاحب الحساب وحده: حسابٌ ثانٍ على الصفحة نفسِها يبدأ من جديد.
+    useEffect(() => { setChecked(false); setErr(''); setPromo(null); }, [needed, uid]);
+
     // منعُ تمريرِ الصفحةِ تحت الطبقة ما دامت قائمة.
     useEffect(() => {
-        if (!needed) return;
+        if (!shown) return;
         const prev = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
         return () => { document.body.style.overflow = prev; };
-    }, [needed]);
+    }, [shown]);
 
     const accept = async () => {
         if (!checked || saving) return;
         setSaving(true);
         setErr('');
         const r = await authService.recordConsent(LEGAL_VERSION);
+        if (r.ok) {
+            // التسويقُ بعد الشروط ولا يمنع الدخول: ما تعذّر حفظُه يُقال ويبقى «لا». ولا يُكتب لحسابٍ حلّ محلّ هذا.
+            const changed = promo !== null && promo !== savedPromo && authService.getUser()?.id === uid;
+            const kept = !changed || await setPromoPushOptIn(promo as boolean);
+            setSaving(false);
+            setNeeded(false);
+            if (!kept) await customAlert(promoNotSavedText(isRTL));
+            return;
+        }
         setSaving(false);
-        if (r.ok) { setNeeded(false); return; }
         // 🔴 ولا «أطلقها وانسَها»: الكتابةُ تُقرأ بعدها، وفشلُها يُقال.
         //    والبوّابةُ نفسُها هي التعافي — تعود عند الفتحة القادمة.
         setErr(r.reason === 'AUTH_REQUIRED'
@@ -141,7 +175,7 @@ const ConsentGate: React.FC = () => {
                 'We could not save your consent. Check your connection and try again.'));
     };
 
-    if (!needed) return null;
+    if (!shown) return null;
 
     const link = (href: string, label: string) => (
         <a
@@ -226,6 +260,12 @@ const ConsentGate: React.FC = () => {
                             `⚖️ Your consent is a legally binding electronic signature under Saudi Electronic Transactions Law (Art. 7). The date, time, document version (${LEGAL_VERSION}) and IP address are logged as legal evidence.`
                         )}
                     </div>
+
+                    {savedPromo !== null && (
+                        <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid rgba(148, 163, 184, 0.15)' }}>
+                            <PromoConsentCheck checked={promo ?? savedPromo} onChange={setPromo} isRTL={isRTL} />
+                        </div>
+                    )}
 
                     {err && (
                         <div style={{

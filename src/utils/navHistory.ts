@@ -11,6 +11,9 @@
 
 let appNavDepth = 0;
 
+/** موضعُ القراءة في كلّ صفحةٍ غادرها المستخدم داخل هذه الجلسة، بمفتاح إدخالها في السجلّ (يكتبه `ScrollManager`). */
+export const scrollPositions = new Map<string, number>();
+
 /** يُستدعى من ScrollManager عند كل انتقال ليعكس عمق السجل داخل التطبيق. */
 export const bumpNavDepth = (action: string): void => {
     if (action === 'PUSH') appNavDepth += 1;

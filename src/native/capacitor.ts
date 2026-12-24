@@ -132,6 +132,12 @@ export async function initNative(opts: {
         });
     } catch { /* لا شيء */ }
 
+    // ── وثائقُنا بتبويبٍ جديد: لا تبويبَ في التطبيق (v17.39) ──────────────
+    try {
+        const { openSiteLinksAbove } = await import('./siteLinks');
+        openSiteLinksAbove(openExternal);
+    } catch { /* تبقى الروابطُ كما هي */ }
+
     // ── لوحةُ المفاتيح: لا تُغطّي الحقلَ المركَّز ─────────────────────────
     try {
         const { Keyboard } = await import('@capacitor/keyboard');

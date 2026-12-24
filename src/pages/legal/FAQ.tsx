@@ -257,7 +257,11 @@ const buyerFAQ_AR: QA[] = [
     },
     {
         q: 'هل تُرسلون لي إعلاناتٍ على جوّالي؟',
-        a: <p>لا — إلّا إذا فعّلتَ ذلك بنفسك. مفتاحُ <strong>«عروض وإعلانات تاكي على جوّالك»</strong> في «حسابي ← الإشعارات» <strong>مُطفأٌ افتراضاً</strong>، فلا يصل جوّالَك إعلانٌ ولا حملةٌ ترويجيّة حتى تُفعّله، وتستطيع إطفاءه في أيّ لحظة. وإشعاراتُ طلبك والتنبيهاتُ التي تُنشئها بنفسك <strong>لا تتأثّر</strong> بهذا المفتاح. وتظهر الحملاتُ داخل صندوق الإشعارات في التطبيق على كلّ حال.</p>,
+        a: <p>لا — إلّا إن وافقتَ على ذلك بنفسك. نسألك سؤالاً اختياريّاً عند التسجيل أو عند قبول الوثائق، وهو <strong>غير مؤشَّرٍ عليه</strong>، فلا يصل جوّالَك إعلانٌ ولا حملةٌ ترويجيّة ما لم توافق. وتُغيّر اختيارك في أيّ وقت من مفتاح <strong>«عروض وإعلانات تاكي على جوّالك»</strong> في <Link to="/privacy#choices" className="text-emerald-600 font-bold underline">سياسة الخصوصية — القسم ٩</Link>. وإشعاراتُ طلبك والتنبيهاتُ التي تُنشئها بنفسك <strong>لا تتأثّر</strong> بهذا الاختيار. وتظهر الحملاتُ داخل صندوق الإشعارات في التطبيق على كلّ حال.</p>,
+    },
+    {
+        q: 'كيف أستقبل إشعارات طلبي على جوّالي، وكيف أوقفها؟',
+        a: <p>من موقع تاكي: اضغط «🔔 تفعيل الإشعارات» في صفحة «حجوزاتي» أو «الإشعارات» (وللتاجر في «الطلبات») ثمّ وافق حين يسألك جهازك — <strong>مرّةً واحدة</strong>. وبعدها تبقى مفعّلةً تلقائيّاً على ذلك الجهاز كلّما دخلت إلى حسابك منه. وعلى الآيفون: أضف تاكي إلى الشاشة الرئيسية أوّلاً ثمّ افتحه من أيقونته. ولإيقافها في أيّ وقت: من إعدادات الإشعارات في جهازك أو متصفّحك.</p>,
     },
     {
         q: 'كيف أحصل على تنبيهات للعروض المهمّة؟',
@@ -399,7 +403,11 @@ const buyerFAQ_EN: QA[] = [
     },
     {
         q: 'Do you send ads to my phone?',
-        a: <p>No — not unless you switch it on yourself. The <strong>«TAKI offers and announcements on your phone»</strong> switch in Profile → Notifications is <strong>off by default</strong>, so no ad or promotional campaign reaches your phone until you turn it on, and you can turn it off at any moment. Your order alerts and the alerts you create yourself are <strong>unaffected</strong> by this switch. Campaigns still appear in the in-app notification inbox either way.</p>,
+        a: <p>No — not unless you agree to it yourself. We ask an optional question when you register or accept the documents, and it is <strong>never ticked in advance</strong>, so no ad or promotional campaign reaches your phone unless you agree. You can change your choice at any time with the <strong>«TAKI offers and announcements on your phone»</strong> switch in the <Link to="/privacy#choices" className="text-emerald-600 font-bold underline">Privacy Policy — section 9</Link>. Your order alerts and the alerts you create yourself are <strong>unaffected</strong> by this choice. Campaigns still appear in the in-app notification inbox either way.</p>,
+    },
+    {
+        q: 'How do I receive my order notifications on my phone, and how do I stop them?',
+        a: <p>On the TAKI website: press «🔔 Enable notifications» on the «My Bookings» or «Notifications» page (merchants: in «Orders»), then agree when your device asks — <strong>once</strong>. After that they stay on automatically on that device whenever you sign in to your account there. On an iPhone: add TAKI to your Home Screen first, then open it from its icon. To stop them at any time, use the notification settings of your device or browser.</p>,
     },
     {
         q: 'How do I get alerts for offers that matter to me?',

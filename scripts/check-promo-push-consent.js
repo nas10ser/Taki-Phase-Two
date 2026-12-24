@@ -68,10 +68,18 @@ check('دعوةُ الموسم تُعلن أنها ترويج',
 check('إعلانُ المسابقة يُعلن أنه ترويج',
     /promo: true/.test(strip(read('src/repositories/contestRepository.ts'))));
 
-// ⑥ المفتاحُ مُصيَّرٌ فعلاً في «حسابي ← الإشعارات» (حقلٌ ميّتٌ لا يكسر شيئاً)
+// ⑥ v17.39 (أمرُ ناصر) — لا بطاقةَ في «حسابي»: مفتاحُ السحب في سياسة الخصوصية، والسؤالُ مرّةً عند التسجيل
+//    وفي بوّابة الموافقة. وسلوكُهما (غيرُ مؤشَّرٍ عليه · لا يُكتب ما لم يُلمس · لا يمنع الدخول) يُشغَّل في
+//    `test-consent-choices.js`.
 const prof = strip(read('src/pages/Profile.tsx'));
-check('المفتاحُ مُصيَّرٌ في شاشة الإشعارات',
-    /<PromoPushToggleRow \/>/.test(prof) && /from '\.\.\/components\/PromoPushToggleRow'/.test(prof));
+const privCode = strip(read('src/pages/legal/Privacy.tsx'));
+const reg = strip(read('src/pages/Register.tsx'));
+const gate = strip(read('src/components/ConsentGate.tsx'));
+check('لا بطاقةَ عروضٍ في «حسابي»', !/PromoPushToggleRow/.test(prof));
+check('ومفتاحُ السحب مُصيَّرٌ في سياسة الخصوصية', /<PromoPushToggleRow \/>/.test(privCode));
+check('والسؤالُ مُصيَّرٌ عند التسجيل وفي بوّابة الموافقة، وجوابُ من لم يُجب «لا»',
+    /<PromoConsentCheck checked=\{promoPush\}/.test(reg) && /const \[promoPush, setPromoPush\] = useState\(false\);/.test(reg)
+    && /\{savedPromo !== null && \(/.test(gate) && /<PromoConsentCheck checked=\{promo \?\? savedPromo\}/.test(gate));
 
 // ⑦ 🔴 المكوّنُ يُفرّق بين «موقوف» و«تعذّرت القراءة»
 //    كانت هذه النقطةُ تشترط `useState(false)` — أي **تُثبّت العيب**: حسابٌ
@@ -89,11 +97,11 @@ check('وللحالةِ المجهولةِ مخرجٌ بضغطة (إعادةُ �
 
 // ⑧ النصُّ الظاهر يقول الحقيقةَ باللغتين — بالجملةِ الكاملة لا بكلمةٍ قصيرة
 const push = read('src/components/PushOptIn.tsx');
-check('نصُّ الموافقة يَنفي الإعلانات بالعربية', push.includes('ولا تُرسل إعلاناتٌ ولا عروضٌ ترويجيّة على هذا المفتاح'));
-check('نصُّ الموافقة يَنفي الإعلانات بالإنجليزية', push.includes('No ads or promotional offers are sent on this switch'));
+check('نصُّ الموافقة يَنفي الإعلانات بالعربية', push.includes('ولا تصلك بهذا الإذن وحده إعلاناتٌ ولا عروضٌ ترويجيّة: لها موافقةٌ مستقلّة.'));
+check('نصُّ الموافقة يَنفي الإعلانات بالإنجليزية', push.includes('This permission alone brings no ads or promotional offers: those need a separate consent.'));
 const priv = read('src/pages/legal/Privacy.tsx');
-check('الخصوصيّةُ تُسمّي المفتاح بالعربية', priv.includes('«عروض وإعلانات تاكي» — مُطفأٌ افتراضاً'));
-check('الخصوصيّةُ تُسمّي المفتاح بالإنجليزية', priv.includes('«TAKI offers and announcements» — off by default'));
+check('الخصوصيّةُ تقول إنها بموافقةٍ صريحةٍ مستقلّة (عربي)', priv.includes('لا تُرسَل إلّا إن وافقت عليها صراحةً') && priv.includes('موافقةٌ مستقلّةٌ عن إذن الإشعارات وعن قبول الشروط'));
+check('الخصوصيّةُ تقول إنها بموافقةٍ صريحةٍ مستقلّة (إنجليزي)', priv.includes('are sent only if you expressly agree') && priv.includes('separate from the notification permission and from accepting the Terms'));
 const faq = read('src/pages/legal/FAQ.tsx');
 check('الأسئلةُ الشائعة تُجيب بالعربية', faq.includes('هل تُرسلون لي إعلاناتٍ على جوّالي؟'));
 check('الأسئلةُ الشائعة تُجيب بالإنجليزية', faq.includes('Do you send ads to my phone?'));

@@ -11,6 +11,7 @@
  */
 
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { LEGAL_VERSION } from '../../data/legalVersion';
 import { LegalLayout, Section, Paragraph, Bullets } from './LegalLayout';
 import { useApp } from '../../context/AppContext';
@@ -1079,7 +1080,24 @@ const Terms: React.FC = () => {
                 </Paragraph>
             </Section>
 
-            <Section n={22} title={isRTL ? 'التواصل' : 'Contact'}>
+            {/* v17.39 (أمرُ ناصر) — لم يكن في الشروط كلمةٌ عن الثلاثة. والتفصيلُ والمفاتيحُ في الخصوصية (القسم ٩). */}
+            <Section n={22} title={isRTL ? 'الإشعارات والتسويق وقياس الاستخدام' : 'Notifications, marketing and usage measurement'}>
+                <Bullets items={isRTL ? [
+                    <><strong>إشعارات الخدمة</strong> — كتأكيد الحجز وحالته ورسائل الطرف الآخر والتنبيهات التي تُنشئها بنفسك — جزءٌ من الخدمة: تَصِلك داخل المنصّة، وتَصِل جهازك متى أذنتَ له بالإشعارات، وتبقى مفعّلةً عليه تلقائيّاً كلّما دخلت إلى حسابك منه حتى تُوقفها من إعداداته.</>,
+                    <><strong>عروض تاكي وإعلاناتها على جوّالك</strong> لا تُرسَل إلّا لمن وافق عليها صراحةً. وهي موافقةٌ اختياريّةٌ مستقلّةٌ عن قبول هذه الشروط، لا يتوقّف عليها استعمال المنصّة، وتُسحب في أيّ وقت.</>,
+                    <><strong>قياس الاستخدام</strong> يعمل تلقائيّاً لتحسين الخدمة، ولأيّ مستخدمٍ أو زائرٍ إيقافه فوراً.</>,
+                    <>وتفصيلُ ذلك ومفاتيحُ الإيقاف في <Link to="/privacy#choices" className="text-emerald-600 font-bold underline">سياسة الخصوصية — القسم ٩</Link>.</>,
+                    'وصول الإشعار إلى جهازك يمرّ بخدمات مُشغّل الجهاز وشبكة الاتصال، فقد يتأخّر أو لا يَصِل؛ والمرجع في حالة الطلب ومُهَله هو ما تَعرضه المنصّة.',
+                ] : [
+                    <><strong>Service notifications</strong> — such as booking confirmation and status, the other party’s messages and the alerts you create yourself — are part of the service: they reach you inside the platform, and reach your device once you allow notifications on it, where they stay on automatically whenever you sign in to your account there, until you turn them off in its settings.</>,
+                    <><strong>TAKI offers and announcements on your phone</strong> are sent only to those who have expressly agreed to them. That consent is optional and separate from accepting these Terms, using the platform does not depend on it, and it can be withdrawn at any time.</>,
+                    <><strong>Usage measurement</strong> runs automatically to improve the service, and any user or visitor can turn it off immediately.</>,
+                    <>The details and the off switches are in the <Link to="/privacy#choices" className="text-emerald-600 font-bold underline">Privacy Policy — section 9</Link>.</>,
+                    'A notification reaches your device through the services of the device’s operator and the network, so it may be delayed or not arrive; the reference for the status of an order and its time limits is what the platform shows.',
+                ]} />
+            </Section>
+
+            <Section n={23} title={isRTL ? 'التواصل' : 'Contact'}>
                 <Paragraph>
                     {isRTL ? (
                         <>

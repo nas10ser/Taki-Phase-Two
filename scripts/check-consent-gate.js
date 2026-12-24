@@ -68,6 +68,17 @@ for (const [re, why] of [
     if (re.test(gate)) fail.push(`\`ConsentGate.tsx\` صار قابلاً للإغلاق: ${why}`);
 }
 
+// ②ب v17.39 — ولا تُغطّي الوثائقَ التي تطلب الموافقةَ عليها (قِيس: من يضغط «الشروط» منها كان يجد البوّابةَ فوق
+//    الشروط)، ولا بابَي من لا يوافق (الحذفُ والتواصل). وكلُّ رابطٍ في البوّابة إلى صفحةٍ من هذه القائمة.
+const readFirst = ((gate.match(/const READ_FIRST = \[([^\]]*)\]/) || [])[1] || '').match(/\/[a-z-]+/g) || [];
+const linked = [...gate.matchAll(/\blink\('(\/[a-z-]+)'/g)].map((m) => m[1]);
+if (!readFirst.length || !['/terms', '/privacy', '/refund'].every((p) => linked.includes(p)) || linked.some((p) => !readFirst.includes(p))) {
+    fail.push(`وثائقُ البوّابة (${linked.join(' ')}) يجب أن تكون كلُّها في READ_FIRST (${readFirst.join(' ')}) — وإلّا فُتحت وثيقةٌ والبوّابةُ فوقها.`);
+}
+if (!/const shown = needed && !READ_FIRST\.includes\(/.test(gate) || !/if \(!shown\) return null;/.test(gate)) {
+    fail.push('البوّابةُ لا تسأل READ_FIRST قبل أن تظهر.');
+}
+
 // ③ كاتبٌ واحد — قائمةُ سماحٍ صريحة
 const ALLOWED = new Set([
     'src/services/authService.ts',                  // الكاتبُ الواحد لموافقة الشروط

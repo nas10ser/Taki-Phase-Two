@@ -7,21 +7,20 @@ import {
 /**
  * AnalyticsToggleRow — مفتاح إيقاف القياس السلوكي (v14.82)
  * ═══════════════════════════════════════════════════════════════════════════
- * يظهر في موضعين بحالةٍ **واحدة**:
- *   • «حسابي ← الخصوصية» — لمن له حساب.
- *   • داخل صفحة سياسة الخصوصية (القسم ٩) — **لأن الزائر مُتتبَّعٌ أيضاً**
- *     ويُحجب عن «حسابي»، فمفتاحٌ هناك وحده يترك أكثر المتتبَّعين بلا مخرج.
+ * موضعُه سياسةُ الخصوصية (القسم ٩) وحدها: القياسُ يعمل تلقائيّاً، **والزائرُ
+ * مُتتبَّعٌ أيضاً** ولا «حسابي» له، فالوثيقةُ هي ما يصله كلُّ أحد. (وكانت له
+ * نسخةٌ ثانية في «حسابي» حتى v17.39 — أمرُ ناصر.)
  *
- * 🪤 والموضعان يستمعان لحدثٍ واحد (`CONSENT_EVENT`) فلا يعرض أحدهما حالةً
- *    قديمة بعد تبديلٍ من الآخر — مفتاحان يتناقضان أسوأ من مفتاحٍ واحد.
+ * 🪤 ويستمع لـ`CONSENT_EVENT`: اختيارُ الحساب يصل من الخادم بعد الدخول، فقد
+ *    يصل والمفتاحُ معروضٌ على حالته القديمة.
  */
-const AnalyticsToggleRow: React.FC<{ compact?: boolean }> = ({ compact }) => {
+const AnalyticsToggleRow: React.FC = () => {
     const { language, customAlert } = useApp();
     const isRTL = language === 'ar';
     const [on, setOn] = useState<boolean>(() => analyticsAllowed());
     const [busy, setBusy] = useState(false);
 
-    // يتبع أي تبديلٍ جرى من النسخة الأخرى من هذا المفتاح.
+    // يتبع ما يصل من الحساب بعد الدخول.
     useEffect(() => {
         const h = (e: Event) => {
             const d = (e as CustomEvent).detail;
@@ -49,7 +48,7 @@ const AnalyticsToggleRow: React.FC<{ compact?: boolean }> = ({ compact }) => {
     return (
         <div style={{
             display: 'flex', alignItems: 'center', gap: 12,
-            padding: compact ? '11px 13px' : '13px 15px',
+            padding: '11px 13px',
             borderRadius: 16, background: 'var(--card-bg)', border: '1px solid var(--border-color)',
         }}>
             <span style={{ fontSize: '1.2rem' }}>{on ? '📊' : '🚫'}</span>

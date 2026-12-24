@@ -114,13 +114,13 @@ check('حقّ سحب الموافقة يشير إلى المفتاح (عربي)'
 check('حقّ سحب الموافقة يشير إلى المفتاح (إنجليزي)',
     /direct off switch/.test(privacy));
 
-// ── ٤) المفتاح في «حسابي» أيضاً، وبحالةٍ واحدة ─────────────────────────────
+// ── ٤) ولا بطاقةَ في «حسابي» (v17.39، أمرُ ناصر): القياسُ تلقائيّ ومفتاحُه في الوثيقة ─────
 const profile = read('src/pages/Profile.tsx');
-check('المفتاح في «حسابي»', /<AnalyticsToggleRow\s*\/>/.test(profile));
+check('لا بطاقةَ قياسٍ في «حسابي»', !/AnalyticsToggleRow/.test(profile));
 const toggle = read('src/components/AnalyticsToggleRow.tsx');
-check('النسختان تتشاركان الحالة عبر حدثٍ واحد',
+check('المفتاحُ يتبع ما يصل من الحساب بعد الدخول',
     /CONSENT_EVENT/.test(toggle) && /addEventListener\(CONSENT_EVENT/.test(toggle),
-    'مفتاحان لا يتزامنان = مفتاحان يتناقضان');
+    'مفتاحٌ يعرض حالةً قديمة = مفتاحٌ يكذب');
 check('فشلُ المزامنة لا يُرجع المفتاح (الإيقاف سرى فعلاً على الجهاز)',
     /لا نُرجع المفتاح/.test(toggle));
 

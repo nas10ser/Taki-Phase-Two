@@ -10,7 +10,7 @@ import { trackVisit } from './services/siteVisit';
 import { useApp } from './context/AppContext';
 import { validationService } from './services/validationService';
 import { normalizeArabicNumerals } from './utils/helpers';
-import { bumpNavDepth } from './utils/navHistory';
+import { bumpNavDepth, scrollPositions } from './utils/navHistory';
 import { supabase } from './services/supabaseClient';
 import { logger } from './utils/logger';
 import InAppBanner from './components/InAppBanner';
@@ -286,8 +286,6 @@ const InstallPrompt = lazy(() => import('./components/InstallPrompt'));
 //   • تغيّر ?query/#hash بنفس المسار       → لا نلمس التمرير (الصفحة تدير تمريرها:
 //     تبويبات ?tab= للتاجر، وتمرير تذكرة الإشعار ?barcode= داخل صفحة المنتج).
 // نُعطّل استعادة المتصفح الأصلية (scrollRestoration='manual') لنتحكّم نحن بها.
-const scrollPositions = new Map<string, number>();
-
 const jumpScroll = (y: number) => {
     try {
         window.scrollTo(0, y);

@@ -2,9 +2,6 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { goRegister } from '../utils/returnTo';
 import { useHistory, useLocation } from 'react-router-dom';
 import BottomNav from '../components/BottomNav';
-import { PushToggleRow } from '../components/PushOptIn';
-import AnalyticsToggleRow from '../components/AnalyticsToggleRow';
-import PromoPushToggleRow from '../components/PromoPushToggleRow';
 import { useApp } from '../context/AppContext';
 import ListSearchRow from '../components/ListSearchRow';
 import useListSearch from '../hooks/useListSearch';
@@ -393,22 +390,9 @@ const Profile: React.FC = () => {
 
                 {activeTab === 'notifications' && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                        {/* v14.13 — المفتاح الدائم لإشعارات الجوّال على هذا الجهاز.
-                            البانر في «حجوزاتي» يُخفى بضغطة ولا يعود؛ هذا يبقى. */}
-                        <PushToggleRow />
-                        {/* v16.65 — موافقةٌ **مستقلّة** على دفعِ العروض إلى
-                            الجوّال (بندُ أبل ٤.٥.٤)، مطفأةٌ افتراضاً. موضعُها
-                            تحت مفتاحِ الإشعارات مباشرةً لأنها تَخصّه، ولا
-                            تُدمج فيه: الدمجُ هو العيبُ نفسُه. */}
-                        <PromoPushToggleRow />
-                        {/* v14.82 — مفتاح إيقاف القياس السلوكي. موضعه هنا لأن
-                            سياسة الخصوصية تَعِد بحقّ سحب الموافقة، وكانت تُحيل
-                            إلى «إعدادات المتصفّح» — وهي لا توقف قياسنا لأنه
-                            لا يمرّ بالكوكيز. النسخة الثانية داخل صفحة السياسة
-                            نفسها، بحالةٍ واحدة، ليصلها الزائر بلا حساب. */}
-                        <AnalyticsToggleRow />
-                        {/* Smart Alerts builder — comes FIRST so the user sees the
-                            engine that drives the inbox entries, not after them. */}
+                        {/* v17.39 (أمرُ ناصر) — إشعاراتُ الجوّال وعروضُ تاكي وقياسُ الاستخدام
+                            خرجت بطاقاتُها من هنا: صارت تلقائيّة، وخياراتُها في سياسة
+                            الخصوصية (`/privacy#choices`). */}
                         <SmartAlertsCard
                             isRTL={isRTL}
                             smartAlerts={smartAlerts}

@@ -17,12 +17,13 @@ let LANG='ar';
 const stub=(name,fn)=>{ const m=new Module(name); m.exports=fn; m.loaded=true; require.cache[name]=m; };
 const orig=Module._load;
 Module._load=function(req,parent,isMain){
-  if(req==='react-router-dom') return { Link:(p)=>React.createElement('a',{href:p.to},p.children), useHistory:()=>({push(){},goBack(){},length:1}) };
+  if(req==='react-router-dom') return { Link:(p)=>React.createElement('a',{href:p.to},p.children), useHistory:()=>({push(){},goBack(){},length:1}), useLocation:()=>({pathname:'/',search:'',hash:''}) };
   if(/context\/AppContext$/.test(req)) return { useApp:()=>({language:LANG, platformSettings:{contactEmails:{info:'info@takisa.net',support:'support@takisa.net',legal:'legal@takisa.net',privacy:'privacy@takisa.net'}}}) };
   if(/components\/OperatorIdentityBlock$/.test(req)) return { __esModule:true, default:()=>React.createElement('div',null,'[operator-identity-block]') };
   if(/components\/HoldHours$/.test(req)) return { __esModule:true, default:()=>React.createElement('span',null,'[hold-hours]') };
   if(/components\/RefundWindowHours$/.test(req)) return { RefundWindowHours:()=>React.createElement('span',null,'[refund-window]'), __esModule:true, default:()=>React.createElement('span',null,'[refund-window]') };
   if(/components\/ChatWindowHours$/.test(req)) return { __esModule:true, default:()=>React.createElement('span',null,'[chat-window]') };
+  if(/components\/PromoPushToggleRow$/.test(req)) return { __esModule:true, default:()=>null };
   if(/components\/AnalyticsToggleRow$/.test(req)) return { __esModule:true, default:()=>React.createElement('div',null,'[analytics-toggle]') };
   if(/data\/operatorIdentity$/.test(req)) return { useOperatorIdentity:()=>({legalName:'',registryNumber:'',vatNumber:'',nationalAddress:'',complete:false,vatRegistered:false,loading:false}), identityLabels:()=>({}) };
   return orig.apply(this,arguments);

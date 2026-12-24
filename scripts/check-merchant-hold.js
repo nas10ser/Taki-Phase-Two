@@ -135,7 +135,7 @@ for (const f of LEGAL) {
 }
 const lv = R('src/data/legalVersion.ts');
 check('إصدارُ الوثائق تغيّر (أي تعديلٍ قانونيّ يُغيّره)',
-    !/LEGAL_VERSION = '2026-09-27'/.test(lv) && /LEGAL_VERSION = '20\d\d-\d\d-\d\d'/.test(lv));
+    !/LEGAL_VERSION = '2026-09-27'/.test(lv) && /LEGAL_VERSION = '20\d\d-\d\d-\d\d(\.\d+)?'/.test(lv));
 
 // ── ٥) القاعدةُ هي الحَكَم ─────────────────────────────────────────────────
 const mig = stripSql(R('supabase/JEDDAH_v15_43_merchant_booking_hold.sql'));

@@ -6,8 +6,10 @@ import { getPromoPushOptIn, setPromoPushOptIn } from '../services/promoPushConse
  * PromoPushToggleRow — موافقةٌ مستقلّةٌ على عروضِ تاكي على الجوّال (v16.65)
  * ═══════════════════════════════════════════════════════════════════════════
  * 🔴 بندُ أبل ٤.٥.٤ يشترط موافقةً **منفصلةً وواضحةَ التسمية** مع إمكان السحب.
- *    فالمفتاحُ منفصلٌ عن مفتاح إشعاراتِ الجوّال فوقه، **ومطفأٌ افتراضاً**،
- *    ولا يُفعَّل إلّا بضغطةٍ صريحة.
+ *    فالمفتاحُ منفصلٌ عن إذن إشعاراتِ الجوّال، **ومطفأٌ افتراضاً**، ولا
+ *    يُفعَّل إلّا بضغطةٍ صريحة.
+ * موضعُه سياسةُ الخصوصية (القسم ٩) منذ v17.39، ويُسأل عنه مرّةً عند التسجيل أو
+ * في بوّابة الموافقة (`PromoConsentCheck`).
  *
  * 🪤 والنصُّ يقول بالضبط ما يفعله المفتاح: يحجب **الدفعَ إلى الجوّال** ولا
  *    يحجب صندوقَ الإشعارات داخل التطبيق — ووعدٌ أوسعُ من التنفيذ أسوأ من
@@ -23,7 +25,7 @@ import { getPromoPushOptIn, setPromoPushOptIn } from '../services/promoPushConse
  * 🪤 والتباينُ مقصود: القاعدةُ تفشل **مغلقةً** (لا تدفع عند الشكّ) والواجهةُ
  *    تفشل **ساكتةً** (لا تدّعي حالةً لم تُقرأ). والاثنان صحيحان معاً.
  */
-const PromoPushToggleRow: React.FC<{ compact?: boolean }> = ({ compact }) => {
+const PromoPushToggleRow: React.FC = () => {
     const { user, language, customAlert } = useApp();
     const isRTL = language === 'ar';
     const [on, setOn] = useState<boolean | null>(null);
@@ -68,7 +70,7 @@ const PromoPushToggleRow: React.FC<{ compact?: boolean }> = ({ compact }) => {
     return (
         <div style={{
             display: 'flex', alignItems: 'center', gap: 12,
-            padding: compact ? '11px 13px' : '13px 15px',
+            padding: '11px 13px',
             borderRadius: 16, background: 'var(--card-bg)', border: '1px solid var(--border-color)',
         }}>
             <span style={{ fontSize: '1.2rem' }}>{unknown ? '❓' : on ? '📣' : '🔇'}</span>

@@ -20,6 +20,8 @@ import { isPasswordRecovery } from '../utils/passwordRecovery';
 import { useBandSurface } from '../utils/statusBand';
 import { useCaptchaToken } from '../hooks/useCaptchaToken';
 import { usePasswordReset } from '../hooks/usePasswordReset';
+import { setPromoPushOptIn, promoNotSavedText } from '../services/promoPushConsent';
+import PromoConsentCheck from '../components/PromoConsentCheck';
 
 const Register: React.FC = () => {
     const history = useHistory(); const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم خلفيّةَ الشاشة
@@ -130,6 +132,7 @@ const Register: React.FC = () => {
     // disables submission until ticked. After auth completes, record_user_consent
     // RPC writes the timestamp + IP + user-agent for legal evidence.
     const [acceptedLegal, setAcceptedLegal] = useState(false);
+    const [promoPush, setPromoPush] = useState(false);   // v17.39 — سؤالٌ اختياريّ، يُكتب بعد التحقّق إن أُشِّر عليه
     // v14.19 — الإصدار يطابق تاريخ آخر تحديث للوثائق الثلاث. 🪤 كان '2026-05-20'
     // ولا يقابله تاريخُ أي صفحة، فما كان الأثر المحفوظ يدلّ على نصٍّ بعينه.
     const TERMS_VERSION = LEGAL_VERSION;
@@ -504,6 +507,7 @@ const Register: React.FC = () => {
         if (!rec.ok) await customAlert(t(
             '⚠️ لم نتمكّن من حفظ موافقتك على الوثائق القانونية — سنطلبها مرّةً أخرى عند فتح التطبيق.',
             '⚠️ We could not save your legal consent — we will ask again next time you open the app.'));
+        if (promoPush && !(await setPromoPushOptIn(true))) await customAlert(promoNotSavedText(isRTL));
 
         await customAlert(t('✅ تم التحقق والتسجيل بنجاح!', '✅ Registration verified successfully!'));
         history.push(userType === 'seller' ? '/seller' : '/');
@@ -1172,6 +1176,9 @@ const Register: React.FC = () => {
                                         `⚖️ موافقتك توقيع إلكتروني ملزم وفقاً لنظام التعاملات الإلكترونية السعودي (المادة 7). يُسجَّل تاريخ الموافقة ووقتها وإصدار الوثائق (${TERMS_VERSION}) وعنوان الإنترنت كدليل قانوني.`,
                                         `⚖️ Your consent is a legally binding electronic signature under Saudi Electronic Transactions Law (Art. 7). The date, time, document version (${TERMS_VERSION}) and IP address are logged as legal evidence.`
                                     )}
+                                </div>
+                                <div style={{ marginTop: 10, paddingTop: 12, borderTop: '1px solid rgba(148, 163, 184, 0.15)' }}>
+                                    <PromoConsentCheck checked={promoPush} onChange={setPromoPush} isRTL={isRTL} />
                                 </div>
                             </div>
                         )}
