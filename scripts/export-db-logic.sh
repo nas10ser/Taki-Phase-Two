@@ -68,7 +68,8 @@ SELECT '-- ═══ TAKI · لقطةُ عقل القاعدة الحيّة ═�
     || E'\n';
 
 -- الدوال: الأكثرُ عرضةً للانحراف، فتُصدَّر كاملةً بترويسةِ أمنٍ لكلٍّ منها.
-SELECT E'\n\n-- ═══ FUNCTION ' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ') '
+-- 🪤 و`taki_internal` معها (v17.42): دالّةٌ فيه كانت على الخادم وفي لا ملفٍّ من المستودع.
+SELECT E'\n\n-- ═══ FUNCTION ' || CASE WHEN n.nspname <> 'public' THEN n.nspname || '.' ELSE '' END || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ') '
     || CASE WHEN p.prosecdef THEN 'DEFINER' ELSE 'INVOKER' END
     || ' owner=' || pg_get_userbyid(p.proowner)
     || ' search_path=' || coalesce(array_to_string(p.proconfig, ','), 'NOT_SET')
@@ -77,8 +78,18 @@ SELECT E'\n\n-- ═══ FUNCTION ' || p.proname || '(' || pg_get_function_iden
   FROM pg_proc p
   JOIN pg_namespace n ON n.oid = p.pronamespace
   LEFT JOIN pg_depend d ON d.objid = p.oid AND d.deptype = 'e'
- WHERE n.nspname = 'public' AND p.prokind = 'f' AND d.objid IS NULL   -- دوالُّ الإضافات ليست لنا
- ORDER BY p.proname, pg_get_function_identity_arguments(p.oid);
+ WHERE n.nspname IN ('public', 'taki_internal') AND p.prokind = 'f' AND d.objid IS NULL   -- دوالُّ الإضافات ليست لنا
+ ORDER BY n.nspname <> 'public', p.proname, pg_get_function_identity_arguments(p.oid);
+
+-- ومَن ينادي ما يجري بصلاحيّة المالك. الترويسةُ تذكر الزائرَ وحده، وصاحبُ الحساب بابٌ آخر: دالّةٌ بلا فحصِ هويّةٍ
+-- تُنادى بحسابٍ عاديّ لا تُرى في غير هذا السطر.
+SELECT E'\n\n-- ═══ FUNCTION RIGHTS (SECURITY DEFINER) ═══';
+SELECT '-- ' || p.oid::regprocedure || ' anon=' || CASE WHEN has_function_privilege('anon', p.oid, 'EXECUTE') THEN 'YES' ELSE 'no' END
+    || ' authenticated=' || CASE WHEN has_function_privilege('authenticated', p.oid, 'EXECUTE') THEN 'YES' ELSE 'no' END
+  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+ WHERE n.nspname IN ('public', 'taki_internal') AND p.prokind = 'f' AND p.prosecdef
+   AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
+ ORDER BY n.nspname <> 'public', p.proname, p.oid::regprocedure::text;
 
 SELECT E'\n\n-- ═══ TRIGGERS ═══';
 SELECT pg_get_triggerdef(t.oid) || ';'

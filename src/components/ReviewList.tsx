@@ -139,7 +139,7 @@ export const ReviewList: React.FC<ReviewListProps> = ({
 
                         {isEditing && (
                             <div style={{ marginTop: 12 }}>
-                                <textarea
+                                <textarea maxLength={4000}
                                     value={replyDrafts[r.id!] || ''}
                                     onChange={e => setReplyDrafts({ ...replyDrafts, [r.id!]: e.target.value })}
                                     placeholder={isRTL ? 'اكتب ردك على هذا التعليق...' : 'Write your reply...'}

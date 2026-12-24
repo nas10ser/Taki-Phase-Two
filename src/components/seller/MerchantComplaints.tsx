@@ -163,7 +163,7 @@ export const MerchantComplaints: React.FC<Props> = ({ isRTL }) => {
                                         <b>{t.author_name}</b>: {t.body}
                                     </div>
                                 ))}
-                                <textarea
+                                <textarea maxLength={10000}
                                     value={draft}
                                     onChange={e => setDraft(e.target.value)}
                                     placeholder={isRTL ? 'اكتب ردّك للمشتري…' : 'Write your reply…'}

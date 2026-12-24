@@ -72,7 +72,9 @@ echo "  الهدف: مختبر المعاينة ✅"
 # ── ١) استخراج المخطّط ──────────────────────────────────────────────────────
 say "استخراج مخطّط جدة"
 sudo docker exec "$SRC_CONTAINER" pg_dump -U "$SRC_USER" -d postgres \
-  --schema-only --no-owner -n public > "$WORK/schema.sql"
+  --schema-only --no-owner -n public -n taki_internal > "$WORK/schema.sql"
+# 🪤 و`taki_internal` مع `public` (v17.42): مشغّلاتُ الجداول تنادي دوالَّه، فبدونه يُرفض كلُّ حفظِ حسابٍ في المعاينة.
+#    يحمله الملفُّ بعبارة إنشائه وحقوقه، فلا يُنشأ في خطوة التفريغ — تُسقِطه وحدَه.
 # 🪤 ثلاثة أشياء تُحذف من المخطّط قبل تطبيقه، وكلٌّ منها كسر التشغيل فعلاً:
 #  ١) `\restrict` و`\unrestrict` — أوامر psql لا SQL، يُدرجها pg_dump 17.
 #  ٢) `CREATE SCHEMA public` — الهدف أنشأناه للتوّ، فيفشل بـ«already exists».
@@ -93,6 +95,7 @@ echo "  $(wc -c < "$WORK/schema.sql" | awk '{printf "%.1f", $1/1024/1024}') مي
 say "تفريغ مخطّط المعاينة وإعادة بنائه"
 sudo docker exec -i -e PGURL="$PREVIEW_DB_URL" "$SRC_CONTAINER" bash -c 'psql "$PGURL" -v ON_ERROR_STOP=1 -f -' <<'RESET'
 DROP SCHEMA IF EXISTS public CASCADE;
+DROP SCHEMA IF EXISTS taki_internal CASCADE;
 CREATE SCHEMA public;
 -- الوسم يُعاد **فوراً**: ضياعه يعني أن حارس هجرات الإنتاج يظنّ المختبرَ إنتاجاً.
 COMMENT ON SCHEMA public IS 'TAKI_LAB_TOKYO_MARKER_v1382';
@@ -215,12 +218,12 @@ done
 # ── ٥) التحقّق: الهدف يطابق المصدر، وبلا بيانات أشخاص ─────────────────────
 say "التحقّق"
 read -r S_FN S_TB S_PL <<< "$(sudo docker exec "$SRC_CONTAINER" psql -U "$SRC_USER" -d postgres -At -F' ' -c "
-  SELECT (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.prokind='f'),
-         (SELECT count(*) FROM pg_tables WHERE schemaname='public'),
+  SELECT (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','taki_internal') AND p.prokind='f'),
+         (SELECT count(*) FROM pg_tables WHERE schemaname IN ('public','taki_internal')),
          (SELECT count(*) FROM pg_policies WHERE schemaname='public');")"
 read -r D_FN D_TB D_PL D_USERS <<< "$(dst -At -F' ' -c "
-  SELECT (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.prokind='f'),
-         (SELECT count(*) FROM pg_tables WHERE schemaname='public'),
+  SELECT (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('public','taki_internal') AND p.prokind='f'),
+         (SELECT count(*) FROM pg_tables WHERE schemaname IN ('public','taki_internal')),
          (SELECT count(*) FROM pg_policies WHERE schemaname='public'),
          (SELECT count(*) FROM public.users);")"
 

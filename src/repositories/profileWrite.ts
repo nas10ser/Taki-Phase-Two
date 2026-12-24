@@ -62,7 +62,8 @@ export type ProfilePatch = Partial<Pick<UserProfile,
 export type ProfileWriteReason =
     | 'loading' | 'follow_sign_in' | 'offline' | 'timeout' | 'forbidden' | 'not_saved'
     | 'phone_taken' | 'store_rename' | 'store_name_taken' | 'store_name_words' | 'store_name_invalid'
-    | 'price_claim' | 'invalid' | 'no_store' | 'follow_blocked' | 'account_changed' | 'unknown';
+    | 'price_claim' | 'invalid' | 'hours_incomplete' | 'alerts_invalid' | 'too_long'
+    | 'no_store' | 'follow_blocked' | 'account_changed' | 'unknown';
 
 const MESSAGES: Record<ProfileWriteReason, [ar: string, en: string]> = {
     loading: ['لم يكتمل تحميلُ حسابك بعد — أعد المحاولة بعد لحظات.',
@@ -96,6 +97,13 @@ const MESSAGES: Record<ProfileWriteReason, [ar: string, en: string]> = {
         'A store name cannot carry a price claim: no percentage and no promise of a lower price. Choose a name without one.'],
     invalid: ['بعضُ البيانات غيرُ صالحة. راجعها وأعد المحاولة.',
         'Some details are not valid. Check them and try again.'],
+    // v17.42 — الخادمُ يفحص ما كان يقبله ثمّ يتعطّل به (`tr_client_write_users` · `tr_client_write_size`).
+    hours_incomplete: ['لم تُحفظ ساعات العمل: لكلّ فترةٍ وقتُ بدايةٍ ووقتُ نهايةٍ بعدها. أكمل الناقص ثم احفظ.',
+        'Working hours were not saved: every period needs a start time and a later end time. Complete them, then save.'],
+    alerts_invalid: ['لم تُحفظ التنبيهات: عددُها أكبر من المسموح أو فيها تنبيهٌ غير مكتمل. احذف ما لا تحتاجه ثم أعد المحاولة.',
+        'Your alerts were not saved: there are too many of them, or one is incomplete. Remove what you do not need, then try again.'],
+    too_long: ['لم يُحفظ التعديل: النصُّ أطولُ من المسموح. اختصره ثم أعد المحاولة.',
+        'The change was not saved: the text is too long. Shorten it, then try again.'],
     // صفُّ المتجر يُنشئه الخادمُ عند تحويل الحساب إلى تاجر، والتاجرُ لا يُنشئه بنفسه (`saveStoreVat`).
     no_store: ['لم نجد ملفَّ متجرك، فلم يُحفظ شيء. تواصل مع إدارة تاكي.',
         'Your store profile was not found, so nothing was saved. Contact TAKI support.'],
@@ -151,6 +159,9 @@ export const profileWriteErrorFrom = (err: any, status?: number): ProfileWriteEr
     if (code === 'P0001' && hint === 'P0020') return new ProfileWriteError('store_rename', err);
     if (code === 'P0001' && hint === 'P0034') return new ProfileWriteError(storeNameProblemReason(String(err?.details || '')), err);
     if (code === 'P0001' && hint === 'PRICE_CLAIM_NOT_ALLOWED') return new ProfileWriteError('price_claim', err);
+    if (code === 'P0001' && hint === 'P0037') return new ProfileWriteError('hours_incomplete', err);
+    if (code === 'P0001' && hint === 'P0038') return new ProfileWriteError('alerts_invalid', err);
+    if (code === 'P0001' && hint === 'P0039') return new ProfileWriteError('too_long', err);
     return new ProfileWriteError('unknown', err);
 };
 

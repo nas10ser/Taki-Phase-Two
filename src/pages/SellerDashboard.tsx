@@ -38,7 +38,7 @@ import { validationService } from '../services/validationService'; import { auth
 import { logger } from '../utils/logger'; import { jumpToAnchor, anchorJumpLive } from '../utils/anchorJump';
 import { normalizeArabicNumerals, toHijri, withTimeout, TimeoutError, sanitizeDecimalInput, getCurrentPositionSafe, geoErrorMessage, isDealExpiredByTime } from '../utils/helpers';
 import { arCount, PHOTOS, FILES, DAYS, SECTIONS, PIECES, TIMES, MINUTES } from '../utils/arPlural'; import { shownName } from '../utils/pageLang';
-import { storageService } from '../services/storageService';
+import { storageService, uploadFailureMessage, uploadPhotoAsking } from '../services/storageService';
 import NumericField from '../components/NumericField';
 import { printOrderInvoice, buildBookingInvoice } from '../utils/printInvoice';
 // v14.06 — رابط الملاحة إلى عنوان التوصيل (قاعدة روابط الخرائط الموحّدة)
@@ -1688,34 +1688,18 @@ const SellerDashboard: React.FC = () => {
     const uploadCroppedFile = async (cropped: File) => {
         setUploadingImages(true);
         try {
-            const url = await storageService.uploadImage(cropped);
+            // 🔴 v17.42 — ما تعذّر رفعُه كان يدخل العرضَ نفسَه نصّاً بمئات الكيلوبايت: يُثقل كلَّ قائمةٍ يظهر فيها ولا مصغّرةَ له،
+            //    وصيغةٌ لا يفتحها المتصفّح لا تظهر لأحد. فيُقال سببُه، وما سببُه الاتصالُ يُعاد من هنا والصورةُ كما قصّها.
+            const url = await uploadPhotoAsking(cropped, isRTL, customConfirm);
             if (url) {
                 setImages(prev => [...prev, url].slice(0, 4));
             } else if (storageService.lastBlockReason === 'nsfw') {
-                // v12.31 — فلتر المحتوى رفض الصورة: لا رفع ولا fallback محلي
-                // (وإلا لتسرّبت الصورة المرفوضة للعرض كـbase64). المحاولة
-                // مسجّلة في تبويب «الإنذارات» لدى الإدارة.
+                // v12.31 — رفضها فلتر المحتوى، والمحاولةُ مسجّلة في تبويب «الإنذارات» لدى الإدارة.
                 customAlert(isRTL
                     ? '🚫 تم رفض هذه الصورة — رصد نظام الحماية محتوى غير لائق فيها.\nاستخدم صوراً واضحة للمنتج فقط. المحاولات المخالفة تُسجَّل لدى الإدارة.'
                     : '🚫 This image was rejected — the safety filter detected inappropriate content.\nUse clear product photos only. Violations are logged for review.');
-            } else {
-                // Local fallback so the seller doesn't lose the photo if
-                // storage is flaky — same path as before the crop step.
-                try {
-                    const dataUrl = await new Promise<string>((resolve, reject) => {
-                        const reader = new FileReader();
-                        reader.onload = (ev) => resolve((ev.target?.result as string) || '');
-                        reader.onerror = () => reject(reader.error);
-                        reader.readAsDataURL(cropped);
-                    });
-                    if (dataUrl) {
-                        setImages(prev => [...prev, dataUrl].slice(0, 4));
-                    } else {
-                        customAlert(isRTL ? '❌ تعذّر رفع الصورة (تحقق من اتصال الإنترنت)' : '❌ Image upload failed (check connection)');
-                    }
-                } catch {
-                    customAlert(isRTL ? '❌ تعذّر رفع الصورة' : '❌ Image upload failed');
-                }
+            } else if (storageService.lastBlockReason === 'too_big' || storageService.lastBlockReason === 'bad_type') {
+                customAlert(`❌ ${uploadFailureMessage(isRTL)}`);
             }
         } finally {
             setUploadingImages(false);
@@ -2568,7 +2552,7 @@ const SellerDashboard: React.FC = () => {
             originalPrice: normOrig,
             discountedPrice: normDisc,
             discountPercentage: Math.max(0, Math.min(100, discountPerc)),
-            images,
+            images: await storageService.uploadInlineImages(images),   // صورةٌ من نسخةٍ سابقة محفوظةٌ نصّاً تُرفع الآن
             description: validationService.sanitizeText(description, 1000),
             locationId: locationId === 'other' ? `custom_${Date.now()}` : locationId,
             // v12.26 — denormalized region/city follow the STRONGEST location
@@ -4534,7 +4518,7 @@ const SellerDashboard: React.FC = () => {
 
                         <div style={{ marginBottom: 15 }}>
                             <label style={labelStyle}>{isRTL ? 'شرح تفصيلي للمنتج' : 'Description'}</label>
-                            <textarea style={{ ...fieldInputStyle, minHeight: 120 }} value={description}
+                            <textarea maxLength={1000} style={{ ...fieldInputStyle, minHeight: 120 }} value={description}
                                 onChange={e => setDescription(e.target.value)}
                                 placeholder={isRTL ? 'اكتب تفاصيل منتجك هنا بحرية...' : 'Write your product details here...'} />
                             <div style={{ fontSize: '0.75rem', textAlign: 'left', opacity: 0.6, marginTop: 4 }}>{description.split(/\s+/).filter(w => w.length > 0).length} {isRTL ? 'كلمة' : 'words'}</div>
@@ -5179,7 +5163,7 @@ const SellerDashboard: React.FC = () => {
                                     {/* Compose UI — handles both first-reply and edit. */}
                                     {isEditing && (
                                         <div style={{ marginTop: 10 }}>
-                                            <textarea
+                                            <textarea maxLength={4000}
                                                 value={replyDrafts[r.id] || ''}
                                                 onChange={e => setReplyDrafts({ ...replyDrafts, [r.id]: e.target.value })}
                                                 placeholder={isRTL ? 'اكتب ردك على هذا التعليق...' : 'Write your reply...'}

@@ -3159,7 +3159,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                                             >⭐</button>
                                         ))}
                                     </div>
-                                    <textarea
+                                    <textarea maxLength={4000}
                                         value={ratingComment}
                                         onChange={e => setRatingComment(e.target.value)}
                                         placeholder={language === 'ar' ? 'اكتب تعليقك عن المتجر (اختياري)...' : 'Write your comment about the store (optional)…'}
@@ -3363,7 +3363,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                         textAlign: 'center'
                     }}>
                         <div style={{ fontSize: '1.1rem', fontWeight: 900, marginBottom: 20, color: 'var(--text-primary)', whiteSpace: 'pre-line' }}>{promptConfig.message}</div>
-                        <textarea 
+                        <textarea maxLength={2000} 
                             id="custom-prompt-input"
                             autoFocus
                             style={{ 

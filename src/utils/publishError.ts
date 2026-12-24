@@ -163,6 +163,34 @@ export function publishErrorMessage(msg: string, isRTL: boolean): string | null 
             : `🗓️ Deals can be added to this season from ${season[1]} to ${season[2]}, and today is outside those dates.`;
     }
 
+    // ── v17.42 — ما يفحصه الخادمُ قبل الحفظ: طولُ النصّ (P0039) · صورةٌ لم تُرفع (P0040) · خياراتٌ ناقصة (P0041) · العدد (P0011) ──
+    if (/\bP0039\b/.test(raw)) {
+        const most = Number(raw.match(/\((\d+) حرف/)?.[1] ?? 0);
+        if (most) {
+            return isRTL
+                ? `✂️ لم يُحفظ: نصٌّ أطولُ من المسموح (${most} حرف كحدٍّ أقصى).\n\nاختصره ثم احفظ مرّةً أخرى.`
+                : `✂️ Not saved: one of the texts is too long (${most} characters at most).\n\nShorten it, then save again.`;
+        }
+        return isRTL
+            ? '✂️ لم يُحفظ: البياناتُ أكبرُ من المسموح.\n\nقلّل النصوص أو الخيارات ثم احفظ مرّةً أخرى.'
+            : '✂️ Not saved: this is more than can be saved at once.\n\nShorten the texts or remove some options, then save again.';
+    }
+    if (/\bP0040\b/.test(raw)) {
+        return isRTL
+            ? '🖼️ لم يُحفظ: صورةٌ من صور العرض لم يكتمل رفعُها.\n\nاحذفها ثم أضفها من جديد، واحفظ.'
+            : '🖼️ Not saved: one of the deal’s photos did not finish uploading.\n\nRemove it, add it again, then save.';
+    }
+    if (/\bP0041\b/.test(raw)) {
+        return isRTL
+            ? '⚠️ لم يُحفظ: خياراتُ العرض أو فروعُه لم تصل كاملة.\n\nحدّث الصفحة، وراجع الخيارات والفروع، ثم احفظ.'
+            : '⚠️ Not saved: the deal’s options or branches did not arrive complete.\n\nRefresh the page, check the options and branches, then save.';
+    }
+    if (/\bP0011\b/.test(raw)) {
+        return isRTL
+            ? '⏳ محاولات كثيرة خلال وقت قصير — انتظر قليلاً ثم أعد المحاولة.'
+            : '⏳ Too many attempts in a short time — wait a little, then try again.';
+    }
+
     // ── 42501 — رفضُ صلاحيّة. دائمٌ كذلك: الجلسةُ لم تعد تخصّ هذا المتجر ────
     if (/\b42501\b/.test(raw) || /row-level security/i.test(raw)) {
         return isRTL

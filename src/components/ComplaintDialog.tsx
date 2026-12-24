@@ -221,7 +221,7 @@ const ComplaintDialog: React.FC<Props> = ({ isRTL, onClose }) => {
                         color: 'var(--text-primary, #111)', outline: 'none', fontSize: '0.9rem', fontFamily: 'inherit',
                     }}
                 />
-                <textarea
+                <textarea maxLength={10000}
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder={isRTL ? 'اكتب تفاصيل شكواك…' : 'Describe your complaint…'}

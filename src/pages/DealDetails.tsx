@@ -2427,7 +2427,7 @@ const DealDetails: React.FC = () => {
                                     </button>
                                 ))}
                             </div>
-                            <textarea value={reviewComment} onChange={e => setReviewComment(e.target.value)}
+                            <textarea maxLength={4000} value={reviewComment} onChange={e => setReviewComment(e.target.value)}
                                 placeholder={isRTL ? 'شاركنا تجربتك...' : 'Share your experience...'}
                                 style={{ width: '100%', padding: 14, borderRadius: 14, border: '1.5px solid var(--gray-200)', background: 'var(--card-bg)', color: 'var(--text-primary)', minHeight: 80, outline: 'none', resize: 'none', fontSize: '0.9rem' }} />
                             <button onClick={handleReview}
@@ -2887,7 +2887,7 @@ const DealDetails: React.FC = () => {
                         {/* Notes for Seller */}
                         <div style={{ background: 'var(--card-bg)', borderRadius: 20, padding: 20, marginBottom: 20, border: '1px solid var(--border-color)' }}>
                             <h3 style={{ fontWeight: 800, marginBottom: 12, fontSize: '0.95rem' }}>{isRTL ? 'ملاحظات للتاجر (اختياري)' : 'Notes for Seller (Optional)'}</h3>
-                            <textarea
+                            <textarea maxLength={1000}
                                 value={bookingNotes}
                                 onChange={(e) => setBookingNotes(e.target.value)}
                                 placeholder={isRTL ? "أضف ملاحظاتك مثل نوع الطلب، تفضيلات معينة..." : "Add your notes here..."}

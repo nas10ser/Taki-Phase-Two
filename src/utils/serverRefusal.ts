@@ -127,6 +127,10 @@ const KNOWN: ReadonlyArray<readonly [when: RegExp, en: string, ar?: string]> = [
     [/هذه المسابقة مخصّصة للمشترين/, 'This contest is for buyers only.'],
     [/لقد شاركت في هذه المسابقة من قبل/, 'You have already entered this contest — one entry per person.'],
 
+    // ── ما طال (v17.42) ──
+    [/النصُّ أطولُ من المسموح \((\d+) حرف/, 'This text is too long ($1 characters at most) — shorten it and try again.'],
+    [/البياناتُ أكبرُ من المسموح/, 'This is more than can be sent at once — shorten the text or the options, then try again.'],
+
     // ── الإغراق: نصُّه العربيُّ يختلف بالموضع، ورمزُه واحد ──
     [/وصلت الحد الأقصى لعدد الحجوزات خلال ساعة/, '⏳ You reached the most bookings allowed in one hour — this protects against automated use. Try again later.'],
     [/\bP0011\b/, '⏳ Too many attempts in a short time — wait a little, then try again.'],

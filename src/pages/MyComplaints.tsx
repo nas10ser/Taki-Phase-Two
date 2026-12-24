@@ -142,7 +142,7 @@ const Thread: React.FC<{ complaint: MyComplaint; isRTL: boolean; onChanged: () =
             )}
 
             <div style={{ display: 'flex', gap: 8, marginTop: 10, alignItems: 'flex-end' }}>
-                <textarea
+                <textarea maxLength={10000}
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     placeholder={isRTL ? 'أضف ردّاً أو تفصيلاً جديداً…' : 'Add a reply…'}

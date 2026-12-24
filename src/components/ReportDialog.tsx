@@ -83,6 +83,8 @@ const ReportDialog: React.FC<Props> = ({ reportedId, reportedRole, reportedName,
                 case 'role_not_allowed':
                 case 'invalid':
                     return isRTL ? '❌ لا يمكن الإبلاغ عن هذا الحساب.' : '❌ This account cannot be reported.';
+                case 'too_many':
+                    return isRTL ? '⏳ بلاغات كثيرة خلال وقت قصير — انتظر قليلاً ثم أعد المحاولة.' : '⏳ Too many reports in a short time — wait a little, then try again.';
                 case 'forbidden':
                     return isRTL ? '❌ ليست لديك صلاحية إرسال هذا البلاغ.' : '❌ You are not allowed to send this report.';
                 default:
@@ -159,7 +161,7 @@ const ReportDialog: React.FC<Props> = ({ reportedId, reportedRole, reportedName,
                 <div style={{ fontWeight: 800, fontSize: '0.85rem', marginBottom: 8 }}>
                     {isRTL ? 'تفاصيل السبب' : 'Reason details'}
                 </div>
-                <textarea
+                <textarea maxLength={4000}
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                     placeholder={isRTL ? 'اشرح ما حدث بالتفصيل…' : 'Describe what happened…'}

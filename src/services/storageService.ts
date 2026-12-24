@@ -4,6 +4,7 @@ import { logger } from '../utils/logger';
 import { compressImage, THUMB, HERO } from '../utils/imageCompression';
 import { markThumbed } from '../utils/thumb';
 import { lsGet, lsSet, lsRemove, lsClear, lsGetJson } from '../utils/safeStorage';
+import { retryPhotoLabels, type ConfirmLabels } from '../utils/confirmLabels';
 
 /**
  * سقف الرفع وصيغه — v14.71.
@@ -66,6 +67,24 @@ export const uploadFailureMessage = (isRTL = true): string => {
     }
 };
 
+/**
+ * v17.42 — رفعُ صورةِ منتجٍ يُسأل صاحبُها عن إعادته حين يكون السببُ الاتصال. وما رفضه الفحصُ
+ * (حجمٌ أو صيغةٌ أو محتوى) لا تُصلحه إعادة: يعود `null` والسببُ في `lastBlockReason`.
+ */
+export const uploadPhotoAsking = async (
+    file: File, isRTL: boolean, ask: (question: string, labels: ConfirmLabels) => Promise<boolean>,
+): Promise<string | null> => {
+    for (;;) {
+        const url = await storageService.uploadImage(file);
+        if (url) return url;
+        const why = storageService.lastBlockReason;
+        if (why !== null && why !== 'timeout') return null;
+        if (!await ask(isRTL
+            ? `⚠️ لم تُرفع الصورة.\n${uploadFailureMessage(true)}\n\nهل نحاول رفعها مرّةً أخرى؟`
+            : `⚠️ The photo was not uploaded.\n${uploadFailureMessage(false)}\n\nTry uploading it again?`, retryPhotoLabels(isRTL))) return null;
+    }
+};
+
 export const storageService = {
     /**
      * v12.31 — سبب رفض آخر رفع (null = لا رفض). تقرؤه نقاط الاستدعاء لعرض
@@ -105,6 +124,26 @@ export const storageService = {
 
     clear: (): void => {
         lsClear();
+    },
+
+    /**
+     * v17.42 — صورةٌ محفوظةٌ نصّاً (`data:`) داخل عرضٍ من نسخةٍ سابقة ⇒ تُرفع وتعود رابطاً. وما تعذّر رفعُه يبقى كما هو:
+     * الخادمُ يقبل المحفوظَ من قبل، ويرفض ما زاد عليه بجملةٍ تقول ما يُفعل (P0040).
+     */
+    uploadInlineImages: async (images: string[]): Promise<string[]> => {
+        const out: string[] = [];
+        for (const src of images) {
+            const m = /^data:(image\/[a-z.+-]+);base64,(.+)$/is.exec(src);
+            let url: string | null = null;
+            if (m) {
+                try {
+                    const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
+                    url = await storageService.uploadImage(new File([bytes], 'photo.jpg', { type: m[1] }));
+                } catch { /* نصٌّ لا يُفكّ: يبقى كما هو */ }
+            }
+            out.push(url || src);
+        }
+        return out;
     },
 
     /**

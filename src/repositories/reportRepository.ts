@@ -43,6 +43,7 @@ export const reportRepository = {
             else if (/SELF_REPORT_NOT_ALLOWED/.test(m)) code = 'self';
             else if (/REPORT_ROLE_NOT_ALLOWED/.test(m)) code = 'role_not_allowed';
             else if (/INVALID_REPORT_PARTIES/.test(m)) code = 'invalid';
+            else if (error.hint === 'P0011') code = 'too_many';
             else if (/row-level security|RLS|permission/i.test(m)) code = 'forbidden';
             return { ok: false, code };
         }

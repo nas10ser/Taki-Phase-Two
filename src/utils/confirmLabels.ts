@@ -19,3 +19,8 @@ export const refundRequestLabels = (isRTL: boolean): ConfirmLabels => isRTL
 export const approveCancelLabels = (isRTL: boolean): ConfirmLabels => isRTL
     ? { yes: 'أوافق على الإلغاء', no: 'رجوع' }
     : { yes: 'Approve cancellation', no: 'Go back' };
+
+/** صورةٌ لم تُرفع: الضغطةُ ترفعها ثانيةً، أو يُكمل بدونها. */
+export const retryPhotoLabels = (isRTL: boolean): ConfirmLabels => isRTL
+    ? { yes: 'أعد المحاولة', no: 'ليس الآن' }
+    : { yes: 'Try again', no: 'Not now' };

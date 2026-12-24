@@ -940,7 +940,7 @@ const StoreDetails: React.FC = () => {
                     
                     {isOwner && isEditingStore ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
-                            <textarea aria-label={isRTL ? 'نبذة المتجر' : 'Store bio'} value={editBio} onChange={e => setEditBio(e.target.value)} style={{ width: '100%', background: 'rgba(80, 80, 90, 0.2)', border: '1px solid rgba(80, 80, 90, 0.3)', color: 'white', padding: '12px', borderRadius: 14, fontSize: '0.95rem', minHeight: 80, outline: 'none' }} />
+                            <textarea maxLength={500} aria-label={isRTL ? 'نبذة المتجر' : 'Store bio'} value={editBio} onChange={e => setEditBio(e.target.value)} style={{ width: '100%', background: 'rgba(80, 80, 90, 0.2)', border: '1px solid rgba(80, 80, 90, 0.3)', color: 'white', padding: '12px', borderRadius: 14, fontSize: '0.95rem', minHeight: 80, outline: 'none' }} />
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                                 <label style={{ fontSize: '0.8rem', fontWeight: 800, opacity: 0.7 }}>{isRTL ? 'رقم التواصل:' : 'Contact Phone:'}</label>
                                 <input type="tel" aria-label={isRTL ? 'جوال المتجر' : 'Store phone'} value={editPhone} onChange={e => setEditPhone(contactInput(e.target.value))} placeholder="05xxxxxxxx" style={{ background: 'rgba(80, 80, 90, 0.2)', border: '1px solid rgba(80, 80, 90, 0.3)', color: 'white', padding: '12px', borderRadius: 14, fontSize: '1rem', outline: 'none' }} />
@@ -1405,7 +1405,7 @@ const StoreDetails: React.FC = () => {
                                         Cancel just closes — it never deletes existing data. */}
                                     {canManage && isEditing && (
                                         <div style={{ marginTop: 12 }}>
-                                            <textarea
+                                            <textarea maxLength={4000}
                                                 value={replyDrafts[r.id] || ''}
                                                 onChange={e => setReplyDrafts({ ...replyDrafts, [r.id]: e.target.value })}
                                                 placeholder={isRTL ? 'اكتب ردك على هذا التعليق...' : 'Write your reply...'}
