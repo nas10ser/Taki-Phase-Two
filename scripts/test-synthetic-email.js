@@ -223,15 +223,16 @@ const MAKER_CHECKS = [
     ['noMaker', 'لا موضعَ يصنع عنواناً على taki.app'],
 ];
 
-function siteCases(authSrc) {
+// v17.36 — خرج «نسيت كلمة المرور» إلى وحدته، وتشغيلُه كما يُشحن في `test-forgot-password.js`؛ وهنا النصُّ والترتيب.
+const RESET = 'src/services/passwordReset.ts';
+function siteCases(resetSrc) {
     const out = {};
-    const iTg = authSrc.indexOf("if (srv?.ok === true && srv?.found === false && srv?.reason === 'telegram') return TELEGRAM_ACCOUNT;");
-    const iNot = authSrc.indexOf('if (srv?.ok === true && srv?.found === false) return NOT_FOUND;');
+    const iTg = resetSrc.indexOf("if (srv?.ok === true && srv?.found === false && srv?.reason === 'telegram') return TELEGRAM_ACCOUNT;");
+    const iNot = resetSrc.indexOf('if (srv?.ok === true && srv?.found === false) return NOT_FOUND;');
     out.reasonFirst = iTg > 0 && iNot > iTg;
-    const blk = (authSrc.match(/const TELEGRAM_ACCOUNT = \{([\s\S]*?)\};/) || [])[1] || '';
-    const ar = (blk.match(/ar: '([^']+)'/) || [])[1] || '';
-    const en = (blk.match(/en: '([^']+)'/) || [])[1] || '';
-    out.bothLanguages = /تيليجرام/.test(ar) && /Telegram/.test(en) && !AR.test(en) && /stop: true/.test(blk);
+    const blk = (resetSrc.match(/const TELEGRAM_ACCOUNT = refused\(\[([\s\S]*?)\]\);/) || [])[1] || '';
+    const [ar = '', en = ''] = [...blk.matchAll(/^\s*'([^']+)',$/gm)].map((x) => x[1]);
+    out.bothLanguages = /تيليجرام/.test(ar) && /Telegram/.test(en) && !AR.test(en);
     out.noNumbers = !!ar && !!en && !/[0-9\u0660-\u0669]/.test(ar + en);
     return out;
 }
@@ -259,7 +260,7 @@ const breakOf = (name, src, from, to, cases, mustFail, mustPass = []) => async (
     const tgFn = readEdgeSource('supabase/functions/telegram-auth/index.ts');
     const phoneFn = readEdgeSource('supabase/functions/phone-login/index.ts');
     const accountEdit = read('src/utils/accountEdit.ts');
-    const authSrc = read('src/services/authService.ts');
+    const resetSrc = read(RESET);
     const sql = read('supabase/migrations/v17_33_admin_hidden_synthetic_email.sql');
     const files = [];
     for (const rel of walk(ROOT, CODE_DIRS, CODE_EXT)) {
@@ -270,7 +271,7 @@ const breakOf = (name, src, from, to, cases, mustFail, mustPass = []) => async (
     report('① دالّةُ phone-login (بالتنفيذ)', PHONE_CHECKS, await phoneCases(phoneFn));
     report('② المواضعُ الثلاثة تتّفق', AGREEMENT_CHECKS, await agree());
     report('③ لا صانعَ للنطاق القديم', MAKER_CHECKS, makerCases(files));
-    report('④ الموقع', SITE_CHECKS, siteCases(authSrc));
+    report('④ الموقع', SITE_CHECKS, siteCases(resetSrc));
 
     console.log('🔨 كسرات');
     const breaks = [
@@ -298,10 +299,13 @@ const breakOf = (name, src, from, to, cases, mustFail, mustPass = []) => async (
         breakOf('الهجرةُ تكتب نطاقاً آخر ⇒ يسقط الاتّفاق', sql,
             "regexp_replace(au.email::text, 'taki\\.app$', 'taki.invalid', 'i')", "regexp_replace(au.email::text, 'taki\\.app$', 'taki.example', 'i')",
             (s) => agree({ sql: s }), ['migrationRewrites'], ['hostIsInvalid', 'siteKnowsNew']),
-        breakOf('صانعٌ يعود في الموقع ⇒ يسقط ③', authSrc,
-            'const TELEGRAM_ACCOUNT = {', 'const dummyEmail = `${digits}@taki.app`;\n        const TELEGRAM_ACCOUNT = {',
-            (s) => makerCases(files.map(([rel, raw]) => [rel, rel === 'src/services/authService.ts' ? s : raw])), ['noMaker'], ['scanned']),
-        breakOf('السببُ بعد «لم نجد» ⇒ يسقط ④', authSrc,
+        breakOf('صانعٌ يعود في الموقع ⇒ يسقط ③', resetSrc,
+            'const TELEGRAM_ACCOUNT = refused([', 'const dummyEmail = `${digits}@taki.app`;\nconst TELEGRAM_ACCOUNT = refused([',
+            (s) => makerCases(files.map(([rel, raw]) => [rel, rel === RESET ? s : raw])), ['noMaker'], ['scanned']),
+        breakOf('الإنجليزيُّ عربيّ ⇒ يسقط ④', resetSrc,
+            "'This account was created by signing in with Telegram and has no email inbox", "'هذا الحساب — This account was created by signing in with Telegram and has no email inbox",
+            (s) => siteCases(s), ['bothLanguages'], ['reasonFirst', 'noNumbers']),
+        breakOf('السببُ بعد «لم نجد» ⇒ يسقط ④', resetSrc,
             "if (srv?.ok === true && srv?.found === false && srv?.reason === 'telegram') return TELEGRAM_ACCOUNT;\n", '',
             (s) => siteCases(s), ['reasonFirst'], ['bothLanguages']),
     ];

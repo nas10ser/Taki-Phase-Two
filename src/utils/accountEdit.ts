@@ -189,8 +189,9 @@ export class LocalizedError extends Error {
  * رسالةُ رفضٍ مفهومةٌ بلغة الواجهة بدل نصّ الخادم الخامّ. 🪤 وتُقرأ رموزُ GoTrue (`code`) قبل نصّه:
  * «For security purposes, you can only request this after 59 seconds.» لا تحوي «rate limit»
  * فكانت تمرّ إنجليزيّةً خامّةً للعربيّ (قِيس: 429 `over_email_send_rate_limit`).
+ * v17.36 — و`unknown` ما يُقال لِما لا يُعرف: بدونه يصل نصُّ الخادم الخامّ كما هو.
  */
-export const accountErrorText = (e: any, en: boolean): string => {
+export const accountErrorText = (e: any, en: boolean, unknown?: Pair): string => {
     // كاتبُ الملفّ الشخصيّ (`profileWrite.ts`) يرمي رسالتَه مترجمةً أصلاً — تُعرض كما هي ولا تمرّ بالأنماط.
     if (e?.name === 'ProfileWriteError' && e?.message) return String(e.message);
     if (e?.name === 'LocalizedError' && e?.message) return String(e.message);
@@ -237,5 +238,5 @@ export const accountErrorText = (e: any, en: boolean): string => {
         return en ? 'No connection to TAKI, so nothing was changed. Check your connection and try again.'
             : 'لا اتصال بتاكي، فلم يتغيّر شيء. تحقّق من الاتصال وأعد المحاولة.';
     }
-    return raw;
+    return unknown ? pick(unknown, en) : raw;
 };

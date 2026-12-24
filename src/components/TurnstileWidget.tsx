@@ -157,6 +157,7 @@ const TurnstileWebWidget: React.FC<Props> = ({ onToken, isRTL = true, resetSigna
 
         return () => {
             cancelled = true;
+            cb.current('');   // v17.36 — رمزُ ودجتٍ أُزيل لا يُجدَّد حين تنتهي مدّتُه، فلا يبقى عند الشاشة
             if (widgetId.current && window.turnstile) {
                 try { window.turnstile.remove(widgetId.current); } catch { /* already gone */ }
                 widgetId.current = null;

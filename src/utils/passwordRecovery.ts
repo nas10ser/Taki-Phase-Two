@@ -24,6 +24,23 @@
  */
 
 const KEY = 'taki_pw_recovery';
+const TARGET_KEY = 'taki_pw_recovery_to';
+
+/**
+ * v17.36 — لمن أُرسل رمزُ الاستعادة. 🔴 كان العَلَمُ وحده يعبر إعادةَ التحميل، والمستخدمُ يغادر ليقرأ الرمزَ في
+ * بريده فيُعيد الجوّالُ تحميلَ الصفحة: تفتح على شاشة الرمز ولا تعرف لمن أُرسل، فيُرفض الرمزُ الصحيح و«رمزٌ جديد»
+ * معاً (أُعيد إظهارُه في متصفّحٍ حقيقيّ). ⇒ يُحفظ معه، في التبويب نفسِه وحده، ويُمحى بمحوه.
+ */
+export interface RecoveryTarget {
+    /** الجوّالُ كما كُتب، أو فارغٌ إن طُلب الرمزُ بالبريد. */
+    phone: string;
+    /** البريدُ كما كُتب، أو فارغٌ إن طُلب بالجوّال (الخادمُ لا يُسلّمه إلّا مموَّهاً). */
+    email: string;
+    /** ما يُعرض على الشاشة: البريدُ مموَّهاً. */
+    masked: string;
+    /** قُبل الرمزُ وبقيت الكلمةُ الجديدة وحدها — والرمزُ لا يُقبل مرّتين. */
+    proven: boolean;
+}
 
 /** هل يحمل العنوان الحالي علامة مسار الاستعادة؟ */
 const urlSaysRecovery = (): boolean => {
@@ -38,9 +55,20 @@ const urlSaysRecovery = (): boolean => {
 };
 
 // ── يُنفَّذ مرّة عند أول استيراد، قبل أن تُمسح التجزئة ────────────────────────
-try {
-    if (urlSaysRecovery()) sessionStorage.setItem(KEY, '1');
-} catch { /* وضع التصفّح الخاص قد يمنع التخزين — نسقط للفحص المباشر أدناه */ }
+if (urlSaysRecovery()) {
+    try {
+        sessionStorage.setItem(KEY, '1');
+        sessionStorage.removeItem(TARGET_KEY);   // الرابطُ نفسُه يُثبت الهويّة؛ ورمزٌ طُلب قبله في هذا التبويب لا يخصّها
+    } catch { /* وضع التصفّح الخاص قد يمنع التخزين — نسقط للفحص المباشر أدناه */ }
+    // 🔴 v17.36 — رابطٌ طُلب من داخل التطبيق يعود إلى أصل الموقع لا إلى `/register`: عنوانُ التطبيق محلّيٌّ لا تقبله
+    //    خدمةُ الدخول (قِيس عليها)، فكان صاحبُه يدخل الرئيسيةَ ولا تُطلب منه كلمةٌ جديدة. والمسارُ وحده يُبدَّل هنا:
+    //    التجزئةُ (وفيها الجلسة) تبقى حتى تقرأها supabase-js.
+    try {
+        if (window.location.pathname !== '/register') {
+            window.history.replaceState(window.history.state, '', `/register${window.location.search}${window.location.hash}`);
+        }
+    } catch { /* تجاهل */ }
+}
 
 /** يرفع العَلَم يدوياً (يستدعيه مستمع PASSWORD_RECOVERY كخطّ ثانٍ). */
 export const markPasswordRecovery = (): void => {
@@ -58,7 +86,28 @@ export const isPasswordRecovery = (): boolean => {
     return urlSaysRecovery();
 };
 
+/** لمن أُرسل الرمز — أو `null` (لم يُطلب رمزٌ في هذا التبويب، أو جاء المستخدمُ من الرابط). */
+export const recoveryTarget = (): RecoveryTarget | null => {
+    try {
+        const t = JSON.parse(sessionStorage.getItem(TARGET_KEY) || 'null');
+        const text = (v: unknown): string => (typeof v === 'string' ? v : '');
+        const out = { phone: text(t?.phone), email: text(t?.email), masked: text(t?.masked), proven: t?.proven === true };
+        return out.phone || out.email ? out : null;
+    } catch {
+        return null;
+    }
+};
+
+/** يحفظ لمن أُرسل الرمز، أو يمحوه (`null`). تخزينٌ ممنوع ⇒ تبقى حالةُ الشاشة وحدها، كما كانت. */
+export const setRecoveryTarget = (t: RecoveryTarget | null): void => {
+    try {
+        if (t) sessionStorage.setItem(TARGET_KEY, JSON.stringify(t));
+        else sessionStorage.removeItem(TARGET_KEY);
+    } catch { /* تجاهل */ }
+};
+
 /** يُمحى بعد حفظ كلمة المرور، أو بمغادرة المستخدم الشاشة صراحةً. */
 export const clearPasswordRecovery = (): void => {
     try { sessionStorage.removeItem(KEY); } catch { /* تجاهل */ }
+    setRecoveryTarget(null);
 };

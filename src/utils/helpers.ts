@@ -593,7 +593,7 @@ export class TimeoutError extends Error {
     }
 }
 
-export const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> => {
+export const withTimeout = <T>(promise: PromiseLike<T>, ms: number): Promise<T> => {
     return new Promise<T>((resolve, reject) => {
         const timer = setTimeout(() => reject(new TimeoutError(ms)), ms);
         promise.then(

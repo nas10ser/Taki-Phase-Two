@@ -50,11 +50,16 @@ const TurnstileBridge: React.FC<Props> = ({ onToken, isRTL = true, resetSignal =
             if (ev.origin !== TURNSTILE_BRIDGE_ORIGIN) return;
             const d = ev.data as { taki?: string; ok?: boolean; token?: string; code?: string } | null;
             if (!d || d.taki !== 'turnstile') return;
-            if (d.ok && d.token) { setFailed(null); cb.current(d.token); }
-            else { setFailed(String(d.code || 'error')); cb.current(''); }
+            if (d.ok && d.token) { setFailed(null); cb.current(d.token); return; }
+            cb.current('');
+            // v17.36 — رمزٌ انتهت مدّتُه ليس عطلاً: Turnstile تطلب غيرَه وحدها، فلا يُقال «تعذّر — تحقّق من اتصالك».
+            if (d.code !== 'expired' && d.code !== 'timeout') setFailed(String(d.code || 'error'));
         };
         window.addEventListener('message', onMsg);
-        return () => window.removeEventListener('message', onMsg);
+        return () => {
+            window.removeEventListener('message', onMsg);
+            cb.current('');   // رمزُ إطارٍ أُزيل لا يُجدَّد حين تنتهي مدّتُه، فلا يبقى عند الشاشة
+        };
     }, []);
 
     // الرمزُ يُستهلك مرّةً واحدة — فكلُّ محاولةٍ تالية تطلب رمزاً جديداً.

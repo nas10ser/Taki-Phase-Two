@@ -164,7 +164,7 @@ if (fs.existsSync(CTX)) {
 //    عليه — وذاك أسوأُ من رقمٍ صادقٍ ينزل.
 const RAW_CALL = /(customAlert|customConfirm|setErr|setError|setMsg)\s*\(/;
 const RAW_INTERP = /\$\{[^}]*\b(error|err|res|e)\??\.(message|error|detail|code)\b|\+\s*\(?\s*(error|err|res)\??\.(message|error)/;
-const RAW_CENSUS = 17;   // ⬇️ يُخفَّض فقط. آخرُ قياس: ٩ نوفمبر ٢٠٢٦ (v15.85)
+const RAW_CENSUS = 14;   // ⬇️ يُخفَّض فقط. آخرُ قياس: ٢٤ ديسمبر ٢٠٢٦ (v17.36)
 let rawHits = 0;
 const rawWhere = [];
 for (const rel of walk(ROOT, ['src'], /\.tsx?$/)) {

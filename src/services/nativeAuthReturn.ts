@@ -22,7 +22,7 @@
  *    (درسُ `@sentry/react` في v14.84)، و`AppContext` عند سقف السقّافة.
  */
 import { supabase } from './supabaseClient';
-import { markPasswordRecovery } from '../utils/passwordRecovery';
+import { markPasswordRecovery, setRecoveryTarget } from '../utils/passwordRecovery';
 
 /**
  * تستهلك تجزئةَ العودة وتفتح الجلسة.
@@ -50,6 +50,7 @@ export async function consumeNativeAuthReturn(fragment: string): Promise<boolean
         //    بكلمته القديمة — وهو بلاغُ ناصر الذي بُني له `passwordRecovery`.
         if (p.get('type') === 'recovery') {
             markPasswordRecovery();
+            setRecoveryTarget(null);   // الرابطُ نفسُه يُثبت الهويّة؛ ورمزٌ طُلب قبله لا يخصّها
             window.history.pushState({}, '', '/register');
             window.dispatchEvent(new PopStateEvent('popstate'));
         }

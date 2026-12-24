@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import { returnTo } from '../utils/returnTo';
 import { LEGAL_VERSION } from '../data/legalVersion';
 import { useHistory } from 'react-router-dom';
@@ -6,9 +6,9 @@ import { useApp } from '../context/AppContext';
 import { validationService } from '../services/validationService';
 import { authService, MIN_AGE } from '../services/authService';
 import { supabase } from '../services/supabaseClient';
-import { normalizeArabicNumerals, maskEmail } from '../utils/helpers';
+import { normalizeArabicNumerals, withTimeout } from '../utils/helpers';
 import { watchSlow } from '../utils/stuckGuard';
-import { CAPTCHA_UNFINISHED_TEXT, loginErrorText } from '../utils/accountEdit';
+import { accountErrorText, loginErrorText } from '../utils/accountEdit';
 import { ProfileWriteError, storeNameProblemReason } from '../repositories/profileWrite';
 import { isTelegramMiniApp, loginViaTelegram, telegramLoginFailureText } from '../services/telegramMiniApp';
 import TurnstileWidget, { preloadTurnstile } from '../components/TurnstileWidget';
@@ -16,7 +16,10 @@ import SignupDemographics, { type Gender, type AgeBand } from '../components/aut
 import AuthTopBar, { type AuthMode } from '../components/auth/AuthTopBar';
 preloadTurnstile(); // v16.33 — جذرُ حزمة التسجيل: يُسخَّن سكربتُ التحقّق والمستخدمُ ما زال على شاشة البداية (السببُ المقيس في `TurnstileWidget.tsx`).
 import PasswordField, { pwIsStrong, pwChecks } from '../components/PasswordField';
-import { isPasswordRecovery, markPasswordRecovery, clearPasswordRecovery } from '../utils/passwordRecovery'; import { useBandSurface } from '../utils/statusBand';
+import { isPasswordRecovery } from '../utils/passwordRecovery';
+import { useBandSurface } from '../utils/statusBand';
+import { useCaptchaToken } from '../hooks/useCaptchaToken';
+import { usePasswordReset } from '../hooks/usePasswordReset';
 
 const Register: React.FC = () => {
     const history = useHistory(); const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم خلفيّةَ الشاشة
@@ -100,24 +103,6 @@ const Register: React.FC = () => {
     // التعيين يقيناً بدل أن يمرّ المستخدم إلى الرئيسية.
     const [mode, setMode] = useState<AuthMode>(
         () => (isPasswordRecovery() ? 'reset' : 'landing'));
-    const [newPw, setNewPw] = useState(''); const [newPw2, setNewPw2] = useState('');
-    const [resetCode, setResetCode] = useState('');
-    /**
-     * v14.04 — 🔴 السؤال الوحيد الذي يحدّد ظهور حقل الرمز هو **«هل الهوية
-     * مُثبَتة الآن؟»** لا «هل جاء من رابط؟».
-     *
-     * كان الاسم `resetViaLink` ويُهيّأ من العَلَم المخزَّن، فمن زار الرابط مرّة
-     * ثم عاد لاحقاً ليطلب رمزاً من الموقع وجد الشاشة **بلا حقل رمز** ولا يفهم
-     * لماذا («أشعر أن الصفحتين مختلفتان» — بلاغ ناصر). والصحيح أن الجواب
-     * **واقعةٌ تُقاس**: هل توجد جلسة استعادة الآن؟ إن وُجدت فالهوية مُثبَتة
-     * ولا رمز مطلوباً مهما كان طريق الوصول، وإلا فالرمز مطلوب.
-     * `null` = لم نفحص بعد، فنعرض انتظاراً بدل حقلٍ قد يكون خاطئاً.
-     */
-    const [identityProven, setIdentityProven] = useState<boolean | null>(null);
-    /** البريد الذي أُرسل إليه الرمز فعلاً — قد يكون محلولاً من رقم الجوال. */
-    const [resetEmail, setResetEmail] = useState('');
-    const [resetPhone, setResetPhone] = useState('');      // v15.91 — للخادم
-    const [resetMasked, setResetMasked] = useState('');    // v15.91 — للعرض وحده
     const [userType, setUserType] = useState<'buyer' | 'seller' | ''>('');
     // Form States
     const [name, setName] = useState('');
@@ -128,16 +113,9 @@ const Register: React.FC = () => {
     // are the ones who created this signup — an email alone used to be enough
     // for anybody to delete anybody else's pending registration.
     const [pendingUserId, setPendingUserId] = useState('');
-    // v13.52 — Turnstile proof-of-human, handed to signUp. Empty until the
-    // visitor clears the check (or after it expires and needs redoing).
-    const [captchaToken, setCaptchaToken] = useState('');
-    // v13.96 — رمز Turnstile يُستهلك مرة واحدة. بعد أي محاولة فاشلة نطلب
-    // تحدّياً جديداً، وإلا فشلت المحاولة التالية بخطأ «كابتشا» مضلّل.
-    const [captchaNonce, setCaptchaNonce] = useState(0);
-    const renewCaptcha = React.useCallback(() => {
-        setCaptchaToken('');
-        setCaptchaNonce(n => n + 1);
-    }, []);
+    // رمزُ «لست روبوتاً» يُستهلك مرّةً واحدة (v13.52 · v13.96): `spend` تأخذه وتطلب غيرَه، ومن يُرسله بيده يُجدّده بعده.
+    const captcha = useCaptchaToken();
+    const { token: captchaToken, renew: renewCaptcha } = captcha;
     const [password, setPassword] = useState('');
     const [shopName, setShopName] = useState('');
     const [code, setCode] = useState('');
@@ -238,258 +216,10 @@ const Register: React.FC = () => {
         return () => clearTimeout(timeoutId);
     }, [mode, email, pendingUserId, customAlert, t]);
 
-    // v13.99 — Supabase يُطلق PASSWORD_RECOVERY حين يفتح المستخدم رابط
-    // الاستعادة (يُنشئ جلسة استعادة). قبل هذا لم يكن أحد يستمع، فكان المستخدم
-    // يجد نفسه داخل الموقع بلا أن يُطلب منه شيء — والغرض من الرابط لم يتحقّق.
-    // دخول وضع التعيين من داخل التطبيق (طلب الرمز) يرفع العَلَم أيضاً، فيتوقّف
-    // المُحوِّل عن سحب المستخدم بمجرد أن يُنشئ التحقّقُ جلسةً قبل حفظ الكلمة.
-    useEffect(() => {
-        if (mode !== 'reset') return;
-        markPasswordRecovery();
-        let alive = true;
-        // نقيس الواقع: جلسةٌ حيّة = هوية مُثبَتة (جاءت من الرابط أو من رمز
-        // تحقّقنا منه للتوّ). فالشاشة واحدة والقاعدة واحدة لكل الطرق.
-        // يقيس مرّة واحدة عند الدخول، ولا يدهس قراراً صريحاً اتُّخذ قبله
-        // (طلبُ رمز = false مقصودة، ونجاحُ تحقّق = true مقصودة).
-        supabase.auth.getSession()
-            .then(({ data }) => { if (alive) setIdentityProven(prev => prev === null ? !!data?.session : prev); })
-            .catch(() => { if (alive) setIdentityProven(prev => prev === null ? false : prev); });
-        return () => { alive = false; };
-    }, [mode]);
-
-    useEffect(() => {
-        const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-            // خطّ ثانٍ لا أساسي: لو وصل الحدث في الوقت المناسب فبها، ولو فات
-            // فالوحدة اليقينية أعلاه قد فتحت الشاشة أصلاً.
-            if (event === 'PASSWORD_RECOVERY') {
-                markPasswordRecovery();
-                setIdentityProven(true);
-                setNewPw(''); setNewPw2('');
-                setMode('reset');
-            }
-        });
-        return () => { sub?.subscription?.unsubscribe?.(); };
-    }, []);
-
-    /** يُخفي أغلب البريد: كشفه لمن يعرف رقم جوال فقط تسريبُ هوية. */
-
-    /** إعادة إرسال رمز الاستعادة من داخل شاشة التعيين — بلا رجوع ولا لبس. */
-    const handleResendResetCode = async () => {
-        if (resetPhone) {                   // v15.91 — الخادمُ يُعيد الإرسال بالجوّال
-            setLoading(true);
-            const r = await authService.recoverByPhone(resetPhone, captchaToken, `${window.location.origin}/register`);
-            setLoading(false); renewCaptcha();
-            if (r.masked) { setResetCode(''); setIdentityProven(false); }
-            await customAlert(t(r.ar || '📧 أرسلنا رمزاً جديداً.', r.en || '📧 A new code was sent.'));
-            return;
-        }
-        const target = (resetEmail || email).trim();
-        if (!target.includes('@')) {
-            await customAlert(t('ارجع لتسجيل الدخول واطلب الاستعادة من جديد.',
-                                'Go back to sign in and request the reset again.'));
-            return;
-        }
-        setLoading(true);
-        let err: any = null;
-        try {
-            ({ error: err } = await authService.resetPassword(target, captchaToken));
-        } catch (e: any) { err = e; }
-        finally { setLoading(false); renewCaptcha(); }
-        if (err) {
-            const low = String(err.message || '').toLowerCase();
-            await customAlert(low.includes('captcha')
-                ? t(...CAPTCHA_UNFINISHED_TEXT)
-                : t(`تعذّر إرسال رمز جديد: ${err.message}`, `Could not send a new code: ${err.message}`));
-            return;
-        }
-        setResetCode('');
-        setIdentityProven(false);   // طلبَ رمزاً ⇒ يُعرض حقله
-        await customAlert(t('📧 أرسلنا رمزاً جديداً. استعمل الأحدث — الرموز السابقة أُلغيت.',
-                            '📧 A new code was sent. Use the newest one — earlier codes are now void.'));
-    };
-
-    /**
-     * v14.04 — رسائل الخادم مترجمة كلها. قِيست على جدة بالتجربة:
-     *   same_password · weak_password(مسرَّبة) · weak_password(ناقصة شرطاً)
-     *   · weak_password(أقصر من ٨).
-     * بلاغ ناصر: «ظهر أنه مسرَّب والأصحّ أنه مستخدم سابقاً» — والسببان
-     * مختلفان فعلاً، وGoTrue يفحص القوة قبل المقارنة بالقديمة، فكلمةٌ قديمة
-     * **ومسرَّبة** تُردّ برسالة التسريب. الآن لكلٍّ رسالته الصحيحة.
-     */
-    const explainPwError = (raw: string): string => {
-        const low = raw.toLowerCase();
-        if (low.includes('different from the old password') || low.includes('same_password')) {
-            return t('🔁 هذه كلمة مرورك الحالية. اختر كلمة مرور جديدة مختلفة عنها.',
-                     '🔁 That is your current password. Choose a different one.');
-        }
-        if (low.includes('known to be weak') || low.includes('pwned') || low.includes('easy to guess')) {
-            return t('🔓 كلمة المرور هذه ظهرت في تسريبات معروفة على الإنترنت. اختر كلمة مرور أخرى.',
-                     '🔓 This password appeared in known data breaches. Choose a different one.');
-        }
-        if (low.includes('at least one character of each') || low.includes('at least 8 characters')) {
-            return t('كلمة المرور لا تستوفي الشروط الخمسة — راجع القائمة أسفل الحقل.',
-                     'The password misses one of the five requirements — see the checklist below.');
-        }
-        if (low.includes('captcha')) {
-            return t('🤖 انتهت صلاحية التحقّق من أنك لست روبوتاً. أعد المحاولة.',
-                     '🤖 The human check expired. Try again.');
-        }
-        if (low.includes('rate limit') || low.includes('too many')) {
-            return t('⏳ محاولات كثيرة — انتظر دقيقة ثم أعد المحاولة.',
-                     '⏳ Too many attempts — wait a minute and try again.');
-        }
-        return t(`تعذّر تغيير كلمة المرور: ${raw}`, `Could not change password: ${raw}`);
-    };
-
-    /** يمنع أي نداء من تعليق الشاشة للأبد (بلاغ ناصر: «علّق الصفحة»). */
-    const withTimeout = <T,>(pr: PromiseLike<T>, ms = 20000): Promise<T> =>
-        Promise.race([
-            Promise.resolve(pr),
-            new Promise<T>((_, rej) => setTimeout(() => rej(new Error('TAKI_TIMEOUT')), ms)),
-        ]);
-
-    const handleSetNewPassword = async () => {
-        if (loading) return;   // نقرتان سريعتان كانتا تُطلقان نداءين متسابقين
-        if (!pwIsStrong(newPw)) {
-            await customAlert(t('كلمة المرور يجب أن تستوفي الشروط الخمسة كاملة.',
-                                'The password must meet all five requirements.'));
-            return;
-        }
-        if (newPw !== newPw2) {
-            await customAlert(t('كلمتا المرور غير متطابقتين.', 'The two passwords do not match.'));
-            return;
-        }
-
-        setLoading(true);
-        try {
-            // مسار الرمز — يُسلك فقط حين لا تكون الهوية مُثبَتة بعد.
-            if (identityProven !== true) {
-                const code = normalizeArabicNumerals(resetCode).replace(/\D/g, '');
-                if (code.length !== 6) {
-                    await customAlert(t('أدخل الرمز المكوّن من ٦ أرقام من رسالة البريد.',
-                                        'Enter the 6-digit code from the email.'));
-                    return;
-                }
-                if (resetPhone) {   // v15.91 — الخادمُ يحسم البريدَ ويتحقّق ويُعيد الجلسة
-                    const v = await withTimeout(authService.verifyResetByPhone(resetPhone, code, captchaToken));
-                    if (!v.ok) { await customAlert(t(v.ar, v.en)); return; }
-                } else {
-                const { error: vErr } = await withTimeout(supabase.auth.verifyOtp({
-                    email: (resetEmail || email).trim(), token: code, type: 'recovery',
-                }));
-                if (vErr) {
-                    await customAlert(t('⚠️ الرمز غير صحيح أو انتهت صلاحيته. اضغط «إرسال رمز جديد» بالأسفل.',
-                                        '⚠️ The code is wrong or expired. Tap "Send a new code" below.'));
-                    return;
-                }
-                }
-                // الرمز يُستهلك بنجاح التحقّق ⇒ الهوية صارت مُثبَتة. فلو رفض
-                // الخادمُ كلمةَ المرور بعدها لا نطالبه برمزٍ لم يعد يملكه.
-                setIdentityProven(true);
-            }
-
-            const { error } = await withTimeout(supabase.auth.updateUser({ password: newPw }));
-            if (error) {
-                await customAlert(explainPwError(String(error.message || '')));
-                return;
-            }
-
-            setNewPw(''); setNewPw2(''); setResetCode('');
-            clearPasswordRecovery();
-            // v14.05 (بلاغ ناصر: «المفروض يتحدّث مباشرة في الموقع»):
-            // ننتقل **أولاً** ثم نُظهر التنبيه. كان الانتقال ينتظر إغلاق
-            // التنبيه، فمن تركه مفتوحاً بقي على شاشة التعيين وظنّ أن شيئاً لم يحدث — ولو حدّث الصفحة عادت تطلب رمزاً.
-            history.replace('/');
-            customAlert(t('✅ تم تغيير كلمة المرور. يمكنك استخدامها الآن.',
-                          '✅ Password changed. You can use it now.'));
-        } catch (e: any) {
-            const msg = String(e?.message || '');
-            await customAlert(msg === 'TAKI_TIMEOUT'
-                ? t('⌛️ تأخّر الخادم في الرد. تحقّق من اتصالك ثم أعد المحاولة — لم يتغيّر شيء.',
-                    '⌛️ The server took too long. Check your connection and try again — nothing changed.')
-                : explainPwError(msg));
-        } finally {
-            // 🔴 في finally لا في كل مسار على حدة: نسيان واحدٍ منها هو ما ترك الزرّ يدور بلا نهاية في بلاغ ناصر.
-            setLoading(false);
-        }
-    };
-
-    const handleForgotPassword = async () => {
-        let trimmedEmail = email.trim();
-
-        // v14.00 — تاكي منصّة **جوال أولاً**، فأغلب من يضغط «نسيت كلمة المرور»
-        // يكون قد كتب جواله في الخانة. كان يُقابَل بـ«أدخل بريداً صحيحاً» بلا
-        // بديل — طريقٌ مسدود لمن لا يذكر بريده أصلاً. نحلّ الرقم إلى بريده أولاً.
-        const digits = normalizeArabicNumerals(trimmedEmail).replace(/\D/g, '');
-        if (!trimmedEmail.includes('@') && digits.length >= 9) {
-            setLoading(true);
-            // 🔴 v15.91 — الخادمُ يحسم البريدَ ويُرسل الرسالة؛ ولا يعود هنا إلّا
-            //    بريدٌ **مُقنَّع**. والارتدادُ داخلها حين لا يُجيب الخادم.
-            const rec = await authService.recoverByPhone(digits, captchaToken, `${window.location.origin}/register`);
-            setLoading(false);
-            if (rec.ar) await customAlert(t(rec.ar, rec.en));
-            if (rec.stop) {                           // الخادمُ أرسلها — ولا تُرسَل مرّتين
-                if (!rec.masked) return;              // لا حساب · كابتشا
-                setResetCode(''); setNewPw(''); setNewPw2(''); setResetEmail('');
-                setResetPhone(digits); setResetMasked(rec.masked); setIdentityProven(false); setMode('reset');
-                return;
-            }
-            trimmedEmail = rec.email || trimmedEmail;
-        }
-
-        if (!trimmedEmail) {
-            await customAlert(t(
-                'يرجى كتابة بريدك الإلكتروني في خانة الإيميل أعلاه أولاً',
-                'Please enter your email in the field above first'
-            ));
-            return;
-        }
-        if (!validationService.isValidEmail(trimmedEmail)) {
-            await customAlert(t(
-                'يجب إدخال بريد إلكتروني صحيح لإرسال رابط استعادة كلمة المرور',
-                'A valid email is required to send the password reset link'
-            ));
-            return;
-        }
-
-        setLoading(true);
-        // v12.76 — أي استثناء (انقطاع شبكة) كان يترك الزر يدور للأبد
-        let error: any = null;
-        try {
-            ({ error } = await authService.resetPassword(trimmedEmail, captchaToken));
-        } catch (e: any) {
-            error = e;
-        } finally {
-            setLoading(false);
-            renewCaptcha();   // أُنفق الرمز سواء نجح الطلب أو فشل
-        }
-
-        if (error) {
-            await customAlert(t(
-                `تعذر إرسال رابط الاستعادة: ${error.message}`,
-                `Could not send reset link: ${error.message}`
-            ));
-            return;
-        }
-
-        // 🔴 v14.02 (بلاغ ناصر): كان يعرض البريد **كاملاً**. من يعرف رقم جوال
-        // فقط كان يستطيع كشف بريد صاحبه — تعدادُ حسابات صريح. يُقنَّع دائماً،
-        // ولو كتب المستخدم البريد بنفسه: الشاشة قد يراها غيره.
-        await customAlert(t(
-            `📧 أرسلنا رسالة إلى ${maskEmail(trimmedEmail)} فيها رابط ورمز من ٦ أرقام. افتح الرابط، أو أدخل الرمز في الشاشة التالية.`,
-            `📧 We sent an email to ${maskEmail(trimmedEmail)} with a link and a 6-digit code. Open the link, or enter the code on the next screen.`
-        ));
-        // v13.99 — الرسالة تعرض رمزاً من ٦ أرقام، ولم يكن له مكان يُدخل فيه
-        // إطلاقاً. الآن ننقل المستخدم لشاشة تُدخله وتضبط كلمة المرور الجديدة.
-        setResetCode(''); setNewPw(''); setNewPw2('');
-        setResetEmail(trimmedEmail);   // قد يكون محلولاً من الجوال
-        // v14.05 — من طلب رمزاً **يريد مسار الرمز**. كان الفحص التلقائي يجد
-        // جلسةً باقية من زيارة رابطٍ سابقة فيُخفي حقل الرمز، فيجد المستخدم
-        // رمزاً في بريده بلا مكان يُدخله فيه (بلاغ ناصر). نيّتُه الصريحة
-        // تسبق ما نقيسه: نُصفّر الإثبات فيظهر الحقل الذي طلبه.
-        setIdentityProven(false);
-        setMode('reset');
-    };
+    const {
+        identityProven, sentTo, sending, resetCode, setResetCode, newPw, setNewPw, newPw2, setNewPw2,
+        handleForgotPassword, handleResendResetCode, handleSetNewPassword, leaveReset,
+    } = usePasswordReset({ mode, setMode, isRTL, customAlert, loading, setLoading, captcha, onSaved: () => history.replace('/') });
 
     const handleLoginSubmit = async () => {
         if (!password) {
@@ -826,15 +556,13 @@ const Register: React.FC = () => {
         setEmailSuccess(false);
 
         const hasArabic = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(rawVal);
-        const hasSpaces = /\s/.test(rawVal);
-
         if (hasArabic) {
             // Remove remaining Arabic letters but keep converted digits
             rawVal = rawVal.replace(/[\u0600-\u066F\u0671-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g, '');
         }
-        if (hasSpaces) {
-            rawVal = rawVal.replace(/\s/g, '');
-        }
+        // المسافاتُ تُنزع بصمت: لوحاتُ الجوّال تُلحقها بما تقترحه. 🔴 v17.36 — وكان لها سطرُ تنبيهٍ يختفي لحظةَ لمس الزرّ،
+        // فيتحرّك الزرُّ من تحت الإصبع وتضيع الضغطة (قِيس: ٥١ بكسلاً، وصفرُ طلب).
+        rawVal = rawVal.replace(/\s/g, '');
 
         // Force DOM update to discard invalid characters immediately
         if (rawVal !== e.target.value) {
@@ -848,8 +576,6 @@ const Register: React.FC = () => {
 
         if (hasArabic) {
             immediateError = t('⚠️ يرجى استخدام أحرف إنجليزية فقط', '⚠️ English characters only');
-        } else if (hasSpaces) {
-            immediateError = t('⚠️ لا يمكن أن يحتوي على مسافات', '⚠️ No spaces allowed');
         } else if (rawVal.length > 0) {
             if (mode === 'login') {
                 // Remove format errors during login to avoid 'invalid email' confusion
@@ -872,7 +598,7 @@ const Register: React.FC = () => {
         // sign-in attempt is the source of truth, and the per-keystroke RPC
         // was making the login feel laggy + showing a misleading green ✅.
         // We still keep the async existence check on register so users learn up front that an email is taken.
-        if (mode !== 'login' && trimmed && !hasArabic && !hasSpaces && (isPhonePotential || validationService.isValidEmail(trimmed))) {
+        if (mode !== 'login' && trimmed && !hasArabic && (isPhonePotential || validationService.isValidEmail(trimmed))) {
             emailDebounceRef.current = setTimeout(async () => {
                 setEmailChecking(true);
                 try {
@@ -985,11 +711,12 @@ const Register: React.FC = () => {
     const handleResendVerification = async () => {
         if (!email) return;
         setResending(true);
-        const { error } = await authService.resendVerification(email, captchaToken);
-        setResending(false);
-        renewCaptcha();   // الرمز أُنفق سواء نجح الطلب أو فشل
+        let error: unknown = null;
+        try {
+            ({ error } = await captcha.spend(token => authService.resendVerification(email, token)));
+        } catch (e) { error = e; } finally { setResending(false); }
         if (error) {
-            await customAlert(t(`خطأ في إعادة الإرسال: ${error.message}`, `Resend Error: ${error.message}`));
+            await customAlert(accountErrorText(error, !isRTL, ['تعذّر إرسال كودٍ جديد الآن — أعد المحاولة بعد قليل.', 'Could not send a new code right now — please try again shortly.']));
         } else {
             await customAlert(t('✅ تم إعادة إرسال كود التحقق بنجاح!', '✅ Verification code resent successfully!'));
         }
@@ -1271,11 +998,11 @@ const Register: React.FC = () => {
                                 <div style={{ marginTop: 10, textAlign: isRTL ? 'left' : 'right' }}>
                                     <button
                                         type="button"
-                                        onClick={handleForgotPassword}
+                                        onClick={() => handleForgotPassword(email)}
                                         disabled={loading}
                                         style={{ background: 'none', border: 'none', color: '#38bdf8', fontSize: '0.82rem', fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer', padding: '4px 0', textDecoration: 'underline', textUnderlineOffset: 3, opacity: loading ? 0.5 : 1 }}
                                     >
-                                        {t('نسيت كلمة المرور؟', 'Forgot password?')}
+                                        {sending ? t('⏳ جارٍ إرسال الرمز…', '⏳ Sending the code…') : t('نسيت كلمة المرور؟', 'Forgot password?')}
                                     </button>
                                 </div>
                             )}
@@ -1455,7 +1182,7 @@ const Register: React.FC = () => {
                         {/* v13.96 — الكابتشا تحرس الدخول والاستعادة على الخادم كما تحرس التسجيل،
                             فلا بدّ من الودجت في الوضعين. عرضُه في التسجيل وحده كان يترك
                             الدخول بلا رمز فيُرفض بـ«no captcha_token found». */}
-                        <TurnstileWidget onToken={setCaptchaToken} isRTL={isRTL} resetSignal={captchaNonce} />
+                        <TurnstileWidget onToken={captcha.onToken} isRTL={isRTL} resetSignal={captcha.nonce} />
 
                         <button className="auth-submit" onClick={isLogin ? handleLoginSubmit : handleProceedToVerify} disabled={isSubmitDisabled} style={{ ...primaryButtonStyle, background: isSubmitDisabled ? 'rgba(15,23,42,0.2)' : activeBtnColor, opacity: buttonOpacity, marginTop: 16, cursor: isSubmitDisabled ? 'not-allowed' : 'pointer', boxShadow: isSubmitDisabled ? 'none' : activeBtnGlow, transition: 'all 0.3s cubic-bezier(0.4,0,0.2,1)' }}>
                             {loading ? t('جاري المعالجة...', 'Processing...') : isLogin ? t('تسجيل الدخول', 'Sign In') : t('إرسال كود التحقق', 'Send Verification Code')}
@@ -1508,9 +1235,9 @@ const Register: React.FC = () => {
                     </p>
                     {/* v14.01 — إظهار وجهة الرمز: يقطع الشكّ «هل وصل للبريد الصحيح؟»
                         ويكشف فوراً لو أُرسل لحساب غير المقصود. مُقنَّع لحماية الهوية. */}
-                    {identityProven === false && (resetEmail || resetMasked) && (
+                    {identityProven === false && sentTo && (
                         <p style={{ textAlign: 'center', fontSize: '0.8rem', marginBottom: 20, color: '#38bdf8' }}>
-                            📧 {resetMasked || maskEmail(resetEmail)}
+                            📧 {sentTo}
                         </p>
                     )}
 
@@ -1547,7 +1274,7 @@ const Register: React.FC = () => {
                     <button onClick={handleSetNewPassword} disabled={loading || !matchOk || !codeOk}
                             style={{ ...primaryButtonStyle, opacity: (loading || !matchOk || !codeOk) ? 0.5 : 1,
                                      cursor: (loading || !matchOk || !codeOk) ? 'not-allowed' : 'pointer' }}>
-                        {loading ? t('جارٍ الحفظ…', 'Saving…') : t('حفظ كلمة المرور', 'Save password')}
+                        {loading && !sending ? t('جارٍ الحفظ…', 'Saving…') : t('حفظ كلمة المرور', 'Save password')}
                     </button>
 
                     {/* v14.01 — إعادة الإرسال **من داخل الشاشة**: كل طلب جديد يُبطل
@@ -1555,18 +1282,20 @@ const Register: React.FC = () => {
                         بورقتين ولا يعرف أيّهما الحيّ — وهو سبب «الرمز غير صحيح». */}
                     {/* الكابتشا لازمة هنا: إعادة الإرسال تنادي /recover المحروس. */}
                     {identityProven === false && (
-                        <TurnstileWidget onToken={setCaptchaToken} isRTL={isRTL} resetSignal={captchaNonce} />
+                        <TurnstileWidget onToken={captcha.onToken} isRTL={isRTL} resetSignal={captcha.nonce} />
                     )}
                     {identityProven === false && (
                         <button onClick={handleResendResetCode} disabled={loading}
                                 style={{ width: '100%', marginTop: 14, padding: 12, borderRadius: 14,
                                          background: 'rgba(80, 80, 90, 0.2)', border: '1px solid rgba(80, 80, 90, 0.25)',
-                                         color: '#38bdf8', fontWeight: 700, cursor: 'pointer', fontSize: '0.85rem' }}>
-                            {t('🔄 إرسال رمز جديد (يُلغي السابق)', '🔄 Send a new code (cancels the previous)')}
+                                         color: '#38bdf8', fontWeight: 700, cursor: loading ? 'not-allowed' : 'pointer',
+                                         opacity: loading ? 0.6 : 1, fontSize: '0.85rem' }}>
+                            {sending ? t('⏳ جارٍ إرسال الرمز…', '⏳ Sending the code…')
+                                : t('🔄 إرسال رمز جديد (يُلغي السابق)', '🔄 Send a new code (cancels the previous)')}
                         </button>
                     )}
 
-                    <button onClick={() => { clearPasswordRecovery(); setMode('login'); }}
+                    <button onClick={leaveReset}
                             style={{ width: '100%', marginTop: 10, background: 'none', border: 'none',
                                      color: '#38bdf8', fontWeight: 700, cursor: 'pointer', fontSize: '0.85rem' }}>
                         {t('◀ رجوع لتسجيل الدخول', '◀ Back to sign in')}
@@ -1623,7 +1352,7 @@ const Register: React.FC = () => {
                         {/* v13.98 — ودجت خاص بشاشة التحقّق: زر «إعادة إرسال الكود»
                             ينادي /resend وهو من المسارات التي تحرسها الكابتشا. بدونه
                             يفشل الزر بـ«no captcha_token found» — نفس فخّ v13.96. */}
-                        <TurnstileWidget onToken={setCaptchaToken} isRTL={isRTL} resetSignal={captchaNonce} />
+                        <TurnstileWidget onToken={captcha.onToken} isRTL={isRTL} resetSignal={captcha.nonce} />
 
                         <button className="verify-btn" onClick={handleVerifySubmit} disabled={loading} style={{ ...primaryButtonStyle, opacity: loading ? 0.6 : 1, boxShadow: '0 4px 20px var(--primary-glow)', transition: 'all 0.3s cubic-bezier(0.4,0,0.2,1)' }}>
                             {loading ? t('جاري التحقق...', 'Verifying...') : t('تأكيد الكود الرقمي', 'Confirm Code')}

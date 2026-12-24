@@ -26,6 +26,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { walk } = require('./lib/walk');
 
 const ROOT = path.resolve(__dirname, '..');
 const errors = [];
@@ -41,40 +42,35 @@ const read = (rel) => {
 };
 
 // ── طرفُ المتصفّح ──────────────────────────────────────────────────────────
-const AUTH = 'src/services/authService.ts';
-const auth = read(AUTH);
-if (auth) {
-    const iInvoke = auth.indexOf("invoke('phone-login'");
-    const iRpc = auth.indexOf("rpc('find_email_by_phone'");
-    if (iInvoke === -1) {
-        errors.push(`${AUTH} — لا ينادي \`phone-login\`؛ فالبريدُ ما زال يُحسم في المتصفّح.`);
-    } else if (iRpc !== -1 && iRpc < iInvoke) {
-        errors.push(
-            `${AUTH} — \`find_email_by_phone\` تُنادى **قبل** \`phone-login\`.\n`
-            + '     فالبريدُ يصل المتصفّحَ قبل كلمة المرور، وهي الثغرةُ بعينها.'
-        );
+// v17.36 — والمتصفّحُ يناديها من موضعين: الدخولُ (`authService`) و«نسيت كلمة المرور» (`passwordReset`).
+for (const [AUTH, what] of [['src/services/authService.ts', 'الدخول'], ['src/services/passwordReset.ts', '«نسيت كلمة المرور»']]) {
+    const auth = read(AUTH);
+    if (!auth) continue;
+    if (!auth.includes("invoke('phone-login'")) {
+        errors.push(`${AUTH} — ${what} لا ينادي \`phone-login\`؛ فالبريدُ يُحسم في المتصفّح.`);
     }
-    if (!/error\s*\.\s*context|fErr\?\.context|fErr\.context/.test(auth)) {
+    if (!/error\s*\.\s*context|fErr\?\.context|fErr\.context|\(r\?\.error as any\)\?\.context/.test(auth)) {
         errors.push(
-            `${AUTH} — لا يقرأ جسمَ الردّ من \`error.context\`.\n`
-            + '     قِيس على supabase-js 2.45: `invoke` تُعيد `data=null` عند ٤٠٠ والجسمُ في\n'
-            + '     `error.context`. فبلا قراءته يسقط كلُّ رفضٍ إلى المسار القديم برمزِ\n'
-            + '     كابتشا مستهلَك — والرمزُ يُستعمل مرّةً واحدة ⇒ فشلٌ مزدوجٌ دائم.'
+            `${AUTH} — ${what} لا يقرأ جسمَ الردّ من \`error.context\`.\n`
+            + '     قِيس على supabase-js 2.45 و2.105: `invoke` تُعيد `data=null` عند ٤٠٠ والجسمُ في\n'
+            + '     `error.context`. فبلا قراءته لا يعرف المتصفّحُ سببَ الرفض، ويُقال «تحقّق من اتصالك».'
         );
     }
     if (!/setSession\s*\(/.test(auth)) {
-        errors.push(`${AUTH} — لا يُثبّت الجلسةَ العائدة بـ\`setSession\`.`);
+        errors.push(`${AUTH} — ${what} لا يُثبّت الجلسةَ العائدة بـ\`setSession\`.`);
     }
-    // 🔴 **الشرطُ انقلب في v15.92**: كانت شبكةُ أمانٍ (مفتاحُ `sessionStorage`
-    //    وارتدادٌ إلى `find_email_by_phone`) مطلوبةً حتى يُقاس المسارُ الخادميّ.
-    //    وقد قِيس بحركةٍ حقيقيّة (دخولٌ ناجحٌ ٢٠٢٦-١١-١١ ٠٢:٢٤، مطابقٌ لجلسةٍ في
-    //    `auth.sessions` ولـ`status:200` في سجلّ GoTrue)، ثمّ سُحب منحُ `anon`
-    //    عن الدالّة. فالارتدادُ إليها اليومَ **يفشل دائماً**، ويُحوّل فشلَ
-    //    كابتشا عابراً إلى فشلٍ دائمٍ لبقيّة الجلسة. ⇒ صفرُ نداءٍ منه.
-    for (const [f, src] of [[AUTH, auth], ['src/pages/Register.tsx',
-        fs.existsSync(path.join(ROOT, 'src/pages/Register.tsx'))
-            ? strip(fs.readFileSync(path.join(ROOT, 'src/pages/Register.tsx'), 'utf8')) : '']]) {
-        if (/\brpc\(\s*['"]find_email_by_phone['"]/.test(src)) {
+}
+// 🔴 **الشرطُ انقلب في v15.92**: كانت شبكةُ أمانٍ (مفتاحُ `sessionStorage`
+//    وارتدادٌ إلى `find_email_by_phone`) مطلوبةً حتى يُقاس المسارُ الخادميّ.
+//    وقد قِيس بحركةٍ حقيقيّة (دخولٌ ناجحٌ ٢٠٢٦-١١-١١ ٠٢:٢٤، مطابقٌ لجلسةٍ في
+//    `auth.sessions` ولـ`status:200` في سجلّ GoTrue)، ثمّ سُحب منحُ `anon`
+//    عن الدالّة. فالارتدادُ إليها اليومَ **يفشل دائماً**، ويُحوّل فشلَ
+//    كابتشا عابراً إلى فشلٍ دائمٍ لبقيّة الجلسة. ⇒ صفرُ نداءٍ من الموقع كلِّه.
+{
+    const files = walk(ROOT, ['src'], /\.tsx?$/);
+    if (files.length < 200) errors.push(`مُسح ${files.length} ملفّاً من src وحدها — المسحُ ناقص، فلا يُصدَّق.`);
+    for (const f of files) {
+        if (/\brpc\(\s*['"`]find_email_by_phone['"`]/.test(strip(fs.readFileSync(path.join(ROOT, f), 'utf8')))) {
             errors.push(
                 `${f} — ينادي \`find_email_by_phone\` من المتصفّح.\n`
                 + '     منحُ `anon` عنها مسحوب (v15.87) فالنداءُ يفشل دائماً،\n'

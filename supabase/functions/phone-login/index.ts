@@ -72,7 +72,7 @@ Deno.serve(async (req: Request) => {
   const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
   const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
   if (!SUPABASE_URL || !SERVICE_ROLE || !ANON_KEY) {
-    // 5xx عمداً: المتصفّحُ يرتدّ إلى المسار القديم، ورمزُ الكابتشا لم يُستهلك.
+    // ٥xx: ضبطُ الخادم ناقص — عطلٌ عندنا لا رفضٌ لكلمة المرور، ولا يُقال لصاحبها إنها خاطئة.
     return json({ ok: false, error: "not_configured" }, 503);
   }
 
@@ -115,7 +115,7 @@ Deno.serve(async (req: Request) => {
       if (hint.includes("P0011") || /محاولات كثيرة/.test(msg)) {
         return json({ ok: false, error: "rate_limited", message: msg }, 429);
       }
-      return json({ ok: false, error: "gate_failed" }, 503);   // ⇒ ارتدادٌ للمسار القديم
+      return json({ ok: false, error: "gate_failed" }, 503);
     }
     const e = (data as any)?.email;
     email = e ? String(e) : null;
@@ -155,10 +155,19 @@ Deno.serve(async (req: Request) => {
       });
       if (res.status === 200) return json({ ok: true, found: true, masked: maskEmail(email) }, 200);
       const b = await res.json().catch(() => null);
-      if (String(b?.error_code || "") === "captcha_failed") {
+      const why = String(b?.error_code || "");
+      if (why === "captcha_failed") {
         return json({ ok: false, error: "captcha_failed", message: String(b?.msg || "") }, 400);
       }
-      return json({ ok: false, error: "recover_failed" }, 503);   // ⇒ ارتدادٌ للمسار القديم
+      // 🔴 v17.36 — المهلةُ بين رسالتين لحسابٍ واحد ليست فشلاً: طُلبت رسالةٌ قبل لحظات، وGoTrue ترفض **قبل** أن تصنع
+      //    رمزاً جديداً، فما وصل منها ما زال يعمل. كانت تعود 503 فتقول الشاشةُ «تأكّد من اتصالك» وتقف — والآن تفتح
+      //    شاشةَ الرمز (وفي النسخ المثبَّتة أيضاً: تقرأ `found` و`masked`). 🪤 وسقفُ الرسائل العامّ بالرمز نفسِه
+      //    («email rate limit exceeded») ولا يذكر ثواني — وذاك فشلٌ حقيقيّ لا رسالةَ معه.
+      const wait = why === "over_email_send_rate_limit" ? /after (\d+) seconds?/i.exec(String(b?.msg || "")) : null;
+      if (res.status === 429 && wait) {
+        return json({ ok: true, found: true, masked: maskEmail(email), already_sent: true, retry_after: Number(wait[1]) }, 200);
+      }
+      return json({ ok: false, error: "recover_failed" }, 503);
     } catch {
       return json({ ok: false, error: "recover_failed" }, 503);
     }
@@ -223,7 +232,7 @@ Deno.serve(async (req: Request) => {
     gotrueStatus = res.status;
     gotrueBody = await res.json().catch(() => null);
   } catch {
-    return json({ ok: false, error: "auth_unreachable" }, 503);   // ⇒ ارتدادٌ للمسار القديم
+    return json({ ok: false, error: "auth_unreachable" }, 503);
   }
 
   // ── ٣) الكابتشا تُفرَّق عمداً: الواجهةُ تحتاج تجديدَ الرمز (يُستهلك مرّة) ─

@@ -31,7 +31,7 @@
         try {
             wid = window.turnstile.render('#box', {
                 sitekey: SITE_KEY,
-                callback: function (token) { send({ ok: true, token: token }); },
+                callback: function (token) { document.getElementById('err').style.display = 'none'; send({ ok: true, token: token }); },
                 'expired-callback': function () { send({ ok: false, code: 'expired' }); },
                 'timeout-callback': function () { send({ ok: false, code: 'timeout' }); },
                 'error-callback': function (code) { fail(code || 'error'); }
