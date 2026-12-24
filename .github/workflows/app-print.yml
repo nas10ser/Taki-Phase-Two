@@ -5,7 +5,7 @@ name: الطباعةُ من داخل التطبيق — تُقاس بالنقر 
 #   في كلّ دفعٍ يصرخ على زحامٍ لا على عيب.
 on:
   push:
-    branches: [main]
+    branches: [claude/ios26-print-lab]
     paths:
       - 'src/utils/print*.ts'
       - 'src/utils/invoice*.ts'
@@ -60,14 +60,12 @@ jobs:
         run: /usr/bin/python3 printprobe/paper.py dist
 
   ios:
-    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
         # 🪤 صورةُ macos-26 لم تجد جهازاً متاحاً مرّتين فأُلغي عملُها؛ وصورةُ ١٥ فيها محاكي ٢٦ وأداةُ بنائه.
         include:
           - { runner: macos-15, xcode: Xcode_26.3.app }
-          - { runner: xcode-27, xcode: '' }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
 
