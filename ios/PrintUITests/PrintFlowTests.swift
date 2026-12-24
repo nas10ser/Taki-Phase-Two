@@ -1,7 +1,8 @@
 import XCTest
 
 /// الطباعةُ من داخل التطبيق كما يفعلها الإنسان: يضغط «🖨 اطبع الآن»، ينتظر ورقةَ النظام، يُغلقها،
-/// ثمّ يُعيد — ثلاثَ مرّات. والتطبيقُ مبنيٌّ بالمسبار `printprobe/app.ts` الذي يفتح طبقةَ الفاتورة.
+/// ثمّ يُعيد — ثلاثَ مرّات. والتطبيقُ مبنيٌّ بالمسبار `printprobe/app.ts` الذي يفتح طبقةَ الفاتورة، ثمّ فاتورةَ
+/// الاشتراك (ورقةٌ كاملة) حين تُغلق الأولى.
 @MainActor
 final class PrintFlowTests: XCTestCase {
 
@@ -116,5 +117,24 @@ final class PrintFlowTests: XCTestCase {
 
         printNow.tap()
         if sheetIsUp(app, within: 20) { printToLabPrinter(app) }
+        if app.navigationBars.firstMatch.exists { note("job: بقيت الورقةُ مفتوحةً، أُغلقت بـ\(closeSheet(app))"); _ = sheetIsGone(app, within: 10) }
+
+        // المستندُ الثاني: «عودة للتطبيق» تُغلق طبقةَ الإيصال فيفتح المسبارُ فاتورةَ الاشتراك مكانها.
+        let back = app.webViews.buttons.containing(NSPredicate(format: "label CONTAINS 'عودة للتطبيق'")).firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "زرُّ «عودة للتطبيق» غيرُ ظاهر")
+        back.tap()
+        let second = app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS 'المستندُ الثاني'")).firstMatch
+        XCTAssertTrue(second.waitForExistence(timeout: 20), "المستندُ الثاني لم يُفتح")
+        sleep(1)
+        keep(app, "5-page-layer")
+        let before = lastCall(pageLog(app))
+        printNow.tap()
+        let up = sheetIsUp(app, within: 20)
+        sleep(3)
+        keep(app, "5-page-open")
+        note("page sheet=\(up) log=\(pageLog(app))")
+        XCTAssertTrue(up, "فاتورةُ الاشتراك: لم تظهر ورقةُ الطباعة")
+        XCTAssertGreaterThan(lastCall(pageLog(app)), before, "فاتورةُ الاشتراك: لم يخرج نداءُ طباعة")
+        if up { _ = closeSheet(app) }
     }
 }

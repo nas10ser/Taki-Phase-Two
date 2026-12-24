@@ -252,6 +252,13 @@ const AR = /[\u0600-\u06FF]/;
             sels.filter(x => !x.startsWith(`#${M.PRINT_ROOT_ID}`)).slice(0, 3).join(' | '));
         check('Ⓑ٧ ولا @page ولا @media منها تعبر', !/@page|@media/.test(scoped));
         check('Ⓑ٨ ومستندُ الفاتورة نفسُه بلا `size`', !/@page\s*\{[^}]*\bsize\s*:/.test(real));
+        // 🔴 v17.41 — `body{max-width:100vw}` في أنماط الموقع = عرضُ **شاشة** آيفون أثناء الطباعة، فخرج المستندُ
+        //    عند حافّة الورقة. القياسُ على المحرّك نفسِه في `printprobe/paper.py`؛ وهنا أن الحدَّ يُرفع في الورقتين.
+        for (const paper of ['receipt', 'page']) {
+            const reset = (/@media print\{html,body\{([^}]*)\}/.exec(M.printCss('.a{}', paper)) || [])[1] || '';
+            check(`Ⓑ٩ وعرضُ الشاشة لا يحكم الورق (${paper}): عرضُ \`html,body\` محرَّرٌ من كلّ حدّ`,
+                ['width:auto!important', 'min-width:0!important', 'max-width:none!important'].every(d => reset.split(';').includes(d)), reset);
+        }
     }
 
     // ═══ Ⓒ الغلاف ═════════════════════════════════════════════════════════════

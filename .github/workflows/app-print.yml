@@ -13,6 +13,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # الورقةُ نفسُها، من محرّك آيفون: ما لا يراه كروميوم (`vw` في WebKit تبقى عرضَ الشاشة أثناء الطباعة).
+  paper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: WebKit وأدواتُ القياس
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gir1.2-webkit2-4.1 python3-gi xvfb xauth poppler-utils
+
+      - name: الموقعُ كما يُشحن، ومعه المسبار
+        env:
+          TAKI_NATIVE_BUILD: '1'
+          V_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          V_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          if [ -n "${V_SUPABASE_URL:-}" ];      then export SUPABASE_URL="${V_SUPABASE_URL}"; fi
+          if [ -n "${V_SUPABASE_ANON_KEY:-}" ]; then export SUPABASE_ANON_KEY="${V_SUPABASE_ANON_KEY}"; fi
+          node scripts/native-env.js
+          node printprobe/build-web.js > "${RUNNER_TEMP}/web.log" 2>&1 || { tail -40 "${RUNNER_TEMP}/web.log"; exit 1; }
+          node printprobe/inject.js dist
+
+      - name: المستندُ في وسط الورقة — آيفون وآيباد، بلغتين، ومستندان
+        run: /usr/bin/python3 printprobe/paper.py dist
+
   ios:
     strategy:
       fail-fast: false
@@ -138,8 +173,10 @@ jobs:
           one phone "${PHONE}" "${{ steps.sim.outputs.phone_name }}" || BAD=1
           one pad "${PAD}" "${{ steps.sim.outputs.pad_name }}" || BAD=1
           echo "bad=${BAD}"
-          tail -40 "${RUNNER_TEMP}/printer.log" 2>/dev/null | cut -c1-200 || true
-          ls -la "${RUNNER_TEMP}/spool" || true
+          echo "══ ما طلبه الجهازُ من الطابعة الوهميّة"
+          grep -aoE "operation-id=[A-Za-z-]+|status-code=[a-z-]+|document-format \(mimeMediaType\) [a-z/.-]+|job-state \(enum\) [a-z-]+" "${RUNNER_TEMP}/printer.log" | sort | uniq -c || true
+          grep -anE "[Uu]nable|rror|enied" "${RUNNER_TEMP}/printer.log" | head -12 | cut -c1-200 || true
+          ls -laR "${RUNNER_TEMP}/spool" || true
           exit "${BAD}"
 
       - name: ما رأته الشاشة — صورٌ وأشجار
