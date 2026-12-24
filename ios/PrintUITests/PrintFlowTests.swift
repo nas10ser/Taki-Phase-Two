@@ -25,6 +25,11 @@ final class PrintFlowTests: XCTestCase {
         return el.exists ? el.label : "(لا سجلَّ في الصفحة)"
     }
 
+    /// رقمُ آخر نداءِ طباعةٍ خرج من الصفحة (`#3 Printer.printWebView`) — فلا تُحسب ورقةٌ بقيت مفتوحةً من ضغطةٍ سابقة.
+    private func lastCall(_ log: String) -> Int {
+        log.split(separator: "#").dropFirst().compactMap { Int($0.prefix(while: { $0.isNumber })) }.max() ?? 0
+    }
+
     /// التطبيقُ صفحةٌ واحدةٌ بلا شريط تنقّلٍ أصليّ — فأيُّ شريطِ تنقّلٍ هو ورقةُ الطباعة.
     private func sheetIsUp(_ app: XCUIApplication, within seconds: TimeInterval) -> Bool {
         app.navigationBars.firstMatch.waitForExistence(timeout: seconds)
@@ -50,6 +55,30 @@ final class PrintFlowTests: XCTestCase {
         return "نقرةٌ خارج الورقة"
     }
 
+    /// ورقةٌ حقيقيّةٌ إلى الطابعة الوهميّة على المضيف (`ippeveprinter`). تُكتب نتيجتُها ولا تُسقط الاختبار: السؤالُ
+    /// «أتفتح الورقةُ كلَّ مرّة؟» حُسم قبلها، ورؤيةُ المحاكي لطابعة المضيف ليست من كودنا.
+    private func printToLabPrinter(_ app: XCUIApplication) {
+        let any = app.descendants(matching: .any)
+        let row = any.matching(NSPredicate(format: "(label CONTAINS[c] 'printer' OR label CONTAINS 'طابعة') AND NOT (label CONTAINS 'TAKI_PRINT')")).firstMatch
+        guard row.waitForExistence(timeout: 5) else { note("job: لا سطرَ طابعةٍ في الورقة"); return }
+        row.tap()
+        let lab = any.matching(NSPredicate(format: "label CONTAINS 'TAKI Lab Printer'")).firstMatch
+        let seen = lab.waitForExistence(timeout: 25)
+        keep(app, "4-printers")
+        note("job: ظهرت الطابعةُ الوهميّة=\(seen)")
+        guard seen else { return }
+        lab.tap()
+        sleep(5)
+        keep(app, "4-ready")
+        for label in ["Print", "طباعة"] {
+            let b = app.navigationBars.buttons[label].firstMatch
+            if b.exists && b.isEnabled && b.isHittable { b.tap(); note("job: ضُغط «\(label)»"); break }
+        }
+        sleep(20)
+        keep(app, "4-after")
+        note("job: \(pageLog(app))")
+    }
+
     func testPrintSheetOpensEveryTime() throws {
         continueAfterFailure = true
         let app = XCUIApplication(bundleIdentifier: "net.takisa.app")
@@ -64,6 +93,7 @@ final class PrintFlowTests: XCTestCase {
         sleep(2)
         keep(app, "0-layer")
 
+        var calls = lastCall(pageLog(app))
         for n in 1...rounds {
             printNow.tap()
             let up = sheetIsUp(app, within: 20)
@@ -79,6 +109,12 @@ final class PrintFlowTests: XCTestCase {
                 keep(app, "\(n)-closed")
                 XCTAssertTrue(gone, "الضغطةُ \(n): لم تُغلق الورقة")
             }
+            let now = lastCall(pageLog(app))
+            XCTAssertGreaterThan(now, calls, "الضغطةُ \(n): لم يخرج نداءُ طباعةٍ جديد")
+            calls = now
         }
+
+        printNow.tap()
+        if sheetIsUp(app, within: 20) { printToLabPrinter(app) }
     }
 }

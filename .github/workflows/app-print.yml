@@ -72,23 +72,13 @@ jobs:
           if [ -n "${V_SUPABASE_URL:-}" ];      then export SUPABASE_URL="${V_SUPABASE_URL}"; fi
           if [ -n "${V_SUPABASE_ANON_KEY:-}" ]; then export SUPABASE_ANON_KEY="${V_SUPABASE_ANON_KEY}"; fi
           node scripts/native-env.js
-          npm run build
+          node printprobe/build-web.js > "${RUNNER_TEMP}/web.log" 2>&1 || { tail -40 "${RUNNER_TEMP}/web.log"; exit 1; }
+          tail -3 "${RUNNER_TEMP}/web.log"
           node scripts/native-sync.js
           node scripts/ios-project-patch.js
 
       - name: حقنُ مسبار الطباعة في نسخة المحاكي وحدها
-        run: |
-          set -euo pipefail
-          PUB=ios/App/App/public
-          npx parcel build printprobe/app.ts --dist-dir "${PUB}/print-probe" --public-url /print-probe/ --no-source-maps --no-content-hash
-          ls -la "${PUB}/print-probe"
-          node -e '
-            const fs = require("fs"); const f = process.argv[1];
-            const s = fs.readFileSync(f, "utf8");
-            if (!/<body[\s>]/i.test(s)) { console.error("لا <body> في " + f); process.exit(1); }
-            const tag = "<script type=\"module\" src=\"/print-probe/app.js\"></script>";
-            fs.writeFileSync(f, s.includes("</body>") ? s.replace("</body>", tag + "</body>") : s.replace(/\s*$/, "\n" + tag + "\n"));
-          ' "${PUB}/index.html"
+        run: node printprobe/inject.js ios/App/App/public
 
       - name: بناءُ التطبيق للمحاكي
         run: |
@@ -178,6 +168,18 @@ jobs:
                 }
               }
             ' "${OUT}" "${name}"
+          done
+          # ما وصل الطابعةَ الوهميّة: الورقةُ نفسُها لا وصفُها.
+          sudo chmod -R a+rX "${RUNNER_TEMP}/spool" 2>/dev/null || true
+          ls -la "${RUNNER_TEMP}/spool" || true
+          for f in "${RUNNER_TEMP}/spool"/*; do
+            [ -f "${f}" ] || continue
+            file "${f}" | cut -c1-200
+            sips -s format jpeg -Z 1400 "${f}" --out "${RUNNER_TEMP}/paper.jpg" > /dev/null 2>&1 || continue
+            node -e '
+              const b = require("fs").readFileSync(process.argv[1]).toString("base64"), n = Math.ceil(b.length / 6000);
+              for (let i = 0; i < n; i++) console.log(`TAKI_IMG paper/${process.argv[2]} ${i + 1}/${n} ${b.slice(i * 6000, (i + 1) * 6000)}`);
+            ' "${RUNNER_TEMP}/paper.jpg" "$(basename "${f}" | tr -c 'A-Za-z0-9.\n' '_')"
           done
 
       - uses: actions/upload-artifact@v4

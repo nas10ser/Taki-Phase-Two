@@ -62,6 +62,9 @@ const waitTop = (re, ms) => {
 };
 const pageLog = () => (nodes(tree()).find((n) => /TAKI_PRINT/.test(n.text + n.desc)) || { text: '(لا سجلَّ)' }).text;
 
+/** رقمُ آخر نداءِ طباعةٍ خرج من الصفحة (`#3 Printer.printWebView`) — فلا تُحسب نافذةٌ بقيت مفتوحةً من ضغطةٍ سابقة. */
+const lastCall = (log) => Math.max(0, ...[...log.matchAll(/#(\d+) /g)].map((m) => Number(m[1])));
+
 const SPOOLER = /printspooler/;
 const bad = [];
 const check = (name, ok, detail = '') => { say(`${ok ? '✓' : '✗'} ${name}${detail ? ` — ${detail}` : ''}`); if (!ok) bad.push(name); };
@@ -72,6 +75,7 @@ let printNow = find(/اطبع الآن/, 120_000);
 shot('0-layer');
 if (!printNow) { fs.writeFileSync(path.join(OUT, '0-layer.xml'), tree()); check('زرُّ الطباعة ظهر', false, top()); process.exit(1); }
 
+let calls = lastCall(pageLog());
 for (let n = 1; n <= 3; n++) {
     tap(printNow);
     const t = waitTop(SPOOLER, 20_000);
@@ -101,10 +105,15 @@ for (let n = 1; n <= 3; n++) {
     } else {
         sh('input keyevent KEYCODE_BACK');
     }
-    const back = waitTop(/net\.takisa\.app/, 12_000);
+    let back = waitTop(/net\.takisa\.app/, 12_000);
+    // تعذّرُ الحفظ يترك نافذةً مفتوحة: تُغلق، وإلّا ضغطت الجولةُ التالية فوقها.
+    for (let i = 0; i < 3 && !/net\.takisa\.app/.test(back); i++) { sh('input keyevent KEYCODE_BACK'); back = waitTop(/net\.takisa\.app/, 5000); }
     check(`الضغطةُ ${n}: عاد إلى التطبيق`, /net\.takisa\.app/.test(back), back);
     sleep(1500);
-    say(`الضغطةُ ${n}: ${pageLog()}`);
+    const log = pageLog();
+    say(`الضغطةُ ${n}: ${log}`);
+    check(`الضغطةُ ${n}: خرج منها نداءُ طباعةٍ جديد`, lastCall(log) > calls, `#${calls} ⇐ #${lastCall(log)}`);
+    calls = lastCall(log);
     shot(`${n}-closed`);
     printNow = find(/اطبع الآن/, 15_000) || printNow;
 }

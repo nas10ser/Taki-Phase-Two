@@ -66,18 +66,10 @@ jobs:
           if [ -n "${V_SUPABASE_URL:-}" ];      then export SUPABASE_URL="${V_SUPABASE_URL}"; fi
           if [ -n "${V_SUPABASE_ANON_KEY:-}" ]; then export SUPABASE_ANON_KEY="${V_SUPABASE_ANON_KEY}"; fi
           node scripts/native-env.js
-          npm run build > "${RUNNER_TEMP}/web.log" 2>&1 || { tail -40 "${RUNNER_TEMP}/web.log"; exit 1; }
+          node printprobe/build-web.js > "${RUNNER_TEMP}/web.log" 2>&1 || { tail -40 "${RUNNER_TEMP}/web.log"; exit 1; }
           tail -3 "${RUNNER_TEMP}/web.log"
           node scripts/native-sync.js
-          PUB=android/app/src/main/assets/public
-          npx parcel build printprobe/app.ts --dist-dir "${PUB}/print-probe" --public-url /print-probe/ --no-source-maps --no-content-hash
-          node -e '
-            const fs = require("fs"); const f = process.argv[1];
-            const s = fs.readFileSync(f, "utf8");
-            if (!/<body[\s>]/i.test(s)) { console.error("لا <body> في " + f); process.exit(1); }
-            const tag = "<script type=\"module\" src=\"/print-probe/app.js\"></script>";
-            fs.writeFileSync(f, s.includes("</body>") ? s.replace("</body>", tag + "</body>") : s.replace(/\s*$/, "\n" + tag + "\n"));
-          ' "${PUB}/index.html"
+          node printprobe/inject.js android/app/src/main/assets/public
           cd android
           ./gradlew assembleDebug > "${RUNNER_TEMP}/gradle.log" 2>&1 || { grep -E "error:|FAILURE|What went wrong" -A4 "${RUNNER_TEMP}/gradle.log" | head -40; exit 1; }
           tail -3 "${RUNNER_TEMP}/gradle.log"
