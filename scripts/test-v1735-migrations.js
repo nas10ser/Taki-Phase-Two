@@ -12,6 +12,8 @@
  *  ④ عقدُ الموقع مع القاعدة: كلُّ رمز رفضٍ تُعيده دالّةُ السحب تعرفه الشاشة، والحقلان اللذان تقرؤهما الشاشةُ
  *     تُعيدهما الدالّة، ولا يُرسل الموقعُ معاملاً لا تعرفه القاعدة (PostgREST يختار الدالّةَ بأسماء المعاملات،
  *     فاسمٌ زائدٌ يردّ النداءَ بـPGRST202).
+ *  ⑤ وأمرُ النشر يحملها بالترتيب الذي جُرّب بالأداة نفسِها: الدالّةُ، ثمّ السحبُ، ثمّ رقمُ الهويّة، ثمّ المحوُ آخراً
+ *     (تجربتُه تمرّ بجدول التوثيق كما تركته التي قبلها).
  *  🔨 وكلُّ فحصٍ يُكسر وحده فيسقط هو.
  */
 process.exitCode = 1;
@@ -28,6 +30,7 @@ const FILES = {
     purge: 'supabase/migrations/v17_35c_purge_never_blocked.sql',
     screen: 'src/components/admin/verification/RevokeVerification.tsx',
     repo: 'src/repositories/verificationRepository.ts',
+    release: 'supabase/ops/releases/v17.36.release',
 };
 /** بصمةُ ما جُرِّب. تُحدَّث بعد إعادة التجربة على PostgreSQL حقيقيّ — لا قبلها. */
 const REHEARSED_SHA256 = {
@@ -95,6 +98,8 @@ const cases = (t) => {
         const known = paramsOf(sql, fn);
         return sent.length > 0 && sent.every((p) => known.includes(p));
     });
+    out.order = t.release.split('\n').filter((l) => /^(?:fn|sql)\|/.test(l)).join(' ')
+        === `fn|phone-login/index.ts ${MIGRATIONS.map((k) => `sql|${path.basename(FILES[k])}`).join(' ')}`;
     return out;
 };
 
@@ -110,6 +115,7 @@ const NAMES = {
     codesKnown: '④ كلُّ رمز رفضٍ من دالّة السحب تعرفه الشاشة',
     fieldsRead: '④ وما تقرؤه الشاشةُ من الجواب تُعيده الدالّة',
     paramsKnown: '④ ولا يُرسل الموقعُ معاملاً لا تعرفه القاعدة',
+    order: '⑤ أمرُ النشر يحملها بالترتيب الذي جُرّب',
 };
 
 const text = {};
@@ -138,6 +144,8 @@ breakIt('رمزُ رفضٍ لا تعرفه الشاشة', 'screen', "r.error ===
 breakIt('الشاشةُ تقرأ حقلاً باسمٍ آخر', 'repo', 'Number(d.paused_deals)', 'Number(d.paused)', ['fieldsRead']);
 breakIt('الموقعُ يُرسل معاملاً زائداً', 'repo', 'p_doc_path: docPath,', 'p_doc_path: docPath, p_doc_kind: docPath,', ['paramsKnown']);
 breakIt('الموقعُ يُرسل السببَ باسمٍ آخر', 'repo', 'p_store_id: storeId, p_reason: reason?.trim() || null,\n        });\n        if (error) { logger.warn(\'admin_revoke_verification', 'p_store_id: storeId, p_why: reason?.trim() || null,\n        });\n        if (error) { logger.warn(\'admin_revoke_verification', ['paramsKnown']);
+breakIt('المحوُ قبل رقم الهويّة في أمر النشر', 'release', 'sql|v17_35b_drop_owner_nid.sql\nsql|v17_35c_purge_never_blocked.sql', 'sql|v17_35c_purge_never_blocked.sql\nsql|v17_35b_drop_owner_nid.sql', ['order']);
+breakIt('هجرةٌ سقطت من أمر النشر', 'release', 'sql|v17_35_revoke_verification.sql\n', '', ['order']);
 
 console.log(`\n${failed ? '❌' : '✅'} هجراتُ v17.35: ${passed} نجح · ${failed} فشل`);
 process.exitCode = failed ? 1 : 0;
