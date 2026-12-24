@@ -1,142 +1,216 @@
 #!/usr/bin/env node
+'use strict';
 /**
- * check-cr-owner-doc.js — **هويّةُ المالك وصورةُ السجل** (v17.18)
+ * test-cr-doc.js — توثيقٌ بسجلٍّ تجاريّ: رقمُ السجل والاسمُ وصورتُه، ولا رقمَ هويّة (v17.43).
  * ═══════════════════════════════════════════════════════════════════════════
- * أمرُ ناصر: «أضِف رقمَ السجل المدنيّ للتحقّق من السجل التجاريّ عند تسجيله،
- * بالإضافة إلى صورةٍ من السجل تُحفظ في لوحة الأدمن — **والصورةُ صغيرة** فلا
- * تأكل مساحةَ الخادم».
+ * أمرُ ناصر (١٧ ديسمبر): صورةٌ من السجل تصل لوحةَ الأدمن، «والصورةُ صغيرة». وأمرُه (٢١ ديسمبر): «احذف
+ * اضافة رقم السجل المدني لاننا لا نحتاجها وابقي البقية». فبطاقةُ التاجر الحقيقيّة تُملأ وتُرسَل على مستودعٍ بديل:
  *
- * العقودُ المحروسة:
- *  ① الحقلان مطلوبان **للسجل التجاريّ وحده**، ويُفحصان قبل النداء.
- *  ② والصورةُ تُضغط **قبل** الرفع — والسقفُ يُقاس **بعد** الضغط لا قبله.
- *  ③ وهويّةُ المالك ليست `cr_national`: نمطُها `^[12][0-9]{9}$` في الواجهة
- *    **وفي القاعدة** — مصدران يتفقان لا واحدٌ يُصدَّق.
- *  ④ والمستودعُ **خاصٌّ** وسقفُه لا يتجاوز ٢ م.ب.
- *  ⑤ ولا يُمسّ `merchant_submit_verification` بمعاملٍ جديد (حِملٌ ثانٍ يُسكت
- *    المنادي — درس v14.25): الربطُ بدالّةٍ صغيرةٍ مستقلّة.
- *  ⑥ والأدمنُ يرى الهويّةَ والصورة.
- *
- * 🪤 وتُجرَّد التعليقاتُ أوّلاً — ملفّاتُ v17.18 تذكر كلَّ هذه الأسماء شرحاً.
+ *  ① السجلُّ يطلب ثلاثةً لا غير — ولا كلمةَ «هويّة» ولا «إقامة» بأيّ لغة — وغيرُه لا يطلب صورة.
+ *  ② وبلا صورةٍ لا يخرج طلب.
+ *  ③ ومعها: الطلبُ ⇐ الصورةُ في مجلّد الحساب ⇐ الربطُ بمسارها **وحده**.
+ *  ④ وفشلُ الرفع أو الربط يُقال، ولا بشرى نجاحٍ فوقه، والمخرجُ المذكور موجودٌ على الشاشة.
+ *  ⑤ والصورةُ تُضغط قبل الرفع، والسقفُ يُقاس على المضغوط، وPDF يمرّ كما هو.
+ *  ⑥ والأدمنُ يفتح الصورةَ برابطٍ موقَّتٍ يعمل داخل التطبيق.
+ *  ⑦ والمستودعُ خاصٌّ بسقفٍ وسياسات، والقاعدةُ لا تحفظ رقمَ هويّة.
+ *  🔨 وكلُّ فحصٍ يُكسر فيسقط.
  */
-const fs = require('fs');
-const path = require('path');
-const R = (...p) => path.join(__dirname, '..', ...p);
-const strip = (s) => (s || '')
+process.exitCode = 1;
+/* global Blob */
+
+const { read, makeLoader, live } = require('./lib/realModules');
+
+const CARD = 'src/components/seller/VerificationCard.tsx';
+const REPO = 'src/repositories/verificationRepository.ts';
+const DOC = 'src/utils/crDoc.ts';
+const REVIEW = 'src/components/admin/verification/VerificationReview.tsx';
+const BUCKET = 'supabase/migrations/v17_18_cr_owner_nid_and_doc.sql';
+const NO_ID = 'supabase/migrations/v17_35b_drop_owner_nid.sql';
+
+const IDENTITY = /هوي[ّ]?[ةت]|إقام[ةت]|السجل المدني|national id|iqama/i;
+const strip = (s) => s
     .replace(/(^[ \t]*|\{)\/\*[\s\S]*?\*\//gm, '$1')
-    .replace(/^[ \t]*\/\/[^\n]*$/gm, '')
-    .replace(/^[ \t]*\*[^\n]*$/gm, '')
-    .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
-    .replace(/^\s*--[^\n]*$/gm, '');
-const read = (f) => (fs.existsSync(R(f)) ? strip(fs.readFileSync(R(f), 'utf8')) : null);
+    .replace(/^[ \t]*(?:\/\/|--)[^\n]*$/gm, '');
 
-const ok = [], bad = [];
-const check = (l, pass, hint) => (pass ? ok : bad).push(pass ? l : `${l}${hint ? ' — ' + hint : ''}`);
+let passed = 0;
+let failed = 0;
+const check = (name, ok, detail) => {
+    if (ok) passed++; else failed++;
+    console.log(`${ok ? '  ✓' : '  ✗'} ${name}${!ok && detail ? ` — ${detail}` : ''}`);
+};
 
-// ② + ③ أداةُ المستند
-const doc = read('src/utils/crDoc.ts');
-check('أداةُ المستند موجودة', doc !== null);
-if (doc) {
-    check('③ نمطُ الهويّة في الواجهة',
-        /\^\[12\]\[0-9\]\{9\}\$/.test(doc),
-        'هويّةٌ وطنيّة (١…) أو إقامة (٢…) — عشرةُ أرقام');
-    check('② الصورةُ تُضغط قبل الرفع',
-        /compressImage\(/.test(doc),
-        'رفعُ الخام يأكل مساحةَ الخادم — وهو نصُّ أمرِ ناصر');
-    check('② والضغطُ عريضٌ ليبقى المستندُ مقروءاً',
-        /maxDim:\s*1[2-9]\d\d/.test(doc),
-        'مستندٌ يُقرأ لا صورةٌ تُزيَّن — المقاسُ الصغير يُفقد النصّ');
-    // 🪤 والسقفُ يُقاس **بعد** الضغط: التحقّقُ يقع على المخرَج لا على الملفّ الخام.
-    const i = doc.indexOf('compressImage(');
-    const j = doc.indexOf('CR_DOC_MAX_BYTES', i);
-    check('② والسقفُ يُقاس بعد الضغط لا قبله',
-        i > 0 && j > i,
-        'قياسُ الخام يرفض صورةَ هاتفٍ عاديّة (درس v14.72)');
+class FakeFile extends Blob {
+    constructor(parts, name, opts) { super(parts, opts); this.name = name; }
 }
+const KB = 1024;
+const file = (size, type = 'image/jpeg', name = 'cr.jpg') => new FakeFile([Buffer.alloc(size)], name, { type });
 
-// ① الواجهة
-const card = read('src/components/seller/VerificationCard.tsx');
-check('بطاقةُ التوثيق موجودة', card !== null);
-if (card) {
-    check('① الحقلان للسجل التجاريّ وحده',
-        /const needsDoc = kind === 'cr'/.test(card),
-        'بقيّةُ الوثائق لا تطلب صورةَ سجلّ');
-    check('① ويُفحصان قبل النداء',
-        /needsDoc && !isValidSaudiNid\(nid\)/.test(card) && /needsDoc && !docFile/.test(card),
-        'بلا فحصٍ محلّيٍّ يصل التاجرُ إلى رفضٍ من الخادم بلا سبب');
-    check('① وفشلُ المرفق يُبلَّغ ولا يُبتلع',
-        /uploadDoc\([\s\S]{0,400}?setErr\(/.test(card),
-        'طلبٌ بلا مستندٍ يُرفض ولا يفهم التاجرُ لماذا');
-    // 🔴 ولا تُعرض البشرى فوق التحذير: كلاهما مُصيَّرٌ في آنٍ واحد، فيقرأ
-    //    التاجرُ الأخضرَ ويمضي بطلبٍ بلا مستند. (عيبٌ وقع فعلاً في v17.18.)
-    check('①ب ولا بشرى نجاحٍ مع فشلِ المرفق',
-        /if \(ok && !docFailed\) setNote\(/.test(card),
-        'الأخضرُ فوق الأحمر يُقرأ نجاحاً — والطلبُ يبقى بلا صورة');
-    // 🪤 ويُقال له ما تملكه الشاشة: حالةُ «قيد المراجعة» لا تعرض النموذج.
-    check('①ج والمخرجُ المذكور موجودٌ في الشاشة',
-        !/تعذّر رفعُ الصورة — افتح الطلب/.test(card)
-        && /تعذّر رفعُ الصورة — اسحب الطلب/.test(card),
-        'توجيهٌ إلى نموذجٍ لا يُعرض في تلك الحالة وعدٌ لا يُنفَّذ');
-    // 🔴 والنصُّ يتبع الكود: وعدُ «لا نطلب صورة» صار كذباً على السجل التجاريّ.
-    check('①د ولا يَعِد بعدم طلب الصورة حيث يطلبها',
-        /needsDoc\s*\n?\s*\?\s*t\(`⏳/.test(card),
-        'وعدٌ ينقضه الكودُ في نفس الشاشة');
-}
+/** ضاغطٌ بديل: يُخرج `small` ويحفظ ما طُلب منه — أو يرمي. */
+const loadDoc = (t, { small = 300 * KB, broken = false } = {}) => {
+    const asked = [];
+    const load = makeLoader({ patched: { [DOC]: t.doc }, stubs: { imageCompression: {
+        compressImage: async (f, o) => { asked.push(o); if (broken) throw new Error('canvas'); return file(small); },
+    } } });
+    return { ...load(DOC), asked };
+};
 
-// ⑤ طبقةُ البيانات
-const repo = read('src/repositories/verificationRepository.ts');
-check('مستودعُ البيانات موجود', repo !== null);
-if (repo) {
-    check('⑤ الربطُ بدالّةٍ مستقلّة لا بمعاملٍ جديد',
-        /merchant_set_verification_doc/.test(repo)
-        && !/merchant_submit_verification[\s\S]{0,200}?p_owner_nid/.test(repo),
-        'معاملٌ جديدٌ على دالّةٍ حيّةٍ يُنشئ حِملاً ثانياً فيصمت المنادي');
-    check('⑤ب والمسارُ يبدأ بهويّة الحساب',
-        /\$\{ownerUid\}\/\$\{verId\}\//.test(repo),
-        'السياسةُ تقارن أوّلَ مقطعٍ بـauth.uid() — فالمسارُ جزءٌ من الحماية');
-    check('⑥ ورابطُ العرض موقَّتٌ لا دائم',
-        /createSignedUrl\([^)]*,\s*3600\s*\)/.test(repo),
-        'مستندُ هويّةٍ لا يُعطى رابطاً دائماً');
-}
+/** بطاقةُ التاجر نفسُها، بمستودع البيانات نفسِه، على خادمٍ بديل: `upload`/`link` نجح أم لا. */
+const openCard = async (t, language, { upload = true, link = true } = {}) => {
+    const sent = [];
+    let open = false;
+    const state = () => ({ ok: true, mode: 'required', sla_hours: 24, verified: false, has_open: open, status: open ? 'submitted' : 'none' });
+    const supabase = {
+        rpc: async (fn, args) => {
+            if (fn === 'my_verification_state') return { data: state(), error: null };
+            sent.push({ fn, args: JSON.parse(JSON.stringify(args)) });
+            if (fn === 'merchant_submit_verification') { open = true; return { data: { ok: true, id: 'v1' }, error: null }; }
+            if (fn === 'merchant_set_verification_doc') return { data: link ? { ok: true, id: 'v1' } : { ok: false, error: 'NOT_OPEN' }, error: null };
+            return { data: null, error: { message: `لا دالّةَ ${fn}` } };
+        },
+        storage: { from: (bucket) => ({ upload: async (path, f) => {
+            sent.push({ bucket, path, size: f.size });
+            return upload ? { data: {}, error: null } : { data: null, error: { message: 'Failed to fetch' } };
+        } }) },
+    };
+    const load = makeLoader({
+        patched: { [CARD]: t.card, [REPO]: t.repo, [DOC]: t.doc },
+        stubs: {
+            'services/supabaseClient': { supabase }, 'utils/logger': { logger: { info() {}, warn() {}, error() {}, debug() {} } },
+            'react-router-dom': { useHistory: () => ({ push() {} }) },
+            'utils/helpers': { normalizeArabicNumerals: (x) => x },
+            imageCompression: { compressImage: async () => file(300 * KB) },
+            'context/AppContext': { useApp: () => ({ user: { id: 'S1' }, language, platformSettings: { verification: { mode: 'required' } }, platformSettingsReady: true }) },
+        },
+    });
+    const ui = live(load(CARD).default, {});
+    await ui.settle();
+    const inputs = () => ui.all((e) => e.type === 'input');
+    const type = (i, value) => { inputs()[i].props.onChange({ target: { value } }); ui.draw(); };
+    const attach = async () => { await inputs().find((e) => e.props.type === 'file').props.onChange({ target: { files: [file(9 * KB * KB)] } }); await ui.settle(); };
+    const send = () => ui.press(language === 'ar' ? 'أرسل للتوثيق' : 'Submit for verification');
+    return { ui, sent, inputs, type, attach, send };
+};
+const KIND = { ar: { cr: 'السجل التجاري', freelance: 'وثيقة العمل الحر', business_sa: 'منصّة الأعمال' }, en: { cr: 'Commercial Registration', freelance: 'Freelance document', business_sa: 'Business Center' } };
+const pick = async (c, language, kind) => {
+    const hit = c.ui.all((e) => e.type === 'button' && e.props.role === 'radio').filter((b) => JSON.stringify(b.props.children).includes(KIND[language][kind]));
+    hit[0].props.onClick();
+    await c.ui.settle();
+};
+const fillCr = async (c, language) => { await pick(c, language, 'cr'); c.type(0, '1010123456'); c.type(1, 'مؤسسة الورد'); };
 
-// ④ الهجرة
-const mig = fs.existsSync(R('supabase/migrations/v17_18_cr_owner_nid_and_doc.sql'))
-    ? fs.readFileSync(R('supabase/migrations/v17_18_cr_owner_nid_and_doc.sql'), 'utf8') : null;
-check('④ هجرةُ القاعدة موجودة', mig !== null);
-if (mig) {
-    check('③ب ونمطُ الهويّة في القاعدة أيضاً',
-        /owner_nid ~ '\^\[12\]\[0-9\]\{9\}\$'/.test(mig),
-        'الواجهةُ تُرشد والقاعدةُ تحكم — ومصدرٌ واحدٌ لا يكفي');
-    check('④ المستودعُ خاصٌّ لا عامّ',
-        /'verifications'[\s\S]{0,120}?false/.test(mig) && !/'verifications',\s*true/.test(mig),
-        'مستنداتُ هويّةٍ في مستودعٍ عامٍّ تُقرأ بلا إذن');
-    check('④ب وسقفُه ٢ م.ب فأقلّ',
-        /2097152/.test(mig),
-        'سقفٌ أكبر يسمح بمستنداتٍ تأكل المساحة');
-    check('④ج وثلاثُ سياساتٍ على التخزين',
-        /verif_docs_write/.test(mig) && /verif_docs_read/.test(mig) && /verif_docs_del/.test(mig),
-        'بلا سياسةٍ لا يكتب أحدٌ — أو يكتب الجميع');
-    check('④د والقراءةُ للمالك أو الأدمن وحدهما',
-        /taki_admin_perm\('tab_verification'\)/.test(mig),
-        'قراءةٌ مفتوحةٌ تُسرّب هويّاتٍ');
-}
+const cases = async (t) => {
+    const out = {};
+    { // ① ما يُطلب
+        const seen = [];
+        for (const language of ['ar', 'en']) {
+            const c = await openCard(t, language);
+            await pick(c, language, 'cr');
+            seen.push(c.inputs().length === 3 && c.inputs()[2].props.type === 'file' && !IDENTITY.test(c.ui.text())
+                && c.ui.text().includes(language === 'ar' ? '٤) صورة السجل التجاري' : '4) Commercial register image'));
+            for (const other of ['freelance', 'business_sa']) {
+                await pick(c, language, other);
+                seen.push(!c.inputs().some((e) => e.props.type === 'file') && !IDENTITY.test(c.ui.text()));
+            }
+        }
+        out.asks = seen.length === 6 && seen.every(Boolean);
+    }
+    { // ② بلا صورة
+        const c = await openCard(t, 'ar'); await fillCr(c, 'ar'); await c.send();
+        const e = await openCard(t, 'en'); await fillCr(e, 'en'); await e.send();
+        out.needsPhoto = c.sent.length === 0 && c.ui.text().includes('أرفق صورةً واضحةً من السجل التجاريّ.')
+            && e.sent.length === 0 && e.ui.text().includes('Attach a clear photo of the commercial register.');
+    }
+    { // ③ الطلب ⇐ الصورة ⇐ الربط
+        const c = await openCard(t, 'ar'); await fillCr(c, 'ar'); await c.attach();
+        const ready = c.ui.text().includes('جاهزة — 300 كيلوبايت بعد الضغط.');
+        await c.send();
+        const [ask, up, link] = c.sent;
+        out.sends = ready && c.sent.length === 3 && ask.fn === 'merchant_submit_verification'
+            && JSON.stringify(ask.args) === JSON.stringify({ p_kind: 'cr', p_number: '1010123456', p_legal_name: 'مؤسسة الورد', p_expiry: null })
+            && up.bucket === 'verifications' && /^S1\/v1\/[0-9a-f-]{36}\.jpeg$/.test(up.path) && up.size === 300 * KB
+            && link.fn === 'merchant_set_verification_doc' && JSON.stringify(link.args) === JSON.stringify({ p_doc_path: up.path })
+            && c.ui.text().includes('وصلنا طلبك.');
+    }
+    { // ④ ما تعذّر يُقال
+        const told = [];
+        for (const [plan, ar, en] of [[{ upload: false }, 'تعذّر رفعُ الصورة — اسحب الطلب', 'could not upload — withdraw it'], [{ link: false }, 'تعذّر ربطُ الصورة — اسحب الطلب', 'could not be linked — withdraw it']]) {
+            for (const [language, text, green, exit] of [['ar', ar, 'وصلنا طلبك.', 'اسحب الطلب'], ['en', en, 'We have your request.', 'Withdraw']]) {
+                const c = await openCard(t, language, plan); await fillCr(c, language); await c.attach(); await c.send();
+                told.push(c.ui.text().includes(text) && !c.ui.text().includes(green) && c.ui.buttons(exit).length === 1);
+            }
+        }
+        out.tells = told.length === 4 && told.every(Boolean);
+    }
+    { // ⑤ الصورةُ صغيرةٌ ومقروءة
+        const d = loadDoc(t);
+        const phone = await d.prepareCrDoc(file(9 * KB * KB), true);
+        out.shrinks = phone.ok && phone.file.size === 300 * KB && d.asked.length === 1 && d.asked[0].maxDim >= 1400;
+        const pdf = await d.prepareCrDoc(file(120 * KB, 'application/pdf', 'cr.pdf'), true);
+        const bigPdf = await d.prepareCrDoc(file(3 * KB * KB, 'application/pdf', 'cr.pdf'), false);
+        const stuck = await loadDoc(t, { small: 3 * KB * KB }).prepareCrDoc(file(9 * KB * KB), true);
+        const raw = await loadDoc(t, { broken: true }).prepareCrDoc(file(900 * KB), true);
+        out.limits = pdf.ok && pdf.file.size === 120 * KB && d.asked.length === 1 && !bigPdf.ok && /too large/i.test(bigPdf.error)
+            && !stuck.ok && /كبير/.test(stuck.error) && raw.ok && raw.file.size === 900 * KB && d.CR_DOC_MAX_BYTES === 2097152;
+    }
+    { // ⑥ شاشةُ المراجعة: `window.open` لا تفتح شيئاً في التطبيق المثبَّت، بلا خطأ
+        const r = strip(t.review); const repo = strip(t.repo);
+        out.review = /row\.docPath && <DocLink/.test(r) && /docUrl\(/.test(r) && /openExternalUrl\(url\)/.test(r) && !/window\.open\(/.test(r)
+            && !/ownerNid|هوية المالك/.test(r) && /createSignedUrl\(path, 3600\)/.test(repo);
+    }
+    { // ⑦ القاعدةُ والتخزين
+        out.bucket = t.bucket.includes("VALUES ('verifications', 'verifications', false, 2097152,") && t.bucket.includes('SET public = false, file_size_limit = 2097152,')
+            && ['verif_docs_write', 'verif_docs_read', 'verif_docs_del'].every((p) => t.bucket.includes(p)) && /taki_admin_perm\('tab_verification'\)/.test(t.bucket);
+        out.dropped = /DROP COLUMN IF EXISTS owner_nid;/.test(strip(t.noId))
+            && /merchant_set_verification_doc\(p_owner_nid text DEFAULT NULL::text, p_doc_path text DEFAULT NULL::text\)/.test(t.noId);
+    }
+    return out;
+};
 
-// ⑥ شاشةُ الأدمن
-const rev = read('src/components/admin/verification/VerificationReview.tsx');
-check('شاشةُ المراجعة موجودة', rev !== null);
-if (rev) {
-    check('⑥ الأدمنُ يرى الهويّة', /row\.ownerNid/.test(rev));
-    check('⑥ب ويفتح الصورة', /row\.docPath/.test(rev) && /docUrl\(/.test(rev));
-    // 🔴 والتطبيقُ المثبَّت يحجب `window.open` **بصمت** — فالزرُّ يبدو ميّتاً
-    //    على جهاز ناصر وهو المراجِع. `openExternalUrl` هي الطريقةُ المعتمدة.
-    check('⑥ج والفتحُ يعمل داخل التطبيق المثبَّت',
-        /openExternalUrl\(url\)/.test(rev) && !/window\.open\(url/.test(rev),
-        'window.open محجوبةٌ بصمتٍ في PWA/Capacitor — لا خطأ ولا نافذة');
-}
+const NAMES = {
+    asks: '① السجلُّ يطلب رقمَه والاسمَ وصورتَه لا غير، وغيرُه بلا صورة — وباللغتين لا ذكرَ لهويّةٍ ولا إقامة',
+    needsPhoto: '② وبلا صورةٍ لا يخرج طلب، ويُقال السبب',
+    sends: '③ الطلبُ ثمّ الصورةُ في مجلّد الحساب ثمّ الربطُ بمسارها وحده',
+    tells: '④ وفشلُ الرفع أو الربط يُقال بلا بشرى فوقه، وزرُّ السحب المذكور على الشاشة',
+    shrinks: '⑤ صورةُ هاتفٍ (٩ م.ب) تُضغط قبل الرفع بمقاسٍ يُقرأ',
+    limits: '⑤ والسقفُ على المضغوط، وPDF كما هو، وضغطٌ تعذّر لا يمنع صورةً تحت السقف',
+    review: '⑥ والأدمنُ يفتح الصورةَ برابطٍ موقَّتٍ يعمل داخل التطبيق، ولا سطرَ هويّةٍ في بطاقته',
+    bucket: '⑦ المستودعُ خاصٌّ بسقف ٢ م.ب وثلاث سياسات، والقراءةُ لصاحبه ومن يراجع',
+    dropped: '⑦ والقاعدةُ لا تحفظ رقمَ هويّة، ودالّةُ الربط تكتفي بمسار الصورة',
+};
 
-for (const l of ok) console.log('✓ ' + l);
-for (const l of bad) console.log('✗ ' + l);
-if (bad.length) {
-    console.error(`\n✗ هويّةُ المالك وصورةُ السجل: ${bad.length} إخفاقاً — البناء متوقّف.`);
-    process.exit(1);
-}
-console.log(`\n✅ هويّةُ المالك وصورةُ السجل: ${ok.length} فحوص · صفرُ إخفاق`);
+(async () => {
+    const text = { card: read(CARD), repo: read(REPO), doc: read(DOC), review: read(REVIEW), bucket: read(BUCKET), noId: read(NO_ID) };
+    console.log('\nتوثيقٌ بسجلٍّ تجاريّ: رقمُه واسمُه وصورتُه');
+    const now = await cases(text);
+    for (const k of Object.keys(NAMES)) check(NAMES[k], now[k] === true);
+
+    const broken = new Set();
+    const breakIt = async (name, key, from, to, mustFail) => {
+        if (text[key].split(from).length !== 2) { check(`🔨 ${name}`, false, `المرساةُ ليست فريدة (${text[key].split(from).length - 1})`); return; }
+        const got = await cases({ ...text, [key]: text[key].replace(from, () => to) });
+        const fell = Object.keys(NAMES).filter((k) => got[k] !== true).sort().join(' ');
+        mustFail.forEach((k) => broken.add(k));
+        check(`🔨 ${name}`, fell === [...mustFail].sort().join(' '), `سقط: «${fell}» والمقصود: «${mustFail.join(' ')}»`);
+    };
+    console.log('\n🔨 كسرات');
+    const photo = "<div style={LBL}>{t('٤) صورة السجل التجاري', '4) Commercial register image')}</div>";
+    await breakIt('تعود خانةُ الهويّة', 'card', photo, `<div style={LBL}>{t('٤) رقم الهوية', '4) National ID')}</div><input aria-label="x" />\n${photo}`, ['asks']);
+    await breakIt('والصورةُ تُطلب من كلّ نوع', 'card', "const needsDoc = kind === 'cr';", "const needsDoc = kind !== '';", ['asks']);
+    await breakIt('ويخرج الطلبُ بلا صورة', 'card', 'if (needsDoc && !docFile) {', 'if (false) {', ['needsPhoto']);
+    await breakIt('ويُرسَل رقمُ هويّةٍ مع الربط', 'repo', '{ p_doc_path: docPath }', "{ p_owner_nid: '1012345678', p_doc_path: docPath }", ['sends']);
+    await breakIt('والصورةُ في مجلّد الطلب لا الحساب', 'repo', '`${ownerUid}/${verId}/', '`${verId}/${ownerUid}/', ['sends']);
+    await breakIt('وبشرى النجاح فوق الفشل', 'card', 'if (ok && !docFailed) setNote(', 'if (ok) setNote(', ['tells']);
+    await breakIt('والمذكورُ نموذجٌ لا يظهر', 'card', 'تعذّر رفعُ الصورة — اسحب الطلب', 'تعذّر رفعُ الصورة — افتح الطلب', ['tells']);
+    await breakIt('والسقفُ يُقاس على الخام فتُردّ صورةُ الهاتف', 'doc', 'if (out.size > CR_DOC_MAX_BYTES) {', 'if (file.size > CR_DOC_MAX_BYTES) {', ['sends', 'tells', 'shrinks']);
+    await breakIt('ولا سقفَ بعد الضغط', 'doc', 'if (out.size > CR_DOC_MAX_BYTES) {', 'if (false) {', ['limits']);
+    await breakIt('وتصير الصورةُ مصغّرةً لا تُقرأ', 'doc', 'maxDim: 1600', 'maxDim: 600', ['shrinks']);
+    await breakIt('وPDF يُضغط فيصير صورةً بيضاء', 'doc', 'if (!isPdf) {', 'if (file) {', ['limits']);
+    await breakIt('والأدمنُ يفتحها بنافذةٍ لا تفتح في التطبيق', 'review', 'openExternalUrl(url)', 'window.open(url)', ['review']);
+    await breakIt('والرابطُ يوماً', 'repo', 'createSignedUrl(path, 3600)', 'createSignedUrl(path, 86400)', ['review']);
+    await breakIt('والمستودعُ عامّ', 'bucket', 'SET public = false, file_size_limit', 'SET public = true, file_size_limit', ['bucket']);
+    await breakIt('والعمودُ باقٍ في القاعدة', 'noId', 'ALTER TABLE public.store_verifications DROP COLUMN IF EXISTS owner_nid;', '', ['dropped']);
+    check('ولكلّ فحصٍ كسرتُه', Object.keys(NAMES).every((k) => broken.has(k)), Object.keys(NAMES).filter((k) => !broken.has(k)).join(' '));
+
+    console.log(`\n${failed ? '❌' : '✅'} توثيقُ السجل التجاريّ: ${passed} نجح · ${failed} فشل`);
+    process.exitCode = failed ? 1 : 0;
+})().catch((e) => { console.error('❌', e); process.exitCode = 1; });

@@ -30,7 +30,7 @@
  * 🪤 ورقمُ الساعات لا يُصاغ يدوياً («٦ ساعة» / «1 hours») — `holdLabelGen` وحده.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { isValidSaudiNid, prepareCrDoc, CR_DOC_PICK } from '../../utils/crDoc';
+import { prepareCrDoc, CR_DOC_PICK } from '../../utils/crDoc';
 import { useHistory } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { normalizeArabicNumerals } from '../../utils/helpers';
@@ -119,7 +119,6 @@ const VerificationCard: React.FC = () => {
     const [kind, setKind] = useState<DocKind | ''>('');
     const [num, setNum] = useState('');
     const [legal, setLegal] = useState('');
-    const [nid, setNid] = useState('');          // v17.18 — هويّةُ المالك (سجل تجاريّ)
     const [docFile, setDocFile] = useState<File | null>(null);
     const [expiry, setExpiry] = useState('');
     const [busy, setBusy] = useState(false);
@@ -205,9 +204,9 @@ const VerificationCard: React.FC = () => {
     };
 
     /**
-     * 🔴 v17.18 (أمرُ ناصر) — **هويّةُ المالك وصورةُ السجل** مع طلب السجل
-     *    التجاريّ. الهويّةُ تُثبت مَن يملك السجلَّ (واثق تتحقّق بها)، والصورةُ
-     *    تصل لوحةَ الأدمن. وهما للسجل التجاريّ وحده — بقيّةُ الوثائق كما كانت.
+     * 🔴 v17.18 (أمرُ ناصر) — **صورةُ السجل** مع طلب السجل التجاريّ وحده، تصل لوحةَ
+     *    الأدمن؛ وبقيّةُ الوثائق كما كانت. ورقمُ هويّة المالك طُلب معها حتى v17.42 ثمّ
+     *    أمر ناصر بحذفه: لا يُطلب ولا يُرسَل، وعمودُه حُذف من القاعدة (v17_35b).
      * 🪤 والصورةُ تُضغط **قبل** الرفع (`utils/crDoc.ts`): مستندٌ يُقرأ لا صورةٌ
      *    تُزيَّن — ١٦٠٠ بكسل بجودة ٠٫٧٥ فيبقى النصُّ مقروءاً والحجمُ مئاتِ
      *    الكيلوبايتات. والسقفُ يُقاس **بعد** الضغط لا قبله.
@@ -230,10 +229,6 @@ const VerificationCard: React.FC = () => {
         if (rule !== 'none' && expiry && expiry <= new Date().toISOString().slice(0, 10)) {
             setErr(submitErrorText('EXPIRY_PAST', isRTL) || ''); return;
         }
-        if (needsDoc && !isValidSaudiNid(nid)) {
-            setErr(t('اكتب رقمَ الهويّة أو الإقامة — عشرةُ أرقامٍ تبدأ بـ١ أو ٢.',
-                     'Enter the national ID or Iqama — 10 digits starting with 1 or 2.')); return;
-        }
         if (needsDoc && !docFile) {
             setErr(t('أرفق صورةً واضحةً من السجل التجاريّ.', 'Attach a clear photo of the commercial register.')); return;
         }
@@ -254,7 +249,7 @@ const VerificationCard: React.FC = () => {
                 setErr(t('وصل طلبُك، لكن تعذّر رفعُ الصورة — اسحب الطلب وأرسله من جديد مع الصورة.',
                          'Your request arrived, but the image could not upload — withdraw it and send again with the image.'));
             } else {
-                const link = await verificationRepository.setDoc(nid.trim(), up.path);
+                const link = await verificationRepository.setDoc(up.path);
                 if (!link.ok) {
                     docFailed = true;
                     setErr(t('وصل طلبُك، لكن تعذّر ربطُ الصورة — اسحب الطلب وأرسله من جديد.',
@@ -398,22 +393,10 @@ const VerificationCard: React.FC = () => {
                 onChange={e => setLegal(e.target.value.slice(0, 160))} style={INP} />
             <div style={HINT}>{t('اكتبه كما هو في السجل بالضبط — اختلافُ حرفٍ واحد يؤخّر المراجعة.', 'Write it exactly as in the registry — one differing letter delays the review.')}</div>
 
-            {/* 🔴 v17.18 (أمرُ ناصر) — للسجل التجاريّ وحده: هويّةُ المالك وصورةُ
-                السجل. الهويّةُ تُثبت الملكيّة، والصورةُ تصل لوحةَ الأدمن. */}
+            {/* 🔴 v17.18 (أمرُ ناصر) — صورةُ السجل للسجل التجاريّ وحده، وتصل لوحةَ الأدمن. */}
             {needsDoc && (
                 <>
-                    <div style={LBL}>{t('٤) رقم الهوية أو الإقامة (مالك السجل)', '4) National ID or Iqama (CR owner)')}</div>
-                    <input value={nid} inputMode="numeric" aria-label={t('رقم الهوية', 'National ID')}
-                        onChange={e => setNid(normalizeArabicNumerals(e.target.value).replace(/[^0-9]/g, '').slice(0, 10))}
-                        style={{ ...INP, direction: 'ltr', textAlign: isRTL ? 'right' : 'left', fontVariantNumeric: 'tabular-nums' }} />
-                    <div style={HINT}>
-                        {nid && !isValidSaudiNid(nid)
-                            ? t('عشرةُ أرقامٍ تبدأ بـ١ (هوية) أو ٢ (إقامة).', 'Ten digits starting with 1 (ID) or 2 (Iqama).')
-                            : t('يُستعمل للتحقّق من ملكيّتك للسجل — ولا يظهر لأحدٍ غير الإدارة.',
-                                'Used to verify your ownership of the register — visible to administration only.')}
-                    </div>
-
-                    <div style={LBL}>{t('٥) صورة السجل التجاري', '5) Commercial register image')}</div>
+                    <div style={LBL}>{t('٤) صورة السجل التجاري', '4) Commercial register image')}</div>
                     <input type="file" accept={CR_DOC_PICK} aria-label={t('صورة السجل', 'Register image')}
                         onChange={async (e) => {
                             const f = e.target.files?.[0];

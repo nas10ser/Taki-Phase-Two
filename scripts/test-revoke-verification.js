@@ -313,7 +313,7 @@ const openCard = async (language, o = {}) => {
     const { R, mod } = makeReactModule();
     const went = [];
     const Card = run('card', o.src || text.card, {
-        react: mod, crDoc: { isValidSaudiNid: () => true, prepareCrDoc: async () => ({ ok: false }), CR_DOC_PICK: '' },
+        react: mod, crDoc: { prepareCrDoc: async () => ({ ok: false }), CR_DOC_PICK: '' },
         'react-router-dom': { useHistory: () => ({ push: (p) => went.push(p) }) },
         AppContext: { useApp: () => ({ user: { id: 'S1' }, language, platformSettings: { verification: { mode: 'required' } }, platformSettingsReady: true }) },
         helpers: { normalizeArabicNumerals: (x) => x }, bookingHold: run('hold', text.hold, { arPlural: plural }),

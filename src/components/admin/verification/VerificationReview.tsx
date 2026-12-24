@@ -228,20 +228,7 @@ export const VerificationReview: React.FC<{
                 )}
                 {row.docExpiry && <Line label="تاريخ الانتهاء كما كتبه التاجر">{row.docExpiry}</Line>}
 
-                {/* 🔴 v17.18 (أمرُ ناصر) — هويّةُ المالك وصورةُ السجل.
-                    🪤 والهويّةُ **ليست** `cr_national` (رقمُ المنشأة ٧٠٠ الذي
-                       يأتي من واثق) — هذه هويّةُ من يدّعي ملكيّةَ السجل. */}
-                {row.ownerNid && (
-                    <div style={{ display: 'grid', gap: 3 }}>
-                        <span style={meta}>هوية المالك</span>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-                            <span dir="ltr" style={{ ...strong, fontVariantNumeric: 'tabular-nums', letterSpacing: '.03em' }}>
-                                {row.ownerNid}
-                            </span>
-                            <CopyButton value={row.ownerNid} label="الهوية" size="xs" />
-                        </div>
-                    </div>
-                )}
+                {/* v17.18 (أمرُ ناصر) — صورةُ السجل كما أرفقها التاجر. */}
                 {row.docPath && <DocLink path={row.docPath} />}
                 <div style={{ fontSize: '.76rem', lineHeight: 1.8, color: 'var(--adm-fg-2)', fontWeight: 600 }}>
                     {reg.howAr}

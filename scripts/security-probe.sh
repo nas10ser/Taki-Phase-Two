@@ -205,6 +205,8 @@ write_blocked "دسّ رسالة في محادثة"   POST  "/rest/v1/booking_me
 write_blocked "حذف عرض"               DELETE "/rest/v1/deals?id=eq.__taki_probe__" ''
 write_blocked "منح اشتراك لنفسه"      PATCH "/rest/v1/store_profiles?store_id=eq.__taki_probe__" '{"subscription_plan":"pro"}'
 write_blocked "استدعاء دالة إرسال رسالة" POST "/rest/v1/rpc/send_booking_message" '{"p_barcode":"__taki_probe__","p_body":"__taki_probe__"}'
+# بمسار الصورة وحده كما تُرسله بطاقةُ التوثيق (v17.43): «غير موجود» هنا = طلباتُ السجل التجاريّ تصل بلا صورتها.
+write_blocked "ربط صورة سجلٍّ بطلب توثيق" POST "/rest/v1/rpc/merchant_set_verification_doc" '{"p_doc_path":"__taki_probe__"}'
 
 # ── ٥) الدوال: بوابة البوت والدوال الإدارية ─────────────────────────────
 hdr "الدوال المحميّة"

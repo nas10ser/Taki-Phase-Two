@@ -105,8 +105,6 @@ export interface AdminVerificationRow {
     dupNumber: boolean;
     /** الاسم المكتوب يطابق اسم المتجر (بعد التطبيع العربي على الخادم). */
     nameMatches: boolean;
-    /** v17.18 — هويّةُ **المالك** (لا رقمُ المنشأة ٧٠٠): للتحقّق من ملكيّة السجل. */
-    ownerNid: string | null;
     /** v17.18 — مسارُ صورة السجل في مستودع `verifications` الخاصّ. */
     docPath: string | null;
 }
@@ -323,7 +321,6 @@ const mapAdminRow = (r: any): AdminVerificationRow => ({
     decidedAt: r.decided_at ?? null,
     dupNumber: r.dup_number === true,
     nameMatches: r.name_matches === true,
-    ownerNid: r.owner_nid ?? null,
     docPath: r.doc_path ?? null,
 });
 
@@ -391,11 +388,9 @@ export const verificationRepository = {
         return { ok: true, path };
     },
 
-    /** يربط الهويّةَ والمسارَ بالطلب المفتوح. */
-    setDoc: async (ownerNid: string, docPath: string): Promise<{ ok: boolean; error?: string }> => {
-        const { data, error } = await supabase.rpc('merchant_set_verification_doc', {
-            p_owner_nid: ownerNid.trim(), p_doc_path: docPath,
-        });
+    /** يربط مسارَ الصورة بالطلب المفتوح. */
+    setDoc: async (docPath: string): Promise<{ ok: boolean; error?: string }> => {
+        const { data, error } = await supabase.rpc('merchant_set_verification_doc', { p_doc_path: docPath });
         if (error) { logger.warn('merchant_set_verification_doc:', error.message); return { ok: false, error: 'FAILED' }; }
         const d: any = data || {};
         if (!d.ok) return { ok: false, error: d.error || 'FAILED' };

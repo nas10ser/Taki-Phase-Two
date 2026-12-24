@@ -142,7 +142,7 @@ breakIt('سطرٌ تغيّر في دالّة الطابور', 'nid', "'doc_path'
 breakIt('البصمةُ المطلوبةُ في التحقّق غيرُ المكتوبة', 'revoke', "md5(p.prosrc) = '5c42a4eb4bcfaa32dbeea69f1c61a401'", "md5(p.prosrc) = '00000000000000000000000000000000'", ['bodies:revoke', 'bytes:revoke']);
 breakIt('رمزُ رفضٍ لا تعرفه الشاشة', 'screen', "r.error === 'REASON_REQUIRED'", "r.error === 'NO_REASON'", ['codesKnown']);
 breakIt('الشاشةُ تقرأ حقلاً باسمٍ آخر', 'repo', 'Number(d.paused_deals)', 'Number(d.paused)', ['fieldsRead']);
-breakIt('الموقعُ يُرسل معاملاً زائداً', 'repo', 'p_doc_path: docPath,', 'p_doc_path: docPath, p_doc_kind: docPath,', ['paramsKnown']);
+breakIt('الموقعُ يُرسل معاملاً زائداً', 'repo', '{ p_doc_path: docPath }', '{ p_doc_path: docPath, p_doc_kind: docPath }', ['paramsKnown']);
 breakIt('الموقعُ يُرسل السببَ باسمٍ آخر', 'repo', 'p_store_id: storeId, p_reason: reason?.trim() || null,\n        });\n        if (error) { logger.warn(\'admin_revoke_verification', 'p_store_id: storeId, p_why: reason?.trim() || null,\n        });\n        if (error) { logger.warn(\'admin_revoke_verification', ['paramsKnown']);
 breakIt('المحوُ قبل رقم الهويّة في أمر النشر', 'release', 'sql|v17_35b_drop_owner_nid.sql\nsql|v17_35c_purge_never_blocked.sql', 'sql|v17_35c_purge_never_blocked.sql\nsql|v17_35b_drop_owner_nid.sql', ['order']);
 breakIt('هجرةٌ سقطت من أمر النشر', 'release', 'sql|v17_35_revoke_verification.sql\n', '', ['order']);

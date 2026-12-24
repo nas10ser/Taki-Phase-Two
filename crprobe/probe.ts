@@ -1,4 +1,4 @@
-import { prepareCrDoc, isValidSaudiNid, CR_DOC_MAX_BYTES } from '../src/utils/crDoc';
+import { prepareCrDoc, CR_DOC_MAX_BYTES } from '../src/utils/crDoc';
 
 /**
  * 🔬 مسبارُ تنفيذٍ حقيقيّ — يُشغّل `prepareCrDoc` نفسَها في متصفّحٍ حقيقيّ
@@ -55,14 +55,7 @@ async function dims(f: File): Promise<string> {
         const r3 = await prepareCrDoc(huge, true);
         say(`③ PDF ٣ م.ب ⇒ ${r3.ok ? '✗ قُبل وكان يجب رفضُه' : 'رُفض: ' + r3.error}`);
 
-        // ④ الهويّة
-        const nid = [['1012345678', true], ['2098765432', true], ['3012345678', false],
-            ['101234567', false], ['10123456789', false], ['', false]] as const;
-        const bad = nid.filter(([v, want]) => isValidSaudiNid(v) !== want);
-        say(`④ الهويّة: ${nid.length - bad.length}/${nid.length} صحيحة${bad.length ? ' ✗ ' + bad.map((b) => b[0]).join(',') : ''}`);
-
-
-        // ⑤ **ويُقرأ**: نقصُّ قطعةً من الصورة المضغوطة بمقاسها الأصليّ ونعرضها
+        // ④ **ويُقرأ**: نقصُّ قطعةً من الصورة المضغوطة بمقاسها الأصليّ ونعرضها
         //    — فالصغرُ وحده ليس نجاحاً إن صار نصُّ السجل غيرَ مقروء للأدمن.
         if (r1.ok) {
             const bm = await createImageBitmap(r1.file);
@@ -71,7 +64,7 @@ async function dims(f: File): Promise<string> {
             cv.getContext('2d')!.drawImage(bm, 20, Math.round(bm.height / 3) - 60, 760, 150, 0, 0, 760, 150);
             cv.id = 'crop'; cv.style.cssText = 'border:3px solid #10b981;border-radius:8px;display:block;margin-top:16px';
             document.body.appendChild(cv);
-            say(`⑤ قُصَّت قطعةٌ ٧٦٠×١٥٠ من المضغوطة (${bm.width}×${bm.height}) للنظر`);
+            say(`④ قُصَّت قطعةٌ ٧٦٠×١٥٠ من المضغوطة (${bm.width}×${bm.height}) للنظر`);
             bm.close();
         }
 
