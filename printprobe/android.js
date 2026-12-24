@@ -80,7 +80,13 @@ for (let n = 1; n <= 3; n++) {
     shot(`${n}-open`);
     fs.writeFileSync(path.join(OUT, `${n}-open.xml`), tree());
     if (n === 1 && SPOOLER.test(t)) {
-        const save = find(/print_button|Save to PDF|حفظ كملف PDF/, 15_000);
+        // جهازٌ بلا طابعةٍ يعرض «اختر طابعة»: تُفتح القائمةُ ويُختار «حفظ كملفّ PDF»، ثمّ يظهر زرُّ الحفظ.
+        const printers = find(/destination_spinner/, 10_000);
+        if (printers) tap(printers);
+        const asPdf = find(/^(Save as PDF|حفظ (كملف|بتنسيق|بصيغة) PDF)$/, 10_000);
+        shot('1-printers');
+        if (asPdf) tap(asPdf);
+        const save = find(/print_button/, 15_000);
         if (save) tap(save);
         const doc = waitTop(/documentsui/i, 15_000);
         sleep(2500);
