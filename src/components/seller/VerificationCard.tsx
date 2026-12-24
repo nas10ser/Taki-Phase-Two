@@ -572,7 +572,10 @@ const VerificationCard: React.FC = () => {
         );
     }
 
-    // ── 🚫 سُحب التوثيق — قرارُ إدارةٍ لا يُعاد بنموذج، فالطريق محادثةٌ معنا ──
+    // ── 🚫 سُحب التوثيق — قرارُ إدارة: يُقال سببُه، وطريقُ العودة طلبٌ جديدٌ تراجعه الإدارة ──
+    // 🪤 v17.35: كانت هذه البطاقةُ بلا نموذج («الطريقُ محادثةٌ معنا») ولم يكن للأدمن زرُّ سحبٍ
+    //    أصلاً — فلمّا صار السحبُ ممكناً صارت طريقاً مسدوداً: لا التاجرُ يُرسل ولا الأدمنُ يُعيد.
+    //    والقاعدةُ تقبل طلباً جديداً بعد السحب، والمراجعُ يرى على الطلب أن توثيقَه سُحب ولماذا.
     if (s && status === 'revoked') {
         const r = rejectReason(s.rejectCode);
         return (
@@ -582,13 +585,19 @@ const VerificationCard: React.FC = () => {
                     {s.adminNote || (r ? t(r.merchantAr, r.en) : t('لم تُذكر لنا تفاصيل أكثر من ذلك.', 'No further detail was recorded.'))}
                 </div>
                 <div style={{ ...P, marginTop: 6 }}>
-                    {t('إن كان في الأمر لبس فراسل الإدارة وسنراجعه معك.', 'If this is a misunderstanding, message us and we will review it with you.')}
+                    {t('إن كان في الأمر لبس فراسل الإدارة وسنراجعه معك. ولك أن ترسل طلب توثيقٍ جديداً بوثيقتك الصحيحة فنراجعه.',
+                        'If this is a misunderstanding, message us and we will review it with you. You can also send a new verification request with the correct document and we will review it.')}
                 </div>
-                <div style={{ marginTop: 14 }}>
-                    <button type="button" onClick={() => history.push('/complaints')} style={btn('#dc2626')}>
-                        {t('تواصل مع الإدارة', 'Contact support')}
-                    </button>
-                </div>
+                {open ? form : (
+                    <div style={{ marginTop: 14, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                        <button type="button" onClick={() => openForm(s)} style={btn(GO)}>
+                            {t('أرسل طلب توثيق جديد', 'Send a new verification request')}
+                        </button>
+                        <button type="button" onClick={() => history.push('/complaints')} style={btn('#dc2626')}>
+                            {t('تواصل مع الإدارة', 'Contact support')}
+                        </button>
+                    </div>
+                )}
             </section>
         );
     }

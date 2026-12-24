@@ -504,17 +504,45 @@ export const verificationRepository = {
     /**
      * سحبُ توثيقٍ معتمد. يُوقف عروض المتجر الحيّة فوراً ويُخبره — والرقمُ
      * المُعاد (`pausedDeals`) هو الدليل، لا الافتراض.
+     * v17.35 — و`canPublish` جوابُ بوّابة النشر نفسِها بعد السحب (`taki_publish_block`): هل يستطيع أن
+     * يُعيد عروضَه بنفسه؟ وهو غائبٌ عن خادمٍ لم تصله هجرةُ v17.35 ⇒ لا يُقال فيه شيء.
      */
     adminRevoke: async (
         storeId: string, reason: string,
-    ): Promise<{ ok: boolean; pausedDeals?: number; error?: string; msg?: string }> => {
+    ): Promise<{ ok: boolean; pausedDeals?: number; canPublish?: boolean; error?: string; msg?: string }> => {
         const { data, error } = await supabase.rpc('admin_revoke_verification', {
             p_store_id: storeId, p_reason: reason?.trim() || null,
         });
         if (error) { logger.warn('admin_revoke_verification:', error.message); return { ok: false, msg: error.message }; }
         const d: any = data || {};
         if (!d.ok) return { ok: false, error: d.error || 'FAILED' };
-        return { ok: true, pausedDeals: Number(d.paused_deals) || 0 };
+        return {
+            ok: true, pausedDeals: Number(d.paused_deals) || 0,
+            ...(typeof d.can_publish === 'boolean' ? { canPublish: d.can_publish } : {}),
+        };
+    },
+
+    /**
+     * v17.35 — آخرُ سحبِ توثيقٍ لهذا المتجر إن وُجد: يُعرض للمراجع على طلبٍ جديدٍ من متجرٍ سُحب
+     * توثيقُه، فلا يُعتمد ثانيةً بلا علم. قراءةٌ مباشرة تأذن بها سياسةُ `ver_select_own` لصاحب
+     * صلاحيّة التوثيق (ولصاحب المتجر عن متجره).
+     * 🪤 تعذّرُ القراءة ليس «لا سحبَ سابق»: يعود `ok:false` فلا تقول البطاقةُ شيئاً قاطعاً. وRLS تُصفّر
+     *    النتيجةَ **بلا خطأ**، فالطلبُ المفتوح نفسُه (`openId`) يُقرأ معها شاهداً: غاب ⇒ لم نقرأ شيئاً.
+     */
+    lastRevocation: async (
+        storeId: string, openId: string,
+    ): Promise<{ ok: boolean; found?: boolean; at?: string | null; note?: string | null }> => {
+        const { data, error } = await supabase
+            .from('store_verifications')
+            .select('id,status,decided_at,admin_note')
+            .eq('store_id', storeId).in('status', ['submitted', 'revoked'])
+            .order('decided_at', { ascending: false, nullsFirst: true }).limit(20);
+        if (error) { logger.warn('store_verifications (revoked):', error.message); return { ok: false }; }
+        const rows: any[] = data || [];
+        if (!rows.some((x) => x.id === openId)) return { ok: false };
+        const r = rows.find((x) => x.status === 'revoked');
+        if (!r) return { ok: true, found: false };
+        return { ok: true, found: true, at: r.decided_at ?? null, note: r.admin_note ?? null };
     },
 
     /**

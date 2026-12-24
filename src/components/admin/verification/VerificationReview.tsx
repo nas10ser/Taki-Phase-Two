@@ -24,6 +24,7 @@ import { AdmPill, AdmButton, toneBg, toneFg } from '../ui';
 import type { Tone } from '../ui';
 import { VerificationPill } from './VerificationPill';
 import { RegistryPanel } from './RegistryPanel';
+import { RevokeVerification } from './RevokeVerification';
 import {
     REJECT_REASONS, kindLabel, registryUrl, registryMeta, sameName, fmtDate,
 } from './verificationStatus';
@@ -46,6 +47,9 @@ const field: React.CSSProperties = {
     borderRadius: 'var(--adm-r-sm)', border: '1px solid var(--adm-border)',
     background: 'var(--adm-surface-2)', color: 'var(--adm-fg)', fontFamily: 'inherit',
 };
+
+/** v17.35 — سحبٌ سابقٌ لتوثيق المتجر نفسِه: متى، ولماذا (كما كتبه مَن سحب). */
+interface PriorRevocation { at: string | null; note: string | null }
 
 /** زرُّ قرارٍ بنغمة دلالة — النغمة تقول أثر الضغطة قبل الضغط. */
 const ActBtn: React.FC<{
@@ -114,6 +118,18 @@ export const VerificationReview: React.FC<{
     const [note, setNote] = useState('');
     const [busy, setBusy] = useState('');
     const [err, setErr] = useState('');
+    // v17.35 — طلبٌ جديدٌ من متجرٍ سُحب توثيقُه يُقال للمراجع قبل أن يعتمد: `undefined` لم يُجب
+    // الخادمُ بعد · `null` لا سحبَ سابق · `'unknown'` تعذّرت القراءة (فلا يُقال «نظيف»).
+    const [prior, setPrior] = useState<PriorRevocation | null | 'unknown' | undefined>(undefined);
+    React.useEffect(() => {
+        if (row.status !== 'submitted') return undefined;
+        let alive = true;
+        verificationRepository.lastRevocation(row.storeId, row.id).then((r) => {
+            if (!alive) return;
+            setPrior(!r.ok ? 'unknown' : r.found ? { at: r.at ?? null, note: r.note ?? null } : null);
+        });
+        return () => { alive = false; };
+    }, [row.id, row.storeId, row.status]);
 
     const reg = registryMeta(row.docKind);
     const url = registryUrl(row.docKind);
@@ -147,7 +163,7 @@ export const VerificationReview: React.FC<{
             setErr(r.msg || `تعذّر الاعتماد (${r.error || 'خطأ غير معروف'}).`);
             return;
         }
-        await customAlert('✅ اعتُمد التوثيق — وصله إشعار، وصار متجره موثّقاً.');
+        await customAlert('✅ اعتُمد التوثيق — وصله إشعار، وصار متجره موثّقاً.\nولسحبه لاحقاً: اختر «موثّق» من الحالات أعلى الطابور وافتح بطاقته.');
         onDone();
     };
 
@@ -272,9 +288,24 @@ export const VerificationReview: React.FC<{
                         </Line>
                     )}
                     {row.adminNote && <Line label="ملاحظة الإدارة">{row.adminNote}</Line>}
+                    {/* v17.35 (أمرُ ناصر) — التوثيقُ المعتمد يُسحب من بطاقته: سببٌ ثمّ تأكيد. */}
+                    {row.status === 'approved' && <RevokeVerification row={row} onDone={onDone} />}
                 </div>
             ) : (
                 <div style={{ ...panel, display: 'grid', gap: 11 }}>
+                    {prior === 'unknown' && (
+                        <div role="status" style={{ fontSize: '.78rem', lineHeight: 1.8, color: 'var(--adm-warn-fg)', fontWeight: 700 }}>
+                            ⚠️ تعذّر التحقّق ممّا إذا كان توثيقُ هذا المتجر قد سُحب من قبل — أغلق البطاقة وافتحها قبل الاعتماد.
+                        </div>
+                    )}
+                    {prior && prior !== 'unknown' && (
+                        <div style={{ display: 'grid', gap: 6, justifyItems: 'start' }}>
+                            <AdmPill tone="bad" title="سُحب توثيقُ هذا المتجر من قبل — اقرأ السبب قبل أن تعتمد طلبه الجديد.">
+                                ⚠️ سبق سحبُ توثيق هذا المتجر
+                            </AdmPill>
+                            <Line label={prior.at ? `سبب السحب · ${fmtDate(prior.at)}` : 'سبب السحب'}>{prior.note || '—'}</Line>
+                        </div>
+                    )}
                     <div style={{ display: 'grid', gap: 5 }}>
                         <label style={meta} htmlFor={`lname-${row.id}`}>الاسم النظاميّ كما في السجل (تكتبه أنت بعد أن تراه)</label>
                         <input
