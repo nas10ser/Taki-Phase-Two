@@ -17,7 +17,7 @@
 // the install/activate handlers never fire and users keep getting cached
 // HTML / CSS from the previous release. (Bug observed v10.1–v10.14: 14
 // deploys all kept serving v10.0 builds because nobody bumped this.)
-const CACHE_NAME = 'taki-cache-v17.36';
+const CACHE_NAME = 'taki-cache-v17.37';
 // 🔴 v14.05 — كان فيها '/manifest.json' وهو **404** (الاسم الصحيح
 // manifest.webmanifest). و`cache.addAll` **يرفض الدفعة كاملة** إن فشل عنصر
 // واحد ⇒ فشل التثبيت في كل تحديث، ثم يمسح التفعيلُ المخزونَ القديم فلا يبقى
@@ -28,10 +28,28 @@ const urlsToCache = [
   '/manifest.webmanifest',
   // v14.28 — شاشة الانقطاع. كان آخر مخرجٍ عند فقد الشبكة `Response('Offline')`:
   // كلمةٌ إنجليزية واحدة على صفحة بيضاء، بلا عربية ولا سببٍ ولا زرّ.
-  '/offline.html'
+  '/offline.html',
+  '/offline.js'
 ];
 
+// يُعاد ما نقص من شاشة الانقطاع إن مُسح المخزون (زرُّ التحديث · إخلاءُ المتصفّح) — وإلّا غابت حتى النشرة التالية.
+const keepOfflinePage = async cache => {
+  for (const p of ['/offline.html', '/offline.js']) if (!(await cache.match(p))) await cache.add(p);
+};
+// v14.05 — البحث في **كل** المخزونات لا في الحالي وحده: بعد ترقيةٍ فشل تثبيتُها يكون الحالي فارغاً بينما القديم
+// ما زال يحمل صفحةً صالحة.
+const inAnyCache = async (...paths) => {
+  for (const n of await caches.keys()) {
+    const c = await caches.open(n);
+    for (const p of paths) { const hit = await c.match(p); if (hit) return hit; }
+  }
+  return null;
+};
+
 const isAsset = url => /\.(?:js|css|woff2?|ttf|otf|png|jpg|jpeg|webp|svg|gif|ico)(?:\?.*)?$/i.test(url.pathname);
+// صفحةُ التطبيق نفسُها (كلُّ مسارٍ بلا امتداد) — لا صفحةٌ قائمةٌ بذاتها كجسر التحقّق `/turnstile-bridge.html`:
+// تلك إن حُفظت مكانَها فتح التطبيقُ عليها بلا شبكة.
+const isAppShell = url => url.pathname === '/index.html' || !/\.[a-z0-9]+$/i.test(url.pathname);
 const isNavigation = req => req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html');
 // v13.72 — 🔴 كان: `url.hostname.endsWith('supabase.co')` فقط.
 //
@@ -202,6 +220,10 @@ self.addEventListener('fetch', event => {
   // الخريطة تُكدَّس في مخزون التطبيق.
   if (url.origin !== self.location.origin && !isOwnBackend(url.hostname)) return;
 
+  // v17.37 — الصفحةُ تقرأ `/sw.js?_v=<الوقت>` لتعرف إصدارَ الخادم (`src/sw-cleanup.ts`). وبمروره من «المخزون
+  // أوّلاً» كانت كلُّ قراءةٍ تُخزَّن نسخةً جديدة لا يقرؤها أحد.
+  if (url.pathname === '/sw.js') return;
+
   /**
    * 🔴 v16.14 — صورُ المستودع العامّ تمرّ إلى المتصفّح **بلا وساطة**.
    * ═══════════════════════════════════════════════════════════════════
@@ -240,32 +262,21 @@ self.addEventListener('fetch', event => {
       const cache = await caches.open(CACHE_NAME);
       try {
         const fresh = await fetch(req, { cache: 'no-store' });
-        if (fresh && fresh.status === 200) {
+        if (fresh && fresh.status === 200 && isAppShell(url)) {
           cache.put('/index.html', fresh.clone()).catch(() => {});
         }
+        event.waitUntil(keepOfflinePage(cache).catch(() => {}));
         return fresh;
       } catch {
-        let cached = (await cache.match('/index.html')) || (await cache.match(req));
-        // v14.05 — البحث في **كل** المخزونات لا في الحالي وحده: بعد ترقية
-        // فشل تثبيتها يكون الحالي فارغاً بينما القديم ما زال يحمل صفحة صالحة.
-        if (!cached) {
-          for (const n of await caches.keys()) {
-            const c = await caches.open(n);
-            cached = (await c.match('/index.html')) || (await c.match('/'));
-            if (cached) break;
-          }
-        }
-        // لا نسخة من الصفحة في أي مخزون ⇒ شاشة الانقطاع العربية.
-        if (cached) return cached;
-        for (const n of await caches.keys()) {
-          const c = await caches.open(n);
-          const off = await c.match('/offline.html');
-          if (off) return off;
-        }
-        return new Response(
+        // v17.37 — شاشةُ الانقطاع أوّلاً، لا صفحةُ التطبيق من المخزون: تلك بلا شبكةٍ تعرض «٠ منتج» كأن المتاجر فارغة
+        // (قِيس). وشاشةُ الانقطاع تقول السببَ وتفتح الصفحةَ المطلوبةَ نفسَها حين يعود الاتصال.
+        return (await inAnyCache('/offline.html')) || (await inAnyCache('/index.html', '/')) || new Response(
           '<!doctype html><html lang=ar dir=rtl><meta charset=utf-8>' +
+          '<meta name=viewport content="width=device-width,initial-scale=1">' +
           '<body style="font-family:system-ui;text-align:center;padding:40px">' +
-          '<h1>لا يوجد اتصال بالإنترنت</h1><p>تحقّق من اتصالك ثم أعد المحاولة.</p></body></html>',
+          '<h1>لا يوجد اتصال بالإنترنت</h1><p>تحقّق من اتصالك ثم أعد المحاولة.</p>' +
+          '<p lang=en dir=ltr>No internet connection. Check your connection and try again.</p>' +
+          '<p><a href="">إعادة المحاولة · Try again</a></p></body></html>',
           { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
         );
       }

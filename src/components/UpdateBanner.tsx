@@ -1,12 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { applySwUpdate } from '../sw-cleanup';
+import { applySwUpdate, updateWaiting, UPDATE_EVENT } from '../sw-cleanup';
 import { useApp } from '../context/AppContext';
 
 /**
- * Floating top banner that appears when a new service worker is ready.
- * Tapping "تحديث الآن" swaps to the new build inside the current Safari
- * tab — no force-quit / re-open needed. See sw-cleanup.ts for the
- * detection pipeline.
+ * الشريطُ الأخضر: على الخادم نسخةٌ أحدث، وصاحبُ الصفحة يستعملها — فلا تُبدَّل تحته (`sw-cleanup.ts` يقرّر).
+ * و«لاحقاً» تُخفيه حتى يعود إلى الصفحة: الشريطُ يغطّي أزرارَ الترويسة، وبلا مخرجٍ يصير «حدّث وأضِع ما كتبت» خيارَه الوحيد.
  */
 const UpdateBanner: React.FC = () => {
     const { language } = useApp();
@@ -16,26 +14,15 @@ const UpdateBanner: React.FC = () => {
     const [applying, setApplying] = useState(false);
 
     useEffect(() => {
-        const onAvail = () => setAvailable(true);
-        window.addEventListener('taki:sw-update-available', onAvail);
-        return () => window.removeEventListener('taki:sw-update-available', onAvail);
+        const onAvail = () => setAvailable(updateWaiting());
+        onAvail();   // هذا المكوّن يُحمَّل كسولاً: قد يسبقه الحدث
+        window.addEventListener(UPDATE_EVENT, onAvail);
+        return () => window.removeEventListener(UPDATE_EVENT, onAvail);
     }, []);
 
     if (!available) return null;
 
-    const handleUpdate = async () => {
-        if (applying) return;
-        setApplying(true);
-        try {
-            await applySwUpdate();
-            // applySwUpdate triggers controllerchange → page reload.
-            // If for some reason that path doesn't fire within a couple
-            // seconds we hard-reload to guarantee fresh code.
-            setTimeout(() => window.location.reload(), 2500);
-        } catch {
-            window.location.reload();
-        }
-    };
+    const handleUpdate = () => { setApplying(true); void applySwUpdate(); };
 
     return (
         <div
@@ -52,6 +39,7 @@ const UpdateBanner: React.FC = () => {
                 borderRadius: 14,
                 padding: '10px 14px',
                 display: 'flex',
+                flexWrap: 'wrap',   // شاشةٌ ضيّقة: الزرّان في سطرٍ تحت النصّ
                 alignItems: 'center',
                 gap: 10,
                 boxShadow: '0 10px 30px rgba(16, 185, 129, 0.35)',
@@ -67,32 +55,40 @@ const UpdateBanner: React.FC = () => {
                 }
             `}</style>
             <span style={{ fontSize: '1.3rem' }}>🆕</span>
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ flex: '1 1 140px', minWidth: 0 }}>
                 <div style={{ fontSize: '0.88rem', fontWeight: 900 }}>
                     {isRTL ? 'تحديث جديد جاهز' : 'A new version is ready'}
                 </div>
                 <div style={{ fontSize: '0.75rem', fontWeight: 600, opacity: 0.95 }}>
-                    {isRTL ? 'اضغط للتحديث بدون مغادرة التطبيق' : 'Tap to refresh — stay in the app'}
+                    {isRTL ? 'أكمل ما بيدك ثمّ حدّث' : 'Finish what you’re doing, then update'}
                 </div>
             </div>
-            <button
-                onClick={handleUpdate}
-                disabled={applying}
-                style={{
-                    background: '#ffffff',
-                    color: '#047857',
-                    border: 'none',
-                    padding: '8px 14px',
-                    borderRadius: 10,
-                    fontWeight: 900,
-                    fontSize: '0.78rem',
-                    minHeight: 36,
-                    cursor: applying ? 'wait' : 'pointer',
-                    whiteSpace: 'nowrap',
-                }}
-            >
-                {applying ? (isRTL ? '…جاري' : 'Updating…') : (isRTL ? 'تحديث الآن' : 'Update now')}
-            </button>
+            <div style={{ display: 'flex', flex: '1 0 auto', gap: 8 }}>
+                <button
+                    onClick={handleUpdate}
+                    disabled={applying}
+                    style={{
+                        flex: 1, minHeight: 36, padding: '8px 14px', border: 'none', borderRadius: 10,
+                        background: '#ffffff', color: '#047857', whiteSpace: 'nowrap',
+                        fontSize: '0.78rem', fontWeight: 900, cursor: applying ? 'wait' : 'pointer',
+                    }}
+                >
+                    {applying ? (isRTL ? 'جارٍ…' : 'Updating…') : (isRTL ? 'تحديث الآن' : 'Update now')}
+                </button>
+                {!applying && (
+                    <button
+                        onClick={() => setAvailable(false)}
+                        aria-label={isRTL ? 'لاحقاً' : 'Later'}
+                        style={{
+                            flexShrink: 0, width: 36, height: 36, border: 'none', borderRadius: 10,
+                            background: 'rgba(255, 255, 255, 0.18)', color: '#ffffff',
+                            fontSize: '0.95rem', fontWeight: 900, cursor: 'pointer',
+                        }}
+                    >
+                        ✕
+                    </button>
+                )}
+            </div>
         </div>
     );
 };

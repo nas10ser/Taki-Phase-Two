@@ -110,6 +110,21 @@ if (/http-equiv=["']?Content-Security-Policy/i.test(indexHtml)) {
     );
 }
 
+// ── ١ب) لا سكربتَ مضمَّناً في صفحةٍ ننشرها ─────────────────────────────────
+// v17.37 — `script-src 'self'` تحجبه بلا رسالة على الشاشة: زرُّ «إعادة المحاولة» في شاشة الانقطاع لم يفعل شيئاً
+// منذ v14.28 لأن معالجَه كان مضمَّناً.
+const pages = ['index.html', ...require('./copy-static.js').REQUIRED_FILES.filter((f) => f.endsWith('.html'))];
+for (const page of pages) {
+    const html = fs.readFileSync(path.join(root, page), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+    for (const [tag, attrs] of html.matchAll(/<script\b([^>]*)>/gi)) {
+        if (/\bsrc=/i.test(attrs) || /type=["']?application\/ld\+json/i.test(attrs)) continue;
+        problems.push(`${page}: سكربتٌ مضمَّن «${tag}» — السياسةُ تحجبه بصمت. انقله إلى ملفٍّ مستقلّ.`);
+    }
+    for (const [handler] of html.matchAll(/<[a-z][^>]*\son[a-z]+\s*=/gi)) {
+        problems.push(`${page}: معالجٌ مضمَّن «${handler.slice(-24)}…» — السياسةُ تحجبه بصمت. اربطه في ملفٍّ مستقلّ.`);
+    }
+}
+
 // ── ٢) لا عناوين تطوير في الإنتاج ───────────────────────────────────────────
 for (const m of policy.match(/\S*(?:localhost|127\.0\.0\.1)\S*/gi) || []) {
     problems.push(`عنوان تطويرٍ محلّي في سياسة الإنتاج: ${m}`);

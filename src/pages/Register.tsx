@@ -1307,7 +1307,8 @@ const Register: React.FC = () => {
 
     if (mode === 'verify') {
         return (
-            <div ref={bandRef} style={commonContainerStyle}>
+            // `data-keep-page`: ينتظر رسالةَ بريدٍ خارج الصفحة — لا تُبدَّل النسخةُ تحته حين يعود (`sw-cleanup.ts`)
+            <div ref={bandRef} style={commonContainerStyle} data-keep-page="">
                 <style>{`
                     @keyframes fadeUp { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
                     @keyframes float { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-8px)} }

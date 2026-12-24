@@ -10,3 +10,12 @@ import type React from 'react';
  */
 export const ovPad = (px: number): React.CSSProperties =>
     ({ '--taki-ov-pad': `${px}px` } as React.CSSProperties);
+
+/**
+ * أفوق الصفحة نافذةٌ مفتوحة؟ ثلاثُ علاماتٍ لأن نوافذنا ثلاثةُ أصناف: المركزيّة (`.taki-overlay`) · وما أعلن نفسَه
+ * (`aria-modal` — والقائمةُ الجانبيّةُ المغلقة تبقى في الشجرة بـ`aria-hidden`) · وما يقفل تمريرَ الصفحة (الكاميرا ومحرّرا
+ * الصور والطباعة).
+ */
+export const overlayOpen = (): boolean =>
+    document.body.style.overflow === 'hidden'
+    || !!document.querySelector('.taki-overlay, [aria-modal="true"]:not([aria-hidden="true"])');

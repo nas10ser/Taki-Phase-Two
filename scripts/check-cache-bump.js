@@ -20,6 +20,7 @@
  */
 
 const { execFileSync } = require('child_process');
+const { REQUIRED_FILES, OPTIONAL_DIRS } = require('./copy-static.js');
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const gitSafe = (...args) => { try { return git(...args); } catch { return null; } };
@@ -58,8 +59,12 @@ const APP_PATHS = [
     /^\.nvmrc$/,
 ];
 
+// v17.37 — وما يُنسخ من الجذر كما هو (الأيقونات · الأصوات · شاشةُ الانقطاع): مخزونُ الجهاز صار يبقى ما بقي الإصدار
+// — وكان يُمحى عند كلّ فتح — فملفٌّ يتغيّر بلا رفعٍ يُقدَّم قديمُه من الجهاز حتى النشرة التالية.
+const shipped = (f) => REQUIRED_FILES.includes(f) || OPTIONAL_DIRS.some((d) => f.startsWith(`${d}/`));
+
 const changed = git('diff', '--name-only', base, head).split('\n').filter(Boolean);
-const appChanged = changed.filter((f) => APP_PATHS.some((p) => p.test(f)));
+const appChanged = changed.filter((f) => shipped(f) || APP_PATHS.some((p) => p.test(f)));
 
 if (appChanged.length === 0) {
     console.log(`✅ لم يتغيّر كود التطبيق بين ${base} و${head} (${changed.length} ملفاً تغيّر، لا شيء منها في حزمة المتصفّح) — لا حاجة لرفع النسخة.`);

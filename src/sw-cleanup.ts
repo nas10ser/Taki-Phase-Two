@@ -1,256 +1,154 @@
 /**
- * SW + Cache cleanup + in-app update detection.
+ * الخدمةُ العاملة، وتحديثُ الصفحة وهي مفتوحة.
  *
- * Previous version did an auto window.location.reload() the moment a new
- * service worker activated. On iOS Safari that frequently happened while
- * the user was mid-scroll / mid-form and they'd lose their place — or,
- * worse, the message never arrived (Safari pauses SW chatter in the
- * background) and the user had to force-quit Safari to see new code.
- *
- * v10.25 rewires this to a user-facing pattern:
- *   1. On load, register the SW and start a periodic update probe
- *      (every 60s while the tab is foregrounded).
- *   2. When a new SW reaches `waiting` state, dispatch a custom DOM
- *      event `taki:sw-update-available`. The UpdateBanner component
- *      listens for that event and shows a single-tap refresh button.
- *   3. When the user taps the button, we postMessage SKIP_WAITING to
- *      the waiting worker. The browser fires `controllerchange`, which
- *      we use as the canonical "the new worker is in charge" signal,
- *      and only THEN do we reload — once.
- *
- * This means the user never leaves the app to get the latest build; a
- * banner appears, they tap "تحديث الآن", the page swaps in place. No
- * Safari restart required.
+ * القرارُ كلُّه على سؤالٍ واحد: هل إصدارُ هذه الصفحة (`APP_VERSION`) هو ما على الخادم (`CACHE_NAME` في `/sw.js`)؟
+ *  - هو نفسُه ⇒ لا شيء. ومنه أوّلُ زيارةٍ وأوّلُ فتحٍ بعد نشرة: الصفحةُ تُجلب من الشبكة أوّلاً فهي الجديدةُ أصلاً.
+ *    🪤 وكان كلاهما يُحمّلها مرّتين (قِيس في v17.36): كلُّ خدمةٍ عاملةٍ تتسلّم الصفحةَ كانت تُعدّ تحديثاً.
+ *  - أحدث، وقد فُتحت الصفحةُ الآن أو عاد إليها صاحبُها ⇒ تُبدَّل من تلقائها — ما لم يكن فيها ما يضيع:
+ *    كتابةٌ لم تُرسل · صورةٌ يختارها · نافذةٌ مفتوحة · شاشةٌ تنتظر رسالةَ بريد (`data-keep-page`).
+ *    🪤 آيفون يُعيد التطبيقَ المثبَّت من الذاكرة بلا تحميل، فبلا هذا السؤال عند كلّ عودةٍ يبقى على القديم أيّاماً.
+ *  - أحدث وهو يستعملها ⇒ الشريطُ الأخضر (`UpdateBanner`)، ومتى يُبدّلها قرارُه.
+ *    وإن طلبت صفحةٌ قديمةٌ قطعةً لم تعد على الخادم بدّلها `ErrorBoundary` وحده.
  */
+import { overlayOpen } from './utils/overlay';
 
-const CONTROLLER_CHANGE_RELOADED = 'TAKI_SW_RELOADED_v10_25';
-const UPDATE_EVENT = 'taki:sw-update-available';
+export const UPDATE_EVENT = 'taki:sw-update-available';
 
-function dispatchUpdateAvailable() {
-    try {
-        window.dispatchEvent(new CustomEvent(UPDATE_EVENT));
-    } catch {
-        // Older browsers — CustomEvent constructor missing. Fall back to
-        // legacy Event so the banner still hears about it.
-        const ev = document.createEvent('Event');
-        ev.initEvent(UPDATE_EVENT, true, true);
-        window.dispatchEvent(ev);
-    }
-}
+/** إصدارُ هذه الصفحة: يكتبه البناءُ في ترويستها (`scripts/inject-version.js`). وبلا وسمٍ (خادمُ التطوير) لا مقارنة. */
+const APP_VERSION = typeof document === 'undefined' ? ''
+    : document.querySelector('meta[name="taki-version"]')?.getAttribute('content') ?? '';
 
-const VERSION_KEY = 'TAKI_SW_VERSION_SEEN';
-const AUTO_APPLIED_KEY = 'TAKI_SW_AUTO_APPLIED_AT';
+/** إصدارُ الخادم كما تكتبه `sw.js` في نصّها وفي رسالتها — أو فراغ. */
+const versionIn = (text: unknown): string => /taki-cache-v([\d.]+)/.exec(String(text ?? ''))?.[1] ?? '';
 
+const MARK = '_taki_r';
 /**
- * Compare the CACHE_NAME baked into the live /sw.js against the last one
- * we observed on this device. If the server advanced (new deploy) and we
- * haven't auto-applied within the last 60 seconds, just nuke the cache
- * and reload — no banner, no waiting on iOS Safari's lazy SW-update
- * scheduling. This is the path that makes "I deployed but the user is
- * still on the old version" stop happening.
+ * لأيّ إصدارٍ أُعيد التحميلُ قبل لحظة — فلا يُعاد لأجله ثانيةً إن عادت الصفحةُ قديمة.
+ * يعبر في العنوان لا في التخزين (قد يُمنع)، ويُمحى منه فوراً فلا يُنسخ مع الرابط.
  */
-let _lastVersionCheck = 0;
-
-async function autoCheckServerVersion(): Promise<void> {
-    // Throttle: foreground events (visibilitychange/pageshow/focus) can
-    // fire in bursts on iOS — one network probe per 15s is plenty.
-    if (Date.now() - _lastVersionCheck < 15_000) return;
-    _lastVersionCheck = Date.now();
+const arrivedFor = ((): string => {
     try {
-        // Force a network fetch — we have to bypass the SW for THIS one
-        // request, otherwise the stale SW happily returns its cached
-        // copy of /sw.js and we never detect the drift.
-        const res = await fetch('/sw.js?_v=' + Date.now(), { cache: 'no-store' });
-        if (!res.ok) return;
-        const text = await res.text();
-        const match = /taki-cache-v[\d.]+/.exec(text);
-        if (!match) return;
-        const serverVersion = match[0];
+        const u = new URL(window.location.href);
+        const mark = u.searchParams.get(MARK);
+        if (mark === null) return '';
+        u.searchParams.delete(MARK);
+        window.history.replaceState(window.history.state, '', u.toString());
+        return mark.split('-')[0];
+    } catch { return ''; }
+})();
 
-        let lastSeen: string | null = null;
-        try { lastSeen = localStorage.getItem(VERSION_KEY); } catch {}
+/** ما كتب فيه صاحبُ الصفحة أو اختار منه صورة. (وقائمةُ مدينةٍ أو مفتاحٌ ليسا كتابةً تضيع.) */
+const touched = new Set<HTMLInputElement>();
+const NOT_WRITING = 'select, [type="checkbox"], [type="radio"], [type="range"]';
+const onTouch = (e: Event): void => {
+    const el = e.target as HTMLInputElement | null;
+    if (!el || (e.type === 'click' ? el.type !== 'file' : el.matches(NOT_WRITING))) return;
+    for (const old of touched) if (!old.isConnected) touched.delete(old);
+    touched.add(el);
+};
 
-        if (!lastSeen) {
-            try { localStorage.setItem(VERSION_KEY, serverVersion); } catch {}
-            return;
-        }
-        if (lastSeen === serverVersion) return;
+/** حقلٌ غادر الشاشةَ أو أُفرغ لا يحمل شيئاً. والصورةُ تُقرأ ويُفرغ حقلُها، فيكفي أنه ما زال معروضاً. */
+const holdsWork = (el: HTMLInputElement): boolean =>
+    el.isConnected && (el.type === 'file' || !!el.value);
 
-        // Different version on the server. Throttle to one auto-apply per
-        // 60 s so a momentary glitch can't loop us.
-        let appliedAt = 0;
-        try { appliedAt = Number(localStorage.getItem(AUTO_APPLIED_KEY) || '0'); } catch {}
-        if (Date.now() - appliedAt < 60_000) return;
+const wouldLoseWork = (): boolean =>
+    !!document.activeElement?.matches('input, textarea, iframe')
+    || [...touched].some(holdsWork)
+    || overlayOpen()
+    || !!document.querySelector('[data-keep-page]');
 
-        try {
-            localStorage.setItem(VERSION_KEY, serverVersion);
-            localStorage.setItem(AUTO_APPLIED_KEY, String(Date.now()));
-        } catch {}
+let newest = '';
+let offered = false;
+/** أعلى الخادم أحدثُ من هذه الصفحة وينتظر ضغطةَ صاحبها؟ (الشريطُ يُحمَّل بعد الحدث أحياناً فيسأل.) */
+export const updateWaiting = (): boolean => offered;
 
-        // Apply without any UI — by the time the user notices the page
-        // already came back with the new build. The banner stays as a
-        // fallback path for cases where this fetch fails.
-        applySwUpdate();
-    } catch { /* offline / blocked — leave it; the banner will catch up */ }
+function settle(server: string, justOpened: boolean): void {
+    if (!APP_VERSION || !server || server === APP_VERSION) return;
+    newest = server;
+    if (justOpened && server !== arrivedFor && !wouldLoseWork()) { void applySwUpdate(); return; }
+    offered = true;
+    window.dispatchEvent(new Event(UPDATE_EVENT));
 }
 
-(async () => {
-    if (typeof window === 'undefined') return;
+/** أحداثُ العودة تأتي دفعةً (آيفون): سؤالٌ واحدٌ يكفيها. */
+const PROBE_GAP_MS = 15_000;
+/** جوابٌ تأخّر عن هذا يصل وقد بدأ يستعمل الصفحة: يُعرض عليه ولا تُبدَّل تحته. */
+const FRESH_MS = 4_000;
+let lastProbe = -Infinity;
+async function probe(): Promise<void> {
+    const asked = Date.now();
+    if (document.visibilityState === 'hidden' || asked - lastProbe < PROBE_GAP_MS) return;
+    lastProbe = asked;
+    try {
+        // عنوانٌ جديدٌ كلَّ مرّة: خدمةٌ عاملةٌ أقدمُ من v17.37 ما زالت على الجهاز تُجيب `/sw.js` من مخزونها
+        const res = await fetch(`/sw.js?_v=${asked}`, { cache: 'no-store' });
+        if (res.ok) settle(versionIn(await res.text()), Date.now() - asked < FRESH_MS);
+    } catch { /* بلا شبكة — يُسأل عند العودة التالية */ }
+}
 
-    // Kick the version probe immediately. It runs in parallel with the
-    // rest of the SW wiring below.
-    autoCheckServerVersion();
+async function watchWorker(): Promise<void> {
+    // كلُّ خدمةٍ عاملةٍ تتسلّم العمل تقول إصدارَها. (وفي الخلفيّة قد يُسقطها آيفون: يكفيها سؤالُ العودة.)
+    navigator.serviceWorker.addEventListener('message', (event) => {
+        if (event.data?.type === 'TAKI_SW_UPDATED') settle(versionIn(event.data.version), false);
+    });
 
-    // CRITICAL for iOS standalone PWAs: when the user "reopens" the app
-    // iOS resumes it from memory/bfcache WITHOUT re-running this module
-    // or doing a fresh navigation — so the cold-start probe above never
-    // fires again and the device stays frozen on an old build no matter
-    // how many times they reopen. Re-checking the server's sw.js version
-    // every time the app returns to the foreground is what actually
-    // delivers new deploys to iOS PWA users (throttled to 1/15s inside).
-    const onForeground = () => {
-        if (document.visibilityState !== 'hidden') autoCheckServerVersion();
-    };
+    try {
+        // v14.13 — التسجيلُ هنا مفصولاً تماماً عن إذن الإشعارات: العاملُ يُسجَّل دائماً، والإذنُ لا يُطلب إلّا
+        // بزرٍّ صريح بعد أوّل حجزٍ ناجح.
+        const reg = (await navigator.serviceWorker.getRegistration('/'))
+            // العنوان عبر `import.meta.url` شرطُ Parcel لتجميع العامل صحيحاً.
+            ?? (await navigator.serviceWorker.register(new URL('../sw.js', import.meta.url), { type: 'module' }));
+        // آيفون يؤخّر فحصَ العامل حتى ٢٤ ساعة إن تُرك له: يُسأل عند الفتح والعودة وكلَّ دقيقةٍ والصفحةُ أمامه.
+        const refresh = () => {
+            if (document.visibilityState === 'visible') reg.update().catch(() => { /* بلا شبكة */ });
+        };
+        refresh();
+        setInterval(refresh, 60_000);
+        document.addEventListener('visibilitychange', refresh);
+    } catch { /* متصفّحٌ يمنع التسجيل: يبقى سؤالُ العودة */ }
+
+    // Defensive: unregister legacy non-/sw.js workers (pre-v10).
+    try {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        for (const r of regs) {
+            const scriptUrl = r.active?.scriptURL || r.installing?.scriptURL || r.waiting?.scriptURL || '';
+            const isOurNewSW = scriptUrl.endsWith('/sw.js') || /\/sw\.[a-f0-9]+\.js$/.test(scriptUrl);
+            if (!isOurNewSW) {
+                await r.unregister().catch(() => {});
+            }
+        }
+    } catch { /* ignore */ }
+}
+
+if (typeof window !== 'undefined') {
+    document.addEventListener('input', onTouch, { capture: true, passive: true });
+    document.addEventListener('click', onTouch, { capture: true, passive: true });
+    const onForeground = () => { void probe(); };
+    onForeground();
     document.addEventListener('visibilitychange', onForeground);
     window.addEventListener('pageshow', onForeground);
     window.addEventListener('focus', onForeground);
-
-    if ('serviceWorker' in navigator) {
-        // Reload exactly once when the new worker takes control. This is the
-        // canonical hook — fires after SKIP_WAITING resolves.
-        navigator.serviceWorker.addEventListener('controllerchange', () => {
-            if (sessionStorage.getItem(CONTROLLER_CHANGE_RELOADED)) return;
-            try { sessionStorage.setItem(CONTROLLER_CHANGE_RELOADED, '1'); } catch { /* private mode */ }
-            window.location.reload();
-        });
-
-        // The v10+ SW also posts TAKI_SW_UPDATED on its `activate` handler.
-        // Treat it as an additional signal that an update is ready — useful
-        // when the page never sees `waiting` (e.g. first install, or a
-        // background tab where the new SW skipped straight to active).
-        navigator.serviceWorker.addEventListener('message', (event) => {
-            if (event?.data?.type === 'TAKI_SW_UPDATED') {
-                dispatchUpdateAvailable();
-            }
-        });
-
-        // Try to attach to whatever SW is currently registered for /. If a
-        // new SW is already waiting (e.g. user kept the tab open across two
-        // deploys), surface the banner immediately.
-        try {
-            // v14.13 — تسجيل عامل الخدمة هنا، **مفصولاً تماماً عن إذن الإشعارات**.
-            // 🪤 كان التسجيل يقع داخل `pushService` وحده، فكان الحصول على
-            // التخزين دون اتصال وبانر التحديث مشروطاً بأن يطلب التطبيق إذن
-            // الإشعارات لحظة الفتح — مقابل لا شيء يراه المستخدم. اليوم: العامل
-            // يُسجَّل دائماً، والإذن لا يُطلب إلا بزرٍّ صريح بعد أول حجز ناجح.
-            let reg = await navigator.serviceWorker.getRegistration('/');
-            if (!reg) {
-                // العنوان عبر `import.meta.url` شرطُ Parcel لتجميع العامل صحيحاً.
-                reg = await navigator.serviceWorker.register(
-                    new URL('../sw.js', import.meta.url), { type: 'module' },
-                ).catch(() => undefined);
-            }
-            if (reg) {
-                // Immediate update probe on mount — iOS Safari otherwise
-                // waits up to 24 h before checking sw.js on its own. This
-                // is a no-op if the worker is already current.
-                reg.update().catch(() => {});
-
-                if (reg.waiting) {
-                    dispatchUpdateAvailable();
-                }
-                reg.addEventListener('updatefound', () => {
-                    const installing = reg.installing;
-                    if (!installing) return;
-                    installing.addEventListener('statechange', () => {
-                        // installed + an active controller already exists =
-                        // we just got a NEW worker for an existing site.
-                        if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-                            dispatchUpdateAvailable();
-                        }
-                    });
-                });
-
-                // Foreground polling: every 60s while visible, ask the SW
-                // host for a fresh sw.js. iOS Safari sometimes delays this
-                // check on its own; nudging keeps the banner timely.
-                const probe = () => {
-                    if (document.visibilityState === 'visible') {
-                        reg.update().catch(() => {});
-                    }
-                };
-                setInterval(probe, 60_000);
-                document.addEventListener('visibilitychange', () => {
-                    if (document.visibilityState === 'visible') probe();
-                });
-            }
-        } catch { /* registration query failed — that's fine, banner just won't appear */ }
-
-        // Defensive: unregister legacy non-/sw.js workers (pre-v10).
-        try {
-            const regs = await navigator.serviceWorker.getRegistrations();
-            for (const r of regs) {
-                const scriptUrl = r.active?.scriptURL || r.installing?.scriptURL || r.waiting?.scriptURL || '';
-                const isOurNewSW = scriptUrl.endsWith('/sw.js') || /\/sw\.[a-f0-9]+\.js$/.test(scriptUrl);
-                if (!isOurNewSW) {
-                    await r.unregister().catch(() => {});
-                }
-            }
-        } catch { /* ignore */ }
-    }
-
-    // Wipe ancient CacheStorage entries (pre-v10). The new SW manages its
-    // own cache namespace; anything outside it is dead weight.
-    if ('caches' in window) {
-        try {
-            const keys = await caches.keys();
-            const stale = keys.filter((k) => !k.includes('v10'));
-            if (stale.length > 0) {
-                await Promise.all(stale.map((k) => caches.delete(k).catch(() => false)));
-            }
-        } catch { /* ignore */ }
-    }
-})();
+    if ('serviceWorker' in navigator) void watchWorker();
+}
 
 /**
- * Aggressive in-app update. Previous version posted SKIP_WAITING and
- * relied on `controllerchange` to fire the reload. On iOS Safari that
- * sometimes never arrives in a reasonable window — the user reported
- * "the update hangs and I have to leave the app". So this version:
- *
- *   1. Nudge the waiting SW to take over (best-effort).
- *   2. Wipe every CacheStorage entry so the next request has to hit
- *      the network. That alone guarantees fresh JS/CSS even if the SW
- *      handoff lags.
- *   3. Hard-reload the page immediately. Don't wait for any handshake.
- *
- * The controllerchange listener in this file still fires on cold-load
- * paths (e.g. first install of a new SW); we just no longer block the
- * UI on it.
+ * تبديلُ الصفحة بالنسخة الجديدة الآن — من تلقائها، أو بضغطة الشريط، أو من لوحة المدير.
+ * لا تنتظر مصافحةَ الخدمة العاملة: في آيفون قد لا تأتي («التحديثُ يعلّق وأضطرّ للخروج»). فتمسح المخزونَ وتفتح
+ * عنواناً لم يُفتح من قبل، فلا تبقى نسخةٌ قديمةٌ تُجيب.
  */
 export async function applySwUpdate(): Promise<void> {
     try {
-        if ('serviceWorker' in navigator) {
-            const reg = await navigator.serviceWorker.getRegistration('/');
-            if (reg?.waiting) {
-                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-            }
-        }
-    } catch { /* ignore — we'll still purge + reload below */ }
+        const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration('/') : undefined;
+        reg?.waiting?.postMessage({ type: 'SKIP_WAITING' });
+    } catch { /* المسحُ والتحميلُ أدناه يكفيان */ }
 
-    if ('caches' in window) {
-        try {
-            const keys = await caches.keys();
-            await Promise.all(keys.map(k => caches.delete(k).catch(() => false)));
-        } catch { /* ignore */ }
-    }
+    try {
+        if ('caches' in window) for (const key of await caches.keys()) await caches.delete(key);
+    } catch { /* تخزينٌ ممنوع */ }
 
-    // Bypass the bfcache so the next paint actually hits the network.
-    // Some iOS Safari versions still serve from cache on reload() — using
-    // location.replace with a cache-busted URL is the strongest signal.
     try {
         const u = new URL(window.location.href);
-        u.searchParams.set('_taki_r', String(Date.now()));
+        u.searchParams.set(MARK, `${newest}-${Date.now()}`);
         window.location.replace(u.toString());
     } catch {
         window.location.reload();

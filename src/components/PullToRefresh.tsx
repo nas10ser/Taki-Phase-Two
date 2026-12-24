@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { overlayOpen } from '../utils/overlay';
 
 /**
  * iOS-style swipe-down-to-refresh wrapper. Drop this around any page
@@ -53,15 +54,11 @@ const PullToRefresh: React.FC<Props> = ({
         // open drawer was still tracked as a pull and translated the page
         // behind it — the "menu jumps up/down" bug. Notifications has no
         // PullToRefresh, which is exactly why it was stable. Staying inert
-        // whenever scroll is locked / an aria-modal is open makes every
-        // page behave like Notifications.
-        const blockedByModal = () => {
-            if (document.body.style.overflow === 'hidden') return true;
-            return !!document.querySelector('[aria-modal="true"]:not([aria-hidden="true"])');
-        };
+        // whenever a window is open (`overlayOpen`) makes every page
+        // behave like Notifications.
 
         const onTouchStart = (e: TouchEvent) => {
-            if (refreshing || blockedByModal()) {
+            if (refreshing || overlayOpen()) {
                 startYRef.current = null;
                 trackingRef.current = false;
                 return;
@@ -79,7 +76,7 @@ const PullToRefresh: React.FC<Props> = ({
         const onTouchMove = (e: TouchEvent) => {
             if (!trackingRef.current || startYRef.current == null) return;
             if (refreshing) return;
-            if (blockedByModal()) {
+            if (overlayOpen()) {
                 trackingRef.current = false;
                 startYRef.current = null;
                 if (pullDistance) setPullDistance(0);

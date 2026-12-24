@@ -9,7 +9,7 @@ interface State {
   hasError: boolean;
   error: Error | null;
   componentStack: string | null;
-  autoRecovering: boolean;
+  reloading: boolean;
 }
 
 // A stale build trying to lazy-load a chunk that the new deploy renamed.
@@ -27,12 +27,15 @@ const isChunkError = (err?: Error | null): boolean =>
 const RECOVER_KEY = 'TAKI_CHUNK_AUTO_RECOVER_AT';
 const RECOVER_COOLDOWN_MS = 25_000;
 
+/** سقفُ سؤال الخادم قبل إعادة التحميل: شبكةٌ معلَّقة لا تُبقي صاحبَها أمام دائرةٍ تدور. */
+const ASK_MS = 4_000;
+
 class ErrorBoundary extends Component<Props, State> {
   public state: State = {
     hasError: false,
     error: null,
     componentStack: null,
-    autoRecovering: false,
+    reloading: false,
   };
 
   public static getDerivedStateFromError(error: Error): State {
@@ -44,8 +47,7 @@ class ErrorBoundary extends Component<Props, State> {
       const last = Number(sessionStorage.getItem(RECOVER_KEY) || '0');
       recentlyRecovered = Date.now() - last < RECOVER_COOLDOWN_MS;
     } catch { /* private mode */ }
-    const autoRecovering = isChunkError(error) && !recentlyRecovered;
-    return { hasError: true, error, componentStack: null, autoRecovering };
+    return { hasError: true, error, componentStack: null, reloading: isChunkError(error) && !recentlyRecovered };
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
@@ -57,30 +59,33 @@ class ErrorBoundary extends Component<Props, State> {
     }
     this.setState({ componentStack: errorInfo.componentStack ?? null });
 
-    if (this.state.autoRecovering) {
+    if (this.state.reloading) {
       try { sessionStorage.setItem(RECOVER_KEY, String(Date.now())); } catch { /* ignore */ }
-      // Purge caches + swap the service worker, then reload to the fresh
-      // build — the same thing the manual button did, just done for the user.
-      this.handleHardRefresh();
+      void this.handleReload();
     }
   }
 
   private handleReset = () => {
-    this.setState({ hasError: false, error: null, componentStack: null, autoRecovering: false });
+    this.setState({ hasError: false, error: null, componentStack: null, reloading: false });
   };
 
-  private handleHardRefresh = async () => {
-    // Clear caches + unregister SW so a stale chunk reference can't recur.
+  /**
+   * شاشةٌ لم تُحمَّل: نشرةٌ جديدة بدّلت ملفّاتها، أو انقطعت الشبكة — والخطأُ واحد. فيُسأل الخادم: أجاب ⇒ يُمحى مخزونُ
+   * الجهاز وتُقرأ النسخةُ الجديدة · لم يُجب ⇒ لا يُمسّ شيء، فيُقدّم العاملُ شاشةَ «لا يوجد اتصال» من مخزونه. وبلا عاملٍ
+   * (متصفّحٌ داخل تطبيقٍ آخر) إعادةُ التحميل صفحةٌ بيضاء، فتبقى هذه الشاشةُ وزرُّها.
+   *
+   * 🪤 ولا يُلغى العاملُ أبداً (كان يُلغى حتى v17.36): بإلغائه تغيب شاشةُ الانقطاع، ويسقط معه اشتراكُ إشعارات الجهاز.
+   */
+  private handleReload = async () => {
+    this.setState({ reloading: true });
+    const answered = await Promise.race([
+      fetch(`/sw.js?_v=${Date.now()}`, { cache: 'no-store' }).then((r) => r.ok, () => false),
+      new Promise<boolean>((done) => { setTimeout(() => done(false), ASK_MS); }),
+    ]);
+    if (!answered && !navigator.serviceWorker?.controller) { this.setState({ reloading: false }); return; }
     try {
-      if ('serviceWorker' in navigator) {
-        const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(regs.map(r => r.unregister()));
-      }
-      if ('caches' in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.map(k => caches.delete(k)));
-      }
-    } catch { /* best effort */ }
+      if (answered && 'caches' in window) for (const key of await caches.keys()) await caches.delete(key);
+    } catch { /* تخزينٌ ممنوع */ }
     window.location.reload();
   };
 
@@ -89,9 +94,7 @@ class ErrorBoundary extends Component<Props, State> {
       const err = this.state.error;
       const isChunkLoadError = isChunkError(err);
 
-      // Silent auto-recovery in progress — show a calm "updating" splash
-      // instead of the technical reload screen. handleHardRefresh() is
-      // already clearing caches + reloading in the background. v12.06
+      // Reload in progress — a calm splash instead of the technical screen. v12.06
       // v14.63 — شاشة الخطأ كانت عربية بالكامل بلا وعيٍ باللغة، وهي **أسوأ
       // لحظة** لجدار نصٍّ لا يقرؤه المستخدم. ومكوّن الصنف لا يستطيع `useApp`،
       // لكنّ وسم `<html lang>` صار يتبع اللغة منذ هذا الإصدار — فهو المصدر.
@@ -100,14 +103,14 @@ class ErrorBoundary extends Component<Props, State> {
       })();
       const t = (ar: string, en: string) => (isRTL ? ar : en);
 
-      if (this.state.autoRecovering) {
+      if (this.state.reloading) {
         return (
           <div style={{ padding: 20, background: 'var(--body-bg)', color: 'var(--text-primary)', minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', direction: isRTL ? 'rtl' : 'ltr' }}>
             <div style={{ width: 46, height: 46, border: '4px solid var(--border-color)', borderTopColor: 'var(--primary)', borderRadius: '50%', animation: 'taki-eb-spin 0.9s linear infinite' }} />
             <style>{`@keyframes taki-eb-spin{to{transform:rotate(360deg)}}`}</style>
-            <h1 style={{ fontSize: '1.25rem', marginTop: 22, fontWeight: 800 }}>{t('جاري تحديث التطبيق…', 'Updating the app…')}</h1>
+            <h1 style={{ fontSize: '1.25rem', marginTop: 22, fontWeight: 800 }}>{t('لحظات…', 'One moment…')}</h1>
             <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginTop: 8, maxWidth: 360 }}>
-              {t('وصلت نسخة جديدة — نحمّلها لك تلقائياً خلال لحظات.', 'A new version arrived — loading it for you now.')}
+              {t('نعيد تحميل هذه الشاشة.', 'Reloading this screen.')}
             </p>
           </div>
         );
@@ -118,15 +121,15 @@ class ErrorBoundary extends Component<Props, State> {
           <div style={{ fontSize: '4rem', marginBottom: 12 }}>{isChunkLoadError ? '🔄' : '⚠️'}</div>
           <h1 style={{ fontSize: '1.5rem', marginBottom: 10, fontWeight: 800 }}>
             {isChunkLoadError
-              ? t('تحديث متاح — أعد التحميل', 'An update is available — reload')
+              ? t('لم تُفتح هذه الشاشة', 'This screen didn’t load')
               : t('حدث خطأ غير متوقع', 'Something went wrong')}
           </h1>
           <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: 20, maxWidth: 480 }}>
             {isChunkLoadError
-              ? t('الموقع تم تحديثه أثناء استخدامك. اضغط «إعادة التحميل» لمتابعة العمل بأحدث نسخة.',
-                  'The site was updated while you were using it. Tap “Reload” to continue on the latest version.')
-              : t('نأسف على ذلك. يمكنك المتابعة من حيث توقفت أو إعادة تحميل الصفحة بالكامل.',
-                  'Sorry about that. You can continue where you left off, or reload the page completely.')}
+              ? t('انقطع الاتصال، أو صدرت نسخة أحدث من تاكي. تأكّد من الإنترنت ثمّ اضغط «إعادة التحميل».',
+                  'The connection dropped, or a newer version of TAKI was released. Check your internet, then tap “Reload”.')
+              : t('نأسف على ذلك. اضغط «متابعة» لتكمل من حيث توقفت، أو «إعادة التحميل».',
+                  'Sorry about that. Tap “Continue” to pick up where you left off, or “Reload”.')}
           </p>
           <details style={{ background: 'var(--card-bg)', padding: 14, borderRadius: 12, width: '100%', maxWidth: 'min(600px, calc(100vw - 24px))', textAlign: isRTL ? 'right' : 'left', border: '1px solid var(--border-color)', marginBottom: 16 }}>
             <summary style={{ cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
@@ -151,10 +154,10 @@ class ErrorBoundary extends Component<Props, State> {
               </button>
             )}
             <button
-              onClick={this.handleHardRefresh}
+              onClick={this.handleReload}
               style={{ padding: '12px 24px', borderRadius: 12, border: 'none', background: 'var(--primary)', color: 'white', fontSize: '0.9rem', fontWeight: 800, cursor: 'pointer' }}
             >
-              🔄 {t('إعادة تحميل كاملة', 'Full reload')}
+              🔄 {t('إعادة التحميل', 'Reload')}
             </button>
           </div>
         </div>

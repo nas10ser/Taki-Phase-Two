@@ -30,14 +30,9 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 
-if (!fs.existsSync(DIST)) {
-    console.error('❌ لا يوجد مجلّد dist — البناء لم يُنتج شيئاً.');
-    process.exit(1);
-}
-
 /** ملفات لا يعمل الموقع بلا بعضها: غيابُها خطأٌ يُفشل البناء. */
 const REQUIRED_FILES = ['robots.txt', 'og-image.png', 'logo192.png', 'logo512.png',
-    'offline.html', 'apple-touch-icon.png', 'logo-mark.png',
+    'offline.html', 'offline.js', 'apple-touch-icon.png', 'logo-mark.png',
     // v17.06 — جسرُ التحقّق لتطبيقَي المتجرين (انظر `turnstile-bridge.html`).
     'turnstile-bridge.html', 'turnstile-bridge.js',
     // v15.50 — علامةُ ٥١٢ لشاشة الدخول. والإدراجُ هنا **هو** الحارس: السطرُ
@@ -73,6 +68,15 @@ const OPTIONAL_DIRS = ['models', 'screenshots', '.well-known'];
 //    حتى وسومَ `preload`. فنسخُها هنا ينتج **نسخةً ثانيةً بـ٩٣ ك.ب لا
 //    يطلبها أحد** — قِيس: ١٠ في الجذر مبصومةً و١٠ في `fonts/` ميتة.
 //    والحارسُ مكانُه المُخرَج لا المصدر (أدناه).
+
+// القائمتان يقرؤهما `check-cache-bump.js` و`check-csp.js`: ما يُنشر من الجذر يُكتب مرّةً واحدة، هنا.
+module.exports = { REQUIRED_FILES, OPTIONAL_DIRS };
+if (require.main !== module) return;
+
+if (!fs.existsSync(DIST)) {
+    console.error('❌ لا يوجد مجلّد dist — البناء لم يُنتج شيئاً.');
+    process.exit(1);
+}
 
 const missing = [];
 let copied = 0;
