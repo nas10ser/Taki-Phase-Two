@@ -15,6 +15,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../services/supabaseClient';
+import { invalidatePlatformSettings } from '../../context/platformSettings';
 import { AdmError, AdmSkeleton, AdmEmpty, AdmSearch, admNum } from '../../components/admin/ui';
 import { admCount, MINUTES, SUSPENDED_STORES } from '../../components/admin/ui';
 
@@ -102,12 +103,14 @@ const AdminDelivery: React.FC = () => {
     const toggleGlobal = async () => {
         const on = !!ov?.global_on;
         const ok = await customConfirm(on
-            ? '⏸ إيقاف التوصيل على المنصّة كلها؟\n\nلن يستطيع أي مشترٍ اختيار التوصيل في الموقع ولا في البوتين. الاستلام من المتجر يبقى متاحاً، والطلبات القائمة لا تتأثّر.'
-            : '▶️ إعادة تشغيل التوصيل على المنصّة؟');
+            ? '⏸ إيقاف التوصيل على المنصّة كلها؟\n\nلا يظهر بعدها للناس: لا في العروض ولا في «حسابي» ولا في لوحة التاجر ولا في الشروط والأسئلة الشائعة، ولا يستطيع أي مشترٍ اختياره في الموقع ولا في البوتين.\n\nالاستلام من المتجر يبقى متاحاً، والطلبات القائمة لا تتأثّر.'
+            : '▶️ إعادة تشغيل التوصيل على المنصّة؟\n\nيعود ظاهراً للناس: يختاره المشتري لدى المتاجر التي فعّلته، وتعود بطاقته في لوحة التاجر، ودفتر العناوين في «حسابي»، وذكره في الشروط والأسئلة الشائعة.');
         if (!ok) return;
         const { error } = await supabase.rpc('admin_set_delivery_global', { p_enabled: !on });
         if (error) { await customAlert('❌ ' + error.message); return; }
-        await customAlert(on ? '⏸ أُوقف التوصيل على المنصّة.' : '▶️ عاد التوصيل.');
+        // v17.38 — الواجهةُ تقرأ هذا المفتاح الآن، وذاكرةُ الإعدادات دقيقةٌ كاملة.
+        invalidatePlatformSettings();
+        await customAlert(on ? '⏸ أُوقف التوصيل على المنصّة، ولم يعد يظهر للناس.' : '▶️ عاد التوصيل، ويظهر لدى المتاجر التي فعّلته.');
         load();
     };
 
@@ -171,8 +174,19 @@ const AdminDelivery: React.FC = () => {
                     className="p-4 font-bold text-sm"
                     style={{ borderRadius: 'var(--adm-r-sm)', background: 'var(--adm-warn-bg)', color: 'var(--adm-warn-fg)' }}
                 >
-                    ⏸ التوصيل موقوف على المنصّة كلها الآن. لا يستطيع أي مشترٍ اختياره في الموقع
-                    ولا في البوتين، والاستلام من المتجر يعمل طبيعياً.
+                    ⏸ التوصيل موقوف على المنصّة كلها الآن، ولا يظهر للناس: لا في العروض ولا في
+                    «حسابي» ولا في لوحة التاجر ولا في الشروط والأسئلة الشائعة. والاستلام من
+                    المتجر يعمل طبيعياً، ومن طلب بالتوصيل قبل الإيقاف يبقى طلبه كما هو.
+                </div>
+            )}
+
+            {/* v17.38 — «ألغيتُه وما زال ظاهراً» لها سببان لا يقولهما شيء: إيقافُ متجرٍ
+                واحدٍ من القائمة أدناه، أو بطاقةُ التاجر — وكلاهما لا يُخفي الخدمةَ عن الناس. */}
+            {loaded && !err && ov?.global_on && (
+                <div className="p-4 font-bold text-sm border border-[var(--border-color)]"
+                    style={{ borderRadius: 'var(--adm-r-sm)', background: 'var(--card-bg)', color: 'var(--text-secondary)' }}>
+                    ▶️ التوصيل مشغَّل على المنصّة الآن، ويظهر للناس. لإخفائه عن الجميع اضغط «إيقاف
+                    التوصيل على المنصّة» أعلاه — أمّا إيقاف متجرٍ من القائمة فيوقفه على ذلك المتجر وحده.
                 </div>
             )}
 

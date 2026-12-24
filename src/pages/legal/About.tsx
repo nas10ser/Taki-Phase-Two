@@ -9,8 +9,10 @@ import { useApp } from '../../context/AppContext';
 import OperatorIdentityBlock from '../../components/OperatorIdentityBlock';
 
 const About: React.FC = () => {
-    const { language } = useApp();
+    const { language, platformSettings } = useApp();
     const isRTL = language === 'ar';
+    // v17.38 — وما يخصّ التوصيل يُذكر ما دامت الخدمةُ مشغَّلةً على المنصّة وحدها.
+    const deliveryOn = platformSettings?.deliveryEnabled === true;
 
     return (
         <LegalLayout
@@ -45,7 +47,7 @@ const About: React.FC = () => {
                             وأطعمة لا تُستهلَك، وعروض لا يعرف بها أحد.{' '}
                             <strong>TAKI</strong> تربط التاجر الراغب في تصريف مخزون أو
                             زيادة إقبال، بالمشتري الذي يبحث عن قيمة حقيقية — في الوقت
-                            المناسب، وبدون وسيط معقّد. والتصفّح والحجز مجانيان للمشتري تماماً: لا اشتراك ولا عمولة. وإن اختار التاجر إتاحة التوصيل، فرسومه يحدّدها التاجر وتظهر كاملةً قبل تأكيد الطلب.
+                            المناسب، وبدون وسيط معقّد. والتصفّح والحجز مجانيان للمشتري تماماً: لا اشتراك ولا عمولة.{deliveryOn && ' وإن اختار التاجر إتاحة التوصيل، فرسومه يحدّدها التاجر وتظهر كاملةً قبل تأكيد الطلب.'}
                         </>
                     ) : (
                         <>
@@ -53,7 +55,7 @@ const About: React.FC = () => {
                             uneaten food and offers no one knows about. <strong>TAKI</strong>{' '}
                             connects merchants who want to clear stock or drive footfall with
                             shoppers searching for genuine value — at the right time, without
-                            complicated intermediaries, and at no cost to the buyer.
+                            complicated intermediaries, and at no cost to the buyer.{deliveryOn && ' Where a merchant offers delivery, the merchant sets its fee and it is shown in full before the order is confirmed.'}
                         </>
                     )}
                 </Paragraph>

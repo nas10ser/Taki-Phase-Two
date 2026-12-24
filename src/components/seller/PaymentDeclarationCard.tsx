@@ -131,7 +131,7 @@ const PaymentDeclarationCard: React.FC<{ userId: string; isRTL: boolean; onAlert
             notifySetupGapsChanged();
             if (alive.current) setSnap(next);
             onAlert(acceptsCod
-                ? (isRTL ? '✅ تم الحفظ — متجرك يقبل الدفع عند الاستلام، والحجز مفتوح لعملائك.' : '✅ Saved — your store accepts cash on delivery and bookings are open.')
+                ? (isRTL ? '✅ تم الحفظ — متجرك يقبل الدفع عند الاستلام، والحجز مفتوح لعملائك.' : '✅ Saved — your store accepts payment at pickup and bookings are open.')
                 : (isRTL ? '✅ تم الحفظ — متجرك يبيع بالبطاقة فقط، ولن يُقبل أي طلب نقدي.' : '✅ Saved — card-only; cash orders will be rejected.'));
         } catch (e) {
             onAlert(`❌ ${errText(e, isRTL)}`);
@@ -195,7 +195,7 @@ const PaymentDeclarationCard: React.FC<{ userId: string; isRTL: boolean; onAlert
             >
                 {saving === 'cod'
                     ? (isRTL ? '⏳ جاري الحفظ…' : '⏳ Saving…')
-                    : (isRTL ? '💵 أقبل الدفع عند الاستلام' : '💵 I accept cash on delivery')}
+                    : (isRTL ? '💵 أقبل الدفع عند الاستلام' : '💵 I accept payment at pickup')}
             </button>
             <button
                 type="button"
@@ -236,7 +236,7 @@ const PaymentDeclarationCard: React.FC<{ userId: string; isRTL: boolean; onAlert
                     {noMethod
                         ? (isRTL
                             ? 'أنت رافضٌ للدفع عند الاستلام وليس لديك بوابة دفع مفعّلة — فلا وسيلة لتحصيل ثمن أي طلب. اقبل الدفع عند الاستلام، أو فعّل بوابة الدفع من بطاقة «بوابة الدفع» أسفل هذه البطاقة.'
-                            : 'You declined cash on delivery and have no active gateway — so there is no way to collect payment. Either accept cash on delivery, or activate your gateway in the “Payment gateway” card below.')
+                            : 'You declined payment at pickup and have no active gateway — so there is no way to collect payment. Either accept payment at pickup, or activate your gateway in the “Payment gateway” card below.')
                         : (isRTL
                             ? 'المشتري يسأل قبل أن يحجز: كيف أدفع؟ اختر إجابتك مرّة واحدة وتُفتح الحجوزات فوراً. يمكنك تغييرها متى شئت.'
                             : 'Buyers ask one thing before booking: how do I pay? Answer once and bookings open immediately. You can change it any time.')}

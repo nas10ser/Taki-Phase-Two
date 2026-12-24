@@ -49,7 +49,9 @@ export const SellerSetupCards: React.FC<{
             على هذا المتجر، فلا معنى لأن يملأ التاجر نموذج منتج قبله. */}
         <div id="setup-pay"><PaymentDeclarationCard userId={userId} isRTL={isRTL} onAlert={onAlert} /></div>
 
-        <VerifyLock locked={locked} note="تُفتح ساعاتُ العمل وسياسةُ الاسترداد وما تحتها بعد توثيق متجرك — وبطاقةُ التوثيق أعلى الصفحة.">
+        <VerifyLock locked={locked} note={isRTL
+            ? 'تُفتح ساعاتُ العمل وسياسةُ الاسترداد وما تحتها بعد توثيق متجرك — وبطاقةُ التوثيق أعلى الصفحة.'
+            : 'Working hours, the refund policy and everything below open once your store is verified — the verification card is at the top of this page.'}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div id="setup-hours">
                     {/* v17.32 (SEG32-4) — المحرّرُ يُهيَّأ مرّةً من `value`: حسابٌ يتبدّل في مكانه يُعيد تركيبَه، فلا تبقى ساعاتُ الأوّل فيه وتُحفظ للثاني. */}

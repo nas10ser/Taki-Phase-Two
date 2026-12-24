@@ -46,7 +46,7 @@ const StoreDetails: React.FC = () => {
     const { id } = useParams<{ id: string }>();
     const history = useHistory();
     const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم طلاءَ الرأس
-    const { deals, language, user, effectiveUserType, followedMerchants, setFollowMerchant, blockedMerchants, setBlockMerchant, storeProfiles, updateStoreProfile, updateProfile, ensureStoreProfiles, customAlert, customConfirm, addReply, ingestDeals } = useApp();
+    const { deals, language, user, effectiveUserType, followedMerchants, setFollowMerchant, blockedMerchants, setBlockMerchant, storeProfiles, updateStoreProfile, updateProfile, ensureStoreProfiles, customAlert, customConfirm, addReply, ingestDeals, platformSettings } = useApp();
 
     // v13.22 — عروض هذا المتجر باستعلام موجّه (النافذة المُرقّمة قد لا تحويها كلها)
     useEffect(() => {
@@ -297,8 +297,8 @@ const StoreDetails: React.FC = () => {
         }
         if (!isBlocked) {
             const ok = await customConfirm(isRTL
-                ? 'حظر هذا المتجر؟ لن تظهر لك عروضه في الرئيسية ولا في «حولي»، ولن تصلك أي تنبيهات منه — حتى لو طابقت تنبيهك الذكي — ولن تتبادلا رسائل على المحادثة.\n\nولا يُلغى طلبٌ قائم: على طلبٍ جارٍ مدفوعٍ أو توصيلٍ تبقى رسائلُ تنسيقٍ محدودة حتى يُغلق الطلب، وإن لم ترد الطلبَ فألغِه من «طلباتي».\n\nولا يُخبر المتجرُ بذلك، ويمكنك إلغاء الحظر في أي وقت.'
-                : 'Block this store? Its deals disappear from Home and Nearby, you get no alerts from it — even ones matching your smart alert — and neither of you can message the other.\n\nAn existing order is not cancelled: on an open paid or delivery order a limited number of coordination messages still get through until the order closes. Cancel the order from My Orders if you no longer want it.\n\nThe store is not told, and you can unblock anytime.');
+                ? `حظر هذا المتجر؟ لن تظهر لك عروضه في الرئيسية ولا في «حولي»، ولن تصلك أي تنبيهات منه — حتى لو طابقت تنبيهك الذكي — ولن تتبادلا رسائل على المحادثة.\n\nولا يُلغى طلبٌ قائم: على طلبٍ جارٍ مدفوعٍ${platformSettings?.deliveryEnabled ? ' أو توصيلٍ' : ''} تبقى رسائلُ تنسيقٍ محدودة حتى يُغلق الطلب، وإن لم ترد الطلبَ فألغِه من «طلباتي».\n\nولا يُخبر المتجرُ بذلك، ويمكنك إلغاء الحظر في أي وقت.`
+                : `Block this store? Its deals disappear from Home and Nearby, you get no alerts from it — even ones matching your smart alert — and neither of you can message the other.\n\nAn existing order is not cancelled: on an open paid${platformSettings?.deliveryEnabled ? ' or delivery' : ''} order a limited number of coordination messages still get through until the order closes. Cancel the order from My Orders if you no longer want it.\n\nThe store is not told, and you can unblock anytime.`);
             if (!ok) return;
             const r = await blockService.block(user.id, id);
             if (!r.ok) {

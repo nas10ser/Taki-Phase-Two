@@ -88,6 +88,8 @@ const BookingThread: React.FC<Props> = ({ barcode, myRole }) => {
     const cap = platformSettings.chatLimits.perBooking;
 
     const booking = (bookings as any[]).find(b => b.barcode === barcode);
+    // v17.38 — يُذكر التوصيلُ ما دام مشغَّلاً على المنصّة، أو كان هذا الطلبُ نفسُه توصيلاً.
+    const deliveryOn = platformSettings?.deliveryEnabled === true || booking?.fulfillment === 'delivery';
 
     /**
      * 🔴 v16.18 — **نافذةُ المحادثة بعد إغلاق الطلب** (بلاغُ ناصر: «الأسئلة
@@ -270,8 +272,8 @@ const BookingThread: React.FC<Props> = ({ barcode, myRole }) => {
                 setSendBlock('');
             } else {
                 const ok = await customConfirm(isRTL
-                    ? 'حظر هذا الطرف؟ لن تتبادلا رسائل، ولن يستطيع الردّ العلني على تقييمك.\n\nولا يُلغى طلبٌ قائم: على طلبٍ جارٍ مدفوعٍ أو توصيلٍ تمرّ رسائلُ تنسيقٍ محدودة حتى يُغلق الطلب.\n\nولا يُخبَر بذلك، ويمكنك إلغاء الحظر في أي وقت. وتستطيع الإبلاغ عنه للإدارة سواءٌ حظرتَه أو لا.'
-                    : 'Block this person? Neither of you can message the other, and they cannot publicly reply to your rating.\n\nAn existing order is not cancelled: on an open paid or delivery order a limited number of coordination messages still get through until the order closes.\n\nThey are not told, and you can unblock anytime. You can still report them to support either way.');
+                    ? `حظر هذا الطرف؟ لن تتبادلا رسائل، ولن يستطيع الردّ العلني على تقييمك.\n\nولا يُلغى طلبٌ قائم: على طلبٍ جارٍ مدفوعٍ${deliveryOn ? ' أو توصيلٍ' : ''} تمرّ رسائلُ تنسيقٍ محدودة حتى يُغلق الطلب.\n\nولا يُخبَر بذلك، ويمكنك إلغاء الحظر في أي وقت. وتستطيع الإبلاغ عنه للإدارة سواءٌ حظرتَه أو لا.`
+                    : `Block this person? Neither of you can message the other, and they cannot publicly reply to your rating.\n\nAn existing order is not cancelled: on an open paid${deliveryOn ? ' or delivery' : ''} order a limited number of coordination messages still get through until the order closes.\n\nThey are not told, and you can unblock anytime. You can still report them to support either way.`);
                 if (!ok) return;
                 const r = await blockService.block(user.id, otherId);
                 if (!r.ok) {
@@ -414,8 +416,8 @@ const BookingThread: React.FC<Props> = ({ barcode, myRole }) => {
                     fontSize: '0.75rem', fontWeight: 800, lineHeight: 1.5,
                 }}>
                     {isRTL
-                        ? '🚫 أنت حظرت هذا الطرف — الرسائل مغلقة بينكما. وعلى طلبٍ جارٍ مدفوعٍ أو توصيلٍ تمرّ رسائلُ تنسيقٍ محدودة حتى يُغلق الطلب. اضغط «إلغاء الحظر» لإعادة المحادثة.'
-                        : '🚫 You blocked this person — messages are closed. On an open paid or delivery order a limited number of coordination messages still get through until the order closes. Tap “Unblock” to reopen the chat.'}
+                        ? `🚫 أنت حظرت هذا الطرف — الرسائل مغلقة بينكما. وعلى طلبٍ جارٍ مدفوعٍ${deliveryOn ? ' أو توصيلٍ' : ''} تمرّ رسائلُ تنسيقٍ محدودة حتى يُغلق الطلب. اضغط «إلغاء الحظر» لإعادة المحادثة.`
+                        : `🚫 You blocked this person — messages are closed. On an open paid${deliveryOn ? ' or delivery' : ''} order a limited number of coordination messages still get through until the order closes. Tap “Unblock” to reopen the chat.`}
                 </div>
             ) : sendBlock ? (
                 <div style={{

@@ -35,6 +35,13 @@ const Privacy: React.FC = () => {
     const botsOn = platformSettings?.telegramBotEnabled === true
                 || platformSettings?.whatsappBotEnabled === true;
     /**
+     * v17.38 — والتوصيلُ مثلُ القناتين: يُفصَح عنه خدمةً ما دام مشغَّلاً.
+     * 🪤 لكنّه **لا يختفي كلُّه** عند الإيقاف: العناوينُ التي دخلت طلباتٍ سابقة
+     *    والتي حفظها الناسُ في حساباتهم ما زالت محفوظةً عندنا، وإخفاءُ ذكرها
+     *    احتفاظٌ بلا إفصاح. فيبقى سطرٌ محايدٌ يقول ما بقي محفوظاً ولماذا.
+     */
+    const deliveryOn = platformSettings?.deliveryEnabled === true;
+    /**
      * 🔴 v15.81 — إشعارُ الخصوصيّة **لم يكن يسمّي جهةَ التحكّم** في أيّ موضع،
      *    وتسميتُها ووسيلةُ التواصل معها مطلوبةٌ في نظام حماية البيانات
      *    الشخصيّة ولوائحه التنفيذية (ولا يُنسخ رقمُ مادّةٍ من الذاكرة).
@@ -135,8 +142,10 @@ const Privacy: React.FC = () => {
                     <><strong>بيانات الاستخدام التحليلية</strong>: مشاهدات العروض، النقرات، عمليات البحث، وفترات فتح التطبيق — تُعالَج بشكل مجمّع لتحسين الخدمة، وتُعرض إحصاءات الجمهور على مستوى المدن والمناطق فقط دون كشف مواقع فردية.</>,
                     <><strong>مشاركات المسابقات والاستبيانات</strong>: إجاباتك تُحفظ للإدارة فقط ولا تُعرض للعموم، وتُعلَن نتائج السحوبات بهوية مموّهة.</>,
                     <><strong>محتوى التواصل</strong>: محادثاتك مع التجار/المشترين عبر شات الحجز، تقييماتك، شكاويك.</>,
-                    <><strong>بيانات التوصيل</strong> (عند طلب التوصيل فقط): عنوان التسليم ووصفه ومدينته وجوّال التواصل وإحداثياته. يُحفظ داخل الطلب لأنّه جزء من مستنده وفاتورته. ويمكنك حفظ عناوين في حسابك لتسهيل الطلب التالي، وحذفها متى شئت.</>,
-                    <><strong>موقع مندوب التوصيل اللحظي</strong>: يُبثّ من جهاز التاجر أو مندوبه بعد إعلان الانطلاق، ويُعرض <strong>لمشتري ذلك الطلب وحده</strong>. لا نحفظ مسار الرحلة — آخر نقطة فقط — وتُمحى فور إغلاق الطلب، ويُحذف سجلّ التتبّع بعد ساعة.</>,
+                    ...(deliveryOn ? [<><strong>بيانات التوصيل</strong> (عند طلب التوصيل فقط): عنوان التسليم ووصفه ومدينته وجوّال التواصل وإحداثياته. يُحفظ داخل الطلب لأنّه جزء من مستنده وفاتورته. ويمكنك حفظ عناوين في حسابك لتسهيل الطلب التالي، وحذفها متى شئت.</>,
+                    <><strong>موقع مندوب التوصيل اللحظي</strong>: يُبثّ من جهاز التاجر أو مندوبه بعد إعلان الانطلاق، ويُعرض <strong>لمشتري ذلك الطلب وحده</strong>. لا نحفظ مسار الرحلة — آخر نقطة فقط — وتُمحى فور إغلاق الطلب، ويُحذف سجلّ التتبّع بعد ساعة.</>] : [
+                        <><strong>عناوين من طلباتٍ سابقة</strong>: إن كان لك طلبٌ سابقٌ يحمل عنوان تسليم، فالعنوان ووصفه ومدينته وجوّال التواصل وإحداثياته محفوظةٌ داخل ذلك الطلب لأنّها جزء من مستنده وفاتورته. وإن كان ذلك الطلب لم يُسلَّم بعد فموقعُ من يُسلّمه يظهر <strong>لك وحدك</strong> أثناء الطريق، ويُمحى فور إغلاق الطلب، ويُحذف سجلّه بعد ساعة. وإن كنت حفظت عناوين في حسابك فهي باقيةٌ فيه ولا تُستعمل في طلبٍ جديد، وتحذفها متى شئت من «حسابي».</>,
+                    ]),
                     <><strong>بيانات الموافقات القانونية</strong>: تاريخ ووقت موافقتك على الشروط والسياسات، وإصدار الوثائق الذي وافقت عليه، وإقرارك بالسنّ، وعنوان الإنترنت ونوع المتصفّح وقت الموافقة — دليلاً على التوقيع الإلكتروني.</>,
                     ...(botsOn ? [<><strong>بيانات قنوات المراسلة</strong> (إن اخترت استخدام بوت تاكي على تيليجرام أو واتساب): مُعرِّفك ومُعرِّف محادثتك على تلك القناة — <strong>وهو رقم جوّالك في حالة واتساب</strong> — ولغتك المفضّلة فيها، ومحتوى رسائلك في المحادثة، وموقعك إن شاركته من داخلها لعرض العروض القريبة وكنت مشترياً (يُحفظ في حسابك كما لو شاركته من التطبيق). ويُربط حسابك بالقناة برمزٍ مؤقّت تُصدره أنت من التطبيق، ويُفصل في أيّ وقت بأمر «تسجيل الخروج» في البوت (<code>/logout</code> في تيليجرام، أو «تسجيل الخروج» من قائمة واتساب).</>] : []),
                 ] : [
@@ -149,8 +158,10 @@ const Privacy: React.FC = () => {
                     <><strong>Analytics usage data</strong>: offer views, clicks, searches and app-open sessions — processed in aggregate to improve the service; audience statistics are presented at city and region level only, with no individual locations disclosed.</>,
                     <><strong>Contest and survey entries</strong>: your answers are kept for the administration only and are never displayed publicly, and draw results are announced with masked identities.</>,
                     <><strong>Communications content</strong>: your conversations with merchants/buyers via the booking chat, your reviews, and your complaints.</>,
-                    <><strong>Delivery data</strong> (only when you request delivery): the delivery address, its description, city, contact mobile and coordinates. It is stored inside the order because it forms part of its record and invoice. You may also save addresses in your account for the next order and delete them whenever you wish.</>,
-                    <><strong>Live courier location</strong>: broadcast from the merchant’s or courier’s device after departure is declared, and visible to <strong>that order’s buyer alone</strong>. We do not keep a route — only the last point — it is erased the moment the order closes, and the tracking record is deleted one hour later.</>,
+                    ...(deliveryOn ? [<><strong>Delivery data</strong> (only when you request delivery): the delivery address, its description, city, contact mobile and coordinates. It is stored inside the order because it forms part of its record and invoice. You may also save addresses in your account for the next order and delete them whenever you wish.</>,
+                    <><strong>Live courier location</strong>: broadcast from the merchant’s or courier’s device after departure is declared, and visible to <strong>that order’s buyer alone</strong>. We do not keep a route — only the last point — it is erased the moment the order closes, and the tracking record is deleted one hour later.</>] : [
+                        <><strong>Addresses from earlier orders</strong>: if an earlier order of yours carries a handover address, that address, its description, city, contact mobile and coordinates are stored inside that order because they form part of its record and invoice. If that order has not been handed over yet, the position of the person bringing it is visible to <strong>you alone</strong> while it is on the way, is erased the moment the order closes, and its record is deleted one hour later. If you saved addresses in your account they are still there, are not used for any new order, and can be deleted whenever you wish from «My Account».</>,
+                    ]),
                     <><strong>Consent records</strong>: the date and time of your acceptance, the document version you accepted, your age attestation, and the IP address and browser at the time of consent — as evidence of the electronic signature.</>,
                     ...(botsOn ? [<><strong>Messaging-channel data</strong> (only if you choose to use the TAKI bot on Telegram or WhatsApp): your identifier and your chat identifier on that channel — <strong>which is your mobile number in the case of WhatsApp</strong> — your preferred language there, the content of your messages in the chat, and your location if you share it from inside the chat to see nearby offers and you are a buyer (it is saved to your account exactly as if you had shared it from the app). Your account is linked to the channel by a short-lived code that you issue yourself from the app, and unlinked at any time with the bot&apos;s log-out command (<code>/logout</code> on Telegram, or «Log out» from the WhatsApp menu).</>] : []),
                 ]} />
@@ -238,7 +249,7 @@ const Privacy: React.FC = () => {
                     <><strong>مزوّد بيانات الخرائط</strong> (OpenStreetMap / Nominatim): لا يَصله منك حساب ولا جهاز ولا عنوان إنترنت — يَصله <strong>من خادمنا</strong> نقطةٌ جغرافيّةٌ تقريبيّةٌ وحدها حين تطلب وصفَ عنوانك من الخريطة، ويُحفظ الوصفُ عندنا فلا يُعاد سؤاله عن النقطة نفسها.</>,
                     <><strong>الأغراض المشروعة الأخرى</strong>: كالتدقيق، حلّ النزاعات، عمليات إعادة الهيكلة أو التَنازل، أو أيّ غرض آخر تَسمح به الأنظمة.</>,
                 ] : [
-                    <><strong>The other party to the transaction</strong>: the merchant receives what is needed to contact you and deliver the offer, and the buyer sees what the merchant has published of their store and offer details.</>,
+                    <><strong>The other party to the transaction</strong>: the merchant receives what is needed to contact you and hand over the offer, and the buyer sees what the merchant has published of their store and offer details.</>,
                     <><strong>Operational, technical and financial partners</strong>: to the extent required to provide and operate the services (hosting, data processing, communications, payments, analytics, technical error monitoring, and the like), with each partner committed to applicable data-protection laws.</>,
                     <><strong>Regulatory, security and judicial authorities</strong>: upon receipt of an official request under the law, or where necessary to protect the platform, its users or third parties from potential harm.</>,
                     <><strong>The map-data provider</strong> (OpenStreetMap / Nominatim): it receives no account, no device and no IP address from you — it receives, <strong>from our server</strong>, only an approximate geographic point when you ask for your address description from the map, and the description is stored with us so the same point is never queried again.</>,
@@ -354,15 +365,15 @@ const Privacy: React.FC = () => {
                     ولا تتبّعاً. هذه المدد مطبَّقة فعلاً بمهامّ مجدولة على الخادم. */}
                 <Paragraph><strong>{isRTL ? 'المدد المطبَّقة فعلياً:' : 'The periods actually applied:'}</strong></Paragraph>
                 <Bullets items={isRTL ? [
-                    <><strong>تتبّع موقع مندوب التوصيل:</strong> يُعرض لمشتري الطلب وحده وأثناء الطريق فقط، ويُمحى موقعه فور إغلاق الطلب، ويُحذف سجلّ التتبّع كلّه بعد <strong>ساعة واحدة</strong> من إغلاقه.</>,
-                    <><strong>عنوان التوصيل داخل الطلب:</strong> يبقى ما بقي الطلب — لأنّه جزء من مستنده وفاتورته، ويحتاجه الطرفان عند أيّ خلاف، وتُلزم الأنظمة الضريبية بحفظ الفواتير.</>,
+                    ...(deliveryOn ? [<><strong>تتبّع موقع مندوب التوصيل:</strong> يُعرض لمشتري الطلب وحده وأثناء الطريق فقط، ويُمحى موقعه فور إغلاق الطلب، ويُحذف سجلّ التتبّع كلّه بعد <strong>ساعة واحدة</strong> من إغلاقه.</>] : []),
+                    <><strong>{deliveryOn ? 'عنوان التوصيل داخل الطلب:' : 'عنوان التسليم داخل طلبٍ سابق:'}</strong> يبقى ما بقي الطلب — لأنّه جزء من مستنده وفاتورته، ويحتاجه الطرفان عند أيّ خلاف، وتُلزم الأنظمة الضريبية بحفظ الفواتير.</>,
                     <><strong>عناوينك المحفوظة</strong> في حسابك: تبقى حتى تحذفها بنفسك أو تحذف حسابك.</>,
                     <><strong>الطلبات والفواتير:</strong> تبقى في سجلّ التاجر — هي دفاتره التي يُلزمه النظام بحفظها. وعند حذف حسابك تبقى <strong>بلا هويّتك</strong>.</>,
                     <><strong>سجلّ النشاط:</strong> ٩٠ يوماً · <strong>جلسات الدخول:</strong> ٣٠ يوماً · <strong>قياسات المتاجر:</strong> ٩٠ يوماً · <strong>أحداث فتح التطبيق:</strong> ١٨٠ يوماً · <strong>اشتراكات الإشعارات غير المستعملة:</strong> ٩٠ يوماً · <strong>سجلّ مصادقة الدخول:</strong> ٩٠ يوماً · <strong>الإشعارات:</strong> ٩٠ يوماً.</>,
                     <><strong>الحساب المحذوف:</strong> تعطيلٌ فوريّ وإمكانية تراجع خلال <strong>٣٠ يوماً</strong>، ثم محوٌ نهائي للبيانات الشخصية. والطلبُ من <Link to="/delete-account" className="underline font-bold">صفحة حذف الحساب</Link>.</>,
                 ] : [
-                    <><strong>Courier location tracking:</strong> shown to that order’s buyer only and only while in transit; the position is erased the moment the order closes, and the whole tracking record is deleted <strong>one hour</strong> after closure.</>,
-                    <><strong>The delivery address inside an order:</strong> kept for as long as the order exists — it is part of its record and its invoice, both parties need it in any dispute, and tax law requires invoices to be kept.</>,
+                    ...(deliveryOn ? [<><strong>Courier location tracking:</strong> shown to that order’s buyer only and only while in transit; the position is erased the moment the order closes, and the whole tracking record is deleted <strong>one hour</strong> after closure.</>] : []),
+                    <><strong>{deliveryOn ? 'The delivery address inside an order:' : 'A handover address inside an earlier order:'}</strong> kept for as long as the order exists — it is part of its record and its invoice, both parties need it in any dispute, and tax law requires invoices to be kept.</>,
                     <><strong>Addresses saved</strong> in your account: kept until you delete them or delete your account.</>,
                     <><strong>Orders and invoices:</strong> kept in the merchant’s records — they are the books the law requires them to keep. If you delete your account they remain <strong>without your identity</strong>.</>,
                     <><strong>Activity log:</strong> 90 days · <strong>sign-in sessions:</strong> 30 days · <strong>store analytics:</strong> 90 days · <strong>app-open events:</strong> 180 days · <strong>unused notification subscriptions:</strong> 90 days · <strong>sign-in audit log:</strong> 90 days · <strong>notifications:</strong> 90 days.</>,
@@ -387,7 +398,7 @@ const Privacy: React.FC = () => {
                         </>
                     ) : (
                         <>
-                            Delivering the services may require some data to be processed
+                            Providing the services may require some data to be processed
                             by partners or service providers whose locations may be outside
                             the Kingdom. In all cases, we ensure that this takes place in
                             accordance with the Personal Data Protection Law and its

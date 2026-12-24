@@ -20,6 +20,16 @@ interface QA {
     a: React.ReactNode;
 }
 
+/**
+ * v17.38 — جملةٌ عن التوصيل: تظهر ما دامت الخدمةُ مشغَّلةً على المنصّة وحدها.
+ * 🪤 والجوابُ يُكتب **تامّاً بدونها**: مخطّطُ الأسئلة لمحرّكات البحث يُبنى بلا
+ *    إعداداتٍ حيّة، فيُسقط ما بين وسميها كلَّه (`scripts/build-faq-schema.js`).
+ */
+const IfDelivery: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+    const { platformSettings } = useApp();
+    return platformSettings?.deliveryEnabled === true ? <>{children}</> : null;
+};
+
 const Item: React.FC<QA> = ({ q, a }) => (
     <details className="group bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl overflow-hidden transition-shadow open:shadow-md">
         <summary className="cursor-pointer list-none px-4 py-3.5 flex items-start gap-3 font-extrabold text-[var(--text-primary)] text-sm leading-relaxed hover:bg-[var(--gray-50)]">
@@ -46,7 +56,7 @@ const Group: React.FC<{ title: string; emoji: string; items: QA[] }> = ({ title,
 const howItWorksAR: QA[] = [
     {
         q: 'ما هي منصّة TAKI باختصار؟',
-        a: <p>TAKI منصّة سعودية رقمية لحجز عروض اليوم من التجار المحلّيين، تعمل عبر الموقع وتطبيق الهاتف. مهمّتنا أن نَربط المشتري الباحث عن صفقة بالتاجر الذي يريد تصريف مخزون أو زيادة الإقبال — بضغطة واحدة. والتصفّح والحجز مجانيان للمشتري؛ وإن أتاح التاجر التوصيل فرسومه يحدّدها هو وتظهر قبل التأكيد.</p>,
+        a: <p>TAKI منصّة سعودية رقمية لحجز عروض اليوم من التجار المحلّيين، تعمل عبر الموقع وتطبيق الهاتف. مهمّتنا أن نَربط المشتري الباحث عن صفقة بالتاجر الذي يريد تصريف مخزون أو زيادة الإقبال — بضغطة واحدة. والتصفّح والحجز مجانيان للمشتري.<IfDelivery> وإن أتاح التاجر التوصيل فرسومه يحدّدها هو وتظهر قبل التأكيد.</IfDelivery></p>,
     },
     {
         q: 'هل TAKI تبيع المنتجات بنفسها؟',
@@ -54,11 +64,11 @@ const howItWorksAR: QA[] = [
     },
     {
         q: 'ما الفرق بين TAKI والمتاجر الإلكترونية التقليدية؟',
-        a: <p>في المتجر الإلكتروني التقليدي تشتري المنتج، يُحجَز ثمنه، ويُشحَن إليك. في TAKI أنت <strong>تَحجِز عرضاً</strong>، تذهب إلى موقع التاجر في المدّة المحدّدة، تتفقّد البضاعة بنفسك وتدفع ثمنها مباشرةً للتاجر. الأصل أن تستلم من المتجر: لا انتظار شحن ولا حجز مال على بطاقتك. وبعض التجار يتيح التوصيل إلى عنوانك برسوم يحدّدها هو وتظهر لك قبل التأكيد، وقد تختار الدفع الإلكتروني فيُخصم المبلغ لحساب التاجر مباشرة.</p>,
+        a: <p>في المتجر الإلكتروني التقليدي تشتري المنتج، يُحجَز ثمنه، ويُشحَن إليك. في TAKI أنت <strong>تَحجِز عرضاً</strong>، تذهب إلى موقع التاجر في المدّة المحدّدة، تتفقّد البضاعة بنفسك وتدفع ثمنها مباشرةً للتاجر. وتستلم من المتجر: لا انتظار شحن ولا حجز مال على بطاقتك.<IfDelivery> وبعض التجار يتيح أيضاً التوصيل إلى عنوانك برسوم يحدّدها هو وتظهر لك قبل التأكيد.</IfDelivery> وقد تختار الدفع الإلكتروني إن أتاحه التاجر، فيُخصم المبلغ لحسابه مباشرة.</p>,
     },
     {
         q: 'كيف تَكسِب TAKI من المنصّة إذاً؟',
-        a: <p>التصفّح والحجز مجانيان للمشتري: لا اشتراك ولا عمولة ولا رسوم خفية من المنصّة. مصدر الدخل (حالياً أو مستقبلاً) قد يكون اشتراكات التجار مقابل خدمات النشر والظهور، أو شراكات مع علامات تجارية. والمبلغ الوحيد الذي قد يدفعه المشتري فوق ثمن البضاعة هو <strong>رسوم التوصيل</strong> إن اختاره، ويحدّدها التاجر وتظهر قبل التأكيد.</p>,
+        a: <p>التصفّح والحجز مجانيان للمشتري: لا اشتراك ولا عمولة ولا رسوم خفية من المنصّة. مصدر الدخل (حالياً أو مستقبلاً) قد يكون اشتراكات التجار مقابل خدمات النشر والظهور، أو شراكات مع علامات تجارية.<IfDelivery> والمبلغ الوحيد الذي قد يدفعه المشتري فوق ثمن البضاعة هو <strong>رسوم التوصيل</strong> إن اختاره، ويحدّدها التاجر وتظهر قبل التأكيد.</IfDelivery></p>,
     },
     {
         q: 'هل TAKI متوفّرة في كل مدن السعودية؟',
@@ -89,7 +99,7 @@ const howItWorksEN: QA[] = [
     },
     {
         q: 'How does TAKI differ from a traditional online store?',
-        a: <p>In a traditional online store you buy the product, the price is charged, and it is shipped to you. On TAKI you <strong>book an offer</strong>, go to the merchant's location within the offer window, inspect the goods yourself, and pay for them directly to the merchant. By default you collect from the store: no shipping wait and no hold on your card. Some merchants also offer delivery to your address for a fee they set, shown before you confirm; you may then choose to pay online, and the amount goes straight to the merchant.</p>,
+        a: <p>In a traditional online store you buy the product, the price is charged, and it is shipped to you. On TAKI you <strong>book an offer</strong>, go to the merchant's location within the offer window, inspect the goods yourself, and pay for them directly to the merchant. You collect from the store: no shipping wait and no hold on your card.<IfDelivery> Some merchants also offer delivery to your address for a fee they set, shown before you confirm.</IfDelivery> You may choose to pay online where the merchant offers it, and the amount goes straight to the merchant.</p>,
     },
     {
         q: 'So how does TAKI earn from the platform?',
@@ -128,7 +138,7 @@ const buyerFAQ_AR: QA[] = [
     },
     {
         q: 'هل التسجيل والاستخدام مجاني للمشتري؟',
-        a: <p>نعم — التصفّح والحجز مجانيان. لا اشتراك، ولا عمولة، ولا رسوم خفية من المنصّة. المبلغ الوحيد الذي قد تدفعه فوق ثمن البضاعة هو <strong>رسوم التوصيل</strong> إن اخترته، ويحدّدها التاجر لا المنصّة وتظهر لك كاملةً قبل تأكيد الطلب.</p>,
+        a: <p>نعم — التصفّح والحجز مجانيان. لا اشتراك، ولا عمولة، ولا رسوم خفية من المنصّة.<IfDelivery> المبلغ الوحيد الذي قد تدفعه فوق ثمن البضاعة هو <strong>رسوم التوصيل</strong> إن اخترته، ويحدّدها التاجر لا المنصّة وتظهر لك كاملةً قبل تأكيد الطلب.</IfDelivery></p>,
     },
     {
         q: 'كيف أحجز عرضاً؟',
@@ -162,7 +172,7 @@ const buyerFAQ_AR: QA[] = [
     },
     {
         q: 'كم مدّة صلاحية الحجز؟',
-        a: <p><strong>المهلة يحدّدها المتجر</strong>، وتظهر لك على صفحة العرض وفي ورقة الحجز قبل التأكيد. وافتراض تاكي لمتجرٍ لم يحدّدها: <strong><HoldHours kind="pickup" /> لطلب الاستلام من المتجر، و<HoldHours kind="delivery" /> لطلب التوصيل</strong> — من لحظة التأكيد. وتغييرُ المتجر لمهلته لا يمسّ حجزاً قائماً. وإن انتهت المهلة دون استلام يُلغى الحجز تلقائياً وتعود الكمّية للبيع، دون أيّ التزام عليك. <strong>والطلب المدفوع إلكترونياً لا يُلغى تلقائياً أبداً</strong>. تظهر لك المهلة المتبقّية في صفحة «حجوزاتي».</p>,
+        a: <p><strong>المهلة يحدّدها المتجر</strong>، وتظهر لك على صفحة العرض وفي ورقة الحجز قبل التأكيد. وافتراض تاكي لمتجرٍ لم يحدّدها: <strong><HoldHours kind="pickup" /><IfDelivery> لطلب الاستلام من المتجر، و<HoldHours kind="delivery" /> لطلب التوصيل</IfDelivery></strong> — من لحظة التأكيد. وتغييرُ المتجر لمهلته لا يمسّ حجزاً قائماً. وإن انتهت المهلة دون استلام يُلغى الحجز تلقائياً وتعود الكمّية للبيع، دون أيّ التزام عليك. <strong>والطلب المدفوع إلكترونياً لا يُلغى تلقائياً أبداً</strong>. تظهر لك المهلة المتبقّية في صفحة «حجوزاتي».</p>,
     },
     {
         q: 'لماذا لا أستطيع الحجز أحياناً؟',
@@ -271,7 +281,7 @@ const buyerFAQ_EN: QA[] = [
     },
     {
         q: 'Is registration and use free for buyers?',
-        a: <p>Yes — browsing and booking are free. No subscription, no commission and no hidden platform fees. The only amount you may pay beyond the goods is a delivery fee, set by the merchant and shown before you confirm. All you need is a quick account using your mobile number or email, and you can browse every offer around you.</p>,
+        a: <p>Yes — browsing and booking are free. No subscription, no commission and no hidden platform fees.<IfDelivery> The only amount you may pay beyond the goods is a delivery fee, set by the merchant and shown before you confirm.</IfDelivery> All you need is a quick account using your mobile number or email, and you can browse every offer around you.</p>,
     },
     {
         q: 'How do I book an offer?',
@@ -304,7 +314,7 @@ const buyerFAQ_EN: QA[] = [
     },
     {
         q: 'How long does a booking stay valid?',
-        a: <p><strong>The window is set by the store</strong> and is shown on the offer page and in the booking sheet before you confirm. The TAKI default, for a store that has not set one: <strong><HoldHours kind="pickup" /> for store pickup, <HoldHours kind="delivery" /> for delivery</strong> — from the moment of confirmation. A store changing its window never affects an existing booking. If the window passes without pickup, the booking is cancelled automatically and the quantity returns to sale, at no obligation to you. <strong>A card-paid order is never auto-cancelled.</strong> The remaining time is shown on your «My Bookings» page.</p>,
+        a: <p><strong>The window is set by the store</strong> and is shown on the offer page and in the booking sheet before you confirm. The TAKI default, for a store that has not set one: <strong><HoldHours kind="pickup" /><IfDelivery> for store pickup, <HoldHours kind="delivery" /> for delivery</IfDelivery></strong> — from the moment of confirmation. A store changing its window never affects an existing booking. If the window passes without pickup, the booking is cancelled automatically and the quantity returns to sale, at no obligation to you. <strong>A card-paid order is never auto-cancelled.</strong> The remaining time is shown on your «My Bookings» page.</p>,
     },
     {
         q: 'Why am I sometimes unable to book?',

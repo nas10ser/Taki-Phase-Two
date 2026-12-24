@@ -7989,7 +7989,7 @@
   },
   "pay_cod_line": {
     "ar": "الدفع عند الاستلام — اقبض المبلغ عند التسليم.",
-    "en": "Cash on delivery — collect payment on handover."
+    "en": "Payment on handover — collect it when you hand over the order."
   },
   "pay_online_paid": {
     "ar": "مدفوع إلكترونياً ✅ — وصلك المبلغ، سلّم الطلب.",
@@ -8257,7 +8257,7 @@
   },
   "pub_no_method": {
     "ar": "⚠️ أقررتَ ألّا تقبل الدفع عند الاستلام ولا الدفع الإلكتروني — فلا وسيلة لتحصيل ثمن العرض.\n\nعدّل «إقرار طريقة الحساب» من لوحة التاجر ← صفحتي، ثم انشر.",
-    "en": "⚠️ You declared that you accept neither cash on delivery nor online payment, so there is no way to collect the price.\n\nUpdate the payment method declaration in the seller dashboard, then publish."
+    "en": "⚠️ You declared that you accept neither payment at pickup nor online payment, so there is no way to collect the price.\n\nUpdate the payment method declaration in the seller dashboard, then publish."
   },
   "pub_open_dashboard": {
     "ar": "🔐 لوحة التاجر",

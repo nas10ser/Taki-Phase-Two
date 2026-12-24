@@ -2232,7 +2232,7 @@ function create(deps) {
         // اللغة + تسجيل الخروج للتاجر يعيشان هنا (القائمة الرئيسية بلغت سقف الـ١٠ صفوف). v12.14
         // v14.70 — «التوصيل» يعيش هنا: القائمة الرئيسية بلغت سقف الـ١٠ صفوف،
         // فصفٌّ جديد هناك يُقتطع بصمت للأدمن المالك. وهذا الصفّ كان زرّين من ثلاثة.
-        await sendButtons(from, { body: '—', buttons: [{ id: 'wa:s:dlv', title: trunc(plain(tr('wa_dlv_btn')), LIM.btnTitle) }, { id: 'wa:lang', title: tr('wa_row_lang') }, { id: 'wa:logout', title: tr('menu_logout') }] });
+        await sendButtons(from, { body: '—', buttons: [...(DLV.platformOn() ? [{ id: 'wa:s:dlv', title: trunc(plain(tr('wa_dlv_btn')), LIM.btnTitle) }] : []), { id: 'wa:lang', title: tr('wa_row_lang') }, { id: 'wa:logout', title: tr('menu_logout') }] });
     }
     async function promptBio(from, s) { s.step = 'await_bio'; await sendText(from, tr('wa_bio_prompt')); }
     async function saveBio(from, s, text) {
@@ -2255,9 +2255,9 @@ function create(deps) {
 
     async function showDeliveryWA(from, s) {
         if (!sellerGate(from, s)) return;
+        if (!DLV.platformOn()) return mainMenu(from, s);   // v17.38 — موقوفٌ على المنصّة (كتابةً أو بزرٍّ قديم)
         const d = await rpc('bot_get_delivery', aid(from));
         if (!d || !d.ok) return sendButtons(from, { body: plain(tr('dlv_err_seller')), buttons: [menuBtn()] });
-
         const zones = Number(d.zones || 0), priced = Number(d.zones_priced || 0);
         const lines = [
             tr('dlv_l_state', tr(d.enabled ? 'dlv_state_on' : 'dlv_state_off')),

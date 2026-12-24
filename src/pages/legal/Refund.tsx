@@ -24,6 +24,8 @@ const Refund: React.FC = () => {
     const isRTL = language === 'ar';
     // v14.97 — ٠ ساعة = لا نافذة ضمانٍ معلنة، فتُحذف جملةُ الوعد بدل أن تُكتب
     // «خلال ٠ ساعة». والزرّ نفسه يبقى قائماً في الحالتين.
+    // v17.38 — وما يخصّ التوصيل يُنشر ما دامت الخدمةُ مشغَّلةً على المنصّة وحدها.
+    const deliveryOn = platformSettings?.deliveryEnabled === true;
 
     return (
         <LegalLayout
@@ -261,7 +263,7 @@ const Refund: React.FC = () => {
             <Section n={3} title={isRTL ? '📅 إلغاء الحجز (للمشتري)' : '📅 Cancelling a booking (buyers)'}>
                 <Bullets items={isRTL ? [
                     'الحجز بالدفع عند الاستلام التزام مبدئيّ لا دفع — لا يُحجز أيّ مبلغ على بطاقتك ولا يلتزم أيّ مال للمنصّة. أمّا إن اخترت الدفع الإلكتروني فالمبلغ يُخصم فعلاً ويذهب إلى حساب التاجر مباشرةً، ولا يمرّ بـTAKI في أيّ لحظة.',
-                    <>مدّة صلاحية الحجز <strong>يحدّدها المتجر</strong> وتظهر لك قبل التأكيد، وافتراض المنصّة — لمتجرٍ لم يحدّد — <HoldHours kind="pickup" /> لطلب الاستلام و<HoldHours kind="delivery" /> لطلب التوصيل: إن لم تستلم خلالها يُلغى الحجز تلقائياً وتعود الكمّية (بما فيها كمّيات النسخ المحجوزة) للعرض — دون أيّ التزام مالي عليك. وفي التوصيل تتوقّف المهلة بمجرّد انطلاق المندوب، والطلب المدفوع إلكترونياً لا يُلغى تلقائياً.</>,
+                    <>مدّة صلاحية الحجز <strong>يحدّدها المتجر</strong> وتظهر لك قبل التأكيد، وافتراض المنصّة — لمتجرٍ لم يحدّد — <HoldHours kind="pickup" />{deliveryOn && <> لطلب الاستلام و<HoldHours kind="delivery" /> لطلب التوصيل</>}: إن لم تستلم خلالها يُلغى الحجز تلقائياً وتعود الكمّية (بما فيها كمّيات النسخ المحجوزة) للعرض — دون أيّ التزام مالي عليك. {deliveryOn && 'وفي التوصيل تتوقّف المهلة بمجرّد انطلاق المندوب. '}والطلب المدفوع إلكترونياً لا يُلغى تلقائياً.</>,
                     'الإجمالي الظاهر عند الحجز (النسخ + الإضافات المختارة) يُدفع للتاجر مباشرةً عند الاستلام — لا تستلم TAKI أيّ جزء منه.',
                     <><strong>الطلب غير المدفوع</strong> (الدفع عند الاستلام): يحقّ لك إلغاؤه في أيّ وقت قبل انتهاء صلاحيّته من صفحة «حجوزاتي» بضغطة واحدة، دون أيّ رسوم أو غرامات — وتعود الكمّيات المحجوزة للعرض فوراً، ولا يترتّب عليه أيّ مبلغ لأنّه لا دفع تمّ أصلاً.</>,
                     <><strong>الطلب المدفوع إلكترونياً لا يُلغى بضغطة واحدة.</strong> المال في حساب التاجر لا عند TAKI، فالإلغاء وحده يتركك بلا بضاعة ولا مال. الزرّ في «حجوزاتي» يُرسل <strong>طلب إلغاء واسترداد</strong> يصل التاجر فوراً، ويبقى طلبك قائماً حتى يبتّ فيه.</>,
@@ -273,7 +275,7 @@ const Refund: React.FC = () => {
                     'الإكثار من الحجز دون نيّة الحضور قد يُعرّض حسابك لتقييد أو تعليق وفقاً لتقدير الإدارة (لأنّه يُضرّ بثقة التجار في المنصّة).',
                 ] : [
                     'A cash-on-collection booking is a preliminary commitment, not a payment — no amount is held on your card and no money is owed to the platform. If you choose online payment, the amount is actually charged and goes straight to the merchant\'s account; it never passes through TAKI.',
-                    <>The booking window is <strong>set by the store</strong> and shown to you before you confirm; the platform default — for a store that has not set its own — is <HoldHours kind="pickup" /> for pickup and <HoldHours kind="delivery" /> for delivery: if you do not collect within that window, it is cancelled automatically and the quantity (including reserved version quantities) returns to the offer — at no financial obligation on you. For delivery the clock stops once the courier departs, and a card-paid order is never auto-cancelled.</>,
+                    <>The booking window is <strong>set by the store</strong> and shown to you before you confirm; the platform default — for a store that has not set its own — is <HoldHours kind="pickup" />{deliveryOn && <> for pickup and <HoldHours kind="delivery" /> for delivery</>}: if you do not collect within that window, it is cancelled automatically and the quantity (including reserved version quantities) returns to the offer — at no financial obligation on you. {deliveryOn && 'For delivery the clock stops once the courier departs. '}A card-paid order is never auto-cancelled.</>,
                     'The total shown at booking (versions + selected add-ons) is paid directly to the merchant on receipt — TAKI receives no part of it.',
                     <><strong>Unpaid orders</strong> (cash on collection): you may cancel at any time before expiry from «My Bookings» in a single tap, with no fees or penalties — the reserved quantities return immediately and no amount arises, because no payment was made.</>,
                     <><strong>A card-paid order cannot be cancelled with one tap.</strong> The money sits in the merchant's account, not with TAKI, so a bare cancellation would leave you with neither goods nor money. The button in «My Bookings» sends a <strong>cancellation and refund request</strong> to the merchant, and your order stands until they decide.</>,
@@ -423,7 +425,7 @@ const Refund: React.FC = () => {
                     'Where the merchant\'s account is suspended for breach of the Terms of Service or Saudi laws — no portion of the remaining paid period is refunded.',
                     'After 7 days have elapsed since the transaction date — even if the merchant has not used the service, the statutory window for claiming has expired, in line with the right of withdrawal under the Saudi E-Commerce Law.',
                     'Where the reason is «I changed my mind», «I found a cheaper alternative», «results fell short of expectations», or «I gained fewer customers than expected» — these are not valid grounds for refund after payment.',
-                    'An auto-renewal charge made after the advance reminder was delivered and renewal was not turned off — because the merchant was enabled to stop it several days before the renewal.',
+                    'An auto-renewal charge made after the advance reminder reached the merchant and renewal was not turned off — because the merchant was enabled to stop it several days before the renewal.',
                 ]} />
             </Section>
 

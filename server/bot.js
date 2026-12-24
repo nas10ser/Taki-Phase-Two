@@ -94,7 +94,7 @@ const APP_URL                  = (() => {
 })();
 const BOT_MODE                 = (process.env.BOT_MODE || 'webhook').toLowerCase();
 const PORT                     = process.env.PORT || 3000;
-const BOT_VERSION              = '17.33.0';
+const BOT_VERSION              = '17.38.0';
 
 // ── Clients ───────────────────────────────────────────────────────────────────
 // Attach the shared bot gateway secret to EVERY PostgREST/RPC request. The DB
@@ -155,7 +155,7 @@ const INV = require('./lib/invoicePdf');
 // v14.12 — مهلة الحجز من لوحة المدير (صفّ إعدادات واحد)، لا نصّاً جامداً.
 // التهيئة هنا لا قبلها: `const` لا يُقرأ قبل سطر تعريفه (TDZ).
 const HOLDS = require('./lib/holds');
-HOLDS.init(supabase);   // القارئ المشترك مع قناة واتساب — نفس العملية ونفس التخزين
+for (const m of [HOLDS, DLV]) m.init(supabase);   // قارئان مشتركان مع قناة واتساب — نفس العملية ونفس التخزين
 if (!INV.fontsAvailable()) {
     console.error('⚠️ خطوط Tajawal غير موجودة في server/assets/fonts — ستُرسل الفاتورة نصاً بدل PDF.');
 }
@@ -402,7 +402,7 @@ function kbSeller(s) {
         [Markup.button.callback(tr('menu_subscription'),'seller:sub'), Markup.button.callback(tr('menu_store_account'),'seller:profile')],
         [Markup.button.callback(tr('menu_working_hours'),'seller:hours'), Markup.button.callback(tr('menu_preview_buyer'),`store:${s.userId}`)],
         // v14.70 — إعدادات التوصيل من المحادثة (الرسم يبقى على الخريطة في الموقع)
-        [Markup.button.callback(tr('menu_delivery'),'seller:delivery')],
+        ...(DLV.platformOn() ? [[Markup.button.callback(tr('menu_delivery'),'seller:delivery')]] : []),
         // التنبيهات الذكية ميزة للمتسوّق فقط — التاجر تصله إشعارات الحجوزات تلقائياً. v11.76
         [Markup.button.callback(tr('menu_help'),'help'), Markup.button.callback(tr('menu_logout'),'logout')],
         [Markup.button.webApp(tr('menu_seller_dashboard'), W('/seller')), langBtn()]
@@ -430,7 +430,7 @@ function kbAdmin(s = {}) {
         rows.push([Markup.button.callback(tr('menu_subscription'),'seller:sub')]);
         // v14.70 — وإعدادات التوصيل كذلك: لوحة الأدمن لوحةٌ مستقلّة عن لوحة
         // التاجر، فزرٌّ يُضاف هناك وحده لا يصل مالك المتجر الأدمن إطلاقاً.
-        rows.push([Markup.button.callback(tr('menu_delivery'),'seller:delivery')]);
+        if (DLV.platformOn()) rows.push([Markup.button.callback(tr('menu_delivery'),'seller:delivery')]);
     }
     rows.push([Markup.button.webApp(tr('menu_full_admin'), W('/admin'))]);
     rows.push([Markup.button.callback(tr('menu_help'),'help'), Markup.button.callback(tr('menu_logout'),'logout')]);
@@ -3531,10 +3531,10 @@ bot.action('sh:restore', async ctx => {
 const dlvPayLabel = m => tr(m === 'both' ? 'dlv_pay_both' : m === 'card' ? 'dlv_pay_card' : 'dlv_pay_cod');
 async function showDelivery(ctx) {
     const s = getSession(tgId(ctx));
+    if (!DLV.platformOn()) return sendMain(ctx, s);   // v17.38 — موقوفٌ على المنصّة (زرٌّ في رسالةٍ قديمة)
     if (!s.userId || !ownsStore(s)) return ctx.reply(tr('dlv_err_seller'), { parse_mode:'MarkdownV2' });
     const d = await rpc('bot_get_delivery', { p_telegram_id: tgId(ctx) });
     if (!d?.ok) return ctx.reply(tr('dlv_err_seller'), { parse_mode:'MarkdownV2' });
-
     const zones = Number(d.zones || 0), priced = Number(d.zones_priced || 0);
     const lines = [
         tr('dlv_l_state', tr(d.enabled ? 'dlv_state_on' : 'dlv_state_off')),

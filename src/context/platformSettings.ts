@@ -25,6 +25,12 @@ export interface PlatformSettings {
     telegramBotEnabled: boolean;
     whatsappBotEnabled: boolean;
     whatsappBotNumber: string;
+    /**
+     * v17.38 — أخدمةُ التوصيل مشغَّلةٌ على المنصّة؟ (بلاغُ ناصر: أوقفها من لوحة
+     * المدير وبقيت ظاهرةً للعامّة.) القاعدةُ تمنع الطلبَ منذ v14.39، وهذا
+     * المفتاحُ لما **يُعرَض**: `false` تُخفي كلَّ ذكرٍ لها في الموقع.
+     */
+    deliveryEnabled: boolean;
     seasonalTheme: string;
     seasonCampaign: SeasonCampaign | null;
     sponsorLayout: SponsorLayout;
@@ -99,6 +105,7 @@ export interface PlatformSettings {
 export const PLATFORM_SETTING_KEYS = [
     'oauth_google_enabled', 'oauth_apple_enabled',
     'telegram_bot_enabled', 'whatsapp_bot_enabled', 'whatsapp_bot_number',
+    'delivery_enabled',
     'seasonal_theme', 'season_campaign', 'sponsor_layout',
     'banner_autoplay_seconds', 'booking_holds', 'merchant_vat',
     'chat_after_close_hours',
@@ -169,6 +176,9 @@ export const defaultPlatformSettings = (seasonalTheme = ''): PlatformSettings =>
     telegramBotEnabled: false,
     whatsappBotEnabled: false,
     whatsappBotNumber: '',
+    // مخفيّةٌ حتى يُعرف أنها مشغَّلة: خدمةٌ أوقفها المديرُ لا تومض في أوّل رسمة،
+    // ولا تظهر إن تعذّر الجلب.
+    deliveryEnabled: false,
     seasonalTheme,
     seasonCampaign: null,
     sponsorLayout: DEFAULT_SPONSOR_LAYOUT,
@@ -204,6 +214,12 @@ export const applyPlatformSetting = (
             // رقم واتساب الرسمي (أرقام فقط، مثل "9665…"). يبني رابط wa.me،
             // وفراغُه يُخفي الزرّ بدل أن يفتح رابطاً معطوباً (درس v14.77).
             return prev => ({ ...prev, whatsappBotNumber: typeof value === 'string' ? value.replace(/\D/g, '') : '' });
+        case 'delivery_enabled':
+            // 🪤 `!== 'false'` لا `=== true`: هكذا تقرؤها القاعدةُ نفسُها
+            //    (`taki_delivery_globally_on`) — كلُّ قيمةٍ إلّا «false» تشغيل،
+            //    والصفُّ قد يُكتب منطقيّاً أو نصّاً (v14.39c). وقراءتان مختلفتان
+            //    للصفّ الواحد = موقعٌ يُخفي خدمةً تقبلها القاعدة، أو العكس.
+            return prev => ({ ...prev, deliveryEnabled: String(value) !== 'false' });
         case 'seasonal_theme':
             // v12.44 — «هوية المواسم»: يختار المالك موسماً فتتبدّل كل الصفحات
             // المفتوحة لحظياً. الجلد نفسه CSS خالص مفتاحه <html data-season>.

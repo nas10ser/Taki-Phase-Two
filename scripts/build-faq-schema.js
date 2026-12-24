@@ -19,15 +19,30 @@ const SRC = path.join(ROOT, 'src/pages/legal/FAQ.tsx');
 const OUT = path.join(ROOT, 'dist/faq-schema.json');
 const MAX = 20;
 
-/** يُحوّل JSX إلى نصٍّ عاديّ: الوسومُ تُنزع والكياناتُ تُفكّ والمسافاتُ تُوحَّد. */
+/**
+ * يُحوّل JSX إلى نصٍّ عاديّ: الوسومُ تُنزع والكياناتُ تُفكّ والمسافاتُ تُوحَّد.
+ *
+ * v17.38 — وثلاثةُ أشياء كانت تصل محرّكَ البحث مكسورة:
+ *  · ما بين وسمَي `IfDelivery` **يُسقط**: هذا الملفُّ يُبنى بلا إعداداتٍ حيّة،
+ *    والخدمةُ قد تكون موقوفة. (بلاغُ ناصر: أُلغيت وما زالت ظاهرة.)
+ *  · وجملةٌ فيها رقمٌ حيّ (`HoldHours` · `ChatWindowHours`) **تُسقط كاملة**:
+ *    كان الوسمُ يُنزع ويبقى «وافتراض تاكي لمتجرٍ لم يحدّدها: لطلب الاستلام».
+ *  · وفاصلةُ المصفوفة بعد `</p>` كانت تدخل الجواب، ومسافةٌ قبل كلّ فاصلة.
+ */
+const LIVE = '\u0000';
 const toText = (jsx) => jsx
+    .replace(/,\s*$/, '')
+    .replace(/<IfDelivery>[\s\S]*?<\/IfDelivery>/g, '')
+    .replace(/<(?:HoldHours|ChatWindowHours|RefundWindowHours)\b[^>]*\/>/g, LIVE)
     .replace(/\{'\s*'\}/g, ' ')
-    .replace(/<[^>]+>/g, ' ')
+    .replace(/<\/?(?:strong|em|b|a|Link|code|span)\b[^>]*>/g, '')
+    .replace(/<[^>]*>/g, ' ')   // و`<>` نفسُها: كانت تصل محرّكَ البحث حرفيّاً
     .replace(/\{[^{}]*\}/g, ' ')
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
     .replace(/\\'/g, "'")
     .replace(/\s+/g, ' ')
+    .split(/(?<=[.؟!])\s+/).filter((x) => !x.includes(LIVE)).join(' ')
     .trim();
 
 function extract(src, listName) {
@@ -47,25 +62,30 @@ function extract(src, listName) {
     return out;
 }
 
-const src = fs.readFileSync(SRC, 'utf8');
-const items = [...extract(src, 'howItWorksAR'), ...extract(src, 'buyerFAQ_AR')]
-    .slice(0, MAX);
-
-if (!items.length) {
-    console.error('❌ البناء متوقّف: لم يُستخرج أيُّ سؤالٍ من FAQ.tsx');
-    console.error('   المرساةُ `const buyerFAQ_AR: QA[] = [` أو شكلُ `q:`/`a:` تغيّر.');
-    process.exit(1);
+/** المخطَّطُ كما يُكتب — ومنه يقرأ `check-delivery-visibility.js` ما يصل محرّكَ البحث. */
+function buildSchema(src) {
+    const items = [...extract(src, 'howItWorksAR'), ...extract(src, 'buyerFAQ_AR')].slice(0, MAX);
+    return {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: items.map(({ q, a }) => ({
+            '@type': 'Question', name: q,
+            acceptedAnswer: { '@type': 'Answer', text: a.length > 900 ? a.slice(0, 899) + '…' : a },
+        })),
+    };
 }
 
-const schema = {
-    '@context': 'https://schema.org',
-    '@type': 'FAQPage',
-    mainEntity: items.map(({ q, a }) => ({
-        '@type': 'Question', name: q,
-        acceptedAnswer: { '@type': 'Answer', text: a.length > 900 ? a.slice(0, 899) + '…' : a },
-    })),
-};
+module.exports = { buildSchema, SRC };
 
-fs.mkdirSync(path.dirname(OUT), { recursive: true });
-fs.writeFileSync(OUT, JSON.stringify(schema));
-console.log(`✅ مخطّطُ الأسئلة: ${items.length} سؤالاً من FAQ.tsx (من ${(src.match(/\n\s*q:\s*'/g) || []).length} في الملفّ)`);
+if (require.main === module) {
+    const src = fs.readFileSync(SRC, 'utf8');
+    const schema = buildSchema(src);
+    if (!schema.mainEntity.length) {
+        console.error('❌ البناء متوقّف: لم يُستخرج أيُّ سؤالٍ من FAQ.tsx');
+        console.error('   المرساةُ `const buyerFAQ_AR: QA[] = [` أو شكلُ `q:`/`a:` تغيّر.');
+        process.exit(1);
+    }
+    fs.mkdirSync(path.dirname(OUT), { recursive: true });
+    fs.writeFileSync(OUT, JSON.stringify(schema));
+    console.log(`✅ مخطّطُ الأسئلة: ${schema.mainEntity.length} سؤالاً من FAQ.tsx (من ${(src.match(/\n\s*q:\s*'/g) || []).length} في الملفّ)`);
+}

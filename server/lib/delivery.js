@@ -81,4 +81,36 @@ function forcedPayment(payment) {
     return null;
 }
 
-module.exports = { deliveryOffer, forcedPayment };
+// ── أالتوصيلُ مشغَّلٌ على المنصّة؟ (v17.38) ─────────────────────────────────
+// المشتري لا يُسأل أصلاً والخدمةُ موقوفة (`deliveryOffer` ⇒ `ask:false`)، لكنّ
+// قائمةَ التاجر في القناتين كانت تعرض «إعدادات التوصيل» دائماً.
+// 🪤 القراءةُ متزامنةٌ لأن القوائم تُبنى بلا انتظار: تُعاد آخرُ قيمةٍ معروفة،
+//    وتُجدَّد في الخلفيّة كلَّ دقيقة. وحتى تُقرأ أوّلَ مرّة فالجوابُ «موقوف» —
+//    زرٌّ يتأخّر لحظةً أهونُ من خدمةٍ ملغاةٍ تظهر.
+// 🪤 و`!== 'false'` قراءةُ القاعدة نفسُها (`taki_delivery_globally_on`). وصفٌّ
+//    غائبٌ «موقوف» هنا وفي الموقع: الصفُّ مزروعٌ منذ v14.39، فغيابُه يعني سياسةَ
+//    قراءةٍ لا تُريه — لا أن الخدمةَ مشغَّلة. وتعذّرُ القراءة يُبقي ما عُرف.
+const TTL_MS = 60_000;
+let _client = null;
+let _on = false;
+let _at = 0;
+
+async function refresh() {
+    _at = Date.now();
+    try {
+        const { data, error } = await _client
+            .from('platform_settings').select('value').eq('key', 'delivery_enabled').maybeSingle();
+        if (error) { _at = 0; return; }
+        _on = !!data && String(data.value) !== 'false';
+    } catch { _at = 0; }
+}
+
+/** يُنادى مرّةً من bot.js بعد إنشاء عميل القاعدة. */
+function init(client) { _client = client; void refresh(); }
+
+function platformOn() {
+    if (_client && Date.now() - _at >= TTL_MS) void refresh();
+    return _on;
+}
+
+module.exports = { deliveryOffer, forcedPayment, init, platformOn };

@@ -1,6 +1,7 @@
 // اختبار قرار عرض التوصيل في البوتين (v14.06) — كل فرع بحالته وحالاته الحديّة.
 // التشغيل:  node scripts/test-delivery-logic.js
 // المعيار: ما يعرضه البوت = ما سيقبله حارس القاعدة. أي انحراف = وعدٌ يُخلَف.
+process.exitCode = 1;
 const { deliveryOffer, forcedPayment } = require('../server/lib/delivery.js');
 
 let pass = 0, fail = 0;
@@ -68,5 +69,55 @@ forcedPayment('cod') === 'cod' ? pass++ : fail++;
 console.log(`${forcedPayment('both') === null ? '✅' : '❌'} الاثنان ⇒ الاختيار للمشتري`);
 forcedPayment('both') === null ? pass++ : fail++;
 
-console.log(`\nنتيجة: ${pass} ناجح · ${fail} فاشل`);
-process.exit(fail ? 1 : 0);
+// ── موقوفٌ على المنصّة أو على المتجر (v14.39) ⇒ لا يُسأل المشتري أصلاً ────────
+for (const reason of ['platform_off', 'admin_blocked']) {
+    check(`موقوف (${reason}) ⇒ لا سؤالَ ولا رسالة`, deliveryOffer({ ok: true, enabled: false, available: false, reason }, 100), { ask: false, canDeliver: false });
+}
+
+// ── قائمةُ التاجر: `platformOn()` (v17.38) ─────────────────────────────────
+// وحدةٌ جديدةٌ لكلّ حالة (الذاكرةُ حالةُ وحدة)، وساعةٌ بيدنا، وعميلٌ يعدّ قراءاتِه.
+const file = require.resolve('../server/lib/delivery.js');
+const say = (name, ok, d) => { console.log(`${ok ? '✅' : '❌'} ${name}`); if (!ok && d) console.log('     ' + d); ok ? pass++ : fail++; };
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const fresh = () => { delete require.cache[file]; return require('../server/lib/delivery.js'); };
+const clientOf = (answers) => {
+    const c = { reads: 0, from: (t) => { c.table = t; const q = { select: () => q, eq: (_k, v) => { c.key = v; return q; },
+        maybeSingle: async () => { const a = answers[Math.min(c.reads++, answers.length - 1)]; if (a === 'throw') throw new Error('fetch failed'); return a; } }; return q; } };
+    return c;
+};
+const row = (value) => ({ data: { value }, error: null });
+const realNow = Date.now;
+(async () => {
+    let now = 1_000_000;
+    Date.now = () => now;
+    for (const [name, answer, want] of [
+        ['مشغَّلٌ (منطقيّ)', row(true), true], ['مشغَّلٌ (نصّ)', row('true'), true],
+        ['موقوفٌ (منطقيّ)', row(false), false], ['موقوفٌ (نصّ)', row('false'), false],
+        ['لا صفَّ يُقرأ ⇒ موقوف', { data: null, error: null }, false],
+    ]) {
+        const D = fresh(); const c = clientOf([answer]);
+        D.init(c);
+        const before = D.platformOn();
+        await tick();
+        say(`القائمة: ${name}`, before === false && D.platformOn() === want && c.table === 'platform_settings' && c.key === 'delivery_enabled', `قبل القراءة ${before} · بعدها ${D.platformOn()} · ${c.table}/${c.key}`);
+    }
+    {
+        const D = fresh(); const c = clientOf([row(true), row(false)]);
+        D.init(c); await tick();
+        now += 59_999; D.platformOn(); await tick();
+        const early = [c.reads, D.platformOn()];
+        now += 1; D.platformOn(); await tick();
+        say('تُجدَّد كلَّ دقيقةٍ لا في كلّ قائمة، ومن أوقفها المديرُ تختفي بعدها', early[0] === 1 && early[1] === true && c.reads === 2 && D.platformOn() === false, `قراءات ${early[0]} ثمّ ${c.reads} · ${D.platformOn()}`);
+    }
+    for (const [name, broken] of [['خطأٌ يُعاد', { data: null, error: { message: 'x' } }], ['انقطاعٌ يُرمى', 'throw']]) {
+        const D = fresh(); const c = clientOf([row(true), broken, row(false)]);
+        D.init(c); await tick();
+        now += 60_000; D.platformOn(); await tick();
+        const kept = D.platformOn();   // وهذا النداءُ نفسُه يعيد المحاولة: التعذّرُ لا ينتظر دقيقة
+        await tick();
+        say(`وتعذّرُ القراءة (${name}) يُبقي ما عُرف ويُعيد المحاولة فوراً`, kept === true && c.reads === 3 && D.platformOn() === false, `بقي ${kept} · قراءات ${c.reads}`);
+    }
+    Date.now = realNow;
+    console.log(`\nنتيجة: ${pass} ناجح · ${fail} فاشل`);
+    process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

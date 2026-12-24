@@ -2298,8 +2298,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
             if (/TAKI_DELIVERY_OFF/.test(msg)) {
                 reject(language === 'ar'
-                    ? '🚫 أوقف هذا المتجر خدمة التوصيل — الاستلام من المتجر متاح.'
-                    : '🚫 This store turned delivery off — pickup is available.');
+                    ? '🚫 التوصيل غير متاح لهذا العرض الآن — والاستلام من المتجر متاح.'
+                    : '🚫 Delivery is not available for this deal right now — store pickup is.');
                 return;
             }
             if (/DEAL_NOT_ACTIVE/.test(msg)) {

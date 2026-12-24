@@ -128,6 +128,13 @@ export const HoldHoursCard: React.FC<{ only?: 'pickup' | 'delivery' }> = ({ only
                 }
                 if (!showP) p = f.holdPickupCustom ?? null;
                 if (!showD) d = f.holdDeliveryCustom ?? null;
+                // 🔴 v17.38 — والتوصيلُ موقوفٌ على المنصّة فبطاقتُه لا تُرسم: مهلةُ توصيلٍ
+                //    محفوظةٌ خارج المدى كانت سترفض حفظَ **الاستلام** وتُحيل إلى بطاقةٍ لا
+                //    يجدها. فتُرسل بقيمتها المعمول بها — وهي ما تقرؤه القاعدةُ أصلاً
+                //    (`taki_booking_hold_hours` تقصّها بين الأرضيّة والسقف)، فلا يتغيّر وعد.
+                if (!showD && d != null && !platformSettings.deliveryEnabled) {
+                    d = Math.max(f.holdMinHours ?? min, Math.min(f.holdMaxHours ?? max, d));
+                }
             }
             const r = await refundRepository.saveBookingHolds(uid, p, d);
             if (!r.ok) {

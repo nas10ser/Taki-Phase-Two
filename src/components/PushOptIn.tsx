@@ -17,7 +17,9 @@ import { pushService, PushState } from '../services/pushService';
 const DISMISS_KEY = 'TAKI_PUSH_OPTIN_DISMISSED';
 
 export const PushOptIn: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
-    const { user, language, customAlert } = useApp();
+    const { user, language, customAlert, platformSettings } = useApp();
+    // v17.38 — «انطلاق المندوب» يُوعَد به ما دام التوصيلُ مشغَّلاً على المنصّة وحده.
+    const deliveryOn = platformSettings?.deliveryEnabled === true;
     const isRTL = language === 'ar';
     const [state, setState] = useState<PushState | null>(null);
     const [busy, setBusy] = useState(false);
@@ -38,8 +40,8 @@ export const PushOptIn: React.FC<{ compact?: boolean }> = ({ compact = false }) 
         setState(next);
         if (next === 'on') {
             await customAlert(isRTL
-                ? '✅ تم تفعيل الإشعارات على هذا الجهاز. سيصلك تنبيه عند قبول طلبك وعند انطلاق المندوب وعند اقتراب انتهاء المهلة، ومع التنبيهات التي تُنشئها بنفسك. ولا تُرسل إعلاناتٌ ولا عروضٌ ترويجيّة على هذا المفتاح — لها مفتاحٌ مستقلّ في «حسابي ← الإشعارات»، مطفأٌ حتى تُفعّله بنفسك.'
-                : '✅ Notifications are on for this device. You will be alerted when your order is accepted, when the courier departs, before the window ends, and for the alerts you create yourself. No ads or promotional offers are sent on this switch — they have a separate switch in Profile → Notifications, off until you turn it on yourself.');
+                ? `✅ تم تفعيل الإشعارات على هذا الجهاز. سيصلك تنبيه عند قبول طلبك${deliveryOn ? ' وعند انطلاق المندوب' : ''} وعند اقتراب انتهاء المهلة، ومع التنبيهات التي تُنشئها بنفسك. ولا تُرسل إعلاناتٌ ولا عروضٌ ترويجيّة على هذا المفتاح — لها مفتاحٌ مستقلّ في «حسابي ← الإشعارات»، مطفأٌ حتى تُفعّله بنفسك.`
+                : `✅ Notifications are on for this device. You will be alerted when your order is accepted,${deliveryOn ? ' when the courier departs,' : ''} before the window ends, and for the alerts you create yourself. No ads or promotional offers are sent on this switch — they have a separate switch in Profile → Notifications, off until you turn it on yourself.`);
         } else if (next === 'denied') {
             await customAlert(isRTL
                 ? '🔕 الإشعارات محظورة لهذا الموقع في متصفّحك. افتح إعدادات الموقع في المتصفّح واسمح بالإشعارات، ثم أعد المحاولة.'
@@ -83,14 +85,14 @@ export const PushOptIn: React.FC<{ compact?: boolean }> = ({ compact = false }) 
                     {ios
                         ? (isRTL
                             ? 'الآيفون لا يوصّل إشعارات المواقع إلا للتطبيقات المثبَّتة. من سفاري: زرّ المشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية»، ثم افتح تاكي من الأيقونة وفعّلها من هنا.'
-                            : 'iPhone only delivers web notifications to installed apps. In Safari: Share ⬆️ → «Add to Home Screen», then open TAKI from the icon and enable it here.')
+                            : 'On iPhone, website notifications work only for installed apps. In Safari: Share ⬆️ → «Add to Home Screen», then open TAKI from the icon and enable it here.')
                         : denied
                             ? (isRTL
                                 ? 'لا يستطيع الموقع إعادة السؤال بعد الحظر. من شريط العنوان: أيقونة القفل 🔒 ← إعدادات الموقع ← الإشعارات ← السماح.'
                                 : 'A site cannot ask again after being blocked. From the address bar: lock icon 🔒 → Site settings → Notifications → Allow.')
                             : (isRTL
-                                ? 'يصلك تنبيه عند قبول التاجر لطلبك، وعند انطلاق المندوب، وقبل انتهاء مهلة الحجز — حتى والتطبيق مغلق — ومع التنبيهات التي تُنشئها بنفسك. ولا تُرسل إعلاناتٌ ولا عروضٌ ترويجيّة على هذا المفتاح: لها مفتاحٌ مستقلّ مطفأ.'
-                                : 'You are alerted when the merchant accepts your order, when the courier departs, and before the booking window ends — even with the app closed — plus the alerts you create yourself. No ads or promotional offers are sent on this switch: they have a separate switch, off by default.')}
+                                ? `يصلك تنبيه عند قبول التاجر لطلبك،${deliveryOn ? ' وعند انطلاق المندوب،' : ''} وقبل انتهاء مهلة الحجز — حتى والتطبيق مغلق — ومع التنبيهات التي تُنشئها بنفسك. ولا تُرسل إعلاناتٌ ولا عروضٌ ترويجيّة على هذا المفتاح: لها مفتاحٌ مستقلّ مطفأ.`
+                                : `You are alerted when the merchant accepts your order${deliveryOn ? ', when the courier departs,' : ''} and before the booking window ends — even with the app closed — plus the alerts you create yourself. No ads or promotional offers are sent on this switch: they have a separate switch, off by default.`)}
                 </div>
                 {!ios && !denied && (
                     <button
@@ -141,7 +143,7 @@ export const PushToggleRow: React.FC = () => {
     const blocked = state === 'denied' || state === 'ios-needs-install' || state === 'unsupported';
     const why = state === 'ios-needs-install'
         ? (isRTL ? 'ثبّت تاكي على الشاشة الرئيسية أولاً — الآيفون لا يوصّل إشعارات المواقع غير المثبَّتة.'
-                 : 'Install TAKI to the Home Screen first — iPhone does not deliver web notifications to uninstalled sites.')
+                 : 'Install TAKI to the Home Screen first — on iPhone, website notifications work only for installed apps.')
         : state === 'denied'
             ? (isRTL ? 'محظورة من إعدادات المتصفّح لهذا الموقع — تُفتح من أيقونة القفل 🔒 في شريط العنوان.'
                      : 'Blocked in the browser for this site — allow it from the lock icon 🔒 in the address bar.')

@@ -25,6 +25,13 @@ const Terms: React.FC = () => {
     const operator = useOperatorIdentity();
     const isRTL = language === 'ar';
     /**
+     * v17.38 — ما يخصّ التوصيل يُنشر ما دامت الخدمةُ مشغَّلةً على المنصّة
+     * (بلاغُ ناصر: «تمّ إلغاؤها من حساب الأدمن … ولكن لا زالت ظاهرة»).
+     * 🪤 وتبقى عند الإيقاف **جملةٌ واحدة** لمن طلب قبله: طلبُه قائمٌ على شروطه،
+     *    وحقُّه في ردّ رسومه لا يختفي من الوثيقة لأن الخدمة توقّفت بعده.
+     */
+    const deliveryOn = platformSettings?.deliveryEnabled === true;
+    /**
      * 🔴 v15.81 — «الطرفُ الأوّل» كان مُعرَّفاً بـ«صاحبِ المنصّة» بلا اسم.
      *    وذاك **تعريفٌ** لا سهوٌ: كلُّ صفحةٍ بعده كانت تُحيل إلى مجهولٍ
      *    متّسقٍ، فلم يَلفت تسعةَ عشرَ تحديثاً قانونياً. فيُسمّى الآن باسمه
@@ -231,8 +238,8 @@ const Terms: React.FC = () => {
                                 TAKI is a <strong>technical intermediary platform</strong>{' '}
                                 that connects merchants with buyers. It does not itself
                                 sell any product or service, does not purchase on behalf
-                                of any party, does not store goods, ship them, deliver
-                                them, or guarantee them, and does not intervene in the
+                                of any party, does not store goods, ship them, hand them
+                                over, or guarantee them, and does not intervene in the
                                 performance of the transaction between merchant and
                                 buyer, nor in the method of purchase, payment or receipt.
                             </>
@@ -246,7 +253,7 @@ const Terms: React.FC = () => {
                     <><strong>TAKI ليست طرفاً</strong> في أيّ عقد بَين المشتري والتاجر، سواء عند الحجز أو الاستلام أو الدفع.</>,
                     <><strong>الحجز بالدفع عند الاستلام التزام مبدئيّ</strong> — لا دفع ولا حجز مبلغ على بطاقة المشتري.</>,
                     <><strong>الدفع الإلكتروني اختياريّ</strong> ويُتيحه التاجر من بوابته المرخّصة: المبلغ يُخصم من بطاقة المشتري ويصل <strong>حساب التاجر مباشرةً</strong>، ولا يمرّ بـTAKI ولا تحتفظ به ولا تستطيع ردّه — ولذلك يكون الاسترداد بينهما وفق سياسة التاجر المُعلَنة.</>,
-                    <><strong>الدفع عند الاستلام يَتمّ مباشرة</strong> بين المشتري والتاجر في موقع التاجر أو عند التوصيل، بالطريقة التي يَتّفقان عليها (نقد / بطاقة / تَحويل بنكيّ).</>,
+                    <><strong>الدفع عند الاستلام يَتمّ مباشرة</strong> بين المشتري والتاجر في موقع التاجر{deliveryOn && ' أو عند التوصيل'}، بالطريقة التي يَتّفقان عليها (نقد / بطاقة / تَحويل بنكيّ).</>,
                     <><strong>سياسة الاسترجاع والاستبدال محصورة بين التاجر والمشتري</strong>، وتَختلف من تاجر إلى آخر بحسب طبيعة عرضه. TAKI ليست طرفاً فيها، ولا تَضمنها، ولا تُنفِّذها، ولا تَتحمّل تَبعاتها. لكلّ متجر سياسته الخاصّة، ومسؤولية المشتري أن يَطّلع عليها قبل الحجز.</>,
                     <><strong>كلّ ادّعاء يَتعلّق بالعرض</strong> — جودة، سعر، توفّر، صلاحية، مُطابقة وصف، التزام التاجر بتسليمه — مسؤوليّة التاجر وحده.</>,
                     <><strong>كلّ ادّعاء يَتعلّق بالمشتري</strong> — حضوره، سلوكه، احترامه لشروط العرض، استخدامه السليم له — مسؤوليّة المشتري وحده.</>,
@@ -256,20 +263,20 @@ const Terms: React.FC = () => {
                     <><strong>TAKI is not a party</strong> to any contract between buyer and merchant — whether at booking, receipt or payment.</>,
                     <><strong>A cash-on-collection booking is a preliminary commitment</strong> — there is no payment and no hold on the buyer's card.</>,
                     <><strong>Online payment is optional</strong> and offered by the merchant through their own licensed gateway: the amount is charged to the buyer's card and lands <strong>in the merchant's account directly</strong>. It never passes through TAKI, which neither holds it nor can return it — which is why refunds are between the two parties under the merchant's published policy.</>,
-                    <><strong>Payment on collection is made directly</strong> between buyer and merchant at the merchant's location or on delivery, by whatever means they agree (cash / card / bank transfer).</>,
+                    <><strong>Payment on collection is made directly</strong> between buyer and merchant at the merchant's location{deliveryOn && ' or on delivery'}, by whatever means they agree (cash / card / bank transfer).</>,
                     <><strong>Returns and exchange policy is confined between merchant and buyer</strong>, and varies from one merchant to another depending on the nature of the offer. TAKI is not a party to it, does not guarantee it, does not implement it, and does not bear its consequences. Each store has its own policy, and it is the buyer's responsibility to review it before booking.</>,
-                    <><strong>Every claim relating to the offer</strong> — quality, price, availability, validity, fitness for description, the merchant's obligation to deliver it — is the sole responsibility of the merchant.</>,
+                    <><strong>Every claim relating to the offer</strong> — quality, price, availability, validity, fitness for description, the merchant's obligation to hand it over — is the sole responsibility of the merchant.</>,
                     <><strong>Every claim relating to the buyer</strong> — attendance, conduct, compliance with offer conditions, proper use — is the sole responsibility of the buyer.</>,
                     <><strong>Communications between the two parties</strong> via the booking chat are a technical facilitation only. The administration has the right to monitor messages where necessary to ensure compliance with the Terms, and the right to remove non-compliant content and dispose of attached images as required.</>,
                     <><strong>There is no relationship of partnership, agency, employment or joint venture between TAKI and any merchant</strong>; each party is wholly independent of the other.</>,
                 ]} />
             </Section>
 
-            <Section n={5} title={isRTL ? 'آلية الحجز والدفع والاستلام' : 'Booking, payment and delivery mechanism'}>
+            <Section n={5} title={isRTL ? 'آلية الحجز والدفع والاستلام' : 'Booking, payment and collection'}>
                 <Bullets items={isRTL ? [
                     'يَتصفّح المشتري العروض، يَختار ما يُناسبه، ويَضغط «احجز». يُسجَّل الحجز فوراً، يَصِل التاجر إشعار، ويَصِل المشتري تأكيد.',
                     'قد يَتضمّن العرض نسخاً بأسعار مختلفة واختيارات بإضافات سعرية يُحدّدها التاجر؛ يَظهر الإجمالي كاملاً للمشتري قبل تأكيد الحجز، ويَبقى الدفع مباشرةً للتاجر عند الاستلام.',
-                    <>مدّة صلاحية الحجز <strong>يحدّدها المتجر</strong>، وتظهر لك على صفحة العرض وفي ورقة الحجز <strong>قبل</strong> التأكيد. وافتراض المنصّة — لمتجرٍ لم يحدّد مهلته — <HoldHours kind="pickup" /> لطلب الاستلام و<HoldHours kind="delivery" /> لطلب التوصيل، من لحظة التأكيد. وأيّ تغيير يُجريه المتجر لا يمسّ حجزاً قائماً: يبقى على المهلة التي وُعدت بها وقت حجزك — عند انتهائها دون استلام يُلغى الحجز تلقائياً وتُعاد الكمّية للعرض، دون أيّ التزام مالي على المشتري. وفي التوصيل تتوقّف المهلة بمجرّد انطلاق المندوب، والطلب المدفوع إلكترونياً لا يُلغى تلقائياً.</>,
+                    <>مدّة صلاحية الحجز <strong>يحدّدها المتجر</strong>، وتظهر لك على صفحة العرض وفي ورقة الحجز <strong>قبل</strong> التأكيد. وافتراض المنصّة — لمتجرٍ لم يحدّد مهلته — <HoldHours kind="pickup" />{deliveryOn && <> لطلب الاستلام و<HoldHours kind="delivery" /> لطلب التوصيل</>}، من لحظة التأكيد. وأيّ تغيير يُجريه المتجر لا يمسّ حجزاً قائماً: يبقى على المهلة التي وُعدت بها وقت حجزك — عند انتهائها دون استلام يُلغى الحجز تلقائياً وتُعاد الكمّية للعرض، دون أيّ التزام مالي على المشتري. {deliveryOn && 'وفي التوصيل تتوقّف المهلة بمجرّد انطلاق المندوب. '}والطلب المدفوع إلكترونياً لا يُلغى تلقائياً.</>,
                     'يَخضع الحجز لساعات عمل المحلّ المُعلَنة، ولحدود الحجز التي يَضبطها التاجر (حدّ أقصى للحجز الواحد، حدّ لكلّ مشترٍ، مدّة انتظار بين الحجوزات) — وتُطبَّق هذه الحدود آلياً.',
                     'يَستلم التاجر الحجز عبر لوحته ويَختار قبوله أو رفضه بحسب توفّر الكمّية وساعات العمل.',
                     'يَحضر المشتري إلى موقع التاجر خلال مدّة صلاحية العرض ليَستلم البضاعة أو يَحصل على الخدمة، ويَدفع الثمن للتاجر مباشرةً.',
@@ -280,7 +287,7 @@ const Terms: React.FC = () => {
                 ] : [
                     'The buyer browses the offers, picks one that suits them, and taps «Book». The booking is recorded immediately; the merchant receives a notification and the buyer a confirmation.',
                     'An offer may include versions at different prices and options with priced add-ons set by the merchant; the full total is shown to the buyer before confirming the booking, and payment remains made directly to the merchant on receipt.',
-                    <>The booking window is <strong>set by the store</strong> and is shown on the offer page and in the booking sheet <strong>before</strong> you confirm. The platform default — for a store that has not set its own — is <HoldHours kind="pickup" /> for pickup and <HoldHours kind="delivery" /> for delivery, from confirmation. A change made by the store never affects an existing booking: it keeps the window you were promised — if the window passes without pickup, the booking is cancelled automatically and the quantity returns to the offer, at no financial obligation on the buyer. For delivery the clock stops once the courier departs, and a card-paid order is never auto-cancelled.</>,
+                    <>The booking window is <strong>set by the store</strong> and is shown on the offer page and in the booking sheet <strong>before</strong> you confirm. The platform default — for a store that has not set its own — is <HoldHours kind="pickup" />{deliveryOn && <> for pickup and <HoldHours kind="delivery" /> for delivery</>}, from confirmation. A change made by the store never affects an existing booking: it keeps the window you were promised — if the window passes without pickup, the booking is cancelled automatically and the quantity returns to the offer, at no financial obligation on the buyer. {deliveryOn && 'For delivery the clock stops once the courier departs. '}A card-paid order is never auto-cancelled.</>,
                     'Booking is subject to the store\'s published working hours and to the limits set by the merchant (a cap per single booking, a cap per buyer, a waiting period between bookings) — these limits are enforced automatically.',
                     'The merchant receives the booking through their dashboard and chooses to accept or reject it based on quantity availability and operating hours.',
                     'The buyer visits the merchant\'s location within the offer window to collect the goods or receive the service, and pays the merchant directly.',
@@ -294,8 +301,15 @@ const Terms: React.FC = () => {
                     ذكرٌ لعنوان ولا لتتبّع ولا لمن يتحمّل تلف الطريق. قرارات ناصر
                     (١٣ سبتمبر): التاجر يتحمّل التلف · ورسوم التوصيل تُردّ عند فشل
                     التسليم · وتتبّع الموقع يُمحى بعد ساعة. */}
-                <Paragraph><strong>{isRTL ? 'التوصيل إلى عنوان المشتري (إن أتاحه التاجر):' : 'Delivery to the buyer\'s address (where the merchant offers it):'}</strong></Paragraph>
-                <Bullets items={isRTL ? [
+                {!deliveryOn && (
+                    <Paragraph>
+                        {isRTL
+                            ? 'ومن كان له طلبٌ سابقٌ اتُّفق فيه على تسليمه في عنوانه، فذلك الطلب باقٍ على الشروط التي تمّ عليها: يُسلّمه التاجر لا المنصّة، وتلف البضاعة أو فقدها في الطريق على التاجر، وتُردّ رسوم التسليم كاملةً — مع ثمن البضاعة إن كان مدفوعاً — إن لم يصل الطلب لسببٍ يعود إلى التاجر أو من كلّفه بتسليمه.'
+                            : 'Where an earlier order was agreed to be handed over at the buyer\'s address, that order keeps the terms it was placed under: it is handed over by the merchant, not the platform; loss of or damage to the goods on the way is the merchant\'s responsibility; and the handover fee is returned in full — together with the price of the goods if it was paid — where the order does not arrive for a reason attributable to the merchant or to whoever the merchant engaged for it.'}
+                    </Paragraph>
+                )}
+                {deliveryOn && <Paragraph><strong>{isRTL ? 'التوصيل إلى عنوان المشتري (إن أتاحه التاجر):' : 'Delivery to the buyer\'s address (where the merchant offers it):'}</strong></Paragraph>}
+                {deliveryOn && <Bullets items={isRTL ? [
                     <>التوصيل خدمة <strong>يقدّمها التاجر</strong> ويحدّد نطاقها ورسومها ومدّتها. TAKI لا تشحن ولا توصّل ولا تتعاقد مع مندوبين، وإنّما تعرض ما أعلنه التاجر وتنقل الطلب إليه.</>,
                     'رسوم التوصيل تظهر كاملةً ضمن إجمالي الطلب قبل تأكيد الحجز، وتدخل الفاتورة، وتُدفع للتاجر لا للمنصّة.',
                     'يُطلب عنوان التوصيل (وصفه ومدينته وجوّال التواصل وإحداثياته) لتنفيذ الطلب، ويُحفظ داخل الطلب نفسه لأنّه جزءٌ من مستنده — الفاتورة تحمله، والتاجر يحتاجه عند أيّ خلاف.',
@@ -313,7 +327,7 @@ const Terms: React.FC = () => {
                     <><strong>If the order does not arrive</strong>, or delivery fails for a reason attributable to the merchant or their courier, <strong>the buyer is entitled to the delivery fee back in full</strong> together with the price of the goods if it was paid. The claim is raised through the «cancellation and refund request» path in «My Bookings»; TAKI records it, notifies the merchant and documents it with a date, a reference and an amount — <strong>execution rests with the merchant</strong>, since the money is in their account, not the platform's.</>,
                     'If delivery fails for a reason attributable to the buyer (wrong address, no answer, absence from the agreed location), the treatment of the order and its fee follows the merchant\'s published policy.',
                     'Displayed delivery times are estimates set by the merchant and are not an undertaking by the platform.',
-                ]} />
+                ]} />}
             </Section>
 
             <Section n={6} title={isRTL ? 'الأسعار، المدفوعات، والفواتير' : 'Prices, payments and invoices'}>
@@ -753,7 +767,7 @@ const Terms: React.FC = () => {
                     'تَلف أجهزة المُستخدم أو فقد بياناته الشخصية على جهازه بسبب استخدام المنصّة.',
                     'الفترة التي تَظهر فيها قوائم التاجر، أو ترتيبها في نتائج البحث، أو تَغيير الخوارزميّات.',
                 ] : [
-                    'Transactions between buyer and merchant: quality, availability, delivery, price, validity, or any dispute concerning the offer.',
+                    'Transactions between buyer and merchant: quality, availability, handover, price, validity, or any dispute concerning the offer.',
                     'Content published by users: TAKI is a transmissive intermediary and does not review content before publication.',
                     'Technical errors, service interruption, loss of data, delayed notifications, or any infrastructure outage.',
                     'Indirect damages: lost profit, lost opportunity, reputational damage, or expenses incurred in reliance on information on the platform.',

@@ -729,7 +729,7 @@ const Bookings: React.FC = () => {
                                                         let fallback = '';
                                                         if (!realNote) {
                                                             if (booking.status === 'completed') {
-                                                                fallback = isRTL ? '✅ تم تسليم طلبك — شكراً لاستخدامك تاكي 💚' : '✅ Order delivered — thanks for using TAKI 💚';
+                                                                fallback = isRTL ? '✅ تم تسليم طلبك — شكراً لاستخدامك تاكي 💚' : '✅ Order received — thanks for using TAKI 💚';
                                                             } else if (booking.status === 'acknowledged') {
                                                                 // v14.08 — طلب توصيل غادر المتجر فعلاً لا يُقال عنه «قيد التجهيز»:
                                                                 // نفس اللقطة التي بنى عليها شريط المراحل، فلا يتناقض السطران.
@@ -1002,7 +1002,7 @@ const Bookings: React.FC = () => {
                                                 background: booking.status === 'completed' ? 'var(--gray-50)' : '#fff1f2',
                                                 color: booking.status === 'completed' ? 'var(--primary)' : '#f43f5e'
                                             }}>
-                                                {booking.status === 'completed' ? (isRTL ? 'تم التسليم' : 'Delivered') : (isRTL ? 'ملغي' : 'Cancelled')}
+                                                {booking.status === 'completed' ? (isRTL ? 'تم التسليم' : 'Received') : (isRTL ? 'ملغي' : 'Cancelled')}
                                             </div>
                                         </div>
 
@@ -1011,13 +1011,13 @@ const Bookings: React.FC = () => {
                                                 {/* Tracker Box */}
                                                 <div style={{ background: booking.status === 'completed' ? 'var(--gray-100)' : 'var(--gray-50)', padding: 20, borderRadius: 20, marginBottom: 0, border: booking.status === 'completed' ? '1px solid var(--border-color)' : '1px solid var(--border-color)' }}>
                                                     <h4 style={{ fontSize: '0.85rem', fontWeight: 900, color: 'var(--primary)', marginBottom: 16, marginTop: 0, textAlign: isRTL ? 'right' : 'left' }}>
-                                                        {booking.status === 'completed' ? (isRTL ? '🎊 تم الاستلام بنجاح!' : '🎊 Delivery Successful!') : (isRTL ? 'تفاصيل حالة الحجز:' : 'Booking Status Details:')}
+                                                        {booking.status === 'completed' ? (isRTL ? '🎊 تم الاستلام بنجاح!' : '🎊 Order received!') : (isRTL ? 'تفاصيل حالة الحجز:' : 'Booking Status Details:')}
                                                     </h4>
                                                     <OrderStages booking={booking} isRTL={isRTL} snap={dlvStage[booking.barcode]} />
                                                     {booking.status === 'completed' && (
                                                         <div style={{ marginTop: 16, textAlign: 'center', padding: '10px', background: 'var(--gray-100)', borderRadius: 12 }}>
                                                             <div style={{ fontSize: '0.85rem', fontWeight: 800, color: 'var(--primary)' }}>
-                                                                {isRTL ? 'تم تسليم طلبك بنجاح! شكراً لاستخدامك تاكي ✨' : 'Your order has been delivered! Thanks for using Taki ✨'}
+                                                                {isRTL ? 'تم تسليم طلبك بنجاح! شكراً لاستخدامك تاكي ✨' : 'You have received your order! Thanks for using Taki ✨'}
                                                             </div>
                                                         </div>
                                                     )}

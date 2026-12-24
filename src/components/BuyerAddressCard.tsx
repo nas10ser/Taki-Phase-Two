@@ -198,9 +198,16 @@ interface Props {
 }
 
 const BuyerAddressCard: React.FC<Props> = ({ focusSignal = 0, onChanged, autoOpenNew = false, embedded = false }) => {
-    const { user, language, updateProfile, customAlert, customConfirm, liveLocation } = useApp();
+    const { user, language, updateProfile, customAlert, customConfirm, liveLocation, platformSettings } = useApp();
     const isRTL = language === 'ar';
     const t = (ar: string, en: string) => (isRTL ? ar : en);
+    /**
+     * v17.38 — التوصيلُ موقوفٌ على المنصّة ⇒ لا إضافةَ ولا «افتراضيّ» ولا ذكرَ
+     * للتوصيل. 🪤 لكنّ من حفظ عناوينَ قبل الإيقاف يبقى له أن يراها ويمحوها:
+     * إخفاءُ البطاقة كلِّها كان يحبس بيانه عندنا بلا بابٍ لمحوه.
+     * وداخل ورقة الحجز (`embedded`) لا تُفتح إلّا والتوصيلُ متاحٌ لذلك العرض.
+     */
+    const deliveryOn = embedded || platformSettings?.deliveryEnabled === true;
 
     const rootRef = useRef<HTMLDivElement | null>(null);
     const [highlight, setHighlight] = useState(false);
@@ -651,7 +658,7 @@ const BuyerAddressCard: React.FC<Props> = ({ focusSignal = 0, onChanged, autoOpe
 
     const remove = async (a: Addr) => {
         if (busyId) return;
-        const ok = await customConfirm(a.is_default
+        const ok = await customConfirm(a.is_default && deliveryOn
             ? t('حذف عنوانك الافتراضي؟ سيُرقّى أحدث عنوان بعده تلقائياً — وإن لم يبقَ عنوان لن تستطيع اختيار «التوصيل».',
                 'Delete your default address? The newest remaining one is promoted automatically — with none left you cannot choose delivery.')
             : t('حذف هذا العنوان؟', 'Delete this address?'));
@@ -685,7 +692,8 @@ const BuyerAddressCard: React.FC<Props> = ({ focusSignal = 0, onChanged, autoOpe
                         .from('user_addresses').update({ is_default: true }).eq('id', rest[0].id).select('id');
                     // ترقيةٌ ترفضها RLS تعود `error = null` بصفر صفوف — نفحص العدد.
                     if (e2 || !promoted || promoted.length === 0) {
-                        warn = t('⚠️ حُذف العنوان، لكن تعذّر ترقية بديلٍ افتراضياً — اختر واحداً بزرّ «اجعله الافتراضي».',
+                        // زرُّ «اجعله الافتراضي» لا يُرسم والتوصيلُ موقوف — فلا يُحال إليه.
+                        warn = !deliveryOn ? '' : t('⚠️ حُذف العنوان، لكن تعذّر ترقية بديلٍ افتراضياً — اختر واحداً بزرّ «اجعله الافتراضي».',
                                  '⚠️ Address deleted, but promoting a replacement default failed — pick one with “Make default”.');
                     }
                 } else {
@@ -694,8 +702,8 @@ const BuyerAddressCard: React.FC<Props> = ({ focusSignal = 0, onChanged, autoOpe
                     try {
                         await updateProfile({ deliveryAddress: null }, user?.id ?? '');
                     } catch {
-                        warn = t('⚠️ حُذف العنوان، لكن تعذّر تحديث ملفك — أعد تحميل الصفحة قبل الحجز بالتوصيل.',
-                                 '⚠️ Address deleted, but your profile could not be updated — reload before booking delivery.');
+                        warn = t('⚠️ حُذف العنوان من قائمتك، لكن تعذّر تحديث ملفك — أعد تحميل الصفحة.',
+                                 '⚠️ The address was removed from your list, but your profile could not be updated — reload the page.');
                     }
                 }
             }
@@ -727,6 +735,49 @@ const BuyerAddressCard: React.FC<Props> = ({ focusSignal = 0, onChanged, autoOpe
     const atCap = list.length >= MAX_ADDRESSES;
     const showEditor = editing !== null;
     const accuracyPoor = accuracy !== null && accuracy > ACCURACY_WARN_M;
+
+    if (!deliveryOn) {
+        // لمن عنده عناوينُ محفوظةٌ وحده (أو تعذّرت قراءتُها فلا يُقال له «لا شيء»).
+        if (loading || (!loadError && list.length === 0)) return null;
+        const line: React.CSSProperties = { fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 700, marginTop: 4, lineHeight: 1.6 };
+        const ltr: React.CSSProperties = { ...line, direction: 'ltr', textAlign: isRTL ? 'right' : 'left' };
+        return (
+            <div ref={rootRef} id="saved-addresses"
+                style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', padding: 20, borderRadius: 20 }}>
+                <h3 style={{ fontSize: '1rem', fontWeight: 900, margin: '0 0 6px', color: 'var(--text-primary)' }}>
+                    📍 {t('عناوينك المحفوظة', 'Your saved addresses')}
+                </h3>
+                <p style={{ ...line, margin: '0 0 14px' }}>
+                    {loadError
+                        ? t('تعذّر تحميل عناوينك المحفوظة.', 'Could not load your saved addresses.')
+                        : t('حفظتها في حسابك من قبل، ولا تُستعمل في طلبٍ جديد. احذف ما لا تريد بقاءه.',
+                            'You saved these in your account earlier. They are not used for any new order — delete the ones you no longer want kept.')}
+                </p>
+                {loadError ? (
+                    <button type="button" onClick={() => { setLoading(true); void load(); }} style={smallBtn}>
+                        🔄 {t('إعادة المحاولة', 'Retry')}
+                    </button>
+                ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        {list.map(a => (
+                            <div key={a.id} style={{ background: 'var(--body-bg)', border: '1px solid var(--border-color)', borderRadius: 14, padding: '12px 14px', opacity: busyId === a.id ? 0.6 : 1 }}>
+                                <div style={{ fontWeight: 900, fontSize: '0.92rem', color: 'var(--text-primary)' }}>
+                                    {a.label || t('عنواني', 'My address')}
+                                </div>
+                                {(a.details || a.city) && <div style={line}>{[a.details, a.city].filter(Boolean).join(' — ')}</div>}
+                                {a.phone && <div style={ltr}>📞 {a.phone}</div>}
+                                {a.lat !== null && a.lng !== null && <div style={{ ...ltr, opacity: 0.8 }}>{a.lat.toFixed(5)}, {a.lng.toFixed(5)}</div>}
+                                <button type="button" onClick={() => remove(a)} disabled={!!busyId}
+                                    style={{ ...smallBtn, marginTop: 10, background: 'rgba(239,68,68,0.12)', color: 'var(--danger)', border: '1px solid rgba(239,68,68,0.3)' }}>
+                                    🗑️ {t('حذف', 'Delete')}
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                )}
+            </div>
+        );
+    }
 
     return (
         <div

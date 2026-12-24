@@ -57,6 +57,7 @@ import { TAKI_TILE_URL, TAKI_TILE_ATTRIBUTION, TAKI_TILE_MAX_ZOOM } from '../../
 import MapAutoResize from '../MapAutoResize';   // v14.63 — إعادة قياس الخريطة عند تغيّر حجم حاويتها
 import { errMsg } from './deliveryErrors';
 import { HoldHoursCard } from './HoldHoursCard';
+import { DeliveryHeader, DeliverySwitch, deliveryStateLine, useDeliveryBlock } from './DeliveryStatus';
 
 type ZoneKind = 'circle' | 'rect' | 'polygon';
 
@@ -380,6 +381,9 @@ const DeliveryCard: React.FC<Props> = ({ userId, isRTL, onAlert }) => {
     const [zonesBusy, setZonesBusy] = useState(false);
 
     const [enabled, setEnabled] = useState(false);
+    /** ما على الخادم — يقرؤه الرأس. و`null` لم تُقرأ بعد. (v17.38) */
+    const [savedOn, setSavedOn] = useState<boolean | null>(null);
+    const block = useDeliveryBlock(userId, open);
     const [payment, setPayment] = useState<'cod' | 'card' | 'both'>('cod');
     const [fee, setFee] = useState<number | undefined>(0);
     const [minOrder, setMinOrder] = useState<number | undefined>(0);
@@ -453,6 +457,7 @@ const DeliveryCard: React.FC<Props> = ({ userId, isRTL, onAlert }) => {
 
     const hydrate = useCallback((s: Settings | null) => {
         setEnabled(!!s?.delivery_enabled);
+        setSavedOn(!!s?.delivery_enabled);
         setPayment((s?.delivery_payment as any) || 'cod');
         setFee(Number(s?.delivery_fee ?? 0));
         setMinOrder(Number(s?.delivery_min_order ?? 0));
@@ -513,6 +518,7 @@ const DeliveryCard: React.FC<Props> = ({ userId, isRTL, onAlert }) => {
         // لذلك الفشل يُعلَن ولا يُترك صامتاً.
         if (error) {
             setLoadErr(true);
+            setSavedOn(null);   // «لم تُقرأ» لا «موقوفة»
             onAlert(`❌ ${t('تعذّر تحميل إعدادات التوصيل', 'Could not load delivery settings')}: ${error.message}`);
         } else {
             setLoadErr(false);
@@ -544,7 +550,10 @@ const DeliveryCard: React.FC<Props> = ({ userId, isRTL, onAlert }) => {
             });
             if (error) throw error;
             hydrate(data as Settings);
-            onAlert(enabled
+            onAlert(enabled && block?.on
+                ? t('✅ حُفظت إعداداتك. ولا يظهر التوصيل للمشترين ما دامت إدارة تاكي قد أوقفته على متجرك.',
+                    '✅ Your settings are saved. Buyers will not see delivery while TAKI administration has it paused for your store.')
+                : enabled
                 ? t('✅ تم حفظ إعدادات التوصيل. التوصيل يظهر للمشتري فقط إذا كان عنوانه داخل نطاق رسمته لفرعه.',
                     '✅ Delivery settings saved. Delivery appears to a buyer ONLY if their address falls inside a zone drawn for that branch.')
                 : t('⏸ خدمة التوصيل موقوفة — كل الطلبات استلام من المتجر.',
@@ -1153,23 +1162,8 @@ const DeliveryCard: React.FC<Props> = ({ userId, isRTL, onAlert }) => {
 
     return (
         <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 20, padding: 18 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                <div style={{ minWidth: 0 }}>
-                    <h3 style={{ fontSize: '1rem', fontWeight: 900, margin: 0, color: 'var(--text-primary)' }}>
-                        🚚 {t('خدمة التوصيل', 'Delivery service')}
-                    </h3>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 700, marginTop: 4 }}>
-                        {loaded
-                            ? (enabled
-                                ? t(`مفعّلة · ${activeZones} نطاق`, `On · ${activeZones} zone(s)`)
-                                : t('موقوفة — كل الطلبات استلام من المتجر', 'Off — all orders are pickup'))
-                            : t('وصّل طلباتك إلى عنوان المشتري داخل نطاق ترسمه لكل فرع', 'Deliver to buyers inside a zone you draw per branch')}
-                    </div>
-                </div>
-                <button type="button" onClick={() => setOpen(o => !o)} style={{ ...btn('var(--body-bg)', 'var(--text-primary)'), border: '1.5px solid var(--border-color)', flexShrink: 0 }}>
-                    {open ? t('إغلاق', 'Close') : t('إدارة', 'Manage')}
-                </button>
-            </div>
+            <DeliveryHeader t={t} line={deliveryStateLine(t, { loaded, savedOn, zones: activeZones, block })} open={open} onToggle={() => setOpen(o => !o)}
+                buttonStyle={{ ...btn('var(--body-bg)', 'var(--text-primary)'), border: '1.5px solid var(--border-color)', flexShrink: 0 }} />
 
             {open && !loaded && (
                 <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-secondary)', fontWeight: 800, fontSize: '0.85rem' }}>
@@ -1181,12 +1175,7 @@ const DeliveryCard: React.FC<Props> = ({ userId, isRTL, onAlert }) => {
                 <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
                     <HoldHoursCard only="delivery" />{/* v16.73 — أمرُ ناصر: مهلةُ التوصيل تنتقل إلى هنا. السببُ والفخُّ في ترويسة HoldHoursCard */}
                     {/* ── التشغيل ── */}
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', background: 'var(--body-bg)', border: '1.5px solid var(--border-color)', borderRadius: 14, padding: '12px 14px' }}>
-                        <input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} style={{ width: 20, height: 20, accentColor: 'var(--primary)' }} />
-                        <span style={{ fontWeight: 900, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
-                            {t('تشغيل خدمة التوصيل لمتجري', 'Enable delivery for my store')}
-                        </span>
-                    </label>
+                    <DeliverySwitch t={t} enabled={enabled} savedOn={savedOn} onChange={setEnabled} block={block} />
 
                     {loadErr && (
                         <div style={{ background: 'rgba(239,68,68,0.12)', border: '1.5px solid rgba(239,68,68,0.45)', borderRadius: 14, padding: '11px 13px', fontSize: '0.82rem', fontWeight: 800, color: 'var(--danger)', lineHeight: 1.7 }}>

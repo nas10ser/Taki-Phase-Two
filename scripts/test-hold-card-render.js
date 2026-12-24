@@ -109,7 +109,7 @@ const PLAT = { p: 2, d: 6 };
 const render = (only, language) => {
     globalThis.__takiHoldCardApp = {
         user: { id: 'u-test' }, language,
-        platformSettings: { bookingHolds: { pickupHours: PLAT.p, deliveryHours: PLAT.d } },
+        platformSettings: { deliveryEnabled: true, bookingHolds: { pickupHours: PLAT.p, deliveryHours: PLAT.d } },
         customAlert: async () => {},
     };
     return renderToStaticMarkup(React.createElement(Card, only ? { only } : {}));
@@ -265,7 +265,7 @@ globalThis.__takiRpc = async (fn, rawArgs) => {
 };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-function mount(only, language, alerts) {
+function mount(only, language, alerts, deliveryEnabled = true) {
     const states = []; let idx = 0; let effects = [];
     const shim = {
         useState: (init) => {
@@ -281,7 +281,7 @@ function mount(only, language, alerts) {
         Object.assign(React, shim);
         globalThis.__takiHoldCardApp = {
             user: { id: 'u-test' }, language,
-            platformSettings: { bookingHolds: { pickupHours: 2, deliveryHours: 6 } },
+            platformSettings: { deliveryEnabled, bookingHolds: { pickupHours: 2, deliveryHours: 6 } },
             customAlert: async (m) => { alerts.push(m); },
         };
         try { idx = 0; effects = []; return Card(only ? { only } : {}); }
@@ -304,10 +304,10 @@ function mount(only, language, alerts) {
         },
     };
 }
-async function interact({ only, language, typed, srv = {}, saveResult = null }) {
+async function interact({ only, language, typed, srv = {}, saveResult = null, deliveryEnabled = true }) {
     resetServer({ ...srv, saveResult });
     const alerts = [];
-    const card = mount(only, language, alerts);
+    const card = mount(only, language, alerts, deliveryEnabled);
     await card.load();
     card.type(typed);
     await card.save();
@@ -468,6 +468,20 @@ async function interact({ only, language, typed, srv = {}, saveResult = null }) 
         JSON.stringify(f.calls) === '[[1.5,6]]'
             && f.alerts[0] === 'مهلة التوصيل المحفوظة لمتجرك يجب أن تكون بين ساعة واحدة وساعتين — عدّلها أوّلاً من بطاقة «🚚 خدمة التوصيل» ثمّ احفظ هنا.',
         `أُرسل: ${JSON.stringify(f.calls)} · التنبيه: «${f.alerts[0]}»`);
+    // ⑨ز v17.38 — والتوصيلُ موقوفٌ على المنصّة: بطاقتُه لا تُرسم، فلا يُحال التاجرُ إليها ولا يُقفل
+    //    حفظُ الاستلام بها. وتُرسل المهلةُ المعمولُ بها (ما تقرؤه `taki_booking_hold_hours` مقصوصاً).
+    const off1 = await interact({ only: 'pickup', language: 'ar', typed: '1.5', srv: { p: null, d: 6 }, deliveryEnabled: false });
+    check('⑨ز موقوفٌ ومهلةُ توصيلٍ محفوظةٌ فوق السقف ⇒ يُحفظ الاستلام، والتوصيلُ بالسقف المعمول به',
+        JSON.stringify(off1.calls) === '[[1.5,2]]' && (off1.alerts[0] || '').startsWith('✅') && !/توصيل/.test(off1.alerts.join('') + off1.lines.join('')),
+        `أُرسل: ${JSON.stringify(off1.calls)} · التنبيه: «${off1.alerts[0]}»`);
+    const off2 = await interact({ only: 'pickup', language: 'en', typed: '1.5', srv: { p: null, d: 0.25 }, deliveryEnabled: false });
+    check('⑨ز وتحت الأرضيّة ⇒ بالأرضيّة', JSON.stringify(off2.calls) === '[[1.5,1]]' && (off2.alerts[0] || '').startsWith('✅') && !/deliver/i.test(off2.alerts.join('') + off2.lines.join('')),
+        `أُرسل: ${JSON.stringify(off2.calls)} · التنبيه: «${off2.alerts[0]}»`);
+    const off3 = await interact({ only: 'pickup', language: 'ar', typed: '1.5', srv: { p: null, d: 1.75 }, deliveryEnabled: false });
+    const off4 = await interact({ only: 'pickup', language: 'ar', typed: '1.5', srv: { p: null, d: null }, deliveryEnabled: false });
+    check('⑨ز وما كان داخل المدى — أو فارغاً «اتبع افتراضي تاكي» — يُعاد كما هو',
+        JSON.stringify(off3.calls) === '[[1.5,1.75]]' && JSON.stringify(off4.calls) === '[[1.5,null]]',
+        `أُرسل: ${JSON.stringify(off3.calls)} · ${JSON.stringify(off4.calls)}`);
     const g = await interact({ only: 'delivery', language: 'en', typed: '1.5', srv: { p: 5, d: null } });
     check('وبطاقةُ التوصيل تسمّي مهلةَ الاستلام وبطاقتَها (بالإنجليزيّة)',
         g.alerts[0] === 'Your saved pickup window must be between one hour and two hours — change it first in the “Your refund, exchange and store terms” card, then save here.',
@@ -476,7 +490,7 @@ async function interact({ only, language, typed, srv = {}, saveResult = null }) 
     check('وخطأُ الحقل المعروض نفسِه يبقى رسالتَه', h.alerts[0] === 'المهلة يجب أن تكون بين ساعة واحدة وساعتين.',
         `التنبيه: «${h.alerts[0]}»`);
     // واسما البطاقتين في التنبيه هما عنواناهما كما يُصيَّران — إعادةُ تسميةِ إحداهما تُسقط هذا.
-    const deliverySrc = fs.readFileSync(path.join(root, 'src/components/seller/DeliveryCard.tsx'), 'utf8');
+    const deliverySrc = fs.readFileSync(path.join(root, 'src/components/seller/DeliveryStatus.tsx'), 'utf8');   // رأسُ البطاقة خرج إليه في v17.38
     const policiesSrc = fs.readFileSync(path.join(root, 'src/components/seller/StorePoliciesCard.tsx'), 'utf8');
     check('واسما البطاقتين في التنبيه يطابقان عنوانيهما',
         deliverySrc.includes("🚚 {t('خدمة التوصيل', 'Delivery service')}")

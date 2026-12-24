@@ -5290,8 +5290,8 @@ const SellerDashboard: React.FC = () => {
                     كما هو ولم يتحوّل إلى رمادي». وسببُه أنها **خارج** كتلة
                     البطاقات: موضعُها آخرُ التبويب بعد نموذج المنتج (v14.08)،
                     فلم يشملها الغلاف. وهي من «ما تحتها» في أمره. */}
-                {view === 'form' && user && (
-                    <VerifyLock locked={verifyLocked} note="تُفتح إدارةُ التوصيل بعد توثيق متجرك — وبطاقةُ التوثيق أعلى الصفحة.">
+                {view === 'form' && user && platformSettings.deliveryEnabled && (
+                    <VerifyLock locked={verifyLocked} note={isRTL ? 'تُفتح إدارةُ التوصيل بعد توثيق متجرك — وبطاقةُ التوثيق أعلى الصفحة.' : 'Delivery settings open once your store is verified — the verification card is at the top of this page.'}>
                         <div style={{ marginTop: 16 }}>
                             <DeliveryCard userId={user.id} isRTL={isRTL} onAlert={customAlert} />
                         </div>

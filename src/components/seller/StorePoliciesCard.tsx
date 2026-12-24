@@ -174,8 +174,8 @@ export const StorePoliciesCard: React.FC = () => {
                         maxLength={MAX}
                         onChange={e => setTerms(e.target.value.slice(0, MAX))}
                         placeholder={isRTL
-                            ? 'مثال: الضمان سنة على الأجهزة من تاريخ الفاتورة. الطلبات الخاصة تحتاج ٤٨ ساعة تجهيز. التوصيل داخل المدينة فقط.'
-                            : 'e.g. One-year warranty on devices. Custom orders need 48h. Delivery inside the city only.'}
+                            ? 'مثال: الضمان يشمل عيوب الصناعة ولا يشمل سوء الاستعمال. الطلبات الخاصة تُجهَّز في الموعد المتّفق عليه. أحضر الفاتورة عند الاستبدال.'
+                            : 'e.g. The warranty covers manufacturing defects, not misuse. Custom orders are ready on the agreed date. Bring the invoice for exchanges.'}
                     />
                     <div style={hint}>{terms.length}/{MAX}</div>
 
