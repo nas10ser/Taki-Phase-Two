@@ -6,6 +6,7 @@ import { thumbUrl, imgFallback } from '../utils/thumb';
 import { normalizeArabicNumerals } from '../utils/helpers';
 import { supabase } from '../services/supabaseClient';
 import { logger } from '../utils/logger';
+import { cancelOrderLabels } from '../utils/confirmLabels';
 
 interface Props {
     isOpen: boolean;
@@ -225,7 +226,8 @@ const BarcodeScanner: React.FC<Props> = ({ isOpen, onClose }) => {
             console.error('❌ Camera access error:', err);
             const msg = err.name === 'NotAllowedError'
                 ? (isRTL ? 'يرجى السماح بالوصول للكاميرا من إعدادات المتصفح' : 'Please allow camera access in browser settings')
-                : (isRTL ? `فشل الوصول للكاميرا: ${err.message || 'خطأ غير معروف'}` : `Camera error: ${err.message || 'Unknown error'}`);
+                : (isRTL ? 'تعذّر فتح الكاميرا. أغلق أيّ تطبيقٍ آخر يستعملها ثمّ أعد المحاولة، أو اكتب رمز الطلب بيدك.'
+                    : 'Could not open the camera. Close any other app using it and try again, or type the order code.');
             setScanError(msg);
         }
     // 🪤 و`handleDetected` في الاعتماديّات لزوماً لا تجميلاً: صارت الدالّةُ
@@ -303,7 +305,7 @@ const BarcodeScanner: React.FC<Props> = ({ isOpen, onClose }) => {
         // by accident.
         const ok = await customConfirm(isRTL
             ? '⚠️ سيتم إلغاء الطلب نهائياً وإعادة الكمية للمخزون، وسيُبلَّغ المشتري. هل أنت متأكد؟'
-            : '⚠️ This will permanently cancel the order, restore the stock and notify the buyer. Are you sure?');
+            : '⚠️ This will permanently cancel the order, restore the stock and notify the buyer. Are you sure?', cancelOrderLabels(isRTL));
         if (!ok) return;
         // cancelBooking centrally handles status sync, quantity restore, and notifying the buyer.
         // 🔴 v14.79 — «تم الإلغاء بنجاح» كانت تُقال **قبل** أن تردّ القاعدة،

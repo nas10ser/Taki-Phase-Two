@@ -7,6 +7,7 @@ import { minutesLabelGen, holdLabelGen } from '../utils/bookingHold';
 import { chatAttachments } from '../services/chatAttachments';
 import { blockService } from '../services/blockService';
 import { clickable } from '../utils/clickable';
+import { attachmentProblem } from '../utils/attachments';
 
 /**
  * المرفق داخل الفقاعة. المستودع خاصّ، فالصورة لا تُعرض بعنوان مباشر وإنما
@@ -225,14 +226,14 @@ const BookingThread: React.FC<Props> = ({ barcode, myRole }) => {
             let path: string | null = null;
             if (pending) {
                 setUploading(true);
-                const up = await chatAttachments.upload(barcode, pending.file);
+                path = await chatAttachments.upload(barcode, pending.file);
                 setUploading(false);
-                if (!up.ok) {
+                if (!path) {
                     // الرفع فشل ⇒ لا تُرسل الرسالة بلا صورتها ولا تُفرغ ما كتبه.
-                    await customAlert('⚠️ ' + (up.error || (isRTL ? 'تعذّر رفع الصورة' : 'Upload failed')));
+                    await customAlert(isRTL ? '⚠️ تعذّر رفع الصورة. تأكّد من اتصالك وحاول مجدداً.'
+                        : '⚠️ Could not upload the image. Check your connection and try again.');
                     return;
                 }
-                path = up.path!;
             }
             await sendBookingMessage(barcode, text, path);
             setDraft('');
@@ -501,12 +502,8 @@ const BookingThread: React.FC<Props> = ({ barcode, myRole }) => {
                             // تصفير القيمة: بلا هذا لا يُطلق اختيارُ نفس الملف مرّتين متتاليتين أي حدث.
                             e.target.value = '';
                             if (!f) return;
-                            if (f.size > 5 * 1024 * 1024) {
-                                customAlert(isRTL
-                                    ? `⚠️ الصورة ${(f.size / 1048576).toFixed(1)} م.ب — الحدّ ٥ م.ب.`
-                                    : `⚠️ ${(f.size / 1048576).toFixed(1)} MB — limit is 5 MB.`);
-                                return;
-                            }
+                            const problem = attachmentProblem(f, 'image', isRTL);
+                            if (problem) { customAlert(`⚠️ ${problem}`); return; }
                             if (pending) URL.revokeObjectURL(pending.preview);
                             setPending({ file: f, preview: URL.createObjectURL(f) });
                         }}

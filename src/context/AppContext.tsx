@@ -5,7 +5,8 @@ import { readRememberedFix, rememberFix, forgetFix, isFreshFix } from '../utils/
 import { PlatformSettings, defaultPlatformSettings, applyPlatformSetting, applySeasonSkin, fetchPlatformSettingRows, invalidatePlatformSettings } from './platformSettings';
 import { getDistance, normalizeArabicNumerals, generateBarcode, getCurrentPositionSafe, Sponsor } from '../utils/helpers';
 import { startLiveWatch as startWatch, stopLiveWatch as stopWatch, WatchHandle } from '../utils/liveWatch';
-import { arCount, DAYS, PIECES } from '../utils/arPlural'; import { minutesOrLongerGen } from '../utils/bookingHold';
+import { arCount, enCount, DAYS } from '../utils/arPlural'; import { pageIsEnglish, unnamedDeal } from '../utils/pageLang'; import { bookingRefusalText, refusalText } from '../utils/serverRefusal';
+import type { ConfirmLabels } from '../utils/confirmLabels';
 import { lsGet, lsSet, lsRemove } from '../utils/safeStorage'; import { ovPad } from '../utils/overlay';
 import { dealRepository, DEALS_PAGE_SIZE, type DealCursor } from '../repositories/dealRepository';
 import { userRepository, mapPublicSellerRow } from '../repositories/userRepository';
@@ -25,7 +26,7 @@ import { realtimeService } from '../services/realtimeService';
 import { playSound as playSoundOnce } from '../services/notificationSound';
 import { readImpersonation, type ImpersonationState } from '../utils/impersonationSession';
 import { useOrderAlertTone } from '../hooks/useOrderAlertTone';
-import { useNotificationArrival } from '../hooks/useNotificationArrival';
+import { useNotificationArrival, notificationChanged } from '../hooks/useNotificationArrival';
 import { supabase } from '../services/supabaseClient';
 import { clearAsyncMemo } from '../utils/memoAsync';
 import { readGeoCache, writeGeoCache, mapGeoRow } from '../utils/geoCache';
@@ -37,7 +38,7 @@ import { useProfileWrites, type ProfileFieldsPatch } from './profileWrites';
 import { analyticsAllowed, syncAnalyticsConsentFromAccount } from '../services/analyticsConsent';
 import { readSnapshot, writeSnapshot, clearSnapshots } from '../utils/snapshotCache';
 import { guestFavorites } from '../utils/favoritesStore';
-import { publishErrorMessage, saveErrorMessage } from '../utils/publishError';
+import { locationLimitText, publishErrorMessage, saveErrorMessage } from '../utils/publishError';
 
 interface StoreProfile {
     phone?: string;
@@ -179,7 +180,8 @@ interface AppContextType {
     darkMode: boolean;
     toggleDarkMode: () => void;
     customAlert: (message: string) => Promise<void>;
-    customConfirm: (message: string) => Promise<boolean>;
+    /** `labels`: زرّان باسم ما يقع حين لا تكفي «موافق/إلغاء» — سؤالٌ فعلُه الإلغاء (`utils/confirmLabels.ts`). */
+    customConfirm: (message: string, labels?: ConfirmLabels) => Promise<boolean>;
     // Non-blocking top banner for incoming realtime notifications (booking,
     // message, etc.). Replaces the old blocking center "موافق" box so a
     // merchant with hundreds of orders can keep working. Auto-dismisses.
@@ -369,7 +371,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // كانت تعني أن أي نافذة ثانية تظهر والأولى مفتوحة «تستبدلها» فلا يُستدعى
     // وعد الأولى أبداً — والكود المنتظر (await customConfirm/Alert) يعلق إلى
     // الأبد (جذر «النقرات تعلق»). الآن تُعرض النوافذ واحدة تلو الأخرى.
-    const [dialogQueue, setDialogQueue] = useState<Array<{type: 'alert'|'confirm', message: string, resolve: (val: any) => void}>>([]);
+    const [dialogQueue, setDialogQueue] = useState<Array<{type: 'alert'|'confirm', message: string, labels?: ConfirmLabels, resolve: (val: any) => void}>>([]);
     const dialogConfig = dialogQueue[0] || null;
     const closeDialog = useCallback(() => setDialogQueue(q => q.slice(1)), []);
 
@@ -418,9 +420,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
     }, []);
 
-    const customConfirm = useCallback((message: string): Promise<boolean> => {
+    const customConfirm = useCallback((message: string, labels?: ConfirmLabels): Promise<boolean> => {
         return new Promise(resolve => {
-            setDialogQueue(q => [...q, { type: 'confirm', message, resolve }]);
+            setDialogQueue(q => [...q, { type: 'confirm', message, labels, resolve }]);
         });
     }, []);
 
@@ -1005,11 +1007,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                             const row = Array.isArray(status) ? status[0] : status;
                             if (isCurrent() && row?.deleted_at) {
                                 const daysLeft = Number(row.days_left) || 0;
-                                const wantsRestore = await customConfirmRef.current(
-                                    `هذا الحساب محذوف وسيُمحى نهائياً خلال ${arCount(daysLeft, DAYS, true)}. هل تريد استرجاعه الآن؟`
-                                );
+                                const isEn = pageIsEnglish();
+                                const wantsRestore = await customConfirmRef.current(isEn
+                                    ? `This account has been deleted and will be permanently erased ${daysLeft > 0 ? `within ${enCount(daysLeft, 'day', 'days')}` : 'today'}. Do you want to restore it now?`
+                                    : `هذا الحساب محذوف وسيُمحى نهائياً ${daysLeft > 0 ? `خلال ${arCount(daysLeft, DAYS, true)}` : 'اليوم'}. هل تريد استرجاعه الآن؟`);
                                 if (!isCurrent()) return;
-                                if (wantsRestore) { let isEn = false; try { isEn = localStorage.getItem('taki_lang') === 'en'; } catch { /* العربيّةُ افتراضاً */ }
+                                if (wantsRestore) {
                                     const { data: restored, error: restoreErr } = await supabase.rpc('restore_my_account');
                                     if (!restoreErr && restored) {
                                         await customAlertRef.current(isEn ? '✅ Your account was restored.' : '✅ تم استرجاع حسابك بنجاح');
@@ -1749,21 +1752,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             // v12.32 — انتهاء الاشتراك سبب واضح بالعربي بدل نص الخطأ الخام
             // (كان الاستئناف «ينجح» ظاهرياً — أساس طلب ناصر ١٥).
             const isSubRequired = /SUBSCRIPTION_REQUIRED/i.test(msg);
-            // حد الباقة من نص الخطأ نفسه («Plan allows N distinct locations») —
-            // فتأتي الرسالة بعدد باقة التاجر الفعلي، وبصياغة ناصر لباقة الموقع
-            // الواحد: استخدم نفس موقع منتجاتك النشطة أو أوقف/احذف الأول. v12.32
-            const capMatch = msg.match(/allows\s+(\d+)\s+distinct/i);
-            const capN = capMatch ? Number(capMatch[1]) : 0;
-            // v13.16 — «needs M»: عدد المواقع التي يغطيها هذا العرض فعلاً (الأساسي
-            // + فروع «انشر في عدة مواقع»). يجعل رسالة تخفيض الباقة مفهومة: عرضك
-            // منشور على ٣ فروع وباقتك صارت موقعاً واحداً.
-            const needMatch = msg.match(/needs\s+(\d+)/i);
-            const needN = needMatch ? Number(needMatch[1]) : 0;
-            const capMsgAr = (needN > 1 && capN > 0 && needN > capN)
-                ? `⚠️ هذا العرض منشور في ${needN} مواقع، وباقتك الحالية تسمح بـ${capN === 1 ? 'موقع واحد فقط' : `${capN} مواقع`}.\n\nافتح «تعديل» على العرض وأزل المواقع الزائدة من قسم «انشر نفس العرض في عدة مواقع» حتى يصبح العدد ${capN === 1 ? 'موقعاً واحداً' : `${capN} أو أقل`}، ثم احفظ. وللمزيد من المواقع رقِّ باقتك من «الاشتراك».`
-                : capN === 1
-                ? '⚠️ اشتراكك بموقع واحد فقط.\n\nهذا العرض في موقع مختلف عن منتجاتك النشطة — استخدم نفس موقع المنتج الأول، أو أوقف/احذف منتجات الموقع الحالي أولاً لتتمكن من اختيار موقع آخر. وللمزيد من المواقع رقِّ باقتك من «الاشتراك».'
-                : `⚠️ وصلت لحد المواقع المسموح في باقتك${capN > 1 ? ` (${capN} مواقع)` : ''}.\n\nاختر موقعاً من مواقعك الحالية، أو أوقف/احذف كل منتجات أحد المواقع لتفريغ خانة قبل تفعيل عرض في موقع جديد. وللمزيد من المواقع رقِّ باقتك من «الاشتراك».`;
             console.error('Failed to update deal in database:', error);
             // v13.19 (تصحيح طلب ناصر): انتهاء الاشتراك وحده يعرض خيار فتح صفحة
             // الاشتراك. أما **حد المواقع** فلا يقترح الترقية هنا إطلاقاً —
@@ -1785,9 +1773,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             //    فكان التاجرُ يرى نصّ الحارس خاماً بدل العبارة ذات الخطوة.
             customAlert(
                 isLocationCap
-                    ? (language === 'ar'
-                        ? capMsgAr
-                        : '⚠️ You have reached your package location limit. Remove extra branches from the deal and save.')
+                    ? locationLimitText(msg, language === 'ar')
                     : isTransientLock
                     ? (language === 'ar'
                         ? '⚠️ المزامنة تأخرت — حاول مرة أخرى بعد ثوانٍ.'
@@ -2193,104 +2179,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 setDeals(prev => prev.map(d => d.id === deal.id && typeof d.quantity === 'number'
                     ? { ...d, quantity: d.quantity + quantity } : d));
             }
-            // v13.14 — رسالة رفض المخزون الذري تصل هنا الآن (نفدت الكمية —
-            // سبقك مشترون آخرون) وتُعرض كما هي بالعربية من القاعدة.
-            // v13.15 — وكذلك رسائل حدّ الطلبات (⏳ محاولات كثيرة…) تُعرض كما هي.
-            // v13.31 — كشفه اختبار التزاحم: نفاد كمية «النوع» يرفعه
-            // tr_validate_booking_options برمز آلي `VARIANT_STOCK:الاسم:المتبقي`
-            // (وطلبُ خيارٍ إلزامي بـ`NEEDS_OPTIONS`) — وكانا يسقطان في فرع
-            // «تحقق من اتصالك» فيرى المشتري رمزاً إنجليزياً بدل السبب الحقيقي.
-            const variantOut = msg.match(/VARIANT_STOCK:([^:]*):(\d+)/);
-            const stockMsg = variantOut
-                ? (language === 'ar'
-                    ? `نفدت كمية «${variantOut[1]}» — سبقك مشترون آخرون إليها (المتاح الآن: ${variantOut[2]})`
-                    : `"${variantOut[1]}" is sold out — others booked it first (available now: ${variantOut[2]})`)
-                : msg;
-            if (/NEEDS_OPTIONS/.test(msg)) {
-                reject(language === 'ar'
-                    ? '⚠️ اختر خيارات المنتج المطلوبة أولاً ثم أعد المحاولة.'
-                    : '⚠️ Please choose the required product options first, then try again.');
-                return;
-            }
-            const isStockReject = !!variantOut || /نفدت|سبقك/.test(msg);
-            if (isStockReject) {
-                reject(`⛔ ${stockMsg}`);
-                return;
-            }
-            // v13.31 — كشفه اختبار التزاحم: حدود الحجز يرفعها
-            // taki_enforce_booking_rules برموز آلية، وكانت تصل للمشتري كما هي
-            // («TAKI_REBOOK_LIMIT:2») داخل رسالة «تحقق من اتصالك» المضلِّلة.
-            const limitCode = msg.match(/TAKI_(MAX_QTY|REBOOK_LIMIT|REBOOK_WAIT):(\d+)/);
-            if (limitCode) {
-                const n = limitCode[2];
-                const ar = limitCode[1] === 'MAX_QTY'
-                    ? `⛔ الحد الأقصى ${arCount(Number(n), PIECES)} في الطلب الواحد لهذا العرض — قلّل الكمية وأعد المحاولة.`
-                    : limitCode[1] === 'REBOOK_LIMIT'
-                        ? `⛔ وصلت للحد المسموح (${n}) من الحجوزات على هذا العرض.`
-                        : `⏳ لا يمكنك إعادة الحجز على هذا العرض إلا بعد ${minutesOrLongerGen(Number(n), true)}.`;
-                const en = limitCode[1] === 'MAX_QTY'
-                    ? `⛔ Max ${n} per order for this deal — lower the quantity and try again.`
-                    : limitCode[1] === 'REBOOK_LIMIT'
-                        ? `⛔ You reached the limit (${n}) of bookings on this deal.`
-                        : `⏳ You can rebook this deal in ${minutesOrLongerGen(Number(n), false)}.`;
-                reject(language === 'ar' ? ar : en);
-                return;
-            }
-            // v14.06 — رفض حارس التوصيل (SQLSTATE P0013). الرموز آلية، والمشتري
-            // يجب أن يقرأ السبب لا الرمز — وإلا ظنّ أن الشبكة هي العلّة.
-            const dlvMin = msg.match(/TAKI_DELIVERY_MIN_ORDER:([0-9.]+)/);
-            if (dlvMin) {
-                reject(language === 'ar'
-                    ? `⛔ الحد الأدنى لطلب التوصيل من هذا المتجر ${dlvMin[1]} ر.س — أضِف المزيد أو اختر الاستلام من المتجر.`
-                    : `⛔ This store's delivery minimum is ${dlvMin[1]} SAR — add more or choose pickup.`);
-                return;
-            }
-            if (/TAKI_DELIVERY_OUT_OF_ZONE/.test(msg)) {
-                reject(language === 'ar'
-                    ? '⛔ عنوانك خارج نطاق التوصيل الذي حدّده هذا المتجر — اختر الاستلام من المتجر أو حدّث عنوانك.'
-                    : '⛔ Your address is outside this store\'s delivery area — choose pickup or update your address.');
-                return;
-            }
-            if (/TAKI_DELIVERY_NO_ADDRESS/.test(msg)) {
-                reject(language === 'ar'
-                    ? '📍 لا يوجد عنوان توصيل محفوظ — أضِفه من «حسابي ← الإعدادات ← عنوان التوصيل» ثم أعد المحاولة.'
-                    : '📍 No saved delivery address — add it in “My account → Settings → Delivery address”, then retry.');
-                return;
-            }
-            if (/TAKI_DELIVERY_CARD_ONLY/.test(msg)) {
-                reject(language === 'ar'
-                    ? '💳 التوصيل لدى هذا المتجر بالبطاقة فقط — اختر الدفع الإلكتروني ثم أعد المحاولة.'
-                    : '💳 Delivery at this store is card-only — choose online payment and retry.');
-                return;
-            }
-            if (/TAKI_DELIVERY_OFF/.test(msg)) {
-                reject(language === 'ar'
-                    ? '🚫 التوصيل غير متاح لهذا العرض الآن — والاستلام من المتجر متاح.'
-                    : '🚫 Delivery is not available for this deal right now — store pickup is.');
-                return;
-            }
-            if (/DEAL_NOT_ACTIVE/.test(msg)) {
-                reject(language === 'ar'
-                    ? '⛔ هذا العرض لم يعد متاحاً — أوقفه التاجر أو انتهى. حدّث الصفحة لترى العروض السارية.'
-                    : '⛔ This deal is no longer available — the merchant paused it or it ended. Refresh to see live deals.');
-                return;
-            }
-            // v14.32 — رفضُ الحارس بسبب الإيقاف أو تعليق الحجز كان يسقط في فرع
-            // «تحقق من اتصالك»، فيقرأ الموقوف أن المشكلة في الإنترنت ويعيد
-            // المحاولة مراراً ويتّصل بالدعم شاكياً من «عطل في الموقع». القاعدة
-            // ترفع نصّاً عربياً واضحاً بالفعل — فلنُوصله كما هو.
-            if (/حسابك موقوف|تم تعليق الحجز|حسابك معلّق/.test(msg) || /shop_closed|deal_expired|deal_window_closed/.test(String((e as any)?.hint || ''))) {   // v16.90 — حارسُ الوقت: وإلّا قرأ المشتري «تحقق من اتصالك» والسببُ أن المحلَّ مغلق
-                reject(`⛔ ${msg}`);
-                return;
-            }
-            if (/P0018|لا يمكنك نشر عروض/.test(msg)) {
-                reject(`⛔ ${msg}`);
-                return;
-            }
-            const isRateReject = /محاولات|الحد الأقصى لعدد/.test(msg);
-            reject(language === 'ar'
-                ? (isRateReject ? msg : `⚠️ لم يكتمل تسجيل الحجز — تحقق من اتصالك وحاول مرة أخرى.${msg ? `\n(${msg})` : ''}`)
-                : (isRateReject ? msg : `⚠️ Booking was not saved — check your connection and try again.${msg ? `\n(${msg})` : ''}`));
+            reject(bookingRefusalText(e, language === 'ar'));   // كلُّ سببٍ بلغة القارئ: `utils/serverRefusal.ts`
         });
 
         // كل مسار في `catch` أعلاه ينتهي بـ`reject(...)`، وفرع النجاح بـ`settle({ok:true})`.
@@ -2331,9 +2220,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             // Roll the local row back so the UI matches the DB instead of
             // showing a status that doesn't exist server-side.
             setBookings(prev => prev.map(b => b.barcode === barcode ? { ...b, status: previousStatus } : b));
-            customAlert(language === 'ar'
-                ? `⚠️ فشل إلغاء الحجز: ${e?.message || 'خطأ غير معروف'}`
-                : `⚠️ Cancel failed: ${e?.message || 'Unknown error'}`);
+            customAlert(refusalText(e, language === 'ar', ['لم يُلغَ الطلب.', 'The order was not cancelled.']));
             return false;
         } finally {
             bookingsInFlightRef.current.delete(barcode);
@@ -2360,9 +2247,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             // because DB never accepted the change. Roll back + tell the
             // user so they can retry.
             setBookings(prev => prev.map(b => b.barcode === barcode ? { ...b, status: previousStatus } : b));
-            customAlert(language === 'ar'
-                ? `⚠️ فشل تأكيد التسليم: ${e?.message || 'خطأ غير معروف'}. حاول مرة أخرى.`
-                : `⚠️ Completion failed: ${e?.message || 'Unknown error'}. Please retry.`);
+            customAlert(refusalText(e, language === 'ar', ['لم يُسجَّل التسليم.', 'The handover was not recorded.']));
             return false;
         } finally {
             bookingsInFlightRef.current.delete(barcode);
@@ -2388,9 +2273,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setBookings(prev => prev.map(b => b.barcode === barcode
                 ? { ...b, status: previousStatus, merchantNote: previousNote }
                 : b));
-            customAlert(language === 'ar'
-                ? `⚠️ فشل تأكيد استلام الطلب: ${e?.message || 'خطأ غير معروف'}. حاول مرة أخرى.`
-                : `⚠️ Acknowledge failed: ${e?.message || 'Unknown error'}. Please retry.`);
+            customAlert(refusalText(e, language === 'ar', ['لم يُؤكَّد استلام الطلب.', 'The order was not confirmed.']));
             return false;
         } finally {
             bookingsInFlightRef.current.delete(barcode);
@@ -2444,9 +2327,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 return { ...b, messages: [...existing, inserted] };
             }));
         } catch (e: any) {
-            customAlert(language === 'ar'
-                ? `⚠️ ${e?.message || 'تعذّر إرسال الرسالة'}`
-                : `⚠️ ${e?.message || 'Could not send message'}`);
+            customAlert(refusalText(e, language === 'ar', ['لم تُرسل الرسالة.', 'The message was not sent.']));
             throw e;
         }
     }, [customAlert, language]);
@@ -2569,13 +2450,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const disconnect = realtimeService.connect({
             userId: user?.id || null,
             onNotificationInsert: (payload) => arrive(notificationFromRow(payload.new)),
-            onNotificationUpdate: (payload) => {
-                if (payload.eventType === 'DELETE') {
-                    setNotifications(prev => prev.filter(n => n.id !== payload.old.id));
-                } else if (payload.eventType === 'UPDATE' && payload.new) {
-                    setNotifications(prev => prev.map(n => n.id === payload.new.id ? { ...n, isRead: !!payload.new.is_read } : n));
-                }
-            },
+            onNotificationUpdate: (payload) => setNotifications(prev => {
+                const next = notificationChanged(prev, payload);
+                if (next.readElsewhere) setNotifUnread(c => Math.max(0, c - 1));
+                return next.rows;
+            }),
             onBookingMessage: (payload) => {
                 // Live thread updates. INSERT = new message → append.
                 // UPDATE = read-receipt (only field that changes is read_at).
@@ -2641,7 +2520,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     const mapped: any = {
                         barcode: n.barcode,
                         backupCode: n.backup_code,
-                        deal: dealsRef.current.find(d => d.id === n.deal_id) || { id: n.deal_id, storeId: n.store_id, itemName: 'عرض' },
+                        deal: dealsRef.current.find(d => d.id === n.deal_id) || { id: n.deal_id, storeId: n.store_id, itemName: unnamedDeal() },
                         userId: n.user_id,
                         userName: n.user_name || undefined,
                         userPhone: n.user_phone || undefined,
@@ -2955,7 +2834,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         id: string,
         patch: { nameAr?: string; address?: string | null },
     ): Promise<{ ok: boolean; error?: string }> => {
-        const res = await branchRepository.setCard(id, patch);
+        const res = await branchRepository.setCard(id, patch, language === 'ar');
         if (res.ok) {
             setBranches(prev => prev.map(b => b.id === id ? {
                 ...b,
@@ -2964,7 +2843,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             } : b));
         }
         return res;
-    }, []);
+    }, [language]);
 
     const removeBranch = useCallback(async (id: string): Promise<void> => {
         const prevList = branches;
@@ -3461,12 +3340,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                             {dialogConfig.type === 'confirm' && (
                                 <button onClick={() => { dialogConfig.resolve(false); closeDialog(); }}
                                     style={{ flex: 1, padding: '12px', borderRadius: 14, border: 'none', background: 'var(--gray-100)', color: 'var(--gray-500, #64748b)', fontWeight: 800, fontSize: '1rem', cursor: 'pointer' }}>
-                                    {language === 'ar' ? 'إلغاء' : 'Cancel'}
+                                    {dialogConfig.labels?.no ?? (language === 'ar' ? 'إلغاء' : 'Cancel')}
                                 </button>
                             )}
                             <button onClick={() => { dialogConfig.resolve(true); closeDialog(); }}
                                 style={{ flex: 1, padding: '12px', borderRadius: 14, border: 'none', background: 'linear-gradient(135deg, #3b82f6, #2563eb)', color: 'white', fontWeight: 800, fontSize: '1rem', cursor: 'pointer' }}>
-                                {language === 'ar' ? 'موافق' : 'OK'}
+                                {dialogConfig.labels?.yes ?? (language === 'ar' ? 'موافق' : 'OK')}
                             </button>
                         </div>
                     </div>

@@ -55,7 +55,7 @@ import { getCurrentPositionSafe, geoErrorMessage } from '../../utils/helpers';
 import { arCount, POINTS } from '../../utils/arPlural';
 import { TAKI_TILE_URL, TAKI_TILE_ATTRIBUTION, TAKI_TILE_MAX_ZOOM } from '../../utils/leafletSetup';   // v14.63 — تنسيق ليفلت وصور الدبّوس والبلاطات: مصدر واحد
 import MapAutoResize from '../MapAutoResize';   // v14.63 — إعادة قياس الخريطة عند تغيّر حجم حاويتها
-import { errMsg } from './deliveryErrors';
+import { errMsg, readFailed } from './deliveryErrors';
 import { HoldHoursCard } from './HoldHoursCard';
 import { DeliveryHeader, DeliverySwitch, deliveryStateLine, useDeliveryBlock } from './DeliveryStatus';
 
@@ -471,9 +471,9 @@ const DeliveryCard: React.FC<Props> = ({ userId, isRTL, onAlert }) => {
             .select('id,name,kind,branch_id,center_lat,center_lng,radius_km,points,fee,is_active')
             .eq('store_id', userId)
             .order('created_at', { ascending: true });
-        if (error) { onAlert(`❌ ${t('تعذّر تحميل النطاقات', 'Could not load zones')}: ${error.message}`); return; }
+        if (error) { onAlert(readFailed(error, isRTL, 'النطاقات', 'the zones')); return; }
         setZones((data || []) as Zone[]);
-    }, [userId, onAlert, t]);
+    }, [userId, onAlert, isRTL]);
 
     /** مواقع المتجر = الموقع الأساسي (من `users`) + فروعه المسجّلة. */
     const loadBranches = useCallback(async (): Promise<BranchOpt[]> => {
@@ -484,9 +484,9 @@ const DeliveryCard: React.FC<Props> = ({ userId, isRTL, onAlert }) => {
                 .eq('merchant_id', userId)
                 .order('created_at', { ascending: true }),
         ]);
-        if (br.error) onAlert(`❌ ${t('تعذّر تحميل الفروع', 'Could not load branches')}: ${br.error.message}`);
+        if (br.error) onAlert(readFailed(br.error, isRTL, 'الفروع', 'the branches'));
         // فشل قراءة الموقع الأساسي = دبّوسٌ غائبٌ ورسمٌ في غير محلّه: يُقال لا يُبتلع.
-        if (me.error) onAlert(`❌ ${t('تعذّر تحميل موقع المتجر الأساسي', 'Could not load the main store location')}: ${me.error.message}`);
+        if (me.error) onAlert(readFailed(me.error, isRTL, 'موقع المتجر الأساسي', 'the main store location'));
         const list: BranchOpt[] = [{
             id: PRIMARY,
             nameAr: 'الموقع الأساسي للمتجر',
@@ -505,7 +505,7 @@ const DeliveryCard: React.FC<Props> = ({ userId, isRTL, onAlert }) => {
         // موقع واحد ⇒ لا معنى لسؤاله: نربط النطاق به تلقائياً كما طلب ناصر.
         setBranchId(prev => (prev ?? (list.length === 1 ? PRIMARY : null)));
         return list;
-    }, [userId, onAlert, t]);
+    }, [userId, onAlert, isRTL]);
 
     const load = useCallback(async () => {
         const { data, error } = await supabase
@@ -519,7 +519,7 @@ const DeliveryCard: React.FC<Props> = ({ userId, isRTL, onAlert }) => {
         if (error) {
             setLoadErr(true);
             setSavedOn(null);   // «لم تُقرأ» لا «موقوفة»
-            onAlert(`❌ ${t('تعذّر تحميل إعدادات التوصيل', 'Could not load delivery settings')}: ${error.message}`);
+            onAlert(readFailed(error, isRTL, 'إعدادات التوصيل', 'the delivery settings'));
         } else {
             setLoadErr(false);
             hydrate((data as Settings) || null);
@@ -529,7 +529,7 @@ const DeliveryCard: React.FC<Props> = ({ userId, isRTL, onAlert }) => {
         setLoaded(true);
         const only = list.length === 1 ? list[0] : null;
         if (only && finite(only.lat) && finite(only.lng)) goTo({ lat: only.lat as number, lng: only.lng as number });
-    }, [userId, hydrate, loadBranches, loadZones, goTo, onAlert, t]);
+    }, [userId, hydrate, loadBranches, loadZones, goTo, onAlert, isRTL]);
 
     useEffect(() => { if (open && !loaded) load(); }, [open, loaded, load]);
 

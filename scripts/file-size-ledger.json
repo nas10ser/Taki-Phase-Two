@@ -1,7 +1,7 @@
 {
   "src/components/seller/DeliveryCard.tsx": 1725,
-  "src/context/AppContext.tsx": 3523,
-  "src/pages/DealDetails.tsx": 3407,
+  "src/context/AppContext.tsx": 3402,
+  "src/pages/DealDetails.tsx": 3404,
   "src/pages/SellerDashboard.tsx": 5409,
   "src/pages/admin/AdminAnalyst.tsx": 1575,
   "server/bot.js": 4116,

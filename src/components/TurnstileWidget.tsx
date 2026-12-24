@@ -193,7 +193,7 @@ const TurnstileWebWidget: React.FC<Props> = ({ onToken, isRTL = true, resetSigna
                         display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
                         justifyContent: 'center', padding: '9px 14px', borderRadius: 12,
                         border: '1px solid rgba(245,158,11,0.45)', background: 'rgba(245,158,11,0.10)',
-                        fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-secondary)',
+                        fontSize: '0.75rem', fontWeight: 800, color: 'inherit',
                         textAlign: 'center',
                     }}
                 >

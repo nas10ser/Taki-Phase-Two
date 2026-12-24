@@ -368,7 +368,7 @@ const buyerFAQ_EN: QA[] = [
     },
     {
         q: 'What is the referral code and how do I use it?',
-        a: <p>On the «My Account» page you will find your personal <strong>referral code</strong> with a ready-to-share link. When friends register through your link, the referral is credited to you, and it may count towards activity rankings or draws announced by the platform from time to time.</p>,
+        a: <p>On the «Profile» page you will find your personal <strong>referral code</strong> with a ready-to-share link. When friends register through your link, the referral is credited to you, and it may count towards activity rankings or draws announced by the platform from time to time.</p>,
     },
     {
         q: 'I have noticed a non-compliant offer or a suspicious store — what do I do?',
@@ -416,11 +416,11 @@ const buyerFAQ_EN: QA[] = [
     },
     {
         q: 'How do I get alerts for offers that matter to me?',
-        a: <p>From the «My Account» page you can configure <strong>Smart Alerts</strong>: pick categories of interest, merchants to follow, or keywords, and you will be notified whenever an offer matches your preferences. Also check the <strong>«Seasonal Offers»</strong> page for seasons and campaigns (Ramadan, Eid, seasonal sales…) with reminders before they launch. It is all optional and you can disable it at any time.</p>,
+        a: <p>From the «Profile» page you can configure <strong>Smart Alerts</strong>: pick categories of interest, merchants to follow, or keywords, and you will be notified whenever an offer matches your preferences. Also check the <strong>«Seasonal Offers»</strong> page for seasons and campaigns (Ramadan, Eid, seasonal sales…) with reminders before they launch. It is all optional and you can disable it at any time.</p>,
     },
     {
         q: 'Can I permanently delete my account?',
-        a: <p>Yes, and you do it yourself with no request to us. Three routes: the dedicated <Link to="/delete-account" className="underline font-bold">Delete account</Link> page, “My account” at the bottom of the page, or the side menu (☰). The effect is the same: <strong>immediate deactivation</strong> and sign-out from every device, then an undo window during which signing in restores the account, after which personal data is permanently erased. Orders and invoices remain in the merchant's books <strong>stripped of your identity</strong>, because the law requires the merchant to keep them. The window and the details are in the <Link to="/privacy" className="underline font-bold">Privacy Policy</Link> (section 7).</p>,
+        a: <p>Yes, and you do it yourself with no request to us. Three routes: the dedicated <Link to="/delete-account" className="underline font-bold">Delete account</Link> page, “Profile” at the bottom of the page, or the side menu (☰). The effect is the same: <strong>immediate deactivation</strong> and sign-out from every device, then an undo window during which signing in restores the account, after which personal data is permanently erased. Orders and invoices remain in the merchant's books <strong>stripped of your identity</strong>, because the law requires the merchant to keep them. The window and the details are in the <Link to="/privacy" className="underline font-bold">Privacy Policy</Link> (section 7).</p>,
     },
 ];
 

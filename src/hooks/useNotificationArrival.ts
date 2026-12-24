@@ -18,6 +18,24 @@ const firstTime = () => {
 };
 
 /**
+ * قُرئ إشعارٌ أو حُذف على جهازٍ آخر (أو من البوت): تتبعه القائمةُ **وعدّادُ الجرس معها** (v17.41) — كان
+ * الصفُّ يُعلَّم مقروءاً ويبقى الرقمُ على الجرس حتى يُعاد فتحُ التطبيق.
+ * و`readElsewhere` لصفٍّ كان هنا غيرَ مقروء وحده: ما قُرئ من هذه الشاشة أُنقص لحظةَ قراءته، ثمّ يعود من القناة.
+ */
+export const notificationChanged = (
+    rows: AppNotification[],
+    change: { eventType?: string; new?: { id?: string; is_read?: boolean } | null; old?: { id?: string } | null },
+): { rows: AppNotification[]; readElsewhere: boolean } => {
+    const gone = change.eventType === 'DELETE';
+    const id = gone ? change.old?.id : change.new?.id;
+    const isRead = gone || !!change.new?.is_read;
+    return {
+        rows: gone ? rows.filter(n => n.id !== id) : rows.map(n => (n.id === id ? { ...n, isRead } : n)),
+        readElsewhere: isRead && rows.some(n => n.id === id && !n.isRead),
+    };
+};
+
+/**
  * إشعارٌ وصل وتاكي مفتوح (v17.40): يدخل القائمةَ ومعه نغمةٌ وشريطٌ أعلى الشاشة — مرّةً لكلّ إشعار.
  *
  * وله طريقان: القناةُ اللحظيّة، و(في التطبيق) إشعارُ الجوّال نفسُه — النظامُ لا يعرضه والتطبيقُ مفتوح

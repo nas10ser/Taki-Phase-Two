@@ -15,7 +15,9 @@ import WhatsAppLinkButton from '../components/WhatsAppLinkButton';
 import { isTelegramMiniApp, linkTelegramToCurrentUser } from '../services/telegramMiniApp';
 import { supabase } from '../services/supabaseClient';
 import { useBandSurface } from '../utils/statusBand';
+import { shownName } from '../utils/pageLang';
 import { contactEdit, contactInput } from '../repositories/profileWrite';
+import { BOOKINGS_WINDOW } from '../repositories/bookingRepository';
 import { CONTACT_ERASE_CONFIRM, CONTACT_INVALID_TEXT, isSyntheticAuthEmail } from '../utils/accountEdit';
 import { useStoredField } from '../hooks/useStoredField';
 
@@ -128,19 +130,19 @@ const Profile: React.FC = () => {
         return { soldQty, completedCount: completed.length };
     }, [bookings, user]);
 
-    // Buyer stats: total savings and completed booking count
+    // ما اشتراه المشتري: قيمةُ طلباته المكتملة كما جُمّدت على كلّ طلب، وعددُها. (v17.41 — كانت «توفيرك»: فرقُ
+    // سعرين يُحسب هنا، ويصير رقماً سالباً حين لا سعرَ سابقاً للعرض. ولا ادّعاءَ سعريّ في أيّ نصّ.)
     const buyerStats = useMemo(() => {
-        if (!user || user.userType === 'seller') return { savings: 0, completedCount: 0 };
+        if (!user || user.userType === 'seller') return { spent: 0, completedCount: 0 };
         const completed = bookings.filter(b =>
             b.status === 'completed' && b.userId === user.id
         );
-        const savings = completed.reduce((s, b) => {
-            const orig = Number(b.deal?.originalPrice || 0);
-            const disc = Number(b.deal?.discountedPrice || 0);
-            return s + (orig - disc) * (b.bookedQuantity || 1);
-        }, 0);
-        return { savings: Math.round(savings), completedCount: completed.length };
+        const spent = completed.reduce((s, b) =>
+            s + (b.totalAmount ?? Number(b.deal?.discountedPrice || 0) * (b.bookedQuantity || 1)), 0);
+        return { spent: Math.round(spent), completedCount: completed.length };
     }, [bookings, user]);
+    // المحمَّلُ آخرُ `BOOKINGS_WINDOW` طلباً لا كلُّها: فإن امتلأت النافذةُ فالأرقامُ الأربعة «على الأقلّ».
+    const atLeast = bookings.length >= BOOKINGS_WINDOW ? '+' : '';
     const unreadCount = useMemo(
         () => myNotifications.filter(n => !n.isRead).length,
         [myNotifications]
@@ -227,7 +229,7 @@ const Profile: React.FC = () => {
 
             if (profile) {
                 const sp = profile as any;
-                return { id, name: sp.shop || sp.name || 'متجر', avatar: sp.avatar_url || sp.avatar, rating: avg };
+                return { id, name: sp.shop || sp.name || (isRTL ? 'متجر' : 'Store'), avatar: sp.avatar_url || sp.avatar, rating: avg };
             }
             const deal = deals.find(d => d.storeId === id);
             if (deal) return { id, name: deal.shopName, avatar: null, rating: avg };
@@ -293,7 +295,7 @@ const Profile: React.FC = () => {
                 </div>
                 <h1 style={{ fontSize: '1.4rem', fontWeight: 900, color: 'white', marginBottom: 4 }}>{displayUserType === 'seller' && user.shop ? user.shop : user.name}</h1>
                 {displayUserType === 'seller' && user.shop && user.name && (
-                    <div style={{ color: 'rgba(150, 150, 150, 0.8)', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>{user.name}</div>
+                    <div style={{ color: 'rgba(150, 150, 150, 0.8)', fontSize: '0.8rem', fontWeight: 600, marginBottom: 4 }}>{shownName(user.name, isRTL)}</div>
                 )}
                 <div style={{ color: 'rgba(200, 200, 200, 0.9)', fontSize: '0.85rem', fontWeight: 700, marginBottom: 20 }}>
                     {displayUserType === 'seller' ? (isRTL ? 'بائع مميز ⭐' : 'Premium Seller ⭐')
@@ -304,22 +306,22 @@ const Profile: React.FC = () => {
                     {displayUserType === 'seller' ? (
                         <>
                             <div style={{ background: 'rgba(80, 80, 90, 0.3)', padding: '12px 20px', borderRadius: 16, minWidth: 100, textAlign: 'center' }}>
-                                <div style={{ fontSize: '1.3rem', fontWeight: 900, color: 'white' }}>{sellerStats.soldQty}</div>
+                                <div dir="ltr" style={{ fontSize: '1.3rem', fontWeight: 900, color: 'white' }}>{sellerStats.soldQty}{atLeast}</div>
                                 <div style={{ fontSize: '0.75rem', color: 'rgba(220, 220, 230, 0.85)', fontWeight: 800 }}>{isRTL ? 'كمية مباعة' : 'Units Sold'}</div>
                             </div>
                             <div style={{ background: 'rgba(80, 80, 90, 0.3)', padding: '12px 20px', borderRadius: 16, minWidth: 100, textAlign: 'center' }}>
-                                <div style={{ fontSize: '1.3rem', fontWeight: 900, color: 'white' }}>{sellerStats.completedCount}</div>
+                                <div dir="ltr" style={{ fontSize: '1.3rem', fontWeight: 900, color: 'white' }}>{sellerStats.completedCount}{atLeast}</div>
                                 <div style={{ fontSize: '0.75rem', color: 'rgba(220, 220, 230, 0.85)', fontWeight: 800 }}>{isRTL ? 'حجز مكتمل' : 'Completed'}</div>
                             </div>
                         </>
                     ) : (
                         <>
                             <div style={{ background: 'rgba(80, 80, 90, 0.3)', padding: '12px 20px', borderRadius: 16, minWidth: 100, textAlign: 'center' }}>
-                                <div style={{ fontSize: '1.3rem', fontWeight: 900, color: 'white' }}>{buyerStats.savings}</div>
-                                <div style={{ fontSize: '0.75rem', color: 'rgba(220, 220, 230, 0.85)', fontWeight: 800 }}>{isRTL ? 'توفيرك (ر.س)' : 'Total Savings'}</div>
+                                <div dir="ltr" style={{ fontSize: '1.3rem', fontWeight: 900, color: 'white' }}>{buyerStats.spent}{atLeast}</div>
+                                <div style={{ fontSize: '0.75rem', color: 'rgba(220, 220, 230, 0.85)', fontWeight: 800 }}>{isRTL ? 'مشترياتك (ر.س)' : 'Purchases (SAR)'}</div>
                             </div>
                             <div style={{ background: 'rgba(80, 80, 90, 0.3)', padding: '12px 20px', borderRadius: 16, minWidth: 100, textAlign: 'center' }}>
-                                <div style={{ fontSize: '1.3rem', fontWeight: 900, color: 'white' }}>{buyerStats.completedCount}</div>
+                                <div dir="ltr" style={{ fontSize: '1.3rem', fontWeight: 900, color: 'white' }}>{buyerStats.completedCount}{atLeast}</div>
                                 <div style={{ fontSize: '0.75rem', color: 'rgba(220, 220, 230, 0.85)', fontWeight: 800 }}>{isRTL ? 'حجز مكتمل' : 'Completed'}</div>
                             </div>
                         </>

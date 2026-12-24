@@ -16,6 +16,8 @@
  *     ALREADY_REFUNDED · REFUND_IN_FLIGHT · ZERO_AMOUNT · AMOUNT_ABOVE_INVOICE`.
  */
 
+import { arabicReply, isOurArabic } from '../utils/publishError';
+
 export interface Reason { ar: string; en: string }
 
 export const REFUND_REASONS: Record<string, Reason> = {
@@ -61,9 +63,7 @@ export const reasonText = (code: string | null | undefined, isRTL: boolean): str
     if (hit) return isRTL ? hit.ar : hit.en;
     // نصٌّ عربيٌّ وصلَنا من الخادم بدل رمز ⇒ يُعرض كما هو (مكتوبٌ للتاجر).
     const raw = String(code || '').trim();
-    const ar = (raw.match(/[ء-ي]/g) || []).length;
-    const la = (raw.match(/[A-Za-z]/g) || []).length;
-    if (ar >= 8 && ar > la) return raw;
+    if (isOurArabic(raw)) return isRTL ? raw : arabicReply(raw);
     return isRTL
         ? 'لم تتمّ العمليّة. حدّث الصفحة وأعِد المحاولة، وإن تكرّر فأبلِغنا من «📣 الشكاوى».'
         : 'The operation did not complete. Refresh and retry; if it persists, report it from «Complaints».';

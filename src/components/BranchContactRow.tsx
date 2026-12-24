@@ -16,7 +16,7 @@
  */
 import React from 'react';
 import { waLink } from '../utils/helpers';
-import { toLatinDigits } from '../../shared/phone';
+import { telHref } from '../utils/telHref';
 
 export const BranchContactRow: React.FC<{
     /** رقمُ الفرع إن وُجد. */
@@ -39,7 +39,7 @@ export const BranchContactRow: React.FC<{
     const phone = own || String(storePhone || '').trim();
     if (!phone) return null;
 
-    const tel = toLatinDigits(phone).replace(/[^\d+]/g, '');
+    const tel = telHref(phone);
     const wa = waLink(phone);
     const title = own && branchName
         ? (isRTL ? `📍 ${branchName}` : `📍 ${branchName}`)
@@ -48,7 +48,7 @@ export const BranchContactRow: React.FC<{
     if (variant === 'inline') {
         return (
             <>
-                <a href={`tel:${tel}`}
+                <a href={tel}
                    aria-label={isRTL ? `اتصل بـ${branchName || 'الفرع'}` : `Call ${branchName || 'branch'}`}
                    style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', color: 'var(--text-primary)', borderRadius: 10, padding: '7px 12px', fontSize: '0.75rem', fontWeight: 800, textDecoration: 'none', whiteSpace: 'nowrap' }}>
                     📞 {isRTL ? 'اتصال' : 'Call'}
@@ -76,7 +76,7 @@ export const BranchContactRow: React.FC<{
                     </div>
                 )}
                 <div style={{ display: 'flex', gap: 10 }}>
-                    <a href={`tel:${tel}`} style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, background: 'var(--body-bg)', padding: '12px', borderRadius: 14, color: 'var(--text-primary)', textDecoration: 'none', fontSize: '0.9rem', fontWeight: 800, border: '1.5px solid var(--gray-200)' }}>
+                    <a href={tel} style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, background: 'var(--body-bg)', padding: '12px', borderRadius: 14, color: 'var(--text-primary)', textDecoration: 'none', fontSize: '0.9rem', fontWeight: 800, border: '1.5px solid var(--gray-200)' }}>
                         📞 {isRTL ? 'اتصال' : 'Call'}
                     </a>
                     {wa && (
@@ -98,7 +98,7 @@ export const BranchContactRow: React.FC<{
             <span style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-secondary)', flex: 1, minWidth: 120 }}>
                 {title}
             </span>
-            <a href={`tel:${tel}`}
+            <a href={tel}
                aria-label={isRTL ? 'اتصال' : 'Call'}
                style={{
                    background: 'var(--card-bg)', border: '1px solid var(--border-color)',

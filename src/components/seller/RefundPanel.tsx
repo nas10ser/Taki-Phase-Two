@@ -13,6 +13,7 @@ import { useApp } from '../../context/AppContext';
 import { refundRepository, mapRefundRow, BookingRefund } from '../../repositories/refundRepository';
 import RefundButton from './RefundButton';
 import { reasonText } from '../../data/refundReasons';
+import { approveCancelLabels } from '../../utils/confirmLabels';
 
 const money = (n: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n);
 
@@ -136,7 +137,7 @@ const RefundRequestPanel: React.FC<RefundPanelProps> = ({ order, isRTL, onChange
                             // ويُسجّل الدَّين؛ والطلب لا يُغلق إلا عند تأكيد التحويل.
                             const ok = await customConfirm(isRTL
                                 ? `⚠️ إقرار إلغاء طلب مدفوع\n\nالمبلغ ${money(amount)} ر.س يُسجَّل ديناً عليك للمشتري ويصله إشعار بذلك.\n\nالطلب يبقى قائماً حتى تؤكّد التحويل من نفس البطاقة — وعندها يُغلق وتعود الكمّية للبيع.\n\nهل تريد المتابعة؟`
-                                : `⚠️ Approve cancelling a paid order\n\n${money(amount)} SAR is recorded as owed to the buyer and they are notified.\n\nThe order stays open until you confirm the transfer from this card — only then is it closed and the stock returned.\n\nContinue?`);
+                                : `⚠️ Approve cancelling a paid order\n\n${money(amount)} SAR is recorded as owed to the buyer and they are notified.\n\nThe order stays open until you confirm the transfer from this card — only then is it closed and the stock returned.\n\nContinue?`, approveCancelLabels(isRTL));
                             if (!ok) return;
                             const note = await customPrompt(isRTL ? 'سبب الإلغاء (يصل المشتري):' : 'Cancellation reason (sent to the buyer):');
                             if (note == null) return;   // «إلغاء» يعني تراجُعاً لا متابعة

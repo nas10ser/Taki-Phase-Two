@@ -27,6 +27,8 @@ export interface QrImageProps {
     /** هامش أبيض حول الرمز بوحدات الوحدة (المعيار ٤، ونستعمل ٢ للمساحات الضيّقة). */
     margin?: number;
     alt?: string;
+    /** لغةُ القارئ — لنصّ التعذّر وحده؛ إلزاميّةٌ كي لا يُنسى فيُعرض بالعربيّة لغير قارئها. */
+    isRTL: boolean;
     className?: string;
     style?: React.CSSProperties;
     /** يُنادى بعنوان البيانات حين يجهز — لمن يحتاج مشاركته أو تنزيله. */
@@ -44,7 +46,7 @@ export const dataUrlToFile = (dataUrl: string, filename: string): File => {
 };
 
 const QrImage: React.FC<QrImageProps> = ({
-    value, size = 300, margin = 2, alt = 'QR', className, style, onReady,
+    value, size = 300, margin = 2, alt = 'QR', isRTL, className, style, onReady,
 }) => {
     const [src, setSrc] = useState('');
     const [failed, setFailed] = useState(false);
@@ -126,7 +128,7 @@ const QrImage: React.FC<QrImageProps> = ({
                 }}
                 role={failed ? 'button' : undefined}
                 tabIndex={failed ? 0 : undefined}
-                aria-label={failed ? `${alt}: ${value} — اضغط لإعادة المحاولة` : undefined}
+                aria-label={failed ? `${alt}: ${value} — ${isRTL ? 'اضغط لإعادة المحاولة' : 'tap to try again'}` : undefined}
                 aria-hidden={!failed}
                 onClick={failed ? () => { setFailed(false); setAttempt(n => n + 1); } : undefined}
                 onKeyDown={failed ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFailed(false); setAttempt(n => n + 1); } } : undefined}
@@ -135,8 +137,8 @@ const QrImage: React.FC<QrImageProps> = ({
                     <>
                         <span style={{ fontSize: '0.9rem' }}>⚠️</span>
                         <span dir="ltr" style={{ fontFamily: 'monospace', fontSize: '0.7rem', color: 'var(--text-primary)' }}>{value}</span>
-                        <span>تعذّر رسم الرمز — استعمل هذا الرقم</span>
-                        <span style={{ color: 'var(--primary)', fontWeight: 900 }}>↻ اضغط لإعادة المحاولة</span>
+                        <span>{isRTL ? 'تعذّر رسم الرمز — استعمل هذا الرقم' : 'Could not draw the code — use this number'}</span>
+                        <span style={{ color: 'var(--primary)', fontWeight: 900 }}>↻ {isRTL ? 'اضغط لإعادة المحاولة' : 'Tap to try again'}</span>
                     </>
                 )}
             </div>

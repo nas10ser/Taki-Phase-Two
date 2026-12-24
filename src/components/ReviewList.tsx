@@ -7,6 +7,7 @@
  *    والتغييرُ الوحيد المقصود: فراغُ الترشيح صار نصّاً مختلفاً عن فراغ المتجر.
  */
 import React from 'react';
+import { shownName } from '../utils/pageLang';
 
 export interface ReviewListProps {
     rows: any[];
@@ -39,7 +40,7 @@ export const ReviewList: React.FC<ReviewListProps> = ({
             return (
             <div key={ratingKey} style={{ padding: '16px 0', borderBottom: i < rows.length - 1 ? '1px solid var(--gray-100)' : 'none' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                    <span style={{ fontWeight: 800, fontSize: '0.85rem' }}>{r.userName}</span>
+                    <span style={{ fontWeight: 800, fontSize: '0.85rem' }}>{shownName(r.userName, isRTL)}</span>
                     <span style={{ color: '#f59e0b', fontSize: '0.8rem' }}>{'★'.repeat(r.score)}{'☆'.repeat(5 - r.score)}</span>
                 </div>
                 <div style={{ fontSize: '0.75rem', color: 'var(--primary)', fontWeight: 800, marginBottom: 6 }}>🏷️ {r.itemName}</div>

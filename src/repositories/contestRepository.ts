@@ -282,11 +282,11 @@ export const contestRepository = {
     async submit(
         contestId: string, name: string, phone: string,
         answers: Record<string, string>, social: Record<string, string>,
-    ): Promise<{ success: boolean; qualified?: boolean; score?: number; max?: number; error?: string }> {
+    ): Promise<{ success: boolean; qualified?: boolean; score?: number; max?: number; refusal?: unknown }> {
         const { data, error } = await supabase.rpc('submit_contest_entry', {
             p_contest_id: contestId, p_name: name, p_phone: phone, p_answers: answers, p_social: social,
         });
-        if (error) return { success: false, error: error.message };
+        if (error) return { success: false, refusal: error };   // الشاشةُ تقوله بلغة القارئ
         const d = data as any;
         return { success: true, qualified: !!d?.qualified, score: d?.score, max: d?.max_score };
     },

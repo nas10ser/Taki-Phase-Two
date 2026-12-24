@@ -16,6 +16,8 @@
  *    في رسالةٍ يراها المستخدم**. وكلُّ رسالةٍ هنا تنتهي بخطوةٍ يفعلها.
  */
 
+import { sendComplaintPlace } from '../data/complaints';
+
 export type SubscribeFailure =
     | 'payment_not_confirmed' | 'not_authenticated' | 'not_a_merchant'
     | 'unknown_package' | 'package_inactive' | string | null | undefined;
@@ -24,9 +26,11 @@ export const subscribeErrorMessage = (reason: SubscribeFailure, isRTL: boolean):
     const r = String(reason || '').trim();
 
     if (/payment_not_confirmed/i.test(r)) {
+        // 🪤 كان النصُّ يطلب من التاجر حفظَ مفاتيح بوّابته — وتلك لمال زبائنه لا لباقات تاكي، فلا يتغيّر شيء. وما دام
+        //    الدفعُ في `paymentService` محاكاةً فالحالُ واحدة: لا دفعَ ولا خصم (يحرسها `test-subscribe-error.js`).
         return isRTL
-            ? '💳 لم تصل دفعةٌ مؤكَّدة من بوّابة الدفع، فلم تُفعَّل الباقة.\n\nبوّابةُ الدفع لم تُربط بعد، ولذلك لا يمكن شراءُ باقةٍ بالبطاقة الآن. احفظ مفاتيح بوّابتك من «لوحة التاجر ← بوّابة الدفع» ثمّ أعِد المحاولة.'
-            : '💳 No confirmed payment arrived from the gateway, so the plan was not activated.\n\nThe payment gateway is not connected yet, so a card purchase cannot complete. Save your gateway keys in the seller dashboard, then try again.';
+            ? '💳 لم تُفعَّل الباقة، ولم يُخصم منك شيء: الدفعُ لباقات تاكي غيرُ متاحٍ الآن.\n\nلرفع باقتك افتح «اتصل بنا» أسفل صفحة «حسابي» وراسلنا.'
+            : '💳 The plan was not activated and nothing was charged: paying for TAKI plans is not available right now.\n\nTo upgrade, open “Contact us” at the bottom of “Profile” and write to us.';
     }
     if (/not_authenticated/i.test(r)) {
         return isRTL
@@ -35,8 +39,8 @@ export const subscribeErrorMessage = (reason: SubscribeFailure, isRTL: boolean):
     }
     if (/not_a_merchant/i.test(r)) {
         return isRTL
-            ? '🏪 هذه الباقات للمتاجر. افتح «صفحتي» وأكمل بيانات متجرك أوّلاً.'
-            : '🏪 These plans are for stores. Open your store page and complete its details first.';
+            ? '🏪 هذه الباقات لحسابات المتاجر، وهذا الحسابُ ليس حسابَ متجر. إن كان لك متجرٌ فسجّل الدخول بحسابه.'
+            : '🏪 These plans are for store accounts, and this account is not one. If you have a store, sign in with its account.';
     }
     if (/unknown_package/i.test(r)) {
         return isRTL
@@ -49,8 +53,8 @@ export const subscribeErrorMessage = (reason: SubscribeFailure, isRTL: boolean):
             : '📦 That plan is currently disabled. Pick another one.';
     }
     return isRTL
-        ? `⚠️ تعذّر تفعيل الباقة الآن. حاول بعد قليل، وإن تكرّر فأرسل لنا شكوى من «حسابي ← شكواي».${r ? `\n\n(${r})` : ''}`
-        : `⚠️ Could not activate the plan right now. Try again shortly.${r ? `\n\n(${r})` : ''}`;
+        ? `⚠️ تعذّر تفعيل الباقة الآن. حاول بعد قليل، وإن تكرّر فراسلنا من ${sendComplaintPlace(true)}.${r ? `\n\n(${r})` : ''}`
+        : `⚠️ Could not activate the plan right now. Try again shortly, and if it keeps happening write to us from ${sendComplaintPlace(false)}.${r ? `\n\n(${r})` : ''}`;
 };
 
 export default subscribeErrorMessage;

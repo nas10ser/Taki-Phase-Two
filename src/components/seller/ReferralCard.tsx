@@ -236,7 +236,8 @@ const ReferralCard: React.FC<{ isRTL: boolean; onAlert: (msg: string) => void }>
                                             size={700}
                                             margin={3}
                                             onReady={setQrDataUrl}
-                                            alt="Referral QR"
+                                            alt={isRTL ? 'رمز الإحالة' : 'Referral QR'}
+                                            isRTL={isRTL}
                                             style={{ width: '100%', maxWidth: 340, height: 'auto', aspectRatio: '1 / 1', borderRadius: 10, display: 'block', margin: '0 auto' }}
                                         />
                                     </div>

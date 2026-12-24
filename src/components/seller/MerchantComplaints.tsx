@@ -17,11 +17,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { complaintRepository, MerchantComplaint, ComplaintReply } from '../../repositories/complaintRepository';
 import { useApp } from '../../context/AppContext';
 import { arCount, COMPLAINTS } from '../../utils/arPlural';
-
-const CAT_AR: Record<string, string> = {
-    app_issue: 'مشكلة في التطبيق', store_issue: 'مشكلة مع متجر',
-    payment: 'دفع / سعر', suggestion: 'اقتراح', other: 'أخرى',
-};
+import { complaintCategory, complaintSendError } from '../../data/complaints';
 
 /** العدُّ التنازليّ — يُصاغ لحظياً فلا رقمَ مثبَّتٌ في نصّ. */
 const countdown = (due: string | null, isRTL: boolean): { text: string; late: boolean } | null => {
@@ -75,7 +71,7 @@ export const MerchantComplaints: React.FC<Props> = ({ isRTL }) => {
         const res = await complaintRepository.reply(id, body);
         setBusy(false);
         if (!res.ok) {
-            customAlert(res.msg || (isRTL ? '❌ تعذّر إرسال الردّ.' : '❌ Could not send the reply.'));
+            customAlert(complaintSendError(res.tooMany, isRTL));
             return;
         }
         setDraft('');
@@ -121,7 +117,7 @@ export const MerchantComplaints: React.FC<Props> = ({ isRTL }) => {
                     }}>
                         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 6 }}>
                             <span style={{ fontWeight: 900, fontSize: '0.9rem' }}>
-                                {r.subject || CAT_AR[r.category] || r.category}
+                                {r.subject || complaintCategory(r.category, isRTL)}
                             </span>
                             {cd && (
                                 <span style={{

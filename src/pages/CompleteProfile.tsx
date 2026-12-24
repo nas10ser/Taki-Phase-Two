@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import { authService } from '../services/authService';
 import { validationService } from '../services/validationService';
 import { normalizeArabicNumerals } from '../utils/helpers';
+import { accountErrorText } from '../utils/accountEdit';
 import { useBandSurface } from '../utils/statusBand';
 import { completionDefaults, mirrorAuthMetadata, planProfileCompletion, readAccountBasics } from '../repositories/profileWrite';
 import { samePhone } from '../../shared/phone';
@@ -169,7 +170,8 @@ const CompleteProfile: React.FC = () => {
             await customAlert(t('✅ تم إكمال البيانات بنجاح!', '✅ Profile completed successfully!'));
             history.replace(plan.userType === 'seller' ? '/seller' : '/');
         } catch (err: any) {
-            await customAlert(t(`خطأ: ${err?.message || err}`, `Error: ${err?.message || err}`));
+            console.error('complete profile failed', err);
+            await customAlert('⚠️ ' + accountErrorText(err, language !== 'ar', ['لم تُحفظ بياناتك — أعد المحاولة بعد قليل.', 'Your details were not saved — please try again shortly.']));
         } finally {
             setLoading(false);
         }

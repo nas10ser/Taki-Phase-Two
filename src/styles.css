@@ -371,7 +371,9 @@ html {
 
 body {
   font-family: 'Tajawal', sans-serif;
-  direction: rtl;
+  /* 🔴 v17.41 — لا `direction` هنا: اتّجاهُ الصفحة يكتبه AppContext على <html dir> مع اللغة. وكان `rtl` مثبَّتاً
+     في هذا السطر يغلبه، فكلُّ ما يُرسم خارج صفحةٍ تكتب اتّجاهَها (نافذةُ التأكيد · التنبيه · طلبُ التقييم)
+     كان يظهر للإنجليزيّ معكوساً: «?Enable location now». */
   background: var(--body-bg);
   color: var(--text-primary);
   line-height: 1.6;

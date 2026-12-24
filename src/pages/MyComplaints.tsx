@@ -17,20 +17,13 @@ import {
 } from '../repositories/complaintRepository';
 import SearchField from '../components/SearchField';
 import useListSearch from '../hooks/useListSearch';
+import { complaintCategory, complaintSendError } from '../data/complaints';
 
 const STATUS: Record<ComplaintStatus, { ar: string; en: string; bg: string; fg: string }> = {
     open:      { ar: 'مفتوحة',        en: 'Open',      bg: 'var(--adm-warn-bg, #fdf3dd)', fg: 'var(--adm-warn-fg, #92600a)' },
     reviewing: { ar: 'قيد المراجعة',  en: 'Reviewing', bg: 'var(--adm-info-bg, #e6f0f9)', fg: 'var(--adm-info-fg, #1d5f96)' },
     resolved:  { ar: 'تمّ حلّها',      en: 'Resolved',  bg: 'var(--adm-ok-bg, #e8f6ed)',   fg: 'var(--adm-ok-fg, #15803d)' },
     dismissed: { ar: 'أُغلقت',         en: 'Closed',    bg: 'var(--gray-100, #f1f5f9)',    fg: 'var(--text-secondary, #556070)' },
-};
-
-const CAT_AR: Record<string, string> = {
-    app_issue: 'مشكلة في التطبيق',
-    store_issue: 'مشكلة مع متجر',
-    payment: 'دفع / سعر',
-    suggestion: 'اقتراح',
-    other: 'أخرى',
 };
 
 const fmt = (iso: string, isRTL: boolean) => {
@@ -98,7 +91,7 @@ const Thread: React.FC<{ complaint: MyComplaint; isRTL: boolean; onChanged: () =
         const res = await complaintRepository.reply(complaint.id, body);
         setBusy(false);
         if (!res.ok) {
-            customAlert(res.msg || (isRTL ? '❌ تعذّر إرسال الردّ.' : '❌ Could not send the reply.'));
+            customAlert(complaintSendError(res.tooMany, isRTL));
             return;
         }
         setDraft('');
@@ -300,7 +293,7 @@ const MyComplaints: React.FC = () => {
                                         {isRTL ? st.ar : st.en}
                                     </span>
                                     <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-secondary, #666)' }}>
-                                        {CAT_AR[c.category] ?? c.category}
+                                        {complaintCategory(c.category, isRTL)}
                                     </span>
                                     {c.unread_admin && (
                                         <span style={{ fontSize: '0.68rem', fontWeight: 900, padding: '2px 9px', borderRadius: 999, background: 'var(--primary)', color: '#fff' }}>

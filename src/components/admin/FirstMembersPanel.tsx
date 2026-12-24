@@ -12,6 +12,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../services/supabaseClient';
 // v16.36 — حقلٌ رقميٌّ يُمسح ويقبل العربية (كان `Number(v)||1` يمنع المسح).
 import { AdmNumber , AdmCustomRange } from './ui';
+import { telHref } from '../../utils/telHref';
 
 interface MemberRow {
     id: string;
@@ -178,7 +179,7 @@ export const FirstMembersPanel: React.FC = () => {
                                         <td className="py-1.5 px-2 font-mono tabular-nums" dir="ltr">{fmtExact(r.created_at)}</td>
                                         <td className="py-1.5 px-2">
                                             {shown ? (
-                                                <a href={`tel:${r.phone || ''}`} className="font-mono text-emerald-600 underline" dir="ltr">{r.phone || '—'}</a>
+                                                <a href={telHref(r.phone)} className="font-mono text-emerald-600 underline" dir="ltr">{r.phone || '—'}</a>
                                             ) : (
                                                 <button onClick={() => togglePhone(r.id)} className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">🔓 الرقم</button>
                                             )}

@@ -19,6 +19,7 @@ import { supabase } from '../services/supabaseClient';
 import { printOrderInvoice, buildBookingInvoice } from '../utils/printInvoice';
 import { thumbUrl, imgFallback, thumbSrcSet } from '../utils/thumb';
 import { clickable } from '../utils/clickable';
+import { refusalText } from '../utils/serverRefusal';
 import QrImage from '../components/QrImage';
 import SelfCloseNotice from '../components/SelfCloseNotice';
 import { useBandSurface } from '../utils/statusBand';
@@ -844,8 +845,8 @@ const Bookings: React.FC = () => {
                                                                 refreshBookings();
                                                                 customAlert(isRTL ? '✅ شكراً — أُغلق الطلب.' : '✅ Thanks — order closed.');
                                                             } catch (err: any) {
-                                                                // رسالة القاعدة عربية وجاهزة للعرض. لا زرّ صامت.
-                                                                customAlert(err?.message || (isRTL ? 'تعذّر تأكيد الاستلام' : 'Could not confirm receipt'));
+                                                                // السببُ بلغة القارئ. لا زرّ صامت.
+                                                                customAlert(refusalText(err, isRTL, ['لم يُسجَّل استلامك.', 'Your receipt was not recorded.']));
                                                             } finally {
                                                                 setConfirmingBarcode(null);
                                                             }
@@ -904,7 +905,7 @@ const Bookings: React.FC = () => {
                                                     <div style={{ padding: 12, background: 'var(--card-bg)', borderRadius: 16, border: '1px solid var(--border-color)' }}>
                                                         {/* v14.79 — يُولَّد على الجهاز: كان باركود الحجز يُرسَل
                                                             إلى api.qrserver.com، وتختفي التذكرة إن سقطت الخدمة. */}
-                                                        <QrImage value={booking.barcode} size={240} alt={isRTL ? 'رمز الحجز' : 'Booking QR'} style={{ width: 120, height: 120 }} />
+                                                        <QrImage value={booking.barcode} size={240} isRTL={isRTL} alt={isRTL ? 'رمز الحجز' : 'Booking QR'} style={{ width: 120, height: 120 }} />
                                                     </div>
                                                     <div style={{ textAlign: 'center', marginTop: 8 }}>
                                                         <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 800 }}>

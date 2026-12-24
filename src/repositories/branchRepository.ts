@@ -2,6 +2,11 @@ import { supabase } from '../services/supabaseClient';
 import { saveErrorMessage } from '../utils/publishError';
 import { waNumber, toLatinDigits } from '../../shared/phone';
 
+/** سياسةُ الصفوف ترفض بلا خطأ — صفرُ صفوف. */
+const notSaved = (isRTL: boolean): string => isRTL
+    ? 'لم يُحفَظ التغيير — لا صلاحية لك على هذا الموقع. حدّث الصفحة وحاول مجدداً.'
+    : 'Not saved — you cannot change this location. Refresh the page and try again.';
+
 export interface StoreBranch {
     id: string;
     merchantId: string;
@@ -146,23 +151,25 @@ export const branchRepository = {
     },
 
     /** v13.61 — إظهار/إخفاء فرع على صفحة المتجر. القاعدة هي التي تفرض حدّ
-     *  الباقة؛ نُرجع رسالة عربية واضحة عند الرفض بدل خطأ تقني.
+     *  الباقة؛ نُرجع رسالةً واضحةً بلغة الواجهة عند الرفض بدل خطأ تقني.
      *  v13.66 — نطلب الصفوف المتأثّرة (`select`) ونتحقّق أن الكتابة **وقعت**:
      *  سياسة RLS ترفض الكتابة بلا خطأ — تُرجع صفر صفوف و`error=null` — فكانت
      *  الواجهة تقول «تم» ولا شيء تغيّر في القاعدة. */
-    async setDisplayed(id: string, show: boolean): Promise<{ ok: boolean; error?: string; cap?: number }> {
+    async setDisplayed(id: string, show: boolean, isRTL: boolean): Promise<{ ok: boolean; error?: string; cap?: number }> {
         const { data, error } = await supabase.from('store_branches')
             .update({ show_on_store_page: show }).eq('id', id).select('id');
         if (!error) {
             if (!data || data.length === 0) {
-                return { ok: false, error: 'لم يُحفَظ التغيير — لا صلاحية لك على هذا الفرع. حدّث الصفحة وحاول مجدداً.' };
+                return { ok: false, error: notSaved(isRTL) };
             }
             return { ok: true };
         }
         const m = /BRANCH_DISPLAY_CAP:(\d+)/.exec(error.message || '');
-        if (m) return { ok: false, cap: Number(m[1]), error: `باقتك تسمح بعرض ${m[1]} موقع على صفحتك. أخفِ موقعاً آخر أولاً أو رقِّ باقتك.` };
+        if (m) return { ok: false, cap: Number(m[1]), error: isRTL
+            ? `عددُ المواقع التي تعرضها باقتُك على صفحتك: ${m[1]}. أخفِ موقعاً آخر أولاً أو رقِّ باقتك.`
+            : `Locations your plan can show on your page: ${m[1]}. Hide another one first, or upgrade your plan.` };
         // 🪤 ولا يُعاد نصُّ الخادم خاماً: قد يكون جملةً إنجليزيّةً عن سياسة صفوف.
-        return { ok: false, error: saveErrorMessage(error, true) };
+        return { ok: false, error: saveErrorMessage(error, isRTL) };
     },
 
     /**
@@ -226,11 +233,11 @@ export const branchRepository = {
      * 🪤 ويُخزَّن **مطبَّعاً بالأرقام اللاتينية** عبر `toLatinDigits`: لوحةُ
      *    المفاتيح العربية تُخرج `٠٥٥…`، و`tel:` و`wa.me` لا يقبلانها.
      */
-    async setCard(id: string, patch: { nameAr?: string; address?: string | null; phone?: string | null }): Promise<{ ok: boolean; error?: string }> {
+    async setCard(id: string, patch: { nameAr?: string; address?: string | null; phone?: string | null }, isRTL: boolean): Promise<{ ok: boolean; error?: string }> {
         const row: Record<string, any> = {};
         if (patch.nameAr !== undefined) {
             const n = String(patch.nameAr).trim().slice(0, 80);
-            if (!n) return { ok: false, error: 'اسم الموقع لا يصحّ أن يكون فارغاً.' };
+            if (!n) return { ok: false, error: isRTL ? 'اسم الموقع لا يصحّ أن يكون فارغاً.' : 'The location needs a name.' };
             row.name_ar = n;
         }
         if (patch.address !== undefined) {
@@ -245,7 +252,7 @@ export const branchRepository = {
                 // 🪤 يُرفض هنا ما لا يصحّ رقماً للفرع (`isBranchPhone`) — والتاجرُ يُصحّحه الآن، لا بعد
                 //    ردٍّ عامٍّ من الخادم ولا بعد شكوى مشترٍ (درس v14.77).
                 if (!isBranchPhone(raw)) {
-                    return { ok: false, error: 'رقم الفرع غير صالح — اكتبه هكذا: 05XXXXXXXX أو 011XXXXXXX.' };
+                    return { ok: false, error: isRTL ? 'رقم الفرع غير صالح — اكتبه هكذا: 05XXXXXXXX أو 011XXXXXXX.' : 'This branch number is not valid — write it like 05XXXXXXXX or 011XXXXXXX.' };
                 }
                 row.phone = raw;
             }
@@ -259,12 +266,14 @@ export const branchRepository = {
             // v14.74 — حارس القاعدة يمنع اسمين متطابقين بين المواقع النشطة.
             // رسالته تُترجَم هنا: نصّ خطأ PostgREST الخام لا يقول للتاجر ما يفعل.
             if (/BRANCH_NAME_DUP/i.test(error.message || '')) {
-                return { ok: false, error: 'لديك موقعٌ آخر بهذا الاسم. اختر اسماً يميّزه (واكتب عنوانه) ليفرّق المشتري بينهما.' };
+                return { ok: false, error: isRTL
+                    ? 'لديك موقعٌ آخر بهذا الاسم. اختر اسماً يميّزه (واكتب عنوانه) ليفرّق المشتري بينهما.'
+                    : 'You have another location with this name. Pick a name (and write its address) that lets buyers tell them apart.' };
             }
-            return { ok: false, error: saveErrorMessage(error, true) };
+            return { ok: false, error: saveErrorMessage(error, isRTL) };
         }
         if (!data || data.length === 0) {
-            return { ok: false, error: 'لم يُحفَظ التغيير — لا صلاحية لك على هذا الموقع. حدّث الصفحة وحاول مجدداً.' };
+            return { ok: false, error: notSaved(isRTL) };
         }
         return { ok: true };
     },

@@ -16,6 +16,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { refundRepository, mapRefundRow, BookingRefund } from '../repositories/refundRepository';
+import { cancelOrderLabels, refundRequestLabels } from '../utils/confirmLabels';
 
 const money = (n: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n);
 
@@ -65,7 +66,7 @@ export const RefundAction: React.FC<{
             <button
                 disabled={busy}
                 onClick={async () => {
-                    if (!(await customConfirm(isRTL ? 'إلغاء الحجز؟' : 'Cancel?'))) return;
+                    if (!(await customConfirm(isRTL ? 'إلغاء الحجز؟' : 'Cancel this booking?', cancelOrderLabels(isRTL)))) return;
                     setBusy(true);
                     try { await onCancel(); } finally { setBusy(false); }
                 }}
@@ -107,7 +108,7 @@ export const RefundAction: React.FC<{
                     onClick={async () => {
                         const ok = await customConfirm(isRTL
                             ? `↩️ طلب إلغاء واسترداد\n\nالمبلغ المدفوع: ${money(amount)} ر.س\n\nسيصل طلبك للتاجر، والقرار له وفق سياسة متجره المعلنة. تاكي وسيط لا تحتفظ بالمال ولا تردّه: الدفع ذهب لحساب التاجر مباشرة.\n\nطلبك يبقى قائماً حتى يبتّ فيه، ولا يُلغى بمجرّد الطلب.\n\nهل تريد إرسال الطلب؟`
-                            : `↩️ Cancellation & refund request\n\nAmount paid: ${money(amount)} SAR\n\nYour request goes to the merchant; the decision is theirs under their published policy. TAKI is an intermediary, never holds the money and cannot return it: the payment went straight to the merchant's account.\n\nYour order stands until they decide.\n\nSend the request?`);
+                            : `↩️ Cancellation & refund request\n\nAmount paid: ${money(amount)} SAR\n\nYour request goes to the merchant; the decision is theirs under their published policy. TAKI is an intermediary, never holds the money and cannot return it: the payment went straight to the merchant's account.\n\nYour order stands until they decide.\n\nSend the request?`, refundRequestLabels(isRTL));
                         if (!ok) return;
                         const reason = await customPrompt(
                             isRTL ? 'سبب الطلب (اختياري) — يساعد التاجر على البتّ أسرع:' : 'Reason (optional):');

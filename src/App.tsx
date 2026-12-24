@@ -363,7 +363,8 @@ const VisitTracker: React.FC = () => {
  */
 const RouteSeo: React.FC = () => {
     const location = useLocation();
-    useEffect(() => { applyRouteSeo(location.pathname); }, [location.pathname]);
+    const isRTL = useApp().language === 'ar';
+    useEffect(() => { applyRouteSeo(location.pathname, isRTL); }, [location.pathname, isRTL]);
     return null;
 };
 

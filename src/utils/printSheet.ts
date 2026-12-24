@@ -145,13 +145,17 @@ export const scopeCss = (css: string): string =>
  * ورقةُ أنماط الجذر: مخفيٌّ على الشاشة دائماً، ووحيدٌ في الطباعة دائماً.
  * 🪤 والصفحةُ بلا `@page` منّا: النافذةُ القديمة لم تكتب واحدةً، فهوامشُها هوامشُ
  *    النظام — ولا يُغيَّر ما يخرج على الورق بلا طلب.
+ * 🔴 v17.41 — وعرضُ الشاشة لا يحكم الورق. أنماطُ الموقع تقول `body{max-width:100vw}`، و`vw` في WebKit تبقى عرضَ
+ *    الشاشة أثناء الطباعة: ٤٠٢ بكسلاً على آيفون والورقةُ أعرض — فخرج الإيصالُ من آيفون عند حافّة الورقة (اليمنى
+ *    بالعربيّة واليسرى بالإنجليزيّة) وحُشرت فاتورةُ الاشتراك في نصفها. وآيباد والحاسوبُ أعرضُ من الورقة فلا يظهر.
  */
 export const printCss = (docCss: string, paper: PrintPaper = 'receipt'): string =>
     `${R}{display:none}`
     + (paper === 'receipt' ? '@page{margin:4mm}' : '')
     + '@media print{'
     + 'html,body{background:#fff!important;margin:0!important;padding:0!important;height:auto!important;'
-    + 'min-height:0!important;max-height:none!important;overflow:visible!important;position:static!important}'
+    + 'min-height:0!important;max-height:none!important;overflow:visible!important;position:static!important;'
+    + 'width:auto!important;min-width:0!important;max-width:none!important}'
     + 'body>*{display:none!important}'
     + `${R}{display:block!important;width:auto!important;max-width:${paper === 'receipt' ? '80mm' : 'none'}!important;margin:0 auto!important;padding:0!important}`
     + scopeCss(docCss)

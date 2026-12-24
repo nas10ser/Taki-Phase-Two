@@ -21,6 +21,9 @@ interface DualCalendarPickerProps {
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
+/** لاحقةُ السنة الهجريّة بلغة القارئ: «١٤٤٨هـ» و"1448 AH". */
+const hijriMark = (isRTL: boolean): string => (isRTL ? 'هـ' : ' AH');
+
 const HIJRI_MONTHS = [
     { id: 1, ar: 'محرم',      en: 'Muharram' },
     { id: 2, ar: 'صفر',       en: 'Safar' },
@@ -244,7 +247,7 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
     const selectedLabel = useMemo(() => {
         if (!selectedGreg) return null;
         const h = gregorianToHijri(selectedGreg);
-        const hStr = `${h.d} ${isRTL ? HIJRI_MONTHS[h.m-1].ar : HIJRI_MONTHS[h.m-1].en} ${h.y}هـ`;
+        const hStr = `${h.d} ${isRTL ? HIJRI_MONTHS[h.m-1].ar : HIJRI_MONTHS[h.m-1].en} ${h.y}${hijriMark(isRTL)}`;
         // 'ar-SA' وحدها تعرض التقويم الهجري (أم القرى) — إجبار gregory حتى
         // يظهر السطر الثاني ميلادياً فعلاً بدل هجريين متطابقين.
         const gStr = selectedGreg.toLocaleDateString(isRTL ? 'ar-SA-u-ca-gregory' : 'en-US', { day:'numeric', month:'long', year:'numeric' });
@@ -450,7 +453,7 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
                                         <div style={{ fontWeight: 900, fontSize: '1rem', color: 'var(--text-primary)' }}>
                                             {isRTL ? HIJRI_MONTHS[viewH.m-1].ar : HIJRI_MONTHS[viewH.m-1].en}
                                             {' '}{viewH.y}
-                                            <span style={{ fontSize: '0.75rem', opacity: 0.6, fontWeight: 800 }}> هـ</span>
+                                            <span style={{ fontSize: '0.75rem', opacity: 0.6, fontWeight: 800 }}> {hijriMark(isRTL).trim()}</span>
                                         </div>
                                         {/* Corresponding Gregorian range */}
                                         {hijriDays.length > 0 && (
@@ -482,8 +485,8 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
                                                     const hm1 = isRTL ? HIJRI_MONTHS[h1.m-1].ar : HIJRI_MONTHS[h1.m-1].en;
                                                     const hm2 = isRTL ? HIJRI_MONTHS[h2.m-1].ar : HIJRI_MONTHS[h2.m-1].en;
                                                     return h1.m === h2.m && h1.y === h2.y
-                                                        ? `${hm1} ${h1.y}هـ`
-                                                        : `${hm1} – ${hm2} ${h2.y}هـ`;
+                                                        ? `${hm1} ${h1.y}${hijriMark(isRTL)}`
+                                                        : `${hm1} – ${hm2} ${h2.y}${hijriMark(isRTL)}`;
                                                 })()}
                                             </div>
                                         )}

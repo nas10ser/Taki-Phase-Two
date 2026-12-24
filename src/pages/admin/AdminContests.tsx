@@ -5,6 +5,7 @@ import BannerImageEditor from '../../components/BannerImageEditor';
 import { contestRepository, Contest, ContestQuestion, SocialTask, ContestEntry, ContestStatus, QuestionType, DrawSource, DrawRole, DrawWinner, CustomDraw, winnerNotifyError } from '../../repositories/contestRepository';
 import { BANNER } from '../../utils/imageCompression';
 import { waLink } from '../../utils/helpers';
+import { telHref } from '../../utils/telHref';
 import {
     AdmSection, AdmPill, AdmEmpty, AdmSkeleton, AdmButton,
     AdmToolbar, AdmSearch, AdmSelect, admNum,
@@ -32,7 +33,7 @@ const WinnerContact: React.FC<{ phone?: string | null; name?: string | null }> =
     const wa = waLink(p);
     return (
         <span className="inline-flex items-center gap-1.5 min-w-0">
-            <a href={`tel:${p}`} className="font-mono text-emerald-600 underline" dir="ltr" title="اتصال">{p}</a>
+            <a href={telHref(p)} className="font-mono text-emerald-600 underline" dir="ltr" title="اتصال">{p}</a>
             {wa && (
                 <a
                     href={wa}
@@ -740,7 +741,7 @@ const ManageContest: React.FC<{ contestId: string; onBack: () => void }> = ({ co
     };
 
     const resetWinners = async () => {
-        if (!(await customConfirm('إلغاء كل الفائزين الحاليين والبدء من جديد؟'))) return;
+        if (!(await customConfirm('إلغاء كل الفائزين الحاليين والبدء من جديد؟', { yes: 'نعم، ابدأ من جديد', no: 'لا، أبقِهم' }))) return;
         setResetting(true);
         await contestRepository.resetWinners(contestId);
         setResetting(false);

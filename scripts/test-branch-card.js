@@ -473,7 +473,7 @@ const run = (muts = []) => quiet(async () => {
     const solo = loadRepo(env, muts, ALL_WA);
     const attempt = async (on, patch, r = repo) => {
         env.db = makeDb();
-        const res = await r.setCard(on, patch);
+        const res = await r.setCard(on, patch, true);
         return outcome(res, env.db);
     };
     const ok = {};
@@ -647,6 +647,35 @@ const main = async () => {
         && SPAN.premise >= 300 && SPAN.premise800 >= 20 && SPAN.traps >= 50 && SPAN.over >= 500
         && SPAN.dbYes >= 500 && SPAN.dbNo >= 500 && SPAN.nine >= 20,
         JSON.stringify({ ran: base.ran, rows: ROWS.length, corpus: CORPUS.length, SPAN }));
+
+    // ③ v17.41 — وتاجرٌ على الواجهة الإنجليزيّة يقرأ كلَّ رفضٍ بلغته (كانت ثلاثُ جملٍ عربيّةً دائماً، والرابعةُ من الخادم).
+    const AR = /[\u0600-\u06FF]/;
+    const CAP_DB = { from: () => ({ update: () => ({ eq: () => ({ select: async () => ({ data: null, error: pgErr('BRANCH_DISPLAY_CAP:2') }) }) }) }) };
+    const english = (muts = []) => quiet(async () => {
+        const env = { db: null };
+        const repo = loadRepo(env, muts);
+        const seen = {};
+        for (const [id, on, patch] of [['اسمٌ فارغ', OWN, { nameAr: '  ' }], ['رقمٌ لا يصحّ', OWN, card('920012345')],
+            ['موقعُ متجرٍ آخر', FOREIGN, card('0551234567')], ['اسمٌ مكرّر', OWN, { nameAr: 'فرع الخبر' }]]) {
+            env.db = makeDb();
+            seen[id] = await repo.setCard(on, patch, false);
+        }
+        env.db = CAP_DB;
+        seen['سقفُ العرض'] = await repo.setDisplayed(OWN, true, false);
+        return seen;
+    });
+    const arabicIn = (seen) => Object.keys(seen).filter((k) => seen[k].ok !== false || !seen[k].error || AR.test(seen[k].error));
+    const en = await english();
+    check(`③ وبالإنجليزيّة: ${Object.keys(en).length} حالاتِ رفضٍ كلُّها جملةٌ إنجليزيّة — «${en['رقمٌ لا يصحّ'].error}»`,
+        Object.keys(en).length === 5 && !arabicIn(en).length && /: 2\./.test(en['سقفُ العرض'].error), JSON.stringify(arabicIn(en)));
+    for (const [label, mutation, expect] of [
+        ['رسالةُ الرقم بالعربيّة دائماً', M(["error: isRTL ? 'رقم الفرع غير صالح", "error: true ? 'رقم الفرع غير صالح"]), ['رقمٌ لا يصحّ']],
+        ['رسالةُ الصلاحية بالعربيّة دائماً', M(['const notSaved = (isRTL: boolean): string => isRTL\n', 'const notSaved = (isRTL: boolean): string => (isRTL || true)\n']), ['موقعُ متجرٍ آخر']],
+        ['سقفُ العرض بالعربيّة دائماً', M(['cap: Number(m[1]), error: isRTL\n', 'cap: Number(m[1]), error: (isRTL || true)\n']), ['سقفُ العرض']],
+    ]) {
+        const fell = arabicIn(await english(mutation));
+        check(`كسرة: ${label} ⇒ يسقط ${expect.join(' ، ')} وحده`, same(fell, expect), JSON.stringify(fell));
+    }
 
     console.log('🔨 كسراتٌ مقصودة — كلٌّ يُسقط حالاتِه بأعيانها، وللسبب المقصود');
     const kf = async (label, mutation, expect, because, why) => {

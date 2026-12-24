@@ -15,6 +15,22 @@
  *    مطابقةٍ حرفيّةٍ تنكسر بحركةٍ واحدة تُضاف أو تُحذف في هجرةٍ لاحقة.
  */
 
+/**
+ * أهي جملةٌ كتبها حرّاسُنا للناس؟
+ * 🔴 و«فيها حرفٌ عربيّ» **ليست** القاعدة (صُحّح في نفس اليوم بعد قياس): رسالةُ بوستجرس الإنجليزيّة قد
+ *    تضمّ قيمةَ المستخدم كما كتبها، فـ`invalid input syntax for type numeric: "٥٠"` كانت تُعرض وكأنها
+ *    نصيحتُنا. والأسوأ أن كتلة `\u0600-\u06FF` **تشمل الأرقام العربيّة** (٠-٩ عند U+0660)، فرقمٌ واحدٌ
+ *    كان يكفي لتمريرها. ⇒ المعيار: حروفٌ عربيّةٌ **صِرفة** (بلا أرقام)، و**أكثر** من اللاتينيّة.
+ */
+export const isOurArabic = (x: string): boolean => {
+    const ar = (x.match(/[\u0621-\u064A]/g) || []).length;
+    const la = (x.match(/[A-Za-z]/g) || []).length;
+    return ar >= 8 && ar > la;
+};
+
+/** ردٌّ عربيٌّ لا ترجمةَ له عندنا، أمام قارئٍ إنجليزيّ: يُعرض كما كُتب **موسوماً بلغته**، ولا يُخفى (v17.41). */
+export const arabicReply = (text: string): string => `TAKI’s reply (in Arabic):\n${text}`;
+
 /** يُسقط الحركات والتطويل، ويوحّد الهمزات — مطابقةٌ لا تنكسر بشدّة. */
 const norm = (s: string): string =>
     s.replace(/[ً-ْٰـ]/g, '')
@@ -39,8 +55,34 @@ export const windowsRuleLabel = (isRTL: boolean): string => isRTL
  * ويُرسَل فترفضه القاعدة، والمحرّرُ يبتلع الرفض ويقول «تم الحفظ»).
  */
 export const crByVerificationText = (isRTL: boolean): string => isRTL
-    ? '🪪 رقم السجل لا يُكتب يدوياً — يُعتمد من طلب التوثيق وحده، لأنه يُطبع على فواتير عملائك.\n\nأرسله من «حسابي ← لوحة التاجر ← توثيق المتجر».'
-    : '🪪 The registration number cannot be typed in by hand — it is set only by an approved verification request, because it is printed on your customers’ invoices.\n\nSend it from “My account → Merchant dashboard → Store verification”.';
+    ? '🪪 رقم السجل لا يُكتب يدوياً — يُعتمد من طلب التوثيق وحده، لأنه يُطبع على فواتير عملائك.\n\nأرسله من بطاقة التوثيق أعلى «لوحتي».'
+    : '🪪 The registration number cannot be typed in by hand — it is set only by an approved verification request, because it is printed on your customers’ invoices.\n\nSend it from the verification card at the top of your “Dashboard”.';
+
+/**
+ * رفضُ تعديل عرضٍ أو تفعيله لحدّ المواقع في الباقة (v12.32 · v13.16).
+ * القاعدةُ تقول العددين: `Plan allows N distinct locations; this deal needs M.` — وعرضٌ منشورٌ
+ * في مواقعَ أكثرَ من الباقة (خُفّضت باقتُه) يُصلَح من العرض نفسِه، لا باختيار موقعٍ آخر.
+ * 🔴 كانت العربيّةُ ثلاثَ رسائلَ دقيقة والإنجليزيّةُ جملةً عامّة لا تقول العدد ولا الخطوة (v17.41).
+ */
+export function locationLimitText(raw: string, isRTL: boolean): string {
+    const cap = Number(raw.match(/allows\s+(\d+)\s+distinct/i)?.[1] ?? 0);
+    const need = Number(raw.match(/needs\s+(\d+)/i)?.[1] ?? 0);
+    const one = cap === 1;
+
+    if (need > 1 && cap > 0 && need > cap) {
+        return isRTL
+            ? `⚠️ هذا العرض منشور في ${need} مواقع، وباقتك الحالية تسمح بـ${one ? 'موقع واحد فقط' : `${cap} مواقع`}.\n\nافتح «تعديل» على العرض وأزل المواقع الزائدة من قسم «انشر نفس العرض في عدة مواقع» حتى يصبح العدد ${one ? 'موقعاً واحداً' : `${cap} أو أقل`}، ثم احفظ. وللمزيد من المواقع رقِّ باقتك من «الاشتراك».`
+            : `⚠️ This deal is published at ${need} locations, and your current plan allows ${one ? 'one location only' : `${cap} locations`}.\n\nOpen “Edit” on the deal and remove the extra locations from “Publish this deal at multiple locations” until ${one ? 'only one is left' : `${cap} or fewer are left`}, then save. For more locations, upgrade your plan from “Subscription”.`;
+    }
+    if (one) {
+        return isRTL
+            ? '⚠️ اشتراكك بموقع واحد فقط.\n\nهذا العرض في موقع مختلف عن منتجاتك النشطة — استخدم نفس موقع المنتج الأول، أو أوقف/احذف منتجات الموقع الحالي أولاً لتتمكن من اختيار موقع آخر. وللمزيد من المواقع رقِّ باقتك من «الاشتراك».'
+            : '⚠️ Your plan covers one location only.\n\nThis deal is at a different location from your active products — use the same location as your first product, or pause or delete the products at the current location before choosing another. For more locations, upgrade your plan from “Subscription”.';
+    }
+    return isRTL
+        ? `⚠️ وصلت لحد المواقع المسموح في باقتك${cap > 1 ? ` (${cap} مواقع)` : ''}.\n\nاختر موقعاً من مواقعك الحالية، أو أوقف/احذف كل منتجات أحد المواقع لتفريغ خانة قبل تفعيل عرض في موقع جديد. وللمزيد من المواقع رقِّ باقتك من «الاشتراك».`
+        : `⚠️ You have reached your plan’s location limit${cap > 1 ? ` (${cap} locations)` : ''}.\n\nPick one of your current locations, or pause or delete all products at one of them to free a slot before activating a deal at a new location. For more locations, upgrade your plan from “Subscription”.`;
+}
 
 export function publishErrorMessage(msg: string, isRTL: boolean): string | null {
     const raw = String(msg || '');
@@ -72,8 +114,8 @@ export function publishErrorMessage(msg: string, isRTL: boolean): string | null 
     // ── P0024 — متجرٌ غير موثّق (يُفحص قبل P0023: نصّه يذكر «التوثيق» أيضاً) ─
     if (/\bP0024\b/.test(raw) || /غير موثق/.test(n)) {
         return isRTL
-            ? '🪪 لم يُنشر عرضك: متجرك غير موثّق بعد.\n\nافتح «حسابي ← لوحة التاجر ← توثيق المتجر» وأرسل رقم سجلك والاسم المسجَّل. تصلك النتيجة إشعاراً، وتُنشر عروضك بضغطة بعدها.\n\n(عروضك المنشورة سابقاً تبقى تعمل كما هي.)'
-            : '🪪 Your deal was not published: your store is not verified yet.\n\nOpen “My account → Merchant dashboard → Store verification” and send your registration number and registered name. You will get the result as a notification, and can publish right after.\n\n(Deals already published keep working.)';
+            ? '🪪 لم يُنشر عرضك: متجرك غير موثّق بعد.\n\nافتح «لوحتي»، وأرسل رقم سجلك والاسم المسجَّل من بطاقة «وثّق متجرك» أعلى الصفحة. تصلك النتيجة إشعاراً، وتُنشر عروضك بضغطة بعدها.\n\n(عروضك المنشورة سابقاً تبقى تعمل كما هي.)'
+            : '🪪 Your deal was not published: your store is not verified yet.\n\nOpen your “Dashboard” and send your registration number and registered name from the “Verify your store” card at the top. You will get the result as a notification, and can publish right after.\n\n(Deals already published keep working.)';
     }
 
     // ── P0023 — رقم السجل لا يُكتب يدوياً ─────────────────────────────────
@@ -82,15 +124,15 @@ export function publishErrorMessage(msg: string, isRTL: boolean): string | null 
     // ── SUBSCRIPTION_REQUIRED — دائمٌ لا عابر، و«حاول بعد قليل» نصيحةٌ لا تنجح ─
     if (/SUBSCRIPTION_REQUIRED/i.test(raw)) {
         return isRTL
-            ? '🔒 اشتراكك منتهي — لا يمكن نشر عرضٍ أو تعديله قبل تجديده.\n\nافتح «حسابي ← الاشتراك» وجدّد باقتك، ثم احفظ مرّةً أخرى.'
-            : '🔒 Your subscription has expired — deals cannot be published or edited until it is renewed.\n\nOpen “My account → Subscription”, renew, then save again.';
+            ? '🔒 اشتراكك منتهي — لا يمكن نشر عرضٍ أو تعديله قبل تجديده.\n\nجدّده من بطاقة الاشتراك أعلى «لوحتي»، ثم احفظ مرّةً أخرى.'
+            : '🔒 Your subscription has expired — deals cannot be published or edited until it is renewed.\n\nRenew it from the subscription card at the top of your “Dashboard”, then save again.';
     }
 
     // ── P0018 — حسابٌ موقوف. ⛔ لا ⚠️: وقفٌ تامٌّ لا عطلٌ يُعاد معه ───────────
     if (/\bP0018\b/.test(raw) || /حسابك موقوف/.test(n)) {
         return isRTL
-            ? '⛔ حسابك موقوف، فلا يمكن نشر العروض ولا تعديلها.\n\nراسل إدارة تاكي من «حسابي ← الدعم» لمعرفة السبب وطلب المراجعة.'
-            : '⛔ Your account is suspended, so deals cannot be published or edited.\n\nContact TAKI support from “My account → Support” to ask for a review.';
+            ? '⛔ حسابك موقوف، فلا يمكن نشر العروض ولا تعديلها.\n\nراسل إدارة تاكي من «أرسل شكوى للإدارة» أسفل صفحة «حسابي» لمعرفة السبب وطلب المراجعة.'
+            : '⛔ Your account is suspended, so deals cannot be published or edited.\n\nWrite to TAKI from “Send a complaint” at the bottom of “Profile” to ask why and request a review.';
     }
 
     // ── التكرارُ اليوميّ مع «بالأيام» و«بالتاريخ» وحدهما (v17.25 · أمرُ ناصر) ──
@@ -101,6 +143,24 @@ export function publishErrorMessage(msg: string, isRTL: boolean): string | null 
         return isRTL
             ? `${windowsRuleLabel(true)}\n\nاختر أحدهما من «نظام انتهاء العرض»، أو أطفئ التكرار اليوميّ ثمّ احفظ.`
             : `${windowsRuleLabel(false)}\n\nPick one of them under “Offer Expiry System”, or switch daily repeat off, then save.`;
+    }
+
+    // ── أوقاتٌ يوميّةٌ لا تصحّ: للعربيّ جملةُ القاعدة نفسُها (عشرٌ في `taki_valid_daily_windows`)، ولغيره شروطُها ──
+    if (!isRTL && /bad_daily_windows/.test(raw)) {
+        return '⏰ The daily times were not accepted.\n\nEach period needs a start and an end, the end must be after the start, and a second period must start after the first one ends — two periods a day at most.';
+    }
+
+    // ── الموسم: مشاركتُه مغلقة، أو تاريخُ اليوم خارج نافذتها (`tr_validate_deal_season`) ──
+    if (/العروض لهذا الموسم غير متاحة/.test(n)) {
+        return isRTL
+            ? '🗓️ إضافة العروض لهذا الموسم غير متاحة الآن — انتظر إعلان فتح باب المشاركة.'
+            : '🗓️ Adding deals to this season is not open yet — wait until TAKI announces that joining is open.';
+    }
+    const season = n.match(/نافذة اضافة عروض الموسم من (\S+) الى (\S+)/);
+    if (season) {
+        return isRTL
+            ? `🗓️ إضافة عروض هذا الموسم من ${season[1]} إلى ${season[2]}، وتاريخُ اليوم خارج هذه المدّة.`
+            : `🗓️ Deals can be added to this season from ${season[1]} to ${season[2]}, and today is outside those dates.`;
     }
 
     // ── 42501 — رفضُ صلاحيّة. دائمٌ كذلك: الجلسةُ لم تعد تخصّ هذا المتجر ────
@@ -125,7 +185,8 @@ export function publishErrorMessage(msg: string, isRTL: boolean): string | null 
  *    الخطأُ نصّاً (شبكةٌ مقطوعة · رفضٌ بلا رسالة)، و«زرٌّ صامت» أسوأ من
  *    مصطلحٍ ثقيل. فالترتيبُ ثلاثُ درجات:
  *      ١) سببٌ معروف  ⇒ `publishErrorMessage` (فيه **الخطوة التالية**).
- *      ٢) رسالةٌ عربيّة من حرّاسنا ⇒ تُعرض كما هي، فهي مكتوبةٌ للتاجر أصلاً.
+ *      ٢) رسالةٌ عربيّة من حرّاسنا ⇒ تُعرض كما هي، فهي مكتوبةٌ للتاجر أصلاً —
+ *         ولمن واجهتُه إنجليزيّة: ما لم يتمّ بلغته، ثمّ الردُّ موسوماً بلغته (v17.41).
  *      ٣) غيرُ ذلك (إنجليزيٌّ تقنيّ أو فارغ) ⇒ جملةٌ بشريّةٌ بلا مصطلحات.
  *
  * 🪤 و`hint` تُقرأ مع `message`: PostgREST **لا يُمرّر إلا `P0001`**، وكلُّ
@@ -140,19 +201,9 @@ export function saveErrorMessage(err: any, isRTL: boolean): string {
     if (known) return known;
 
     // رسائلُ حرّاسنا مكتوبةٌ بالعربيّة للتاجر — تُعرض وحدها بلا إطارٍ تقنيّ.
-    // 🔴 و«فيها حرفٌ عربيّ» **ليست** القاعدة (صُحّح في نفس اليوم بعد قياس):
-    //    رسالةُ بوستجرس الإنجليزيّة قد تضمّ قيمةَ المستخدم كما كتبها، فـ
-    //    `invalid input syntax for type numeric: "٥٠"` كانت تُعرض وكأنها
-    //    نصيحتُنا. والأسوأ أن كتلة `\u0600-\u06FF` **تشمل الأرقام العربيّة**
-    //    (٠-٩ عند U+0660)، فرقمٌ واحدٌ كان يكفي لتمريرها.
-    //    ⇒ المعيار: حروفٌ عربيّةٌ **صِرفة** (بلا أرقام)، و**أكثر** من اللاتينيّة.
-    const arabicWins = (x: string): boolean => {
-        const ar = (x.match(/[\u0621-\u064A]/g) || []).length;
-        const la = (x.match(/[A-Za-z]/g) || []).length;
-        return ar >= 8 && ar > la;
-    };
-    const human = [msg, hint].map((x) => x.trim()).find(arabicWins);
+    const human = [msg, hint].map((x) => x.trim()).find(isOurArabic);
     if (human) {
+        if (!isRTL) return `⚠️ The change was not saved.\n\n${arabicReply(human)}`;
         // 🪤 ولا تُضاعَف العلامة: نصُّ القاعدة قد يبدأ برمزٍ أصلاً («🪪» · «⚠️»).
         return /^[A-Za-z\u0600-\u06FF0-9(]/.test(human) ? `⚠️ ${human}` : human;
     }

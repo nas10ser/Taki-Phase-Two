@@ -40,6 +40,7 @@ import { arCount, MINUTES } from '../utils/arPlural';
 import { useStoreHold } from '../hooks/useStoreHold';
 import StorePolicies from '../components/StorePolicies';
 import { applyPageSeo, applyJsonLd, dealJsonLd, breadcrumbJsonLd } from '../utils/seo';
+import { STORE_CARD_ONLY, STORE_NO_PAYMENT } from '../utils/serverRefusal';
 import { useNoIndex } from '../hooks/useNoIndex';
 import { isDealSoldOut } from '../utils/dealAvailability'; import { useBandSurface } from '../utils/statusBand';
 
@@ -295,7 +296,7 @@ const DealDetails: React.FC = () => {
                 : `Book ${deal.itemName} from ${deal.shopName}${where} for ${price}${off} on TAKI. Reserve now, collect in store, pay on pickup.`)).slice(0, 300),
             path: `/deal/${deal.id}`,
             image: deal.images?.[0],
-        });
+        }, isRTL);
         const cleanupProduct = applyJsonLd('deal', dealJsonLd({
             id: deal.id,
             itemName: deal.itemName,
@@ -1654,9 +1655,7 @@ const DealDetails: React.FC = () => {
         // (`TAKI_STORE_NO_PAYMENT:not_declared` و`:no_method` معاً — المعنى واحد
         // عند المشتري: هذا المتجر لا يستطيع استقبال طلبٍ الآن.)
         if (storeSell && storeSell.ok === false) {
-            customAlert(isRTL
-                ? '⛔ هذا المتجر لم يحدّد طريقة الحساب بعد — تعذّر الحجز. جرّب لاحقاً أو تواصل مع المتجر.'
-                : '⛔ This store has not set its payment method yet — booking is unavailable. Try later or contact the store.');
+            customAlert(STORE_NO_PAYMENT[isRTL ? 0 : 1]);
             return;
         }
 
@@ -1665,9 +1664,7 @@ const DealDetails: React.FC = () => {
         if (isDelivery && dlvStore?.payment === 'cod') paymentIntent = 'cod';
         // `TAKI_STORE_CARD_ONLY` — متجر لا يقبل النقد ووصله حجزٌ نقدي.
         if (paymentIntent === 'cod' && storeSell && storeSell.accepts_cod === false) {
-            customAlert(isRTL
-                ? '💳 هذا المتجر يستقبل الدفع بالبطاقة فقط — اختر الدفع الإلكتروني ثم أعد المحاولة.'
-                : '💳 This store accepts card payment only — choose online payment and try again.');
+            customAlert(STORE_CARD_ONLY[isRTL ? 0 : 1]);
             return;
         }
         setBookingSubmitting(true);
@@ -3308,8 +3305,8 @@ const DealDetails: React.FC = () => {
                             }}>
                                 {bookingError}
                                 <div style={{ marginTop: 6, fontWeight: 700, fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                                    {isRTL ? 'لم يُسجَّل أي طلب، ولم يُخصم شيء. عدّل اختيارك وأعد المحاولة.'
-                                           : 'No order was created and nothing was charged. Adjust and try again.'}
+                                    {isRTL ? 'لم يُسجَّل أي طلب، ولم يُخصم شيء.'
+                                           : 'No order was created and nothing was charged.'}
                                 </div>
                             </div>
                         )}

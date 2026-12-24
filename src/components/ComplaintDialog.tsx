@@ -2,6 +2,9 @@ import React, { useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
 import { complaintRepository, ComplaintCategory } from '../repositories/complaintRepository';
+import { COMPLAINT_CATEGORIES, complaintSendError, myComplaintsPlace } from '../data/complaints';
+import { attachmentProblem } from '../utils/attachments';
+import { arCount, enCount, FILES } from '../utils/arPlural';
 import { useEscClose } from '../hooks/useEscClose';
 // v15.51 — زرُّ الرجوع في الجهاز يُغلق الطبقة كما يفعل Esc على الحاسوب.
 import { useBackClose } from '../hooks/useBackClose';
@@ -20,19 +23,11 @@ import { useBackClose } from '../hooks/useBackClose';
 
 type Props = { isRTL: boolean; onClose: () => void };
 
-const CATS: { key: ComplaintCategory; ar: string; en: string }[] = [
-    { key: 'app_issue',   ar: 'مشكلة في التطبيق', en: 'App issue' },
-    { key: 'store_issue', ar: 'مشكلة مع متجر',     en: 'Store issue' },
-    { key: 'payment',     ar: 'دفع / سعر',         en: 'Payment / price' },
-    { key: 'suggestion',  ar: 'اقتراح / تحسين',    en: 'Suggestion' },
-    { key: 'other',       ar: 'أخرى',              en: 'Other' },
-];
-
 const ComplaintDialog: React.FC<Props> = ({ isRTL, onClose }) => {
     // v14.63 — Escape يُغلق الحوار
     useEscClose(true, onClose);
     useBackClose(true, onClose);
-    const { user, customAlert, bookings } = useApp();
+    const { user, customAlert, customConfirm, bookings } = useApp();
 
     /**
      * v16.81 — «مشكلة مع متجر» تحتاج متجراً، وإلّا بقيت شكوى إدارةٍ عامّة.
@@ -69,12 +64,8 @@ const ComplaintDialog: React.FC<Props> = ({ isRTL, onClose }) => {
                     : `Maximum ${complaintRepository.MAX_FILES} attachments.`);
                 break;
             }
-            if (f.size > 5 * 1024 * 1024) {
-                setFileErr(isRTL
-                    ? `«${f.name}» أكبر من ٥ ميجابايت.`
-                    : `"${f.name}" is larger than 5 MB.`);
-                continue;
-            }
+            const problem = attachmentProblem(f, 'image-or-pdf', isRTL);
+            if (problem) { setFileErr(problem); continue; }
             next.push(f);
         }
         setFiles(next);
@@ -103,32 +94,40 @@ const ComplaintDialog: React.FC<Props> = ({ isRTL, onClose }) => {
             targetId: cat === 'store_issue' ? (targetStore || null) : null,
         });
 
-        // 🪤 المرفقات تُرفع **بعد** إنشاء الشكوى لأن مسارها يحمل معرّفها،
-        //    وفشلُ مرفقٍ لا يُسقط الشكوى نفسها: تصل، ويُقال له ما لم يُرفع.
-        let failed = 0;
-        if (res.ok && res.id && files.length) {
-            const paths: string[] = [];
-            for (const f of files) {
-                const up = await complaintRepository.uploadAttachment(user.id, res.id, f);
-                if (up.ok && up.path) paths.push(up.path); else failed++;
+        // 🪤 المرفقات تُرفع **بعد** إنشاء الشكوى لأن مسارها يحمل معرّفها، وفشلُ مرفقٍ لا يُسقط الشكوى نفسها.
+        // 🔴 وما تعذّر يُعرض رفعُه من جديدٍ هنا: لا شاشةَ بعدها تُرفق ملفّاً بشكوى قائمة. (حتى v17.41 كان النصُّ
+        //    العربيُّ يَعِد بـ«أرسلها في ردٍّ لاحق» — والردُّ لا يقبل مرفقاً — والإنجليزيُّ لا يقول إن شيئاً تعذّر.)
+        let left = files;
+        const paths: string[] = [];
+        while (res.ok && res.id && left.length) {
+            const failed: File[] = [];
+            const fresh: string[] = [];
+            for (const f of left) {
+                const p = await complaintRepository.uploadAttachment(user.id, res.id, f);
+                if (p) fresh.push(p); else failed.push(f);
             }
-            if (paths.length) await complaintRepository.saveAttachments(res.id, paths);
+            // الربطُ قبل السؤال: من أغلق الصفحةَ عنده يبقى له ما رُفع. وما رُفع ولم يُربط لم يصل.
+            if (fresh.length) {
+                if (await complaintRepository.saveAttachments(res.id, [...paths, ...fresh])) paths.push(...fresh);
+                else failed.splice(0, failed.length, ...left);
+            }
+            left = failed;
+            if (left.length && !(await customConfirm(isRTL
+                ? `✅ وصلت شكواك، لكن تعذّر إرفاق ${arCount(left.length, FILES, true)}.\n\nهل نحاول رفع ما تعذّر مرّةً أخرى؟`
+                : `✅ Your complaint was received, but we could not attach ${enCount(left.length, 'file', 'files')}.\n\nTry uploading again?`))) break;
         }
         setBusy(false);
 
         if (res.ok) {
             onClose();
-            const sent = files.length - failed;
+            const sent = paths.length;
             customAlert(isRTL
-                ? `✅ وصلت شكواك.${files.length ? ` (${sent} من ${files.length} مرفقاً)` : ''}\n`
-                  + `يصلك الردّ إشعاراً — وتتابعها من «حسابي ← شكواي».`
-                + (failed ? `\n⚠️ تعذّر رفع ${failed} مرفقاً — أرسلها في ردٍّ لاحق.` : '')
-                : `✅ Your complaint was received. You'll get a notification with the reply, and you can follow it in Account → My complaints.`);
+                ? `✅ وصلت شكواك.${sent ? ` (المرفقات: ${sent})` : ''}\nيصلك الردّ إشعاراً — وتتابعها من ${myComplaintsPlace(true)}.`
+                  + (left.length ? `\n\n⚠️ ولم يصلنا معها ${arCount(left.length, FILES)}.` : '')
+                : `✅ Your complaint was received.${sent ? ` (Attachments: ${sent})` : ''}\nYou'll get a notification with the reply, and you can follow it from ${myComplaintsPlace(false)}.`
+                  + (left.length ? `\n\n⚠️ We did not receive ${enCount(left.length, 'file', 'files')} with it.` : ''));
         } else {
-            // v13.15 — رسالة حدّ الطلبات (⏳ بلاغات كثيرة…) تُعرض كما هي من القاعدة
-            customAlert(res.msg || (isRTL
-                ? '❌ تعذّر الإرسال. تحقق من الاتصال وحاول مرة أخرى.'
-                : '❌ Could not send. Check your connection and try again.'));
+            customAlert(complaintSendError(res.tooMany, isRTL));
         }
     };
 
@@ -162,7 +161,7 @@ const ComplaintDialog: React.FC<Props> = ({ isRTL, onClose }) => {
 
                 <div style={{ fontWeight: 800, fontSize: '0.85rem', marginBottom: 8 }}>{isRTL ? 'النوع' : 'Category'}</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
-                    {CATS.map(c => {
+                    {COMPLAINT_CATEGORIES.map(c => {
                         const active = cat === c.key;
                         return (
                             <button key={c.key} type="button" onClick={() => setCat(c.key)}

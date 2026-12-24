@@ -164,7 +164,7 @@ if (fs.existsSync(CTX)) {
 //    عليه — وذاك أسوأُ من رقمٍ صادقٍ ينزل.
 const RAW_CALL = /(customAlert|customConfirm|setErr|setError|setMsg)\s*\(/;
 const RAW_INTERP = /\$\{[^}]*\b(error|err|res|e)\??\.(message|error|detail|code)\b|\+\s*\(?\s*(error|err|res)\??\.(message|error)/;
-const RAW_CENSUS = 14;   // ⬇️ يُخفَّض فقط. آخرُ قياس: ٢٤ ديسمبر ٢٠٢٦ (v17.36)
+const RAW_CENSUS = 2;   // ⬇️ يُخفَّض فقط. آخرُ قياس: ٢٤ ديسمبر ٢٠٢٦ (v17.41): جوابُ مزوّد الدفع للتاجر، ورسالةٌ في لوحة المدير
 let rawHits = 0;
 const rawWhere = [];
 for (const rel of walk(ROOT, ['src'], /\.tsx?$/)) {
@@ -183,7 +183,7 @@ if (rawHits > RAW_CENSUS) {
     errors.push(
         `تنبيهاتٌ تحقن نصَّ الخطأ الخام: ${rawHits} والسقفُ ${RAW_CENSUS}.\n`
         + `     ${rawWhere.slice(0, 6).join(' · ')}${rawWhere.length > 6 ? ' …' : ''}\n`
-        + '     لا يُضاف موضعٌ جديد: استعمل `saveErrorMessage` أو `reasonText`.'
+        + '     لا يُضاف موضعٌ جديد: استعمل `saveErrorMessage` أو `refusalText` أو `accountErrorText` أو `reasonText`.'
     );
 } else if (rawHits < RAW_CENSUS) {
     errors.push(

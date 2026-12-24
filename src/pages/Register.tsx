@@ -23,6 +23,9 @@ import { usePasswordReset } from '../hooks/usePasswordReset';
 import { setPromoPushOptIn, promoNotSavedText } from '../services/promoPushConsent';
 import PromoConsentCheck from '../components/PromoConsentCheck';
 
+/** تعذّرُ دخولٍ لا يُعرف سببُه: بلغة القارئ — ونصُّ الخادم يذهب إلى السجلّ وحده (v17.41). */
+const SIGN_IN_FAILED = ['تعذّر تسجيل الدخول الآن — أعد المحاولة بعد قليل.', 'Sign-in did not work right now — please try again shortly.'] as const;
+
 const Register: React.FC = () => {
     const history = useHistory(); const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم خلفيّةَ الشاشة
     const { language, setLanguage, customAlert, user, platformSettings } = useApp();
@@ -46,19 +49,15 @@ const Register: React.FC = () => {
                         : `⚠️ Sign-in with ${provider === 'google' ? 'Google' : 'Apple'} is not enabled yet. Please use email + password.`
                     );
                 } else {
-                    await customAlert(language === 'ar'
-                        ? `⚠️ تعذر تسجيل الدخول: ${result.error.message || 'حاول مرة أخرى'}`
-                        : `⚠️ Sign-in failed: ${result.error.message || 'try again'}`
-                    );
+                    console.error('oauth sign-in failed', result.error);
+                    await customAlert('⚠️ ' + accountErrorText(result.error, language !== 'ar', SIGN_IN_FAILED));
                 }
             }
             // No success branch — Supabase redirects the browser to the
             // provider, then back to / with an access_token hash. The AuthRedirector handles the rest.
         } catch (e: any) {
-            await customAlert(language === 'ar'
-                ? `⚠️ حدث خطأ: ${e?.message || 'حاول مرة أخرى'}`
-                : `⚠️ Error: ${e?.message || 'try again'}`
-            );
+            console.error('oauth sign-in threw', e);
+            await customAlert('⚠️ ' + accountErrorText(e, language !== 'ar', SIGN_IN_FAILED));
         }
     }, [customAlert, language]);
 
@@ -297,8 +296,8 @@ const Register: React.FC = () => {
             clearTimeout(timeoutHandle);
             setLoading(false);
             if (timedOut) return;
-            const msg = error?.message || (typeof error === 'string' ? error : 'حاول مجدداً');
-            await customAlert(t(`⚠️ حدث خطأ غير متوقع: ${msg}`, `⚠️ Unexpected error: ${msg}`));
+            console.error('sign-in threw', error);
+            await customAlert('⚠️ ' + accountErrorText(error, !isRTL, SIGN_IN_FAILED));
         }
     };
 
@@ -445,7 +444,8 @@ const Register: React.FC = () => {
                         '⏳ الضغط على التسجيل مرتفع الآن. انتظر دقيقة ثم أعد المحاولة.',
                         '⏳ Sign-ups are busy right now. Wait a minute and try again.'));
                 } else {
-                    await customAlert(t(`خطأ في إنشاء الحساب: ${response.error.message || response.error}`, `Sign up Error: ${response.error.message || response.error}`));
+                    console.error('sign-up refused', response.error);
+                    await customAlert('⚠️ ' + accountErrorText(response.error, !isRTL, ['لم يُنشأ الحساب — راجع بياناتك ثمّ أعد المحاولة.', 'The account was not created — check your details, then try again.']));
                 }
                 return;
             }
@@ -493,7 +493,8 @@ const Register: React.FC = () => {
         }
 
         if (error) {
-            await customAlert(t(`الكود غير صحيح أو انتهت صلاحيته: ${error.message}`, `Invalid or expired code: ${error.message}`));
+            console.error('code refused', error);
+            await customAlert('⚠️ ' + accountErrorText(error, !isRTL, ['الكود غير صحيح أو انتهت صلاحيته — راجع آخر رسالةٍ وصلتك، أو اطلب كوداً جديداً.', 'The code is wrong or has expired — check the latest message you received, or ask for a new code.']));
             return;
         }
 

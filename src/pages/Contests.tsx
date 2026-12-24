@@ -5,6 +5,8 @@ import { useApp } from '../context/AppContext';
 import SearchField from '../components/SearchField';
 import useListSearch from '../hooks/useListSearch';
 import { createT } from '../utils/helpers';
+import { shownName } from '../utils/pageLang';
+import { refusalText } from '../utils/serverRefusal';
 import { contestRepository, Contest, MaskedWinner, isContestPubliclyVisible, contestMatchesAudience } from '../repositories/contestRepository';
 
 /**
@@ -194,6 +196,8 @@ const ContestCard: React.FC<{ contest: Contest; isRTL: boolean; onOpen: () => vo
     );
 };
 
+const NOT_ENTERED = ['لم تُسجَّل مشاركتك.', 'Your entry was not submitted.'] as const;
+
 const ContestEntry: React.FC<{ contest: Contest; onBack: () => void; user: any }> = ({ contest: c, onBack, user }) => {
     const history = useHistory();
     const { language } = useApp();
@@ -321,10 +325,10 @@ const ContestEntry: React.FC<{ contest: Contest; onBack: () => void; user: any }
         try {
             // name + phone are stamped from the account server-side; sent only for the API shape.
             const res = await contestRepository.submit(c.id, user.name || '', accountPhone, answers, social);
-            if (!res.success) { setError(res.error || t('تعذّر الإرسال', 'Could not submit')); return; }
+            if (!res.success) { setError(refusalText(res.refusal, isRTL, NOT_ENTERED)); return; }
             setResult({ qualified: !!res.qualified, score: res.score, max: res.max });
         } catch (e: any) {
-            setError(e?.message || t('تعذّر الإرسال — تحقق من اتصالك وحاول مجدداً', 'Could not submit — check your connection and try again'));
+            setError(refusalText(e, isRTL, NOT_ENTERED));
         } finally {
             setSubmitting(false);
         }
@@ -368,7 +372,7 @@ const ContestEntry: React.FC<{ contest: Contest; onBack: () => void; user: any }
         <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 mb-3">
             <div className="text-xs text-emerald-700 font-bold mb-1">✅ {t('تشارك بحسابك المسجّل', 'Entering with your signed-in account')}</div>
             <div className="text-sm font-extrabold text-emerald-900">
-                {user.name || t('حسابي', 'My account')} <span className="font-mono font-normal text-emerald-800" dir="ltr">· {accountPhone}</span>
+                {shownName(user.name || t('حسابي', 'My account'), isRTL)} <span className="font-mono font-normal text-emerald-800" dir="ltr">· {accountPhone}</span>
             </div>
         </div>
 
@@ -408,7 +412,7 @@ const ContestEntry: React.FC<{ contest: Contest; onBack: () => void; user: any }
                 </div>
             )}
 
-            {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mt-3">{error}</div>}
+            {error && <div style={{ whiteSpace: 'pre-line' }} className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mt-3">{error}</div>}
 
         <button onClick={submit} disabled={submitting} className="w-full mt-5 py-4 rounded-2xl text-white font-extrabold bg-purple-600 hover:bg-purple-700 disabled:opacity-50 active:scale-95">
             {submitting ? t('جاري الإرسال...', 'Submitting…') : `🎯 ${t('إرسال ودخول السحب', 'Submit and enter the draw')}`}

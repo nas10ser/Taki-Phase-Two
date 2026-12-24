@@ -16,6 +16,7 @@ import { supabase } from '../services/supabaseClient';
 // v15.53 — الرمزُ الآليّ انتقل إلى `hint` (P0001 وحدها تعبر PostgREST).
 import { isPgCode } from '../utils/pgError';
 import { logger } from '../utils/logger';
+import { extOf } from '../utils/attachments';
 
 export type ComplaintCategory =
     | 'app_issue'    // مشكلة في التطبيق
@@ -70,21 +71,7 @@ export interface ComplaintReply {
 }
 
 const BUCKET = 'complaints';
-const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_FILES = 5;
-const OK_TYPES = [
-    'image/jpeg', 'image/png', 'image/webp',
-    // 🪤 heic/heif ليستا رفاهية: كاميرا آيفون تُخرجهما، وغيابُهما يرفض صورة
-    //    هاتفٍ عادية **بقيد الصيغة لا الحجم** (درس v14.72).
-    'image/heic', 'image/heif',
-    'application/pdf',   // كشف الحساب البنكي الذي تطلبه سياسة الاسترداد
-];
-
-const extOf = (f: File) => {
-    const fromName = (f.name.split('.').pop() || '').toLowerCase();
-    if (/^[a-z0-9]{2,5}$/.test(fromName)) return fromName;
-    return (f.type.split('/')[1] || 'jpg').toLowerCase();
-};
 
 export const complaintRepository = {
     MAX_FILES,
@@ -97,7 +84,7 @@ export const complaintRepository = {
         subject?: string;
         message: string;
         targetId?: string | null;
-    }): Promise<{ ok: boolean; id?: string; msg?: string }> => {
+    }): Promise<{ ok: boolean; id?: string; tooMany?: boolean }> => {
         // 🪤 `.select()` ليس تجميلاً: بلا صفٍّ مُعاد لا نعرف معرّف الشكوى فلا
         //    نستطيع ربط المرفقات بها — وكتابةٌ ترفضها RLS تعود `error=null`
         //    وصفر صفوف، فتبدو نجاحاً (درس «الأزرار الصامتة»).
@@ -116,8 +103,8 @@ export const complaintRepository = {
 
         if (error) {
             logger.warn('complaint insert failed:', error.message);
-            // v13.15 — حدّ الطلبات (P0011): رسالة القاعدة العربية تُعرض كما هي
-            return { ok: false, msg: isPgCode(error, 'P0011') ? error.message : undefined };
+            // P0011 = حدُّ الإرسال — ونصُّه في القاعدة عربيٌّ وحده، فتكتبه الشاشةُ بلغة قارئها (`complaintSendError`).
+            return { ok: false, tooMany: isPgCode(error, 'P0011') };
         }
         if (!data?.id) return { ok: false };
         return { ok: true, id: data.id as string };
@@ -127,18 +114,10 @@ export const complaintRepository = {
      * رفع مرفق. المسار `<user_id>/<complaint_id>/<uuid>.<ext>` جزءٌ من الحماية
      * لا تنظيمٌ فقط: سياسة التخزين تقرأ أوّل مقطعٍ منه وترفض الكتابة خارج
      * مجلّد صاحبها — فالرفض عند الرفع لا عند القراءة.
+     * والحجمُ والصيغةُ يُسأل عنهما عند الاختيار (`attachmentProblem`) ويفرضهما المستودع.
+     * @returns المسارُ إن رُفع، و`null` إن تعذّر.
      */
-    uploadAttachment: async (
-        userId: string, complaintId: string, file: File,
-    ): Promise<{ ok: boolean; path?: string; error?: string }> => {
-        if (!file) return { ok: false, error: 'لم يُختَر ملف.' };
-        if (file.size > MAX_BYTES) {
-            return { ok: false, error: `الملف أكبر من ٥ ميجابايت (${(file.size / 1048576).toFixed(1)}).` };
-        }
-        // بعض أجهزة أندرويد ترسل `type` فارغاً — نقبلها ونتّكل على فحص المستودع.
-        if (file.type && !OK_TYPES.includes(file.type)) {
-            return { ok: false, error: 'الصيغة غير مدعومة — أرفق صورة أو ملف PDF.' };
-        }
+    uploadAttachment: async (userId: string, complaintId: string, file: File): Promise<string | null> => {
         const name = `${userId}/${complaintId}/${crypto.randomUUID()}.${extOf(file)}`;
         const { error } = await supabase.storage.from(BUCKET).upload(name, file, {
             cacheControl: '3600',
@@ -147,9 +126,9 @@ export const complaintRepository = {
         });
         if (error) {
             logger.warn('complaint attachment upload:', error.message);
-            return { ok: false, error: 'تعذّر رفع المرفق. تأكّد من اتصالك وحاول مجدداً.' };
+            return null;
         }
-        return { ok: true, path: name };
+        return name;
     },
 
     /** يربط المسارات المرفوعة بالشكوى (يتحقّق الخادم أنها داخل مجلّد صاحبها). */
@@ -196,11 +175,11 @@ export const complaintRepository = {
     },
 
     /** ردُّ صاحب الشكوى — ويعيد شكواه «مفتوحة» إن كانت مُغلقة. */
-    reply: async (complaintId: string, body: string): Promise<{ ok: boolean; msg?: string }> => {
+    reply: async (complaintId: string, body: string): Promise<{ ok: boolean; tooMany?: boolean }> => {
         const { error } = await supabase.rpc('complaint_reply', { p_id: complaintId, p_body: body });
         if (error) {
             logger.warn('complaint_reply:', error.message);
-            return { ok: false, msg: isPgCode(error, 'P0011') ? error.message : undefined };
+            return { ok: false, tooMany: isPgCode(error, 'P0011') };
         }
         return { ok: true };
     },

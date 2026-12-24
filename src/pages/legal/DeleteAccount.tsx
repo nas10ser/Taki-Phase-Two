@@ -57,7 +57,7 @@ const DeleteAccount: React.FC = () => {
                     <><strong>من البوت:</strong> ليس متاحاً — الحذفُ يحتاج تأكيدَ هويّةٍ بتسجيل دخولٍ كامل.</>,
                 ] : [
                     <><strong>From this page:</strong> sign in, then press the delete button below.</>,
-                    <><strong>From the app or website:</strong> “My account” → bottom of the page, or the side menu (☰) → <strong>Delete account</strong>.</>,
+                    <><strong>From the app or website:</strong> “Profile” → bottom of the page, or the side menu (☰) → <strong>Delete account</strong>.</>,
                     <><strong>From the bot:</strong> not available — deletion requires a full signed-in session.</>,
                 ]} />
             </Section>

@@ -11,34 +11,21 @@
  */
 import { supabase } from './supabaseClient';
 import { logger } from '../utils/logger';
+import { extOf } from '../utils/attachments';
 
 const BUCKET = 'chat';
-const MAX_BYTES = 5 * 1024 * 1024;
-const OK_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
 
-export interface UploadResult { ok: boolean; path?: string; error?: string }
-
-const extOf = (f: File) => {
-    const fromName = (f.name.split('.').pop() || '').toLowerCase();
-    if (/^[a-z0-9]{2,5}$/.test(fromName)) return fromName;
-    return (f.type.split('/')[1] || 'jpg').toLowerCase();
-};
+/** المسارُ إن رُفعت، و`null` إن تعذّر — والشاشةُ تقول ذلك بلغتها. */
+export type UploadedPath = string | null;
 
 export const chatAttachments = {
     /**
      * يرفع صورة تحت مجلّد الباركود. المسار جزءٌ من الحماية لا تنظيمٌ فقط:
      * سياسة التخزين تقرأ الجزء الأول منه وتسأل القاعدة «هل هذا المستخدم طرفٌ
      * في هذا الحجز؟» — فملفٌ خارج مجلّد باركودك يُرفض عند الرفع لا عند القراءة.
+     * والحجمُ والصيغةُ يُسأل عنهما عند الاختيار (`attachmentProblem`) ويفرضهما المستودع.
      */
-    upload: async (barcode: string, file: File): Promise<UploadResult> => {
-        if (!file) return { ok: false, error: 'NO_FILE' };
-        if (file.size > MAX_BYTES) {
-            return { ok: false, error: `الصورة أكبر من ٥ ميجابايت (${(file.size / 1048576).toFixed(1)})` };
-        }
-        // بعض أجهزة أندرويد ترسل type فارغاً — نقبلها ونتّكل على فحص المستودع.
-        if (file.type && !OK_TYPES.includes(file.type)) {
-            return { ok: false, error: 'الصيغة غير مدعومة — أرسل صورة (JPG أو PNG).' };
-        }
+    upload: async (barcode: string, file: File): Promise<UploadedPath> => {
         const name = `${barcode}/${crypto.randomUUID()}.${extOf(file)}`;
         const { error } = await supabase.storage.from(BUCKET).upload(name, file, {
             cacheControl: '31536000',
@@ -47,9 +34,9 @@ export const chatAttachments = {
         });
         if (error) {
             logger.warn('chat upload:', error.message);
-            return { ok: false, error: 'تعذّر رفع الصورة. تأكّد من اتصالك وحاول مجدداً.' };
+            return null;
         }
-        return { ok: true, path: name };
+        return name;
     },
 
     /** رابط موقّت لعرض المرفق. ساعة تكفي لجلسة قراءة ولا تصلح للمشاركة الدائمة. */

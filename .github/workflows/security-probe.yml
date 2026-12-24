@@ -31,5 +31,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # الدفعُ يسبق نشرَ Vercel بدقائق: بلا انتظارٍ يُعلن الفحصُ «نشراً ناقصاً» كاذباً.
+      - name: انتظارُ وصول هذه النسخة إلى الموقع
+        run: bash scripts/wait-deployed.sh
       - name: تشغيل الفحص
         run: bash scripts/security-probe.sh

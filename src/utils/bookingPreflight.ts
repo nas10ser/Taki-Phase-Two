@@ -134,7 +134,7 @@ export const deliveryBlockReason = (i: {
     if (!i.on) return null;
     if (!i.hasAddress) return ar
         ? '📍 أضِف عنوان التوصيل في «حسابي ← الإعدادات» ليظهر لك خيار التوصيل.'
-        : '📍 Add your delivery address in “My account → Settings” to unlock delivery.';
+        : '📍 Add your delivery address in “Profile → Settings” to unlock delivery.';
     if (i.loading) return ar ? '⏳ جاري التحقق من نطاق التوصيل لهذا الفرع…' : '⏳ Checking this branch’s delivery area…';
     if (!i.available) {
         // 🪤 `no_zones` ≠ `out_of_zone`: الأول يعني أن هذا الفرع لم يرسم نطاقاً

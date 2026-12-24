@@ -476,7 +476,7 @@ const HBars: React.FC<{ data: { label: string; value: number }[]; color: string;
 };
 
 /** Donut chart for status mix. */
-const Donut: React.FC<{ segments: { label: string; value: number; color: string }[]; isRTL: boolean; nf: (n: number) => string }> = ({ segments, nf }) => {
+const Donut: React.FC<{ segments: { label: string; value: number; color: string }[]; isRTL: boolean; nf: (n: number) => string }> = ({ segments, isRTL, nf }) => {
     const total = segments.reduce((a, s) => a + s.value, 0) || 1;
     const R = 46, SW = 16, CIRC = 2 * Math.PI * R;
     let acc = 0;
@@ -493,7 +493,7 @@ const Donut: React.FC<{ segments: { label: string; value: number; color: string 
                     })}
                 </g>
                 <text x={60} y={56} textAnchor="middle" style={{ fontSize: 20, fontWeight: 900, fill: 'var(--text-primary)' }}>{nf(total)}</text>
-                <text x={60} y={72} textAnchor="middle" style={{ fontSize: 9, fontWeight: 700, fill: 'var(--text-secondary)' }}>الكل</text>
+                <text x={60} y={72} textAnchor="middle" style={{ fontSize: 9, fontWeight: 700, fill: 'var(--text-secondary)' }}>{isRTL ? 'الكل' : 'Total'}</text>
             </svg>
             <div style={{ flex: 1, minWidth: 130, display: 'flex', flexDirection: 'column', gap: 7 }}>
                 {segments.map((s, i) => (

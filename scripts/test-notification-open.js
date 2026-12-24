@@ -9,6 +9,7 @@
  *   ① الوجهة: جدولٌ واحد، تتبعه القائمةُ والشريطُ وضغطةُ الجوّال — ثلاثتُها تُشغَّل وتُقارَن به.
  *   ② ضغطةُ الجوّال: يُقرأ الإشعارُ بمعرّفه، ويُعلَّم مقروءاً، وتُفتح وجهتُه. وما لم يُقرأ ⇐ القائمة.
  *   ③ الوصولُ والتطبيقُ مفتوح: نغمةٌ وشريطٌ مرّةً واحدة، من القناة أو من إشعار الجوّال — أيُّهما سبق.
+ *      وما قُرئ أو حُذف على جهازٍ آخر يتبعه الصفُّ وعدّادُ الجرس معاً (v17.41).
  *   ④ عاملُ الخدمة: يُشغَّل `sw.js` نفسُه؛ يحمل المعرّفَ وحده، ووسمٌ لكلّ إشعار.
  * 🪤 ولكلّ فحصٍ كسرتُه في آخر الملفّ.
  */
@@ -265,6 +266,20 @@ async function workerCases(patched = {}) {
     return out;
 }
 
+/** قُرئ أو حُذف على جهازٍ آخر: الصفُّ وعدّادُ الجرس معاً — وما قرأته هذه الشاشةُ لا يُعدّ مرّتين. */
+function elsewhereCases(patched = {}) {
+    const { notificationChanged } = site({ patched }).load(ARRIVE);
+    const rows = [{ id: 'a', isRead: false }, { id: 'b', isRead: true }, { id: 'c', isRead: false }];
+    const see = (change) => { const r = notificationChanged(rows, change); return `${r.rows.map((n) => n.id + (n.isRead ? '✓' : '')).join(',')}${r.readElsewhere ? ' −١' : ''}`; };
+    const read1 = (id, is_read = true) => ({ eventType: 'UPDATE', new: { id, is_read }, old: { id } });
+    return {
+        readThere: see(read1('a')) === 'a✓,b✓,c −١',
+        echo: see(read1('b')) === 'a,b✓,c',
+        deleted: see({ eventType: 'DELETE', old: { id: 'c' } }) === 'a,b✓ −١' && see({ eventType: 'DELETE', old: { id: 'b' } }) === 'a,c',
+        other: see(read1('zz')) === 'a,b✓,c' && see(read1('a', false)) === 'a,b✓,c',
+    };
+}
+
 /** لا أحدَ في الواجهة يصنع إشعارَ متصفّحٍ من الصفحة، والقناةُ اللحظيّة تمرّ بالطريق نفسِه. */
 function sourceCases(patched = {}) {
     const code = (f) => (patched[f] ?? read(f)).replace(/(^[ \t]*|\{)\/\*[\s\S]*?\*\//gm, '$1').replace(/(^|[^:'"`])\/\/[^\n]*/g, '$1');
@@ -274,6 +289,7 @@ function sourceCases(patched = {}) {
         noPageNotification: files.length > 200 && !files.some((f) => /new\s+(?:window\.|globalThis\.)?Notification\s*\(/.test(code(f))),
         wired: ctx.includes('onNotificationInsert: (payload) => arrive(notificationFromRow(payload.new)),') && ctx.includes('= useNotificationArrival(user?.id, listNotification);')
             && /<InAppBanner\s*\/>/.test(code('src/App.tsx')),
+        badge: /onNotificationUpdate: \(payload\) => setNotifications\(prev => \{\s*const next = notificationChanged\(prev, payload\);\s*if \(next\.readElsewhere\) setNotifUnread\(c => Math\.max\(0, c - 1\)\);\s*return next\.rows;\s*\}\),/.test(ctx),
     };
 }
 
@@ -305,6 +321,9 @@ process.on('beforeExit', () => { if (!done) { console.log('\n❌ توقّف ال
     check('وما لم يُقرأ لا يُسقط شيئاً، والمغلقةُ لا تستمع', a.unreadable && a.closed, said(a));
     check('الشريطُ يختفي وحده، ويُغلق بلا فتح، ويُفتح من اللوحة، وبلغة صاحبه', a.fades && a.dismiss && a.keyboard, said(a));
 
+    const e = elsewhereCases();
+    check('🔴 ما قُرئ أو حُذف على جهازٍ آخر يُنقص عدّادَ الجرس مرّةً، وما قرأته هذه الشاشةُ لا يُعدّ ثانيةً', e.readThere && e.echo && e.deleted && e.other, said(e));
+
     const s = await workerCases();
     console.log('\n④ عاملُ الخدمة');
     check('🔴 يحمل المعرّفَ وحده، ولو أرسل الخادمُ غيرَه', s.carriesId && s.oldServer, said(s));
@@ -316,6 +335,7 @@ process.on('beforeExit', () => { if (!done) { console.log('\n❌ توقّف ال
     console.log('\n⑤ المصدر');
     check('🔴 لا `new Notification()` من الصفحة في الواجهة كلّها', c.noPageNotification);
     check('والقناةُ اللحظيّة تمرّ بالطريق نفسِه', c.wired);
+    check('وعدّادُ الجرس يتبع ما يُقرأ على جهازٍ آخر', c.badge);
     check('ولم يسقط وعدٌ في مشهدٍ سليم', pageErrors.length === 0, pageErrors.join(' · '));
 
     const breakOf = makeBreakOf(check);
@@ -326,6 +346,7 @@ process.on('beforeExit', () => { if (!done) { console.log('\n❌ توقّف ال
     const paths = make(PATHS, tableCases), page = make(PAGE, tableCases), strip = make(BANNER, tableCases), openT = make(OPEN, tableCases);
     const open = make(OPEN, openCases), pageO = make(PAGE, openCases), repoO = make(REPO, openCases);
     const arr = make(ARRIVE, arriveCases), repoA = make(REPO, arriveCases), bar = make(BANNER, arriveCases), sw = make(SW, workerCases), src = make('src/context/AppContext.tsx', sourceCases);
+    const there = make(ARRIVE, async (p) => elsewhereCases(p));
     const ALL = ['list', 'banner', 'phone'];
     const breaks = [
         paths('إشعارُ التاجر يفتح طلباته مشترياً', "if (audience === 'seller' || (", 'if ((', ALL),
@@ -352,6 +373,10 @@ process.on('beforeExit', () => { if (!done) { console.log('\n❌ توقّف ال
         arr('والهويّةُ لحظةَ فتح الصفحة', '    useEffect(() => { me.current = userId; }, [userId]);\n', '', ['otherAccount'], ['channel', 'pushAlone']),
         arr('صفحةٌ أُغلقت تبقى تستمع', '        return () => window.removeEventListener(PUSH_ARRIVED_EVENT, onPush);\n', '', ['closed'], ['pushAlone']),
         arr('إشعارُ الصفحة قبل النغمة', '        soundNotification(n.id);\n    }, [add', "        new Notification('x'); soundNotification(n.id);\n    }, [add", ['channel', 'pushAlone'], ['otherAccount']),
+        there('الصدى يُنقص العدّادَ ثانيةً', 'n.id === id && !n.isRead)', 'n.id === id)', ['echo', 'deleted'], ['readThere']),
+        there('والمحذوفُ لا يُنقصه', 'const isRead = gone || ', 'const isRead = ', ['deleted'], ['readThere', 'echo']),
+        there('الصفُّ يبقى غيرَ مقروء', '{ ...n, isRead }', '{ ...n }', ['readThere'], ['echo', 'other']),
+        src('عدّادُ الجرس لا يعلم', 'if (next.readElsewhere) setNotifUnread(c => Math.max(0, c - 1));', '', ['badge'], ['wired', 'noPageNotification']),
         repoA('المقروءُ الفارغُ ليس «غيرَ مقروء»', 'isRead: !!n.is_read,', 'isRead: n.is_read,', ['second'], ['channel']),
         bar('شريطٌ لا يختفي', 'const t = setTimeout(() => dismissInAppBanner(), AUTO_DISMISS_MS);', 'const t = 0;', ['fades'], ['dismiss']),
         bar('الإغلاقُ يفتح', 'onClick={(e) => { e.stopPropagation(); dismissInAppBanner(); }}', 'onClick={open}', ['dismiss'], ['fades']),

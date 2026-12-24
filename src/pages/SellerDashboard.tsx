@@ -37,14 +37,14 @@ import { dealLocationCount, refreshDealLifespan, needsLifespanRefresh, fetchStor
 import { validationService } from '../services/validationService'; import { authService } from '../services/authService';
 import { logger } from '../utils/logger'; import { jumpToAnchor, anchorJumpLive } from '../utils/anchorJump';
 import { normalizeArabicNumerals, toHijri, withTimeout, TimeoutError, sanitizeDecimalInput, getCurrentPositionSafe, geoErrorMessage, isDealExpiredByTime } from '../utils/helpers';
-import { arCount, PHOTOS, FILES, DAYS, SECTIONS, PIECES, TIMES, MINUTES } from '../utils/arPlural';
+import { arCount, PHOTOS, FILES, DAYS, SECTIONS, PIECES, TIMES, MINUTES } from '../utils/arPlural'; import { shownName } from '../utils/pageLang';
 import { storageService } from '../services/storageService';
 import NumericField from '../components/NumericField';
 import { printOrderInvoice, buildBookingInvoice } from '../utils/printInvoice';
 // v14.06 — رابط الملاحة إلى عنوان التوصيل (قاعدة روابط الخرائط الموحّدة)
-import { directionsLink } from '../utils/mapLinks';
+import { directionsLink } from '../utils/mapLinks'; import { telHref } from '../utils/telHref';
 import DealPriceFields from '../components/seller/DealPriceFields';
-import { isValidSaudiVat } from '../utils/zatcaQr';
+import { isValidSaudiVat } from '../utils/zatcaQr'; import { cancelOrderLabels } from '../utils/confirmLabels';
 import RefundPanel from '../components/seller/RefundPanel';
 import SellerSetupCards from '../components/seller/SellerSetupCards';
 import { useVerifyLock, VerifyLock } from '../components/seller/VerifyLock';
@@ -107,7 +107,7 @@ const SellerFulfillmentStrip: React.FC<{ order: any; isRTL: boolean }> = ({ orde
                     </a>
                 )}
                 {addr?.phone && (
-                    <a href={`tel:${addr.phone}`}
+                    <a href={telHref(addr.phone)}
                         style={{ background: 'var(--card-bg)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: 12, padding: '9px 13px', fontWeight: 900, fontSize: '0.8rem', textDecoration: 'none' }}>
                         📞 {isRTL ? 'جوال التوصيل' : 'Delivery phone'}
                     </a>
@@ -1233,7 +1233,7 @@ const SellerDashboard: React.FC = () => {
                 } else if (branchOutcome === 'dup') {
                     await customAlert(isRTL
                         ? '📍 لديك موقعٌ نشطٌ بنفس الاسم، فلم يُحفظ هذا ولم يتحرّك دبّوس متجرك.\n\nافتح «صفحتي ← مواقع المتجر ← تغيير المواقع الظاهرة» وسمِّ الموقعين باسمين مختلفين واكتب عنوان كلٍّ منهما — فالمشتري يفرّق بين فرعين في نفس المدينة بالعنوان.'
-                        : '📍 You already have an active location with this name, so this one was not saved and your pin did not move.\n\nOpen “My page → Store locations → Change shown locations” and give the two different names and addresses.');
+                        : '📍 You already have an active location with this name, so this one was not saved and your pin did not move.\n\nOpen “My Store → Store locations → Change shown locations” and give the two different names and addresses.');
                 } else if (branchOutcome === 'failed') {
                     await customAlert(isRTL
                         ? '📍 تعذّر حفظ الموقع في «مواقعي المحفوظة»، فلم يتحرّك دبّوس متجرك أيضاً. تحقّق من الإنترنت وأعد المحاولة.'
@@ -1571,11 +1571,11 @@ const SellerDashboard: React.FC = () => {
         // و`upsert` رُدّ بـ`LOCATION_LIMIT_EXCEEDED: Plan allows 1 locations`.
         // و`setCard` تحديثٌ خالص لا يلمس أعمدة الموقع، فلا يُطلق الحارس أصلاً
         // (`UPDATE OF location_id, map_lat, map_lng, is_active` وحدها تُطلقه).
-        const res = await updateBranchCard(branchId, { nameAr: name });
-        if (res.ok) {
+        const { ok, error: why } = await updateBranchCard(branchId, { nameAr: name });
+        if (ok) {
             await customAlert(isRTL ? `✅ صار اسم الفرع: «${name}»` : `✅ Branch renamed: “${name}”`);
         } else {
-            await customAlert(`❌ ${reasonText(res.error, isRTL)}`);
+            await customAlert(`❌ ${why || reasonText(null, isRTL)}`);   // جملةٌ بلغة القارئ من `branchRepository.setCard`
         }
     };
 
@@ -2949,7 +2949,7 @@ const SellerDashboard: React.FC = () => {
                             {isRTL ? 'اضف عروضك هنا 📊' : 'Add your offers here 📊'}
                         </h1>
                         <p style={{ fontSize: '0.8rem', color: 'rgba(150, 150, 165, 0.7)', fontWeight: 700, marginTop: 4 }}>
-                            {user ? (isRTL ? `مرحباً بك، ${(user as any)?.shop || user?.name}` : `Welcome، ${(user as any)?.shop || user?.name}`) : ''}
+                            {user ? (isRTL ? `مرحباً بك، ${(user as any)?.shop || user?.name}` : `Welcome, ${(user as any)?.shop || user?.name}`) : ''}
                         </p>
                     </div>
                 </div>
@@ -4894,7 +4894,7 @@ const SellerDashboard: React.FC = () => {
                                                             : `Call ${buyerName ? buyerName : 'this buyer'}?`
                                                     );
                                                     if (ok) {
-                                                        window.location.href = `tel:${phone}`;
+                                                        window.location.href = telHref(phone) || 'tel:';
                                                     }
                                                 }}
                                                 title={isRTL ? 'اتصال بالمشتري (الرقم لا يظهر في التطبيق)' : 'Call buyer (number is hidden in the app)'}
@@ -4988,7 +4988,7 @@ const SellerDashboard: React.FC = () => {
                                         <button onClick={async () => {
                                             const ok = await customConfirm(isRTL
                                                 ? '⚠️ سيتم إلغاء الطلب نهائياً وإعادة الكمية للمخزون، وسيُبلَّغ المشتري. هل أنت متأكد؟'
-                                                : '⚠️ This will permanently cancel the order, restore the stock and notify the buyer. Are you sure?');
+                                                : '⚠️ This will permanently cancel the order, restore the stock and notify the buyer. Are you sure?', cancelOrderLabels(isRTL));
                                             if (!ok) return;
                                             // v16.60 — كان النداء بلا `await` والرسالة تُطبع دائماً، فطلبٌ
                                             // رفضته القاعدة كان يقول «تم الإلغاء بنجاح». القيمةُ تُقرأ الآن.
@@ -5119,7 +5119,7 @@ const SellerDashboard: React.FC = () => {
                                 }}>
                                     {/* Reviewer header */}
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                                        <span style={{ fontWeight: 900, fontSize: '0.9rem', color: 'var(--text-primary)' }}>{r.userName || (isRTL ? 'مستخدم' : 'User')}</span>
+                                        <span style={{ fontWeight: 900, fontSize: '0.9rem', color: 'var(--text-primary)' }}>{shownName(r.userName, isRTL)}</span>
                                         <span style={{ color: '#f59e0b', fontSize: '0.9rem' }}>{'★'.repeat(r.score)}{'☆'.repeat(5 - r.score)}</span>
                                     </div>
 

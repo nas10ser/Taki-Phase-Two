@@ -8,6 +8,8 @@
  * 🪤 وترتيبُ الصفوف جزءٌ من العقد: الفحصُ بـ`includes`، فالأعمُّ لو سبق
  *    الأخصَّ ابتلعه وظهرت رسالةٌ خاطئة (`points` قبل `points_count`).
  */
+import { refusalReason } from '../../utils/serverRefusal';
+
 export const ERRORS: Array<[string, string, string]> = [
     ['AUTH_REQUIRED', 'انتهت جلستك — أعد تسجيل الدخول', 'Your session expired — sign in again'],
     ['SELLER_ONLY', 'خدمة التوصيل لحسابات المتاجر فقط', 'Delivery is for store accounts only'],
@@ -38,5 +40,11 @@ export const ERRORS: Array<[string, string, string]> = [
 export const errMsg = (e: unknown, isRTL: boolean): string => {
     const raw = String((e as { message?: string })?.message || e || '');
     for (const [key, ar, en] of ERRORS) if (raw.includes(key)) return isRTL ? ar : en;
-    return raw || (isRTL ? 'خطأ غير معروف' : 'Unknown error');
+    return refusalReason(e, isRTL);
+};
+
+/** قراءةٌ فشلت: السببُ التقنيُّ للسجلّ، والتاجرُ يقرأ بلغته ما الذي لم يُحمَّل وماذا يفعل. */
+export const readFailed = (error: unknown, isRTL: boolean, ar: string, en: string): string => {
+    console.error(`delivery read failed: ${en}`, error);
+    return isRTL ? `❌ تعذّر تحميل ${ar} — أعد فتح الصفحة.` : `❌ Could not load ${en} — open this page again.`;
 };

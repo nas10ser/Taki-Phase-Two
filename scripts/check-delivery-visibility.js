@@ -248,14 +248,15 @@ const MOUNTED = {
 };
 /** جملٌ بلا شرطٍ مكتوبٍ حولها، وكلٌّ بسببه. */
 const ALLOWED = [
-    ['src/context/AppContext.tsx', /الحد الأدنى لطلب التوصيل من هذا المتجر|This store's delivery minimum is/, 'ردُّ القاعدة على طلبِ توصيل'],
+    ['src/utils/serverRefusal.ts', /The store has not started the delivery yet/, 'ردُّ القاعدة على طلبِ توصيلٍ قائم'],
+    ['src/utils/serverRefusal.ts', /الحد الأدنى لطلب التوصيل من هذا المتجر|This store’s delivery minimum is/, 'ردُّ القاعدة على طلبِ توصيل'],
     ['src/utils/printInvoice.ts', /box-sizing: border-box|justify-content: space-between|class="delivery"/, 'أسماءُ أصنافِ تنسيقٍ لا نصٌّ يُقرأ'],
     ['src/utils/printInvoice.ts', /رسوم التوصيل|Delivery fee/, 'سطرُ رسومٍ في فاتورةِ طلبٍ دُفعت فيه'],
     ['src/pages/Bookings.tsx', /وصل المندوب إلى عنوانك|The courier has arrived at your address/, 'مرحلةُ طلبِ توصيلٍ وحده (`st` فارغةٌ لغيره)'],
-    ['src/context/AppContext.tsx', /نطاق التوصيل الذي حدّده هذا المتجر|outside this store's delivery area/, 'ردُّ القاعدة على طلبِ توصيل'],
-    ['src/context/AppContext.tsx', /لا يوجد عنوان توصيل محفوظ|No saved delivery address/, 'ردُّ القاعدة على طلبِ توصيل'],
-    ['src/context/AppContext.tsx', /التوصيل لدى هذا المتجر بالبطاقة فقط|Delivery at this store is card-only/, 'ردُّ القاعدة على طلبِ توصيل'],
-    ['src/context/AppContext.tsx', /التوصيل غير متاح لهذا العرض الآن|Delivery is not available for this deal/, 'ردُّ القاعدة على طلبِ توصيل'],
+    ['src/utils/serverRefusal.ts', /نطاق التوصيل الذي حدّده هذا المتجر|outside this store’s delivery area/, 'ردُّ القاعدة على طلبِ توصيل'],
+    ['src/utils/serverRefusal.ts', /لا يوجد عنوان توصيل محفوظ|No saved delivery address/, 'ردُّ القاعدة على طلبِ توصيل'],
+    ['src/utils/serverRefusal.ts', /التوصيل لدى هذا المتجر بالبطاقة فقط|Delivery at this store is card-only/, 'ردُّ القاعدة على طلبِ توصيل'],
+    ['src/utils/serverRefusal.ts', /التوصيل غير متاح لهذا العرض الآن|Delivery is not available for this deal/, 'ردُّ القاعدة على طلبِ توصيل'],
 ];
 const GATE = /(?:^|[^!\w])(?:deliveryOn|dlvOn|isDelivery|showDelivery|delivery|addrSheetOpen|platformSettings\??\.deliveryEnabled)\b|fulfillment === 'delivery'/;
 /** ما يفتح طبقةً كلُّها عن التوصيل يُسأل عنه كما يُسأل عن جملها. */

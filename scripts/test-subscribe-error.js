@@ -51,6 +51,12 @@ for (const c of CODES) {
 check('والرسالةُ الإنجليزيّة بلا عربيّة',
     !/[؀-ۿ]/.test(subscribeErrorMessage('payment_not_confirmed', false)));
 
+// «غيرُ متاحٍ الآن · ولم يُخصم شيء» صادقةٌ ما دام الدفعُ محاكاة؛ وبوّابةٌ حقيقيّةٌ تُوصَل تُسقط هذا السطر فيُراجَع النصّ.
+check('ونصُّ «لا دفعَ الآن ولا خصم» ما دام الدفعُ محاكاةً — ويُراجَع يوم تُوصَل بوّابة',
+    /Simulation of a successful payment/.test(fs.readFileSync(path.join(root, 'src/services/paymentService.ts'), 'utf8'))
+    && /ولم يُخصم منك شيء/.test(subscribeErrorMessage('payment_not_confirmed', true))
+    && /nothing was charged/.test(subscribeErrorMessage('payment_not_confirmed', false)));
+
 // 🪤 الرمزُ المجهول يبقى بين قوسين للتشخيص، لكنّ الجملةَ تسبقه
 const unknown = subscribeErrorMessage('weird_db_thing_42', true);
 check('ورمزٌ مجهول ⇒ جملةٌ أوّلاً ثمّ الرمزُ بين قوسين',

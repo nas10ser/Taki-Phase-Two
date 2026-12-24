@@ -4,7 +4,7 @@ import BottomNav from '../components/BottomNav';
 import StorePolicies from '../components/StorePolicies';
 import DealCard from '../components/DealCard';
 import { MyStoreRatings } from '../components/MyStoreRatings';
-import { getStore } from '../data/mock';
+import { geoName, getCity, getStore } from '../data/mock';
 import { useApp } from '../context/AppContext';
 import SearchField from '../components/SearchField';
 import useListSearch from '../hooks/useListSearch';
@@ -19,6 +19,8 @@ import VerifiedBadge from '../components/VerifiedBadge';
 import { notifySetupGapsChanged } from '../components/seller/SetupPath';
 import { getShopStatus, statusPill, todayHoursLabel, weekHoursLines } from '../utils/workingHours';
 import { getLovedBadge, waLink, withTimeout } from '../utils/helpers';
+import { telHref } from '../utils/telHref';
+import { shownName } from '../utils/pageLang';
 import { toLatinDigits } from '../../shared/phone';
 import { priceClaimGuard } from '../utils/priceClaim';
 import { CONTACT_ERASE_CONFIRM, CONTACT_INVALID_TEXT, STORE_BIO_LABEL, storeCardFailText } from '../utils/accountEdit';
@@ -34,7 +36,7 @@ import { lazyBoundary } from '../utils/lazyBoundary';
 import { DEFAULT_MAX_LOCATIONS } from '../data/packages';
 import { AVATAR } from '../utils/imageCompression';
 import { placeLink, directionsLink, coordsOf } from '../utils/mapLinks';
-import { applyPageSeo, applyJsonLd, storeJsonLd, breadcrumbJsonLd } from '../utils/seo';
+import { applyPageSeo, applyJsonLd, storeJsonLd, storePageSeo, breadcrumbJsonLd } from '../utils/seo';
 import { isDealSoldOut } from '../utils/dealAvailability';
 import { useBandSurface } from '../utils/statusBand';
 
@@ -79,34 +81,6 @@ const StoreDetails: React.FC = () => {
      */
     const storeContactPhone = String((profile as any)?.contactPhone || '');
 
-    // v13.94 — SEO لصفحة المتجر: LocalBusiness يخدم البحث المحلّي («أفضل عروض
-    // <المتجر> في <المدينة>») وهو أقرب ما يقتبسه جوجل في نتائج الخرائط.
-    useEffect(() => {
-        const name = (profile as any)?.shop || (profile as any)?.name;
-        if (!id || !name) return;
-        const city = (profile as any)?.city;
-        const cleanupSeo = applyPageSeo({
-            title: `${name} — العروض | TAKI`,
-            description: ((profile as any)?.bio
-                || `تصفّح عروض ${name}${city ? ` في ${city}` : ''} واحجزها عبر تاكي. احجز الآن واستلم من المتجر وادفع عند الاستلام.`).slice(0, 300),
-            path: `/store/${id}`,
-            image: (profile as any)?.avatarUrl,
-        });
-        const cleanupBiz = applyJsonLd('store', storeJsonLd({
-            id,
-            shop: name,
-            bio: (profile as any)?.bio,
-            avatarUrl: (profile as any)?.avatarUrl,
-            city,
-            lat: (profile as any)?.lat,
-            lng: (profile as any)?.lng,
-        }));
-        const cleanupCrumbs = applyJsonLd('store-crumbs', breadcrumbJsonLd([
-            { name: 'الرئيسية', path: '/' },
-            { name, path: `/store/${id}` },
-        ]));
-        return () => { cleanupSeo(); cleanupBiz(); cleanupCrumbs(); };
-    }, [id, profile]);
     const [isEditingStore, setIsEditingStore] = useState(false);
     // v13.61 (طلب ناصر): مواقع المتجر على الصفحة العامة — التاجر يختار أيّها
     // يظهر، والقاعدة تفرض حدّ باقته (لا الواجهة). الزائر يرى المعروض فقط.
@@ -196,6 +170,31 @@ const StoreDetails: React.FC = () => {
      * الحمولة، وRLS تحكمه كما كانت تماماً: صفُّ المالك له، و`null` للزائر.
      */
     const page = useStorePage(id);
+    // v13.94 — SEO لصفحة المتجر: LocalBusiness يخدم البحث المحلّي («أفضل عروض
+    // <المتجر> في <المدينة>») وهو أقرب ما يقتبسه جوجل في نتائج الخرائط.
+    // 🪤 المدينةُ من فروعه المعروضة (إن كانت واحدة): الدليلُ العامّ بلا عمود مدينة، فلم تُكتب في الوصف قطّ حتى v17.41.
+    const cityIds = [...new Set(page.branches.map(b => b.cityId || ''))];
+    const seoCity = cityIds.length === 1 ? geoName(getCity(cityIds[0]), language) : '';
+    useEffect(() => {
+        const name = (profile as any)?.shop || (profile as any)?.name;
+        if (!id || !name) return;
+        const p = profile as any;
+        const cleanupSeo = applyPageSeo(storePageSeo({ id, name, bio: p.bio, city: seoCity, image: p.avatarUrl }, isRTL), isRTL);
+        const cleanupBiz = applyJsonLd('store', storeJsonLd({
+            id,
+            shop: name,
+            bio: (profile as any)?.bio,
+            avatarUrl: (profile as any)?.avatarUrl,
+            city: seoCity,
+            lat: (profile as any)?.lat,
+            lng: (profile as any)?.lng,
+        }));
+        const cleanupCrumbs = applyJsonLd('store-crumbs', breadcrumbJsonLd([
+            { name: isRTL ? 'الرئيسية' : 'Home', path: '/' },
+            { name, path: `/store/${id}` },
+        ]));
+        return () => { cleanupSeo(); cleanupBiz(); cleanupCrumbs(); };
+    }, [id, profile, seoCity, isRTL]);
     // 🔴 v17.32 (AUD-STORECARD-2) — النبذةُ والعنوانُ في `useStoreCardFields`: يُرسل منهما ما غيّره التاجرُ وحده. والعنوانُ
     //    يُعرف من صفّ صاحب هذه الصفحة في الحمولة وحدها (الدليلُ العامّ بلا عنوان) — وما لم يُعرف فمقفلٌ لا يُرسل.
     const storedAddress = page.owner && page.owner.id === id ? (page.owner.address || '') : null;
@@ -341,7 +340,7 @@ const StoreDetails: React.FC = () => {
         if (user?.id === id) {
             return {
                 id,
-                name: (user as any).shop || user.name || 'متجر جديد',
+                name: (user as any).shop || user.name || (isRTL ? 'متجر جديد' : 'New store'),
                 rating: 5,
                 lat: (user as any).lat ?? 0,
                 lng: (user as any).lng ?? 0,
@@ -354,7 +353,7 @@ const StoreDetails: React.FC = () => {
         if (inferDeal) {
             return {
                 id,
-                name: inferDeal.shopName || 'متجر غير معروف',
+                name: inferDeal.shopName || (isRTL ? 'متجر غير معروف' : 'Unknown store'),
                 rating: 5,
                 lat: 0,
                 lng: 0,
@@ -363,7 +362,7 @@ const StoreDetails: React.FC = () => {
             } as any;
         }
         return null;
-    }, [id, user, deals]);
+    }, [id, user, deals, isRTL]);
 
     // v17.32 (AUD-STORECARD-2) — الحمولةُ (`page`، v16.20) تُطلب أعلاه: حقلُ العنوان في المحرّر يقرأ صفَّ صاحبها.
     const storeFetchDone = page.ready;
@@ -372,14 +371,14 @@ const StoreDetails: React.FC = () => {
         if (!u) return null;
         return {
             id: u.id,
-            name: u.shop || u.name || 'متجر',
+            name: u.shop || u.name || (isRTL ? 'متجر' : 'Store'),
             rating: 5,
             lat: Number(u.lat) || 0,
             lng: Number(u.lng) || 0,
             googleMapsLink: u.google_maps_link || '',
             address: u.address || '',
         };
-    }, [page.owner]);
+    }, [page.owner, isRTL]);
 
     const store = (fetchedStore && fetchedStore.id === id) ? fetchedStore : localStore;
     const loadingStore = !store && !storeFetchDone;
@@ -543,7 +542,7 @@ const StoreDetails: React.FC = () => {
             nameAr: branchDraft.nameAr,
             address: branchDraft.address,
             ...(phoneEdited ? { phone: branchDraft.phone } : {}),
-        });
+        }, isRTL);
         if (res.ok) {
             setBranches(prev => prev.map(x => x.id === b.id
                 ? {
@@ -564,11 +563,11 @@ const StoreDetails: React.FC = () => {
 
     const toggleBranchDisplay = async (b: StoreBranch) => {
         setBranchBusy(b.id); setBranchMsg('');
-        const res = await branchRepository.setDisplayed(b.id, !b.showOnStorePage);
+        const res = await branchRepository.setDisplayed(b.id, !b.showOnStorePage, isRTL);
         if (res.ok) {
             setBranches(prev => prev.map(x => x.id === b.id ? { ...x, showOnStorePage: !b.showOnStorePage } : x));
         } else {
-            setBranchMsg(res.error || 'تعذّر الحفظ');
+            setBranchMsg(res.error || (isRTL ? 'تعذّر الحفظ' : 'Could not save'));
         }
         setBranchBusy(null);
     };
@@ -1015,7 +1014,7 @@ const StoreDetails: React.FC = () => {
                             <p style={{ fontSize: '0.95rem', lineHeight: 1.6, margin: '0 0 20px', fontWeight: 500, opacity: 0.9 }}>{defaultBio}</p>
                             {storeContactPhone && (
                                 <div style={{ display: 'flex', gap: 10 }}>
-                                    <a href={`tel:${storeContactPhone}`} style={{
+                                    <a href={telHref(storeContactPhone)} style={{
                                         flex: 1,
                                         background: 'rgba(255,255,255,0.92)',
                                         color: '#0f172a',
@@ -1350,7 +1349,7 @@ const StoreDetails: React.FC = () => {
                                 return (
                                 <div key={r.id || r.date} style={{ background: 'var(--card-bg)', padding: 16, borderRadius: 20, border: '1px solid var(--border-color)', boxShadow: 'var(--shadow-sm)' }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                                        <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>{r.userName}</div>
+                                        <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>{shownName(r.userName, isRTL)}</div>
                                         <div style={{ color: '#f59e0b', fontSize: '0.8rem' }}>{'★'.repeat(r.score)}{'☆'.repeat(5 - r.score)}</div>
                                     </div>
                                     {/* v12.90 — توضيح أنه اسم المنتج المُقيَّم لا اسم شخص (لبس ناصر) */}

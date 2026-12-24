@@ -29,6 +29,7 @@ import React from 'react';
 import SelfCloseNotice from '../SelfCloseNotice';
 import { bookingRepository } from '../../repositories/bookingRepository';
 import { normalizeArabicNumerals } from '../../utils/helpers';
+import { refusalText } from '../../utils/serverRefusal';
 
 interface Props {
     order: { barcode: string; backupCode?: string; bookedAt?: number | null;
@@ -92,7 +93,7 @@ export const OrderCloseActions: React.FC<Props> = ({
                     booking={order}
                     beforeAck={(left, hold) => (isRTL
                         ? `الكود يعمل الآن: امسحه أو اكتبه ليُغلق الطلب فوراً. وزرّ «تم التسليم (بدون كود)» يظهر بعد ${hold} من ضغطك «تأكيد استلام الطلب» — أو بعد ${left} تلقائياً إن لم تؤكّد.`
-                        : `The code works now: scan or type it to close the order immediately. The “Handed over (no code)” button appears ${hold} after you press “Confirm receipt” — or automatically in ${left} if you never confirm.`)}
+                        : `The code works now: scan or type it to close the order immediately. The “Handed over (no code)” button appears ${hold} after you press “Confirm Receipt of Order” — or automatically in ${left} if you never confirm.`)}
                     waiting={(left, hold) => (isRTL
                         ? `الكود يعمل الآن: امسحه أو اكتبه ليُغلق الطلب فوراً. وزرّ «تم التسليم (بدون كود)» يظهر بعد ${left} (${hold} من تأكيدك).`
                         : `The code works now: scan or type it to close the order immediately. The “Handed over (no code)” button appears in ${left} (${hold} after you confirmed).`)}
@@ -106,8 +107,8 @@ export const OrderCloseActions: React.FC<Props> = ({
                             await refresh();
                             await customAlert(isRTL ? '✅ تم تسليم الطلب وإغلاقه.' : '✅ Order handed over and closed.');
                         } catch (err: any) {
-                            // رسالةُ القاعدة عربيةٌ وجاهزة — لا زرّ صامت (درس v13.71).
-                            await customAlert(err?.message || (isRTL ? 'تعذّر إتمام التسليم' : 'Could not complete handover'));
+                            // السببُ بلغة القارئ — لا زرّ صامت (درس v13.71).
+                            await customAlert(refusalText(err, isRTL, ['لم يُغلق الطلب.', 'The order was not closed.']));
                         }
                     }}
                         style={{

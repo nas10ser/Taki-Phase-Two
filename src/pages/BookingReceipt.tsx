@@ -6,6 +6,7 @@ import Navbar from '../components/Navbar';
 import BottomNav from '../components/BottomNav';
 import { CATEGORIES, geoName, getCity, getRegion } from '../data/mock';
 import { toHijri } from '../utils/helpers';
+import { telHref } from '../utils/telHref';
 
 /**
  * Universal Booking Receipt — /booking/:barcode
@@ -284,7 +285,7 @@ const BookingReceipt: React.FC = () => {
                 {booked && row(t('وقت الحجز', 'Booked at'), <span>{booked.greg}{booked.hijri ? ` — ${booked.hijri}` : ''}</span>)}
                 {done && completed && row(t('وقت الاستلام', 'Completed at'), <span>{completed.greg}{completed.hijri ? ` — ${completed.hijri}` : ''}</span>)}
                 {(data.viewer_is_seller || data.viewer_is_admin) && data.buyer_name && row(t('العميل', 'Customer'), data.buyer_name)}
-                {(data.viewer_is_seller || data.viewer_is_admin) && data.buyer_phone && row(t('جوال العميل', 'Customer phone'), <a href={`tel:${data.buyer_phone}`} style={{ color: GREEN, textDecoration: 'none' }}>{data.buyer_phone}</a>)}
+                {(data.viewer_is_seller || data.viewer_is_admin) && data.buyer_phone && row(t('جوال العميل', 'Customer phone'), <a href={telHref(data.buyer_phone)} style={{ color: GREEN, textDecoration: 'none' }}>{data.buyer_phone}</a>)}
                 {data.notes && row(t('ملاحظة العميل', 'Customer note'), data.notes)}
                 {data.merchant_note && row(t('ملاحظة التاجر', 'Seller note'), data.merchant_note)}
             </div>

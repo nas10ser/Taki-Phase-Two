@@ -36,8 +36,11 @@ const check = (name, ok, detail) => {
 console.log('\nتوجيهُ الشكاوى إلى صناديقها');
 
 // ── ① أنواعُ الشكوى كما تعرضها الشاشة ───────────────────────────────────
+// 🪤 الأنواعُ في ملفٍّ واحدٍ تقرؤه الشاشاتُ الثلاث (v17.41) — ويُثبَّت أن النموذجَ يرسم منه هو، لا من قائمةٍ له.
 const dlg = R('src/components/ComplaintDialog.tsx');
-const uiKeys = [...dlg.matchAll(/\{\s*key:\s*'([a-z_]+)'/g)].map(m => m[1]);
+check('النموذجُ يعرض الأنواعَ من `src/data/complaints.ts`',
+    /import\s*\{[^}]*\bCOMPLAINT_CATEGORIES\b[^}]*\}\s*from\s*'\.\.\/data\/complaints'/.test(dlg) && /\{COMPLAINT_CATEGORIES\.map\(/.test(dlg));
+const uiKeys = [...R('src/data/complaints.ts').matchAll(/\{\s*key:\s*'([a-z_]+)'/g)].map(m => m[1]);
 check(`الشاشةُ تعرض ${uiKeys.length} أنواع`, uiKeys.length >= 5, uiKeys.join(' · '));
 
 // ── ② وخريطةُ الصناديق في الهجرة ────────────────────────────────────────

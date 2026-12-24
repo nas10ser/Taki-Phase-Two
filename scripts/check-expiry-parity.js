@@ -121,10 +121,18 @@ ck('وللحارس تجربةٌ بدور المشتري لا بدور النظا
 // 🔴 القاعدةُ ترفع نصّاً عربياً واضحاً، لكنّ `AppContext` كان يلفّ كلَّ رفضٍ
 //    غيرِ معروفٍ بـ«⚠️ تحقق من اتصالك» — فيُتّهم إنترنتُ المشتري بينما
 //    السببُ أن المحلَّ مغلق. نفسُ علاج v14.32 للحسابات الموقوفة.
-const ctx = stripJs(R('src/context/AppContext.tsx'));
+//    (v17.41 — صار المترجمُ في `utils/serverRefusal.ts`، فيُشغَّل هنا بنصوص القاعدة نفسِها.)
+const { bookingRefusalText } = require('./lib/realModules').makeLoader()('src/utils/serverRefusal');
+const closed = [
+    ['المحل مغلق الآن — لا يمكن الحجز إلا بعد أن يفتح.', 'shop_closed:1', /المحل مغلق الآن/, /The store is closed now/],
+    ['انتهى وقت هذا العرض.', 'deal_expired:1', /انتهى وقت هذا العرض/, /This deal has ended/],
+    ['هذا العرض متاح في أوقاتٍ محدّدة من اليوم، وهو مغلقٌ الآن.', 'deal_window_closed:1', /أوقاتٍ محدّدة/, /certain times of the day/],
+];
 ck('وسببُ الرفض يصل المشتري بنصّه لا بـ«تحقق من اتصالك»',
-    /shop_closed\|deal_expired\|deal_window_closed/.test(ctx)
-    && /\.hint/.test(ctx),
+    closed.every(([message, hint, ar, en]) => {
+        const [a, e] = [true, false].map((rtl) => bookingRefusalText({ code: 'P0010', message, hint }, rtl));
+        return ar.test(a) && en.test(e) && !/اتصال|connection/i.test(a + e);
+    }) && /reject\(bookingRefusalText\(e,/.test(stripJs(R('src/context/AppContext.tsx'))),
     'المشتري يقرأ أن شبكتَه معطّلة والمحلُّ مغلق — فيعيد المحاولة ويشكو');
 
 console.log(`\n${fail ? '❌' : '✅'} انتهاءُ العرض: ${pass} ناجحاً · ${fail} فاشلاً`);
