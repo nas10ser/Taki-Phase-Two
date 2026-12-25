@@ -22,9 +22,22 @@ const SQL = read('supabase/migrations/v17_45_subscription.sql');
 let pass = 0, fail = 0;
 const check = (name, ok, detail) => { if (ok) pass++; else fail++; console.log(`${ok ? '  ✓' : '  ✗'} ${name}${!ok && detail ? ` — ${detail}` : ''}`); };
 
+/** ساعةٌ مثبَّتة. 🪤 كان الحكمُ يتبع ساعةَ التشغيل: كسرةٌ تحسب الأيّامَ بأربعٍ وعشرين ساعة تُسقط قبل الظهر ما لا تُسقطه بعده،
+    فسقطت البوّابةُ ونشرةُ الموقع معاً في أوّل دقائق اليوم والكودُ سليم. */
+const RealDate = Date;
+const setClock = (iso) => {
+    const fixed = RealDate.parse(iso);
+    globalThis.Date = class extends RealDate {
+        constructor(...a) { super(...(a.length ? a : [fixed])); }
+        static now() { return fixed; }
+    };
+};
+/** اليومُ من طرفيه ووسطه بتوقيت الرياض: ما يصحّ في ساعةٍ يصحّ في كلّها. */
+const HOURS = ['00:00:30', '06:10:00', '11:59:00', '12:01:00', '20:30:00', '23:59:30'];
+const riyadh = (hour) => `2026-12-26T${hour}+03:00`;
+
 const DAY = 86400000;
 /** لحظةٌ في يوم الرياض بعد `n` من الأيّام، عند الساعة `hour`. */
-// 🪤 «أمس» يُكتب عند آخر لحظةٍ منه: أمس الثالثةُ والعشرين مضى عليه يومٌ كاملٌ بعد الحادية عشرة مساءً، فتسقط كسرةٌ في تلك الساعة وحدها.
 const at = (n, hour) => new Date(Math.floor((Date.now() + 3 * 3600000) / DAY) * DAY - 3 * 3600000 + n * DAY + hour * 3600000).toISOString();
 const END = 23.999;
 
@@ -108,9 +121,11 @@ const NAMES = {
 
 (async () => {
     console.log('\nقائمةُ التجّار: كم بقي، ومن يمنح');
-    const now = await cases();
-    for (const k of Object.keys(NAMES)) check(NAMES[k], now[k] === true);
-    check('وكلُّ حالةٍ لها اسمُها', Object.keys(now).sort().join() === Object.keys(NAMES).sort().join());
+    const seen = {};
+    for (const h of HOURS) { setClock(riyadh(h)); seen[h] = await cases(); }
+    for (const k of Object.keys(NAMES)) check(NAMES[k], HOURS.every((h) => seen[h][k] === true), HOURS.filter((h) => seen[h][k] !== true).join(' · '));
+    check('وكلُّ حالةٍ لها اسمُها', HOURS.every((h) => Object.keys(seen[h]).sort().join() === Object.keys(NAMES).sort().join()));
+    setClock(riyadh('20:30:00')); // الكسراتُ كلُّها على ساعةٍ واحدة: ما تُسقطه كسرةُ «أربعٍ وعشرين ساعة» يتبع الساعة.
 
     console.log('\n🔨 كسرات');
     const breakOf = makeBreakOf(check);
