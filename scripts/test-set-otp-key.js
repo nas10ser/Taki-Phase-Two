@@ -20,7 +20,7 @@ const fs = require('fs');
 const net = require('net');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const { loadEdgeSource, compileTs } = require('./lib/edgeFn');
 const { makeBreakOf } = require('./lib/breakOf');
 const { otpDb } = require('./lib/merchantOtpDb');
@@ -42,7 +42,7 @@ const check = (name, ok, why = '') => { if (ok) good++; else { bad++; console.lo
 
 const found = (t) => (process.env.PATH || '').split(':').map((d) => path.join(d, t)).filter((f) => { try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch { return false; } });
 const which = (t) => found(t)[0];
-const TOOLS = ['awk', 'cat', 'chmod', 'chown', 'cmp', 'cp', 'cut', 'date', 'diff', 'env', 'flock', 'grep', 'head', 'mkdir', 'mktemp', 'mv', 'rm', 'sed', 'seq', 'sort', 'stty', 'tail', 'tee', 'test', 'tr', 'true', 'wc'];
+const TOOLS = ['awk', 'cat', 'chmod', 'chown', 'cp', 'cut', 'date', 'env', 'flock', 'grep', 'head', 'mkdir', 'mktemp', 'mv', 'rm', 'sed', 'seq', 'sort', 'stty', 'tail', 'tee', 'test', 'tr', 'true', 'wc'];
 const BASH = process.env.TAKI_BASH || which('bash');   // `TAKI_BASH`: جزءُ الماك بـbash 3.2
 
 // ── بدائلُ الأوامر: صدفةٌ صغيرةٌ تُمرّر ما وصلها إلى هذه العمليّة وتُعيد جوابَها ──
@@ -74,9 +74,35 @@ const shims = {
 const NEXT = path.join(LAB, 'next');
 fs.mkdirSync(NEXT);
 for (const t of TOOLS) { const after = found(t).find((f) => fs.realpathSync(f) !== fs.realpathSync(which(t))); if (after) fs.symlinkSync(after, path.join(NEXT, t)); }
+/** `cmp` و`diff` على خادم جدة وليسا على خادم بناء Vercel (سقطت بهما نشرة): بديلان في كلّ بيئة، يقبلان ما يكتبه السكربتُ وحده. */
+const OWN = {
+    cmp: `const { readFileSync: r } = require('fs'), [s, a, b, ...more] = process.argv.slice(2);
+if (s !== '-s' || !b || more.length) process.exit(2);
+let same = 2;
+try { same = r(a).equals(r(b)) ? 0 : 1; } catch { /* ملفٌّ غائب: ٢ كالأصل */ }
+process.exit(same);`,
+    diff: `const { readFileSync: r } = require('fs'), [a, b, ...more] = process.argv.slice(2);
+if (!b || more.length || a[0] === '-') process.exit(2);
+const [x, y] = [a, b].map((f) => r(f, 'utf8').split('\\n').slice(0, -1)), t = x.concat('').map(() => new Uint32Array(y.length + 1));
+for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) t[i][j] = x[i] === y[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+let i = 0, j = 0, out = '';
+while (i < x.length || j < y.length) {
+    if (i < x.length && j < y.length && x[i] === y[j]) { i++; j++; } else if (j >= y.length || (i < x.length && t[i + 1][j] >= t[i][j + 1])) out += '< ' + x[i++] + '\\n'; else out += '> ' + y[j++] + '\\n';
+}
+process.stdout.write(out);
+process.exitCode = out ? 1 : 0;`,
+};
+/** وحيث يوجد الأصلُ يُقارَن البديلُ به: لا يكون أرحمَ منه. */
+const ownLikeReal = () => {
+    const files = ['a\nb\nc\n', 'a\nb\nc\n', 'a\nc\n', 'a\nb\nX: 1\nY: 2\nc\n', 'a\nB\nc\n', ''].map((text, n) => { const f = path.join(LAB, `own-${n}`); fs.writeFileSync(f, text); return f; });
+    const ask = (tool, args) => { const { status, stdout } = spawnSync(tool, args, { encoding: 'utf8' }); return `${status} ${stdout.split('\n').filter((l) => /^[<>]/.test(l)).join('|')}`; };
+    return files.concat(path.join(LAB, 'own-none')).every((b) => ask(which('cmp'), ['-s', files[0], b]) === ask(path.join(LAB, 'server/cmp'), ['-s', files[0], b]))
+        && files.every((b) => ask(which('diff'), [files[0], b]) === ask(path.join(LAB, 'server/diff'), [files[0], b]));
+};
 for (const [side, list] of Object.entries(shims)) {
     const dir = path.join(LAB, side);
     fs.mkdirSync(dir);
+    for (const [name, body] of Object.entries(OWN)) fs.writeFileSync(path.join(dir, name), `#!${process.execPath}\n${body}\n`, { mode: 0o755 });
     for (const t of TOOLS) if (!list[t] && which(t)) fs.symlinkSync(which(t), path.join(dir, t));
     for (const [name, body] of Object.entries(list)) fs.writeFileSync(path.join(dir, name), `#!${which('bash')}\n${body}\n`, { mode: 0o755 });
     for (const t of side === 'server' ? ['docker', 'curl', 'sleep'] : ['sleep']) fs.symlinkSync('fake', path.join(dir, t));
@@ -477,6 +503,7 @@ const BREAKS = [
 server.listen(0, '127.0.0.1', async () => {
     const missing = ['bash', ...TOOLS].filter((t) => !which(t));
     if (missing.length || !SCRIPT.startsWith('#!/bin/bash\n')) { console.error(`❌ أدواتٌ ناقصة: ${missing.join(' ')}`); process.exit(1); }
+    if (which('cmp') && which('diff')) check('بديلا `cmp` و`diff` كالأصل', ownLikeReal());
     const only = process.argv[2];
     const now = await run(SCRIPT, only ? [only] : undefined);
     for (const k of Object.keys(now)) check(CASES[k][0], now[k], reasons[k]);
