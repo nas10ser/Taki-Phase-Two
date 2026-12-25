@@ -35,7 +35,7 @@ final class PrintFlowTests: XCTestCase {
         XCUIDevice.shared.system.open(URL(string: "http://localhost:\(port)/")!)
         _ = safari.wait(for: .runningForeground, timeout: 40)
         if !drawn(safari, 75) { note("لم تُرسم \(name) في Safari") }
-        for l in ["Continue", "Not Now", "Close", "close"] { _ = tapIf(safari, [l], 0.6) }
+        for l in ["Continue", "Not Now"] { _ = tapIf(safari, [l], 0.6) }
         shot("\(name)-safari")
         if !tapIf(safari, ["ShareButton", "Share"], 1.5) {
             guard tapIf(safari, ["MoreMenuButton", "More"], 4) else { words(safari, "bar"); shot("\(name)-bar"); return false }
