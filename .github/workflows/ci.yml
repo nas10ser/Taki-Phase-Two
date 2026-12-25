@@ -45,7 +45,8 @@ concurrency:
 jobs:
   gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # تستغرق ١٦ إلى ١٩ دقيقة، وبسقفِ ٢٠ أوقفها خادمٌ أبطأ والكودُ سليم (v17.48d).
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
