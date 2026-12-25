@@ -24,6 +24,7 @@ DOCS = {
     'إيصال إنجليزيّ': ('?lang=en', '6281234567890', 0.3, 0.5),
     'فاتورة اشتراك': ('?doc=page', '115.00', 0.7, 0.9),
 }
+STALLS = 2        # محرّكاتٌ تتعثّر معاً على خادمٍ مزدحم: ما زاد عيبٌ في الصفحة لا تعثّر
 INK = 245         # ما هو أغمقُ من هذا مطبوع (الإطاراتُ الفاتحةُ جزءٌ من المستند)
 
 
@@ -81,8 +82,13 @@ def print_one(url, width, height, out):
             seen['loaded'] = True
             ask()
 
+    def late():
+        stop('لم تنتهِ الطباعة' if seen['painted'] else 'لم تُفتح طبقةُ الفاتورة' if seen['loaded'] else 'لم يكتمل تحميلُ الصفحة')
+
     view.connect('load-changed', loaded)
-    GLib.timeout_add(PATIENCE_MS, lambda: stop('لم تنتهِ الطباعة' if seen['painted'] else 'لم تُفتح طبقةُ الفاتورة'))
+    # محرّكُ الصفحة عمليّةٌ أخرى: إن ماتت لم يُجب سؤالٌ بعدها، فكان يُقال عنها بعد المهلة كلِّها «لم تُفتح الطبقة».
+    view.connect('web-process-terminated', lambda *_: stop('مات محرّكُ الصفحة'))
+    GLib.timeout_add(PATIENCE_MS, late)
     view.load_uri(url)
     Gtk.main()
     if seen['answer'] != 'ok':
@@ -126,21 +132,32 @@ def main(site):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     env = {k: v for k, v in os.environ.items() if k.lower() not in ('http_proxy', 'https_proxy', 'all_proxy')}
     env['WEBKIT_DISABLE_COMPOSITING_MODE'] = '1'
-    runs, bad = [], 0
+
+    def start(screen, doc, pdf):
+        url = f'http://127.0.0.1:{server.server_port}/{DOCS[doc][0]}'
+        return subprocess.Popen(['xvfb-run', '-a', sys.executable, __file__, '--one', url, *map(str, SCREENS[screen]), pdf],
+                                env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)   # xvfb-run يدمج المخرجَين
+
+    def finish(child, pdf):
+        said, _ = child.communicate(timeout=PATIENCE_MS / 1000 + 60)
+        sheet = measure(pdf) if child.returncode == 0 and os.path.exists(pdf) else None
+        return sheet, (said.strip() or 'بلا رسالة').splitlines()[-1]
+
+    bad = 0
     with tempfile.TemporaryDirectory() as tmp:
-        for screen, (w, h) in SCREENS.items():
-            for doc, (query, *_) in DOCS.items():
-                pdf = os.path.join(tmp, f'{len(runs)}.pdf')
-                url = f'http://127.0.0.1:{server.server_port}/{query}'
-                runs.append((screen, doc, pdf, subprocess.Popen(
-                    ['xvfb-run', '-a', sys.executable, __file__, '--one', url, str(w), str(h), pdf],
-                    env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)))   # xvfb-run يدمج المخرجَين
-        for screen, doc, pdf, child in runs:
-            said, _ = child.communicate(timeout=PATIENCE_MS / 1000 + 60)
-            sheet = measure(pdf) if child.returncode == 0 and os.path.exists(pdf) else None
+        runs = [(screen, doc, os.path.join(tmp, f'{i}.pdf')) for i, (screen, doc) in enumerate((s, d) for s in SCREENS for d in DOCS)]
+        children = [start(*run) for run in runs]
+        results = [finish(child, pdf) for child, (_, _, pdf) in zip(children, runs)]
+        stalled = [i for i, (sheet, _) in enumerate(results) if not sheet]
+        # ستّةُ محرّكاتٍ معاً قد يتعثّر أحدُها ⇒ يُعاد وحده مرّةً ويُقال. وعيبُ الصفحة يعود في الثانية؛ وأكثرُ من اثنين ليس تعثّراً.
+        for i in stalled if len(stalled) <= STALLS else []:
+            screen, doc, pdf = runs[i]
+            print(f'  … {screen} · {doc}: {results[i][1]} — يُعاد وحده')
+            results[i] = finish(start(screen, doc, pdf), pdf)
+        for (screen, doc, _), (sheet, said) in zip(runs, results):
             if not sheet:
                 bad += 1
-                print(f'  ✗ {screen} · {doc}: لا ورقةَ خرجت — {(said.strip() or "بلا رسالة").splitlines()[-1]}')
+                print(f'  ✗ {screen} · {doc}: لا ورقةَ خرجت — {said}')
                 continue
             first, last, text = sheet
             _, mark, narrow, wide = DOCS[doc]
