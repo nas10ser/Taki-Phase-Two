@@ -13,9 +13,27 @@ const VARIANTS = {
     8101: { name: 'W1', edit: (h) => h },
     8102: { name: 'W2', edit: style('default') },
     8103: { name: 'W3', edit: (h) => h.replace(/,\s*viewport-fit=cover/, '') },
+    8104: { name: 'W4', edit: (h) => h.replace('</head>', '<script src="/__fix.js"></script></head>').replace(/<body/, '<script src="/__fix.js"></script><body') },
 };
+let cmd = { id: 0, what: '' };
+/* العلاجُ المقترَح كما سيُكتب في الموقع: صفحةٌ ساكنةٌ فوق أوّلها تُعاد إليه. */
+const fix = `(${function () {
+    if (window.__fixed || window.navigator.standalone !== true) return; window.__fixed = 1;
+    var timer = 0, fingers = 0, was = 0;
+    function look() {
+        var y = window.scrollY; if (y >= 0 || fingers) return;
+        if (y !== was) { was = y; soon(); return; }
+        window.scrollTo(0, 0); new window.Image().src = '/__probe?d=' + encodeURIComponent(JSON.stringify({ st: true, fix: y }));
+    }
+    function soon() { window.clearTimeout(timer); timer = window.setTimeout(look, 120); }
+    function hand(e) { fingers = e.touches.length; soon(); }
+    ['touchstart', 'touchend', 'touchcancel'].forEach(function (k) { window.addEventListener(k, hand, { passive: true, capture: true }); });
+    ['scroll', 'resize', 'pageshow', 'load'].forEach(function (k) { window.addEventListener(k, soon, { passive: true }); });
+    document.addEventListener('visibilitychange', soon);
+    window.addEventListener('load', function () { if (window.ResizeObserver) { var p = document.createElement('div'); p.style.cssText = 'position:fixed;top:0;bottom:0;left:0;width:0;visibility:hidden;padding-top:env(safe-area-inset-top)'; document.body.appendChild(p); new window.ResizeObserver(soon).observe(p); } });
+}})();`;
 const probe = `(${function () {
-    var env, last = '', n = 0;
+    var env, last = '', n = 0, done;
     try { window.localStorage.setItem('taki_initialized_v8', 'true'); window.localStorage.setItem('taki_home_city', JSON.stringify({ cityId: 'riyadh', regionId: 'riyadh' })); } catch (e) { /* مقفل */ }
     var r = function (v) { return Math.round(parseFloat(v) * 10) / 10; };
     var box = function (e) { if (!e) return null; var b = e.getBoundingClientRect(); return [r(b.top), r(b.bottom)]; };
@@ -30,7 +48,13 @@ const probe = `(${function () {
         document.body.appendChild(env);
         window.setInterval(function () {
             if (!env.isConnected) document.body.appendChild(env);
-            var t = read(); n += 1; if (t === last && n % 40) return; last = t;
+            var t = read(); n += 1;
+            if (n % 4 === 0) window.fetch('/__cmd').then(function (q) { return q.json(); }).then(function (c) {
+                if (done === undefined) { done = c.id; return; }
+                if (c.id === done) return; done = c.id;
+                if (c.what === 'scroll0') window.scrollTo(0, 0);
+            }).catch(function () { /* الخادمُ أُغلق */ });
+            if (t === last && n % 40) return; last = t;
             new window.Image().src = '/__probe?d=' + encodeURIComponent(t) + '&n=' + n;
         }, 250);
     });
@@ -40,6 +64,9 @@ for (const [port, v] of Object.entries(VARIANTS)) {
         const u = new URL(req.url, 'http://x');
         if (u.pathname === '/__probe') { console.log(`TAKI_WEB ${v.name} ${Date.now()} ${u.searchParams.get('d')}`); res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); res.end(); return; }
         if (u.pathname === '/__probe.js') { res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }); res.end(probe); return; }
+        if (u.pathname === '/__fix.js') { res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }); res.end(fix); return; }
+        if (u.pathname === '/__cmd') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(cmd)); return; }
+        if (u.pathname === '/__do') { cmd = { id: cmd.id + 1, what: u.searchParams.get('what') }; res.writeHead(200); res.end('ok'); return; }
         if (u.pathname === '/sw.js') { res.writeHead(404); res.end(); return; }
         const f = await live(u.pathname + u.search).catch((e) => { console.log(`TAKI_WEB ${v.name} ${u.pathname} ${e.message}`); return null; });
         if (!f || !f.ok) { res.writeHead(f ? 404 : 502); res.end(); return; }

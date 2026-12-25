@@ -61,21 +61,33 @@ final class PrintFlowTests: XCTestCase {
     }
     private func at(_ x: Double, _ y: Double) -> XCUICoordinate { sb.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
 
+    private func act(_ what: String) {
+        let ok = (try? Data(contentsOf: URL(string: "http://localhost:8101/__do?what=\(what)")!)) != nil
+        note("DO \(what) \(ok)"); sleep(3)
+    }
+    private func drag(_ from: Double, _ to: Double) { at(0.5, from).press(forDuration: 0.05, thenDragTo: at(0.5, to)) }
+
     func testNavStaysPut() throws {
         continueAfterFailure = true
-        for (name, port) in [("W1", 8101)] {
-            var added = add(name, port)
-            for n in 0..<4 where !added { note("محاولةٌ أخرى \(n)"); safari.terminate(); sleep(4); added = add(name, port) }
-            guard added else { note("لم تُضف \(name)"); continue }
-            guard openIcon(name) else { continue }
-            note("رُسمت \(drawn(web, 900))"); sleep(6); shot("\(name)-open")
-            XCUIDevice.shared.press(.home); sleep(3)
-            _ = openIcon(name); _ = drawn(web, 240); sleep(6); shot("\(name)-back")
-            at(0.6, 0.19).tap(); sleep(3); shot("\(name)-kbd")
-            at(0.36, 0.09).tap(); sleep(3); shot("\(name)-kbd-closed")
-            at(0.5, 0.75).press(forDuration: 0.05, thenDragTo: at(0.5, 0.25)); sleep(3); shot("\(name)-scrolled")
-            at(0.5, 0.45).press(forDuration: 0.05, thenDragTo: at(0.5, 0.95)); sleep(3); shot("\(name)-pulled")
-            XCUIDevice.shared.press(.home); sleep(2)
-        }
+        let fix = ProcessInfo.processInfo.environment["PLAN"] == "fix"
+        let (name, port) = fix ? ("W4", 8104) : ("W1", 8101)
+        var added = add(name, port)
+        for n in 0..<4 where !added { note("محاولةٌ أخرى \(n)"); safari.terminate(); sleep(4); added = add(name, port) }
+        guard added else { note("لم تُضف \(name)"); return }
+        guard openIcon(name) else { return }
+        note("رُسمت \(drawn(web, 900))"); sleep(6); shot("\(name)-open")
+        if !fix { act("scroll0"); shot("\(name)-zero") }
+        drag(0.45, 0.92); sleep(3); shot("\(name)-pull0")
+        drag(0.75, 0.25); sleep(3); shot("\(name)-down")
+        for _ in 0..<3 { drag(0.4, 0.95); sleep(1) }
+        sleep(3); shot("\(name)-top")
+        XCUIDevice.shared.press(.home); sleep(3)
+        _ = openIcon(name); _ = drawn(web, 240); sleep(6); shot("\(name)-back")
+        at(0.6, 0.15).tap(); sleep(4); shot("\(name)-kbd")
+        at(0.36, 0.09).tap(); sleep(4); shot("\(name)-kbdclosed")
+        XCUIDevice.shared.press(.home); sleep(2); web.terminate(); sleep(4)
+        _ = openIcon(name); _ = drawn(web, 420); sleep(6); shot("\(name)-cold")
+        drag(0.75, 0.25); sleep(3); shot("\(name)-colddown")
+        XCUIDevice.shared.press(.home); sleep(2)
     }
 }

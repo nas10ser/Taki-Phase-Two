@@ -13,7 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { tag: web27, runner: xcode-27, xcode: '', ref: '' }
+          - { tag: map27, runner: xcode-27, xcode: '', ref: '', plan: map }
+          - { tag: fix27, runner: xcode-27, xcode: '', ref: '', plan: fix }
     name: ${{ matrix.tag }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 70
@@ -52,6 +53,7 @@ jobs:
       - name: اللمس
         env:
           UDID: ${{ steps.sim.outputs.udid }}
+          TEST_RUNNER_PLAN: ${{ matrix.plan }}
         run: |
           set +e
           xcrun simctl bootstatus "$UDID" -b 2>&1 | tail -1
@@ -59,7 +61,7 @@ jobs:
           node lab/navlab/webclip.js https://www.takisa.net > "${RUNNER_TEMP}/web-probe.log" 2>&1 & WEB=$!
           for _ in $(seq 1 40); do curl -sf -o /dev/null http://localhost:8101/ && break; sleep 1; done
           curl -s http://localhost:8102/ > "${RUNNER_TEMP}/w2.html"; grep -c '__probe.js' "${RUNNER_TEMP}/w2.html"
-          xcrun simctl openurl "$UDID" http://localhost:8101/ || true
+          xcrun simctl openurl "$UDID" "http://localhost:$([ "$TEST_RUNNER_PLAN" = fix ] && echo 8104 || echo 8101)/" || true
           xcodebuild test -project lab/ios/PrintUITests/PrintUITests.xcodeproj -scheme PrintUITests -destination "id=$UDID" \
             -derivedDataPath "${RUNNER_TEMP}/dd-ui" -resultBundlePath "${RUNNER_TEMP}/ui.xcresult" > "${RUNNER_TEMP}/ui.log" 2>&1
           rc=$?; kill "$WEB" 2>/dev/null || true
