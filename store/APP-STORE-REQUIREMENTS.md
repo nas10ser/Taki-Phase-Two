@@ -166,10 +166,20 @@ GET /v1/appStoreVersionLocalizations/{id}/appScreenshotSets?include=appScreensho
 
 ---
 
-## ٦ب) 🔴 إعادةُ الإرسال بعد رفضٍ **لا تتمّ بالواجهة البرمجيّة** — قِيس
+## ٦ب) ✅ إعادةُ الإرسال بعد رفضٍ تتمّ بالواجهة البرمجيّة — بخطوةٍ كانت غائبة
 
-بعد رفضٍ، الإصدارُ يبقى **مربوطاً بطلب المراجعة المرفوض**، وثلاثةُ مساراتٍ
-برمجيّةٍ تُسَدّ كلُّها (جُرِّبت ٨ ديسمبر ٢٠٢٦ على `6842038424`):
+**قِيس ٢٥ ديسمبر ٢٠٢٦** على `6842038424`: `REJECTED` ⇐ `WAITING_FOR_REVIEW` بأداتنا وحدها، بلا زرٍّ في الويب
+(`gh workflow run appstore-release.yml -f action=submit`). والترتيبُ كلُّه في `scripts/asc-appstore.js`:
+
+1. تُنتظر الحزمةُ حتى تصير `VALID` ثمّ تُسند إلى الإصدار المرفوض نفسِه.
+2. تُفتح ملاحظاتُ المراجع بما تغيّر (`store/review-changes.txt`)، وما كان مكتوباً يبقى بعده.
+3. 🔑 `PATCH /v1/reviewSubmissionItems/{عنصرُ الإصدار المرفوض}` بـ`resolved: true` — **هذه هي التي كانت غائبة**.
+4. `PATCH /v1/reviewSubmissions/{الطلبُ نفسُه}` بـ`submitted: true`.
+
+🪤 وبلا الثالثة تُسَدّ المساراتُ كلُّها، وهذا ما جعلنا نكتب هنا «لا تتمّ» (جُرِّبت ٨ ديسمبر): ردُّ «try again later» لا يعني
+الانتظار، بل أن في الطلب عنصراً مرفوضاً لم يُعلَّم محلولاً.
+
+فالإصدارُ يبقى **مربوطاً بطلب المراجعة المرفوض**، وما سوى ذلك مسدود:
 
 | المحاولة | الردّ |
 |---|---|
@@ -178,7 +188,7 @@ GET /v1/appStoreVersionLocalizations/{id}/appScreenshotSets?include=appScreensho
 | `DELETE` عنصرَ الإصدار من الطلب المرفوض | `409` — «Item was already submitted» |
 | `POST /v1/appStoreVersionSubmissions` (المسارُ القديم) | `403` — «does not allow CREATE. Allowed operation is: DELETE» |
 
-**والطريقُ الوحيد** زرٌّ في الويب: صفحةُ الإصدار ← **Update Review** (وهو
+**والبديلُ إن تعطّلت الأداة** زرٌّ في الويب: صفحةُ الإصدار ← **Update Review** (وهو
 **انتقالٌ** لا إرسال) ← صفحةُ تفاصيل الطلب ← **Resubmit to App Review**.
 وبعدها مباشرةً: `appStoreState = WAITING_FOR_REVIEW` و`reviewSubmissions.state
 = WAITING_FOR_REVIEW` بتاريخ إرسالٍ جديد — أُثبت من الواجهة البرمجيّة

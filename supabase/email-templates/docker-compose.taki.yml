@@ -48,6 +48,9 @@ services:
   # ليس فيهما أي سرّ — عنوانان عامّان فقط.
   functions:
     environment:
+      # v17.48 — رمزُ التحقّق من جوّال التاجر (merchant-otp). القيمةُ في .env على الخادم وحده، ويكتبها set-otp-key.sh.
+      OTP_API_KEY: ${OTP_API_KEY:-}
+      OTP_TEMPLATE_ID: ${OTP_TEMPLATE_ID:-}
       API_PUBLIC_URL: "https://api.takisa.net"
       SITE_ORIGIN: "https://www.takisa.net"
       # v14.13 — إشعارات الجوّال (Web Push). القيم في /opt/taki/supabase/.env
