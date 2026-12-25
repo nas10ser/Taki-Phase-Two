@@ -72,14 +72,14 @@ const { encode128B, modulesCount } = require('../../shared/code128');
 const isValidSaudiVat = (v) => /^3\d{13}3$/.test(String(v == null ? '' : v).trim());
 
 // ── النصّ ثنائي الاتجاه ─────────────────────────────────────────────────────
-const RTL_RE = /[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]/;
+const RTL_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 const LTR_RE = /[A-Za-z0-9À-ɏ]/;
 // ⚠️ كل محرف لا يملك له الخطُّ رسماً يُطبع **مربعاً فارغاً** (.notdef) — بما في
 // ذلك المحارف الخفيّة. وTajawal يفتقد: الرموز التعبيرية، والأسهم (↳)، وعلامات
 // التحكّم الخفيّة (RLM/LRM) التي يحقنها Intl داخل التاريخ. تُحذف كلها هنا،
 // وما يهمّ منها بصرياً (↳ · ✅ · ❌ · 💵) يُرسم شكلاً متّجهاً بدل محرف.
 // قِيس بـfontkit: hasGlyphForCodePoint = false لـ0x21B3 و0x200F و0x2713.
-const STRIP_RE = /[\u{1F000}-\u{1FAFF}\u{2190}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200B}-\u{200F}\u{061C}\u{202A}-\u{202E}\u{2066}-\u{2069}\u{FEFF}\u{00AD}]/gu;
+const STRIP_RE = /[\u{FE0F}\u{1F000}-\u{1FAFF}\u{2190}-\u{27BF}\u{2B00}-\u{2BFF}\u{200B}-\u{200F}\u{061C}\u{202A}-\u{202E}\u{2066}-\u{2069}\u{FEFF}\u{00AD}]/gu;
 const clean = (s) => String(s == null ? '' : s).replace(STRIP_RE, '').replace(/\s+/g, ' ').trim();
 
 // الأقواس ذات الانعكاس (Bidi_Mirrored): في السياق العربي يُرسم «(» بشكل «)».

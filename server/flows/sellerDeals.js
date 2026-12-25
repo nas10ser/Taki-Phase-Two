@@ -11,6 +11,7 @@ const { Markup } = require('telegraf');
 const F = require('../lib/format');
 const C = require('../lib/catalog');
 const G = require('../lib/geo');
+const HRS = require('../lib/hours');           // v17.44 — سؤالُ ما بعد النشر يقرأ المحفوظَ من بابه الواحد
 const { tgId, getSession, setStep } = require('../lib/session');
 const { tr, lang } = require('../lib/i18n');   // request-scoped translation (ar/en) — v11.86
 const GATE = require('../lib/publishGate');    // v14.94 — بوّابة التوثيق/الإقرار قبل النشر
@@ -1069,9 +1070,8 @@ async function doPublish(ctx) {
     // Ask for working hours the first time only — once set they stay fixed across
     // all future products (the seller changes them only from «ساعات العمل»). v11.77
     try {
-        const hr = await rpc('bot_get_store_hours', { p_telegram_id: tgId(ctx) });
-        const wh = hr?.working_hours;
-        if (!(wh && wh.enabled && wh.days)) {
+        const saved = await HRS.savedHours(rpc, { p_telegram_id: tgId(ctx) });
+        if (saved && !saved.hours) {   // v17.44 — ومن اختار «مفتوح دائماً» أجاب، فلا يُسأل بعد كلّ عرض
             await reply(ctx, tr('sd766_add_hours_prompt'), Markup.inlineKeyboard([[btn(tr('sd766_add_hours'), 'seller:hours')], [btn(tr('sd766_later'), 'menu:back')]]).reply_markup);
         }
     } catch { /* ignore */ }

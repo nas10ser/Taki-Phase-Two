@@ -10,14 +10,38 @@
  * 🪤 أُخرجتا من `DealDetails` لأن السقّافةَ رفضت نموَّه — وهي محقّة: كتلتان
  *    عرضيّتان خالصتان لا تعرفان شيئاً عن الصفحة. (ونموُّ الحزمة صفرٌ: النقلُ
  *    لا يُقسّم حزمةً، و`React.lazy` وحده يفعل — لكنّ الملفَّ صار مقروءاً.)
+ * 🔴 v17.44 — ولا يُكتب وقتٌ في صندوقٍ من اليسار إلى اليمين (`direction: 'ltr'`): كانت «7:00 ص – 10:00 م»
+ *    تُرى «ص – 10:00 م 7:00». النصُّ يتبع اتّجاهَ الصفحة، ويحرسه `scripts/test-store-hours.js`.
  */
 import React from 'react';
 import { getShopStatus, statusPill, todayHoursLabel, weekHoursLines } from '../utils/workingHours';
 import { DealWindowState } from '../utils/dealWindow';
 
-/** ساعاتُ عمل المحل — شارةُ الحالة + اليوم + كلُّ الأسبوع في `<details>`. */
-export const ShopHoursCard: React.FC<{ shopWH: any; isRTL: boolean }> = ({ shopWH, isRTL }) => {
-    if (!getShopStatus(shopWH).configured) return null;
+const heading: React.CSSProperties = { fontWeight: 800, marginBottom: 10, fontSize: '0.95rem', color: 'var(--text-primary)' };
+const pillStyle = (background: string, color: string): React.CSSProperties => ({ background, color, fontWeight: 900, fontSize: '0.8rem', padding: '5px 12px', borderRadius: 999 });
+const aside: React.CSSProperties = { color: 'var(--text-secondary)', fontSize: '0.82rem', fontWeight: 700 };
+
+/**
+ * ساعاتُ عمل المحل — شارةُ الحالة + اليوم + كلُّ الأسبوع في `<details>`، لصفحة العرض وصفحة المتجر معاً.
+ * و`whenAlways` (صفحةُ المتجر، v11.98): متجرٌ بلا ساعاتٍ يُحجز منه دائماً — كما تقول `store_is_open` — فيُقال ذلك
+ * بدل أن تغيب البطاقة.
+ */
+export const ShopHoursCard: React.FC<{ shopWH: any; isRTL: boolean; whenAlways?: boolean; style?: React.CSSProperties }> = ({ shopWH, isRTL, whenAlways, style }) => {
+    const box: React.CSSProperties = { background: 'var(--card-bg)', borderRadius: 20, padding: 20, marginBottom: 12, boxShadow: '0 4px 20px rgba(0,0,0,0.04)', ...style };
+    const title = <h3 style={heading}>🕐 {isRTL ? 'ساعات عمل المحل' : 'Working Hours'}</h3>;
+    if (!getShopStatus(shopWH).configured) {
+        return whenAlways ? (
+            <div style={box}>
+                {title}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <span style={pillStyle('rgba(16,185,129,0.12)', '#10b981')}>🟢 {isRTL ? 'متاح على مدار الساعة' : 'Open 24 hours'}</span>
+                    <span style={aside}>{shopWH && shopWH.enabled !== true
+                        ? (isRTL ? 'يُحجز في أيّ وقت، ليلاً ونهاراً.' : 'You can book at any time, day or night.')
+                        : (isRTL ? 'لم يحدّد المتجر ساعات عمل — متاح طوال الوقت.' : 'No specific hours set — available anytime.')}</span>
+                </div>
+            </div>
+        ) : null;
+    }
     const pill = statusPill(shopWH, isRTL);
     const bg  = pill.tone === 'open' ? 'rgba(16,185,129,0.12)' : pill.tone === 'soon' ? 'rgba(245,158,11,0.14)' : 'rgba(239,68,68,0.12)';
     const col = pill.tone === 'open' ? '#10b981' : pill.tone === 'soon' ? '#f59e0b' : '#ef4444';
@@ -25,14 +49,11 @@ export const ShopHoursCard: React.FC<{ shopWH: any; isRTL: boolean }> = ({ shopW
     const week = weekHoursLines(shopWH, isRTL);
 
     return (
-        <div className="animate-fade-in" style={{ background: 'var(--card-bg)', borderRadius: 20, padding: 20, marginBottom: 12, boxShadow: '0 4px 20px rgba(0,0,0,0.04)' }}>
-            <h3 style={{ fontWeight: 800, marginBottom: 10, fontSize: '0.95rem' }}>🕐 {isRTL ? 'ساعات عمل المحل' : 'Working Hours'}</h3>
+        <div className="animate-fade-in" style={box}>
+            {title}
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
-                <span style={{ background: bg, color: col, fontWeight: 900, fontSize: '0.8rem', padding: '5px 12px', borderRadius: 999 }}>{dot} {pill.text}</span>
-                <span style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', fontWeight: 700 }}>
-                    {isRTL ? 'اليوم: ' : 'Today: '}
-                    <span style={{ direction: 'ltr', display: 'inline-block' }}>{todayHoursLabel(shopWH, isRTL)}</span>
-                </span>
+                <span style={pillStyle(bg, col)}>{dot} {pill.text}</span>
+                <span style={aside}>{isRTL ? 'اليوم: ' : 'Today: '}{todayHoursLabel(shopWH, isRTL)}</span>
             </div>
             <details>
                 <summary style={{ cursor: 'pointer', color: 'var(--primary)', fontWeight: 800, fontSize: '0.8rem' }}>
@@ -42,7 +63,7 @@ export const ShopHoursCard: React.FC<{ shopWH: any; isRTL: boolean }> = ({ shopW
                     {week.map((w, i) => (
                         <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: '0.8rem', fontWeight: w.today ? 900 : 700, color: w.today ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
                             <span>{w.day}{w.today ? (isRTL ? ' (اليوم)' : ' (today)') : ''}</span>
-                            <span style={{ direction: 'ltr' }}>{w.label}</span>
+                            <span style={{ textAlign: 'end' }}>{w.label}</span>
                         </div>
                     ))}
                 </div>
@@ -69,7 +90,7 @@ export const DealWindowNote: React.FC<{ win: DealWindowState; isRTL: boolean; sh
             <span style={{ fontSize: '1rem', flexShrink: 0 }}>🕒</span>
             <span>
                 {isRTL ? 'يُحجز في هذه الأوقات: ' : 'Bookable at: '}
-                <span style={{ direction: 'ltr', display: 'inline-block' }}>{win.label}</span>
+                <span style={{ display: 'inline-block' }}>{win.label}</span>
                 <span style={{ display: 'block', color: 'var(--text-muted)', fontWeight: 700 }}>{open ? win.note : (shopClosed ? (isRTL ? 'لا يُحجز الآن — المحل مغلق.' : 'Not bookable now — the shop is closed.') : win.note)}</span>
             </span>
         </div>

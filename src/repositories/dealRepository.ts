@@ -1,4 +1,4 @@
-import { Deal } from '../data/mock';
+import { Deal, DealOptionGroup } from '../data/mock';
 import { supabase } from '../services/supabaseClient';
 import { logger } from '../utils/logger';
 import { withTimeout } from '../utils/helpers';
@@ -18,6 +18,10 @@ const hydrateRatings = async (deals: Deal[]): Promise<Deal[]> => {
     for (const d of deals) d.ratings = (byDeal[d.id] || []) as any;
     return deals;
 };
+
+/** قائمةٌ من عمود JSON كما تُرسم: ما ليس كائناً يُسقط — صنفٌ فارغٌ في عرضٍ واحد كان يُسقط القائمةَ لكلّ زائر (v17.44). */
+const rowsOf = <T>(v: unknown): T[] | undefined =>
+    Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') as T[] : undefined;
 
 /** مؤشّر الصفحة التالية (keyset) — آخر عنصر رأيناه. */
 export interface DealCursor { createdAt: number; id: string; }
@@ -722,13 +726,13 @@ export const dealRepository = {
         // v12.48 — وسم حملة الموسم
         if ('season_id' in d) deal.seasonId = d.season_id || undefined;
         // v12.53 — اختيارات المنتج
-        if ('options' in d) deal.options = Array.isArray(d.options) ? d.options : undefined;
+        if ('options' in d) deal.options = rowsOf<DealOptionGroup>(d.options)?.map((g) => ({ ...g, choices: rowsOf(g.choices) || [] }));
         // v12.61 — نسخ المنتج (تجريبي)
-        if ('variants' in d) deal.variants = Array.isArray(d.variants) ? d.variants : undefined;
+        if ('variants' in d) deal.variants = rowsOf(d.variants);
         // v12.88 — رمز الكاشير للمنتج الأساسي
         if ('pos_sku' in d) deal.posSku = d.pos_sku || undefined;
         // v12.91 — مواقع العرض المتعددة
-        if ('locations' in d) deal.locations = Array.isArray(d.locations) ? d.locations : undefined;
+        if ('locations' in d) deal.locations = rowsOf(d.locations);
         if ('loc_qty_mode' in d) deal.locQtyMode = d.loc_qty_mode || undefined;
         // v11.20 — scheduled launch (Coming Soon). Stored as BIGINT epoch ms.
         if ('starts_at' in d && d.starts_at != null) {

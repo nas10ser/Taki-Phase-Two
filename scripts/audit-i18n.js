@@ -24,8 +24,8 @@ const ts = require('typescript');
 const { walk } = require('./lib/walk');
 
 const ROOT = path.join(__dirname, '..');
-const AR = /[\u0621-\u064A]{2}/;
-const LATIN = /[A-Za-z]{2}/;
+const AR = /[\u0621-\u064A]{2}|ر\.س/;
+const LATIN = /[A-Za-z]/;
 const EXCLUDE = /^src\/(pages\/admin\/|components\/admin\/|pages\/legal\/|data\/)/;
 const LANG = /isRTL|isAr\b|isArabic|language|\blang\b|\brtl\b|\bar\b/i;
 const QUIET = /^(console\.\w+|logger\.\w+|log\w*|warn|debug|Error|TypeError|RegExp|captureException|reportError)$/;
@@ -34,13 +34,14 @@ const isText = (n) => ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLitera
 const textOf = (n) => (ts.isTemplateExpression(n) ? n.head.text + n.templateSpans.map((s) => '…' + s.literal.text).join('') : n.text);
 const isLatin = (s) => LATIN.test(s) && !AR.test(s);
 
-/** أفي هذا الفرع نصٌّ لاتينيٌّ يُقرأ؟ (لا اسمُ متغيّر). */
-const saysLatin = (node) => {
+/** أفي هذا الفرع نصٌّ كهذا يُقرأ؟ (لا اسمُ متغيّر). */
+const says = (node, like) => {
     let yes = false;
-    const see = (n) => { if (yes) return; if (isText(n) && isLatin(textOf(n))) { yes = true; return; } ts.forEachChild(n, see); };
+    const see = (n) => { if (yes) return; if (isText(n) && like(textOf(n))) { yes = true; return; } ts.forEachChild(n, see); };
     see(node);
     return yes;
 };
+const saysLatin = (node) => says(node, isLatin);
 
 /** نصٌّ يُبنى: حرفيٌّ · قالبٌ · وصلٌ بـ`+` · أو اختيارٌ بين نصّين — لا كائنُ خيارات. */
 const isTextExpr = (n) => {
@@ -49,7 +50,8 @@ const isTextExpr = (n) => {
     if (ts.isBinaryExpression(n)) return n.operatorToken.kind === ts.SyntaxKind.PlusToken && (isTextExpr(n.left) || isTextExpr(n.right));
     return ts.isConditionalExpression(n) && (isTextExpr(n.whenTrue) || isTextExpr(n.whenFalse));
 };
-const english = (n) => isTextExpr(n) && saysLatin(n);
+/** وما فيه عربيٌّ وإنجليزيٌّ معاً نصٌّ آخر مترجَمٌ في نفسه، لا مقابلُ جاره. */
+const english = (n) => isTextExpr(n) && saysLatin(n) && !says(n, (s) => AR.test(s));
 /** `HINT_AR` ومعه `HINT_EN` · `capMsgAr` ومعه `capMsgEn` · `ar` ومعه `en`. */
 const twinOf = (name) => (/_AR$/.test(name) ? name.replace(/_AR$/, '_EN') : /Ar$/.test(name) ? name.replace(/Ar$/, 'En') : name === 'ar' ? 'en' : /^AR_/.test(name) ? name.replace(/^AR_/, 'EN_') : '');
 
@@ -62,7 +64,8 @@ const auditSource = (file, src) => {
         for (let up = node.parent; up; at = up, up = up.parent) {
             if (ts.isConditionalExpression(up) && at !== up.condition) {
                 const other = at === up.whenTrue ? up.whenFalse : up.whenTrue;
-                if (LANG.test(up.condition.getText(sf)) || saysLatin(other)) return true;
+                // وشرطٌ ليس شرطَ لغةٍ ترجمةٌ حين يقابل النصَّ نصٌّ — لا حين تكون في الفرع الآخر كلمةٌ إنجليزيّةٌ من شاشةٍ أخرى
+                if (LANG.test(up.condition.getText(sf)) || (isTextExpr(at) && english(other))) return true;
             }
             if (ts.isIfStatement(up) && at !== up.expression && LANG.test(up.expression.getText(sf))) return true;
             if (ts.isBinaryExpression(up) && at === up.right && LANG.test(up.left.getText(sf)) && up.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return true;
@@ -126,14 +129,13 @@ const ON_PURPOSE = {
     'src/utils/arPlural.ts': [85, 'جداولُ الجمع العربيّ — والإنجليزيُّ له `enCount`'],
     'src/repositories/operationsRepository.ts': [28, 'شاشاتُ الإدارة وحدها'],
     'src/repositories/outageCreditRepository.ts': [16, 'شاشاتُ الإدارة وحدها'],
-    'src/utils/invoice.ts': [16, 'الفاتورةُ الضريبيّة لاشتراك تاكي — مستندٌ عربيٌّ بنظامه'],
-    'src/context/AppContext.tsx': [13, 'تصفّحُ المدير بحساب غيره (١٢) · والاسمُ المحفوظ «مستخدم» يُترجَم عند العرض بـ`shownName`'],
+    'src/utils/invoice.ts': [17, 'الفاتورةُ الضريبيّة لاشتراك تاكي — مستندٌ عربيٌّ بنظامه'],
+    'src/context/AppContext.tsx': [14, 'تصفّحُ المدير بحساب غيره (١٣) · والاسمُ المحفوظ «مستخدم» يُترجَم عند العرض بـ`shownName`'],
     'src/repositories/contestRepository.ts': [11, 'أخطاءُ شاشة المسابقات في الإدارة'],
-    'src/pages/AdminDashboard.tsx': [8, 'لوحةُ الإدارة'],
+    'src/pages/AdminDashboard.tsx': [9, 'لوحةُ الإدارة'],
     'src/services/platformSettingWrite.ts': [6, 'حفظُ إعدادات المنصّة — للإدارة'],
     'src/boot-watchdog.ts': [3, 'شاشةُ تعذّر الفتح: باللغتين معاً، قبل أن تُعرف اللغة'],
     'src/pages/Subscription.tsx': [2, 'عنوانُ الفاتورة الضريبيّة · وسببٌ يُكتب في سجلّ الإدارة'],
-    'src/components/seller/SellerAnalytics.tsx': [1, 'تسميةُ المدّة، ومقابلُها `7d` لا تحمل كلمةً'],
     'src/context/authListener.ts': [1, 'الاسمُ المحفوظ «مستخدم» — يُترجَم عند العرض بـ`shownName`'],
     'src/context/stopImpersonating.ts': [1, 'رجوعُ المدير إلى حسابه'],
     'src/repositories/userRepository.ts': [1, 'الاسمُ المحفوظ «مستخدم» — يُترجَم عند العرض بـ`shownName`'],
@@ -170,6 +172,10 @@ const guard = () => {
         const f = (isRTL) => { if (!isRTL) return 'Save'; return 'حفظ'; };
         console.warn('للمطوّر وحده');`), []));
     check('وشرطٌ ليس شرطَ لغةٍ لا يُعدّ ترجمة', same(found("const a = ready ? 'جاهزٌ الآن' : 'ينتظر قليلاً';"), ['جاهزٌ الآن', 'ينتظر قليلاً']));
+    check('ولا يُعدّ مقابلاً: إنجليزيٌّ مترجَمٌ في الفرع الآخر · ولا كلمةٌ في شاشةٍ أخرى من الشرط (سعرُ البطاقة v17.44)', same(found(`
+        const a = many ? (isRTL ? \`من \${n} ر.س\` : \`From \${n} SAR\`) : \`\${n} ر.س\`;
+        const b = open ? <Lock note="يُفتح بعد التوثيق" /> : <p className="card">Later</p>;`), ['… ر.س', 'يُفتح بعد التوثيق']));
+    check('ومقابلٌ من حرفٍ واحدٍ مقابل: `t(…متر, …m)`', same(found("const a = far ? t(`${n} متر`, `${n} m`) : t(`${n} كم`, `${n} km`);"), []));
     const hits = audit();
     const off = drift(hits, ON_PURPOSE);
     check(`المصدر: ${hits.length} موضعاً عربيّاً عن قصدٍ في ${Object.keys(ON_PURPOSE).length} ملفّاً، ولا موضعَ غيرُها`, !off.length,

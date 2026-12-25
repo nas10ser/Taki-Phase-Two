@@ -119,7 +119,6 @@ const sellerRisk = (s: SellerRow): { score: number; reasons: string[] } => {
     if (lastActive !== null && lastActive > 14 * 86400000) { score += 10; reasons.push('لم يفتح المنصة منذ أسبوعين+'); }
     if (s.rating_avg !== null && s.rating_count >= 3 && s.rating_avg < 3) { score += 10; reasons.push(`تقييمه منخفض (${s.rating_avg}★)`); }
     if (s.active_deals > 0 && s.weak_image_deals >= s.active_deals) { score += 5; reasons.push('كل عروضه بصورة واحدة أو بلا صور'); }
-    if (s.active_deals > 0 && !s.has_hours) { score += 5; reasons.push('لم يفعّل ساعات عمل متجره'); }
     return { score: Math.min(100, score), reasons };
 };
 
@@ -134,12 +133,12 @@ const buildSellerTip = (s: SellerRow, report: any | null): { title: string; body
         : undefined;
     if (s.active_deals === 0) lines.push('• أضف عروضاً نشطة الآن — المتاجر التي لديها ٣ عروض فأكثر تحصل على حجوزات أعلى بوضوح.');
     if (peak) lines.push(`• ذروة الطلب على تصنيفك في مدينتك حوالي الساعة ${fmtHour(peak.h)} — انشر عروضك وجدّدها قبلها بساعة.`);
-    if (peakDay) lines.push(`• أقوى أيامك هو ${DOW_AR[peakDay.dow]} — ركّز كمياتك وخصوماتك فيه.`);
-    if (s.deal_views_30 >= 20 && s.bookings_30 === 0) lines.push('• عروضك تُشاهد ولا تُحجز — جرّب خصماً أوضح (٣٠٪+) أو صوراً أجود للمنتج.');
+    if (peakDay) lines.push(`• أقوى أيامك هو ${DOW_AR[peakDay.dow]} — ركّز كمياتك فيه.`);
+    if (s.deal_views_30 >= 20 && s.bookings_30 === 0) lines.push('• عروضك تُشاهد ولا تُحجز — راجع سعر المنتج، وأضف له صوراً أجود.');
     if (s.deal_views_30 + s.store_views_30 < 10) lines.push('• زياراتك قليلة — شارك رابط متجرك وباركود الدعوة مع عملائك في واتساب وحسابات التواصل.');
     if (s.weak_image_deals > 0) lines.push(`• ${s.weak_image_deals} من عروضك بصورة واحدة أو بلا صور — أضف ٣ صور واضحة بزوايا مختلفة لكل عرض؛ العروض متعددة الصور تُحجز أكثر بوضوح.`);
     if (s.weak_desc_deals > 0) lines.push(`• ${s.weak_desc_deals} من عروضك بلا وصف كافٍ — اكتب المقاسات والمميزات وحالة المنتج؛ الوصف الجيد يرفع الثقة ويقلل الإلغاء.`);
-    if (s.active_deals > 0 && !s.has_hours) lines.push('• فعّل «ساعات العمل» من لوحتك — تظهر للمشتري وتمنع حجوزات تصلك والمحل مغلق.');
+    if (s.active_deals > 0 && !s.has_hours) lines.push('• إن كان محلّك يُغلق في وقتٍ من اليوم فاكتب ساعاته من لوحتك — فلا يصلك حجزٌ وهو مغلق.');
     if (s.rating_avg !== null && s.rating_count >= 3 && s.rating_avg < 3.5) lines.push('• حسّن تجربة الاستلام والرد على التقييمات — التقييم العالي يرفع ترتيبك وثقة المشترين.');
     if (report?.top_deal?.item_name && Number(report?.top_deal?.bookings) > 0) lines.push(`• أفضل منتجاتك أداءً «${report.top_deal.item_name}» — كرّر عروضاً مشابهة له.`);
     if (!lines.length) lines.push('• استمر — أداؤك جيد. جرّب زيادة عدد العروض النشطة وتنويع التصنيفات لنمو أكبر.');
@@ -205,7 +204,7 @@ const buildInsights = (d: any): Insight[] => {
                 id: 'conv-low', severity: 'warn', icon: '🔻',
                 title: `نسبة تحويل المشاهدات لحجوزات منخفضة (${(conv * 100).toFixed(1)}٪)`,
                 body: `${admCount(views, VIEWS)} لعروضٍ أنتجت ${admCount(bookings, BOOKINGS)} فقط في الفترة.`,
-                action: 'الأسباب المعتادة: خصومات غير مقنعة أو صور ضعيفة. شجّع التجار على خصومات ٣٠٪+ وصور واضحة.',
+                action: 'الأسباب المعتادة: أسعار غير مقنعة أو صور ضعيفة. راجعها مع التجار، واطلب صوراً أوضح.',
             });
         } else {
             out.push({ id: 'conv-ok', severity: 'good', icon: '✅', title: `نسبة التحويل صحية (${(conv * 100).toFixed(1)}٪)`, body: 'المعروض يقنع الزوار بالحجز.' });

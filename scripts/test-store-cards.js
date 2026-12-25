@@ -179,7 +179,7 @@ const sdPieces = (L) => {
             return handleSaveHours;
         };`),
         myHours: L.piece(`module.exports = function (__s) {
-            const { storeProfiles, user } = __s;
+            const { storeProfiles, user } = __s;   // الدليلُ هنا لكسرته وحدها — اللوحةُ لم تعد تقرؤه (v17.44)
             ${cut('myHours')}
             return myWorkingHours;
         };`),
@@ -248,6 +248,8 @@ const editorFlow = async (m) => {
     const calls = [];
     let reply = () => undefined;
     const props = { value: clone(VALID), isRTL: true, saving: false, onSave: (wh) => { calls.push(clone(wh)); return reply(); } };
+    /** v17.44 — بعد حفظٍ ناجحٍ تصل المحرّرَ ساعاتُه المحفوظة من اللوحة (`myWorkingHours`)، والمسوّدةُ تُترك. */
+    const landed = () => { props.value = clone(calls[calls.length - 1]); };
     const draw = () => L.R.render(() => Editor(props));
     const out = { misses };
     let tree = draw();
@@ -265,10 +267,11 @@ const editorFlow = async (m) => {
     out.keptAfterFalse = sundayTo(tree);
     // ٢) «حُفظ»
     d = deferred(); reply = () => d.promise;
-    press(tree, 'حفظ وتصغير'); d.resolve(true); await settle(); tree = draw();
+    press(tree, 'حفظ وتصغير'); landed(); d.resolve(true); await settle(); tree = draw();
     out.foldedAfterTrue = isFolded(tree);
     // ٣) منادٍ لا يُعيد شيئاً (العقدُ المُعلَن: `Promise<boolean> | void`) — يُطوى كما كان
     press(tree, 'تعديل'); tree = draw();
+    out.reopened = sundayTo(tree);
     reply = () => undefined;
     press(tree, 'حفظ وتصغير'); await settle(); tree = draw();
     out.foldedAfterVoid = isFolded(tree);
@@ -276,7 +279,7 @@ const editorFlow = async (m) => {
     return out;
 };
 const editorOk = (o) => o.folded0 && o.opened && o.typed === '23:30' && o.openWhilePending && o.openAfterFalse
-    && o.keptAfterFalse === '23:30' && o.foldedAfterTrue && o.foldedAfterVoid && same(o.calls, ['23:30', '23:30', '23:30'])
+    && o.keptAfterFalse === '23:30' && o.foldedAfterTrue && o.reopened === '23:30' && o.foldedAfterVoid && same(o.calls, ['23:30', '23:30', '23:30'])
     && o.misses.length === 0;
 
 /* ═════════════════════════ ② `handleSaveHours` ═════════════════════════ */
@@ -368,17 +371,19 @@ const pinOk = (o, T) => o.off.alerts.length === 1 && o.off.alerts[0].startsWith(
 /* ═════════════════════════ ④ السلسلةُ كاملة ═════════════════════════ */
 const CARDS = 'src/components/seller/SellerSetupCards.tsx';
 const esm = (o) => ({ __esModule: true, ...o });
-const chainStubs = () => ({
+const chainStubs = (jumps = []) => ({
     'src/components/seller/PaymentDeclarationCard': esm({ default: () => null }),
     'src/components/seller/VatStatusCard': esm({ default: () => null }),
     'src/components/seller/VerifyLock': esm({ VerifyLock: () => null }),
+    'src/utils/anchorJump': esm({ jumpToAnchor: (id) => { jumps.push(id); return () => {}; } }),   // المتصفّحُ وحده يعرف التمرير
     'src/components/seller/ReferralCard': esm({ default: () => null }),
     'src/components/seller/GatewayCard': esm({ default: () => null }),
     'src/components/seller/StockLinkCard': esm({ default: () => null }),
     'src/components/seller/StorePoliciesCard': esm({ default: () => null }),
 });
 const chainFlow = async (m) => {
-    const { srv, app, W, L, auth } = sellerEnv(m, chainStubs());
+    const jumps = [], u0 = unhandled.length;
+    const { srv, app, W, L, auth } = sellerEnv(m, chainStubs(jumps));
     const P = sdPieces(L);
     const { SellerSetupCards } = L.load(CARDS);
     const Editor = L.load(EDITOR).default;
@@ -404,7 +409,10 @@ const chainFlow = async (m) => {
     const editorProps = () => { const e = dash(); const w = findAll(e.t(e.p), (n) => n.t === Lazy); return w.length === 1 ? w[0].p : null; };
     const draw = () => { const p = editorProps(); return L.R.render(() => Editor(p)); };
     let tree = draw();
-    out.startOpen = isOpen(tree);                 // صفُّه بلا ساعات ⇒ أوّلُ زيارة: مفتوح
+    // صفُّه بلا ساعات ⇒ أوّلُ زيارة: البطاقةُ مفتوحةٌ على الخيارين، ولا ساعاتِ ولا حفظَ قبل أن يختار (v17.44).
+    out.asked = !isOpen(tree) && !isFolded(tree) && findAll(tree, (n) => n.t === 'button').map((n) => n.p['aria-pressed']).join() === 'false,false';
+    press(tree, 'ساعات لكلّ يوم'); tree = draw();
+    out.startOpen = isOpen(tree);
     timeInputs(tree)[1].p.onChange({ target: { value: '23:30' } }); tree = draw();
     srv.next.push({ on: 'update', kind: 'offline' });
     press(tree, 'حفظ وتصغير');
@@ -423,12 +431,14 @@ const chainFlow = async (m) => {
     const folded = isFolded(t2);
     if (folded) { press(t2, 'تعديل'); t2 = L2.R.render(() => Fresh(p2)); }
     out.next = { folded, sunday: sundayTo(t2) };
+    Object.assign(out, { jumps, unhandled: unhandled.length - u0 });
     return out;
 };
-const chainOk = (o, T) => o.found === 1 && o.startOpen && o.misses.length === 0
+const chainOk = (o, T) => o.found === 1 && o.asked && o.startOpen && o.misses.length === 0
     && o.fail.open && o.fail.typed === '23:30' && same(o.fail.alerts, [WARN + T.offline]) && o.fail.db === null && o.fail.saving === false
     && !o.ok.open && same(o.ok.alerts, [HOURS_OK]) && !!o.ok.db && o.ok.db.days['0'][0][1] === '23:30' && same(o.ok.value, o.ok.db)
-    && o.next.folded && o.next.sunday === '23:30';
+    && o.next.folded && o.next.sunday === '23:30'
+    && same(o.jumps, ['setup-hours']) && o.unhandled === 0;         // انطوى مرّةً واحدة ⇒ تُعاد إليه الصفحةُ مرّةً واحدة
 
 /* ═════════════════════════ ⑨–⑪ تبدّلُ الحساب في مكانه — v17.32 (AUD-TQ-4) · v17.32 (AUD-TQ-9) ═════════════════════════ */
 // تاجران لكلٍّ ساعاتُه المحفوظة، والثاني يدخل في تبويبٍ آخر واللوحةُ مفتوحةٌ للأوّل. صفُّ الثاني نسخةُ صفّ الأوّل بأعمدته
@@ -436,6 +446,7 @@ const chainOk = (o, T) => o.found === 1 && o.startOpen && o.misses.length === 0
 const SELLER_B = { id: 'seller2', name: 'تاجرٌ ثانٍ', userType: 'seller', phone: '0500000003', contactPhone: '0500000003' };
 const HOURS_A = HOURS;                                                                // الأحدُ حتى ٢٣:٣٠
 const HOURS_B = clone({ ...VALID, days: { ...VALID.days, 0: day('09:00', '21:00') } });
+const HOURS_OLD = clone({ ...VALID, days: { ...VALID.days, 0: day('07:00', '13:00') } });     // ما بقي في الجهاز من قبل
 const DRAFT_A = clone({ ...HOURS_A, days: { ...HOURS_A.days, 0: day('09:00', '20:15') } });   // مسوّدةُ الأوّل
 const DRAFT_B = clone({ ...HOURS_B, days: { ...HOURS_B.days, 0: day('10:00', '21:00') } });
 const switchEnv = (m, stubs) => {
@@ -476,8 +487,10 @@ const switchCardsFlow = async (m) => {
         const { SellerSetupCards } = w.L.load(CARDS);
         const Editor = w.L.load(EDITOR).default;
         w.L.done();
+        // دليلُ المتاجر يبدأ بلقطةٍ من الجهاز قد تكون أقدمَ من الصفّ — واللوحةُ تعرض صفَّ الحساب وتكتب فوقه (v17.44).
         const st = { saving: false, alerts: [],
-            storeProfiles: { seller: { workingHours: clone(HOURS_A) }, [SELLER_B.id]: { workingHours: clone(HOURS_B) } } };
+            storeProfiles: { seller: { workingHours: clone(HOURS_OLD) }, [SELLER_B.id]: { workingHours: clone(HOURS_OLD) } } };
+        w.switchTo({ ...SELLER, workingHours: clone(HOURS_A) });
         const customAlert = async (msg) => { st.alerts.push(msg); };
         // اللوحةُ تُرسم لحسابها الحاضر، وكاتبُ الساعات يُبنى بحساب رسمه (`useCallback` تبعيّتُه `user`).
         const dash = () => {
@@ -511,7 +524,7 @@ const switchCardsFlow = async (m) => {
             press(tree, '▲ تصغير'); tree = draw();     // يُطوى بلا مسوّدة: المحفوظُ وحده في خاناته
             r.refolded = isFolded(tree);
         }
-        w.switchTo({ ...SELLER_B });
+        w.switchTo({ ...SELLER_B, workingHours: clone(HOURS_B) });
         tree = draw();
         r.foldedB = isFolded(tree);
         if (!isOpen(tree)) { press(tree, 'تعديل'); tree = draw(); }
@@ -794,9 +807,9 @@ const guardOk = (o) => String(o.notUnique).includes(E_UNIQUE) && String(o.notInj
 /* ═════════════════════════ الكسرات ═════════════════════════ */
 const mut = (rel, anchor, to) => ({ [rel]: [{ anchor, to }] });
 const K = {
-    whIgnore: mut(EDITOR, '.then((ok) => { if (ok !== false) setExpanded(false); })', '.then(() => { setExpanded(false); })'),
-    whEarly: mut(EDITOR, 'void Promise.resolve(onSave({ enabled, days })).then((ok) => { if (ok !== false) setExpanded(false); });',
-        'onSave({ enabled, days }); setExpanded(false);'),
+    whIgnore: mut(EDITOR, '.then((ok) => { if (ok !== false) { setDraft(null); fold(); } });', '.then(() => { setDraft(null); fold(); });'),
+    whEarly: mut(EDITOR, 'void Promise.resolve(onSave({ enabled: kind === \'days\', days: folded.days })).then((ok) => { if (ok !== false) { setDraft(null); fold(); } });',
+        'onSave({ enabled: kind === \'days\', days: folded.days }); setDraft(null); fold();'),
     whTrueOnly: mut(EDITOR, 'if (ok !== false)', 'if (ok === true)'),
     sdVoid: mut(SD, 'await updateProfile({ workingHours: wh }, user.id);', 'void updateProfile({ workingHours: wh }, user.id);'),
     sdNoWrite: mut(SD, '            await updateProfile({ workingHours: wh }, user.id);\n', ''),
@@ -825,6 +838,8 @@ const NOW = "authService.getUser()?.id ?? ''";
 const PW = 'src/repositories/profileWrite.ts';
 const PWS = 'src/context/profileWrites.ts';
 const KX = {
+    hoursFromDirectory: mut(SD, '= (user as any)?.synthetic ? undefined : (user as any)?.workingHours ?? null;',
+        "= (storeProfiles[user?.id || ''] as any)?.workingHours ?? ((user as any)?.synthetic ? undefined : (user as any)?.workingHours ?? null);"),
     cardsNoKey: mut(CARDS, '<WorkingHoursEditor key={userId} value=', '<WorkingHoursEditor value='),
     hoursNoExpect: mut(SD, 'updateProfile({ workingHours: wh }, user.id)', 'updateProfile({ workingHours: wh })'),
     hoursExpectNow: mut(SD, 'updateProfile({ workingHours: wh }, user.id)', `updateProfile({ workingHours: wh }, ${NOW})`),
@@ -851,7 +866,7 @@ const pinLanded = (r) => same(r.pins.seller2, pinOf(PIN)) && same(r.writes, ['us
 
 (async () => {
     console.log('\n🕐 بطاقاتُ تهيئة المتجر: ساعاتُ العمل والوضعُ الضريبيّ — بالتنفيذ');
-    global.document = { documentElement: { lang: 'ar' } };
+    global.document = { documentElement: { lang: 'ar' }, getElementById: (id) => (id === 'setup-hours' ? {} : null) };
     global.localStorage = { getItem: (k) => (LS.has(k) ? LS.get(k) : null), setItem: (k, v) => { LS.set(k, String(v)); }, removeItem: (k) => { LS.delete(k); } };
     const T = texts();
     const SUITE = [
@@ -908,8 +923,8 @@ const pinLanded = (r) => same(r.pins.seller2, pinOf(PIN)) && same(r.writes, ['us
     await k('④', 'البطاقاتُ تلفّ الكاتبَ فتُسقط جوابه', K.cardsWrap, (o) => o.fail.open === false && same(o.fail.alerts, [WARN + T.offline]),
         'يُطوى المحرّرُ على فشلٍ قالته رسالتُه');
     await k('④', 'البطاقاتُ لا تمرّر الساعاتِ المحفوظة', K.cardsNoValue,
-        (o) => !!o.ok.db && o.ok.db.days['0'][0][1] === '23:30' && o.next.folded === false && o.next.sunday === '22:00',
-        'تُفتح الزيارةُ التالية على الساعات الافتراضيّة لا على ما حُفظ، وحفظُها يكتبها فوقه');
+        (o) => !!o.ok.db && o.ok.db.days['0'][0][1] === '23:30' && o.next.folded === false && o.next.sunday === undefined,
+        'تُفتح الزيارةُ التالية كأنه لم يُجب قطّ، وما حُفظ لا يُرى');
     await k('⑤', 'بلا حارس القراءة الفاشلة', K.vatNoGuard, (o) => o.A.after === 'question' && o.A.cache === 'unknown',
         'يُسأل المسجَّلُ ثانيةً ويُمحى «مسجّل» من الجهاز');
     await k('⑤', 'الحارسُ لا يحسم', K.vatGuardUnsettled, (o) => o.A2.after === 'skeleton',
@@ -948,9 +963,11 @@ const pinLanded = (r) => same(r.pins.seller2, pinOf(PIN)) && same(r.writes, ['us
             `سقط: ${fell.join(' ') || 'لا شيء'} — ` + fell.map((n) => n + ' ' + JSON.stringify(outs[n]).slice(0, 700)).join(' ‖ '));
     };
     await kx('⑨', 'المحرّرُ بلا `key={userId}`', KX.cardsNoKey,
-        (o) => same(o.saved.rowB, HOURS_A) && o.saved.shownB === '23:30' && o.draft.rowB.days['0'][0][1] === '20:15' && o.draft.shownB === '20:15'
-            && same(o.saved.writes, ['users:seller2@seller2']) && same(o.draft.writes, ['users:seller2@seller2']),
-        'يبقى المحرّرُ على ساعات الأوّل ومسوّدتِه بعد التبدّل، و«حفظ وتصغير» يكتبها في صفّ الثاني');
+        (o) => o.draft.rowB.days['0'][0][1] === '20:15' && o.draft.shownB === '20:15' && same(o.draft.writes, ['users:seller2@seller2']),
+        'تبقى مسوّدةُ الأوّل في المحرّر بعد التبدّل، و«حفظ وتصغير» يكتبها في صفّ الثاني');
+    await kx('⑨', 'اللوحةُ تقرأ الساعاتِ من دليل المتاجر', KX.hoursFromDirectory,
+        (o) => o.saved.shownA === '13:00' && o.saved.shownB === '13:00' && o.saved.rowB.days['0'][0][0] === '07:00',
+        'يُعرض للتاجر ما بقي في جهازه من قبل، ويكتبه «حفظ وتصغير» فوق صفّه');
     await kx('⑩', 'الساعاتُ بلا `expectId`', KX.hoursNoExpect, (o) => hoursLanded(o.stale),
         'تُكتب مسوّدةُ الأوّل في صفّ الثاني، ويُقال إنها حُفظت للحساب السابق');
     await kx('⑩', 'الساعاتُ بمعرّف الحاضر لا الملتقَط', KX.hoursExpectNow, (o) => hoursLanded(o.stale),

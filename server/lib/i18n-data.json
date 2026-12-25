@@ -427,6 +427,10 @@
     "ar": "مغلق",
     "en": "Closed"
   },
+  "day_all": {
+    "ar": "على مدار الساعة",
+    "en": "Open 24 hours"
+  },
   "hrs_open_now": {
     "ar": "🟢 مفتوح الآن",
     "en": "🟢 Open now"
@@ -442,6 +446,30 @@
   "hrs_closed_now": {
     "ar": "🔴 مغلق الآن",
     "en": "🔴 Closed now"
+  },
+  "hrs_err_format": {
+    "ar": "❗ لم أفهم الوقت. اكتبه بصيغة ٢٤ ساعة، مثل: 09:00 22:00\nأو فترتين: 08:30 12:30 16:00 23:00\nأو: 24 ساعة",
+    "en": "❗ I could not read that. Use the 24-hour format, like: 09:00 22:00\nor two shifts: 08:30 12:30 16:00 23:00\nor: 24 hours"
+  },
+  "hrs_err_same": {
+    "ar": "❗ وقت الفتح هو وقت الإغلاق نفسه. إن كان المحل مفتوحاً طوال اليوم فأرسل: 24 ساعة",
+    "en": "❗ The opening and closing times are the same. If the shop is open all day, send: 24 hours"
+  },
+  "hrs_err_order": {
+    "ar": "❗ الفترة الأولى تنتهي قبل بدايتها. وما يمتدّ إلى ما بعد منتصف الليل يُكتب في الفترة الثانية، مثل: 08:00 12:00 16:00 02:00",
+    "en": "❗ The first shift ends before it starts. Hours that run past midnight go in the second shift, like: 08:00 12:00 16:00 02:00"
+  },
+  "hrs_err_overlap": {
+    "ar": "❗ الفترة الثانية يجب أن تبدأ بعد نهاية الأولى. والوقت بصيغة ٢٤ ساعة: العصر 16:30 لا 4:30. مثال: 08:00 12:00 16:30 23:00",
+    "en": "❗ The second shift must start after the first ends. Times are 24-hour: the afternoon is 16:30, not 4:30. Example: 08:00 12:00 16:30 23:00"
+  },
+  "hrs_err_night": {
+    "ar": "❗ دوام {0} يمتدّ إلى ما بعد فتح {1}. عدّل وقت إغلاق الأول أو وقت فتح الثاني.",
+    "en": "❗ {0} runs past the time {1} opens. Change when the first closes or when the second opens."
+  },
+  "hrs_night_note": {
+    "ar": "🌙 يغلق بعد منتصف الليل: {0} من اليوم التالي. إن قصدت المساء فاكتبه بصيغة ٢٤ ساعة، مثل 21:00 لا 9:00.",
+    "en": "🌙 Closes after midnight: {0} the next day. If you meant the evening, use the 24-hour format, like 21:00 and not 9:00."
   },
   "hrs_today": {
     "ar": "اليوم: {0}",
@@ -2344,8 +2372,8 @@
     "en": "◀️ Back"
   },
   "b2150_unified_hours_prompt": {
-    "ar": "⏰ *ساعات موحّدة لكل الأيام*\nأرسل وقت الفتح ثم الإغلاق \\(صيغة 24 ساعة\\)، مثال:\n`09:00 22:00`\nوللفترتين \\(صباحي + مسائي\\):\n`08:30 12:30 16:00 23:00`",
-    "en": "⏰ *Unified hours for all days*\nSend the opening time then the closing time \\(24\\-hour format\\), for example:\n`09:00 22:00`\nAnd for two shifts \\(morning + evening\\):\n`08:30 12:30 16:00 23:00`"
+    "ar": "⏰ *ساعات موحّدة لكل الأيام*\nأرسل وقت الفتح ثم الإغلاق \\(صيغة 24 ساعة\\)، مثال:\n`09:00 22:00`\nوللفترتين \\(صباحي \\+ مسائي\\):\n`08:30 12:30 16:00 23:00`\nوإن كنت تغلق بعد منتصف الليل:\n`16:00 02:00`\nوإن كنت لا تغلق أبداً:\n`24 ساعة`",
+    "en": "⏰ *Unified hours for all days*\nSend the opening time then the closing time \\(24\\-hour format\\), for example:\n`09:00 22:00`\nAnd for two shifts \\(morning \\+ evening\\):\n`08:30 12:30 16:00 23:00`\nIf you close after midnight:\n`16:00 02:00`\nIf you never close:\n`24 hours`"
   },
   "b2155_back": {
     "ar": "◀️ رجوع",
@@ -2356,16 +2384,12 @@
     "en": "📅 *Pick the day to edit:*"
   },
   "b2161_day_hours_prompt": {
-    "ar": "📅 *{0}*\nأرسل ساعات هذا اليوم، مثل:\n`08:00 22:00` أو فترتين `08:30 12:30 16:00 23:00`\nأو اضغط «إغلاق هذا اليوم»:",
-    "en": "📅 *{0}*\nSend this day's hours, like:\n`08:00 22:00` or two shifts `08:30 12:30 16:00 23:00`\nor tap «Close this day»:"
+    "ar": "📅 *{0}*\nأرسل ساعات هذا اليوم، مثل:\n`08:00 22:00` أو فترتين `08:30 12:30 16:00 23:00`\nأو `16:00 02:00` إن كان يغلق بعد منتصف الليل، أو `24 ساعة`\nأو اضغط «إغلاق هذا اليوم»:",
+    "en": "📅 *{0}*\nSend this day's hours, like:\n`08:00 22:00` or two shifts `08:30 12:30 16:00 23:00`\nor `16:00 02:00` if it closes after midnight, or `24 hours`\nor tap «Close this day»:"
   },
   "b2172_day_closed": {
     "ar": "🔕 تم إغلاق اليوم",
     "en": "🔕 The day has been closed"
-  },
-  "b2178_disabled": {
-    "ar": "🔕 أُوقفت",
-    "en": "🔕 Disabled"
   },
   "b2180_hours_disabled": {
     "ar": "🔕 *تمّ إيقاف ساعات العمل*\n{0}\nمحلك الآن يظهر *مفتوحاً ٢٤ ساعة* للمشترين، ويمكنهم الحجز في أي وقت\\.\n_جدولك السابق محفوظ — تقدر تستعيده من «ساعات العمل» 👇_",
@@ -2523,33 +2547,13 @@
     "ar": "✅ *تم حفظ نبذة المتجر* — تظهر الآن للمشترين في البوت والموقع والتطبيق\\.",
     "en": "✅ *Store bio saved* — it now shows to buyers across the bot, website, and app\\."
   },
-  "b2322_hours_bad_format": {
-    "ar": "❗ صيغة غير صحيحة\\. أرسل مثل: `09:00 22:00` أو `08:30 12:30 16:00 23:00`",
-    "en": "❗ Invalid format\\. Send like: `09:00 22:00` or `08:30 12:30 16:00 23:00`"
-  },
   "b2326_save_failed": {
     "ar": "⚠️ تعذّر الحفظ\\.",
     "en": "⚠️ Couldn't save\\."
   },
-  "b2326_working_hours_btn": {
-    "ar": "🕐 ساعات العمل",
-    "en": "🕐 Working hours"
-  },
   "b2327_hours_saved_all": {
     "ar": "✅ *تم حفظ ساعات العمل لكل الأيام*",
     "en": "✅ *Working hours saved for all days*"
-  },
-  "b2332_hours_bad_format": {
-    "ar": "❗ صيغة غير صحيحة\\. أرسل مثل: `08:00 22:00` أو `08:30 12:30 16:00 23:00`",
-    "en": "❗ Invalid format\\. Send like: `08:00 22:00` or `08:30 12:30 16:00 23:00`"
-  },
-  "b2335_save_failed": {
-    "ar": "⚠️ تعذّر الحفظ\\.",
-    "en": "⚠️ Couldn't save\\."
-  },
-  "b2335_working_hours_btn": {
-    "ar": "🕐 ساعات العمل",
-    "en": "🕐 Working hours"
   },
   "b2336_hours_saved_day": {
     "ar": "✅ *تم حفظ ساعات {0}*",
@@ -4398,14 +4402,6 @@
   "b2161_cancel": {
     "ar": "❌ إلغاء",
     "en": "❌ Cancel"
-  },
-  "b2180_working_hours": {
-    "ar": "🕐 ساعات العمل",
-    "en": "🕐 Working hours"
-  },
-  "b2180_menu": {
-    "ar": "◀️ القائمة",
-    "en": "◀️ Menu"
   },
   "b2190_admin_panel": {
     "ar": "🛡 لوحة الإدارة",
@@ -6708,12 +6704,8 @@
     "en": "⛔ Disable hours"
   },
   "wa_hours_all_prompt": {
-    "ar": "أرسل ساعات العمل لكل الأيام بالصيغة: 09:00-23:00\n(أو فترتين: 09:00-12:00,16:00-23:00)",
-    "en": "Send hours for all days as: 09:00-23:00\n(or two shifts: 09:00-12:00,16:00-23:00)"
-  },
-  "wa_hours_bad": {
-    "ar": "⚠️ صيغة غير صحيحة. مثال: 09:00-23:00",
-    "en": "⚠️ Invalid format. Example: 09:00-23:00"
+    "ar": "أرسل ساعات العمل لكل الأيام بالصيغة: 09:00-23:00\n(أو فترتين: 09:00-12:00,16:00-23:00)\nوإن كنت تغلق بعد منتصف الليل: 16:00-02:00\nوإن كنت لا تغلق أبداً: 24 ساعة",
+    "en": "Send hours for all days as: 09:00-23:00\n(or two shifts: 09:00-12:00,16:00-23:00)\nIf you close after midnight: 16:00-02:00\nIf you never close: 24 hours"
   },
   "wa_hours_saved": {
     "ar": "✅ حُفظت ساعات العمل.",
@@ -6779,14 +6771,6 @@
     "ar": "✅ حُفظت النبذة.",
     "en": "✅ Bio saved."
   },
-  "b2323_hours_not_sequential": {
-    "ar": "⚠️ *الفترتان غير متتاليتين*\nالفترة الثانية يجب أن تبدأ *بعد* نهاية الأولى\\.\n_تذكّر: الوقت بصيغة ٢٤ ساعة — العصر يُكتب *16:30* لا *4:30*\\._\nمثال صحيح: `08:00 12:00 16:00 23:00`",
-    "en": "⚠️ *Shifts are not sequential*\nThe second shift must start *after* the first one ends\\.\n_Remember: times are 24\\-hour — afternoon is *16:30*, not *4:30*\\._\nValid example: `08:00 12:00 16:00 23:00`"
-  },
-  "b2324_hours_shift_range": {
-    "ar": "⚠️ *وقت غير منطقي*\nبداية الفترة يجب أن تكون *قبل* نهايتها\\.\n_بصيغة ٢٤ ساعة: المساء *16:30* لا *4:30*\\._",
-    "en": "⚠️ *Invalid time range*\nA shift’s start must be *before* its end\\.\n_24\\-hour format: evening is *16:30*, not *4:30*\\._"
-  },
   "b2137_hours_off_24_7": {
     "ar": "🔕 ساعات العمل موقوفة حالياً — المحل يظهر *مفتوحاً ٢٤ ساعة*\\.\n_جدولك السابق محفوظ، استعِده بزرّ «استعادة» 👇_",
     "en": "🔕 Working hours are off — the shop shows as *open 24/7*\\.\n_Your previous schedule is saved; restore it with «Restore» 👇_"
@@ -6830,14 +6814,6 @@
   "b1595_alert_map": {
     "ar": "📍 موقع التنبيه على خرائط قوقل:",
     "en": "📍 Alert location on Google Maps:"
-  },
-  "wa_hours_not_seq": {
-    "ar": "❗ الفترة الثانية يجب أن تبدأ بعد نهاية الأولى. مثال: 07:00-12:00,16:00-23:00",
-    "en": "❗ The second shift must start after the first ends. Example: 07:00-12:00,16:00-23:00"
-  },
-  "wa_hours_shift_range": {
-    "ar": "❗ وقت البداية يجب أن يكون قبل وقت النهاية في نفس الفترة.",
-    "en": "❗ Start time must be before end time in the same shift."
   },
   "wa_hours_off_24_7": {
     "ar": "🔕 ساعات العمل موقوفة — المحل مفتوح ٢٤ ساعة",

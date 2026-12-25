@@ -94,7 +94,7 @@ const APP_URL                  = (() => {
 })();
 const BOT_MODE                 = (process.env.BOT_MODE || 'webhook').toLowerCase();
 const PORT                     = process.env.PORT || 3000;
-const BOT_VERSION              = '17.38.0';
+const BOT_VERSION              = '17.44.0';
 
 // ── Clients ───────────────────────────────────────────────────────────────────
 // Attach the shared bot gateway secret to EVERY PostgREST/RPC request. The DB
@@ -3421,44 +3421,34 @@ bot.action('seller:bio', async ctx => {
 
 // ── Seller working hours (ساعات العمل) — same-for-all / per-day (two shifts) / off
 //    Stored in users.working_hours (same source the website editor uses). v11.77
-const _toMinHr = hhmm => { const [h,m]=String(hhmm).split(':'); return (+h||0)*60+(+m||0); };
-// يُرجِع { shifts } عند النجاح أو { error } مع سبب واضح. الفترتان يجب أن تكونا
-// متتاليتين بلا تداخل (بداية الثانية بعد نهاية الأولى) — تنبيه ناصر: «٤:٣٠» تُفهَم
-// ٤:٣٠ صباحاً في صيغة ٢٤ ساعة، فالعصر يُكتب ١٦:٣٠. v11.94
-function parseHoursInput(text){
-    const toks = (normalizeDigits(String(text)).match(/\d{1,2}:\d{2}/g) || [])
-        .map(x => { const [h,m]=x.split(':'); return (+h>=0&&+h<=23&&+m>=0&&+m<=59) ? `${String(+h).padStart(2,'0')}:${m}` : null; })
-        .filter(Boolean);
-    if (toks.length < 2 || toks.length % 2 !== 0 || toks.length > 4) return { error:'format' };
-    const shifts=[];
-    for (let i=0;i<toks.length;i+=2){
-        if (_toMinHr(toks[i]) >= _toMinHr(toks[i+1])) return { error:'shift_range' };   // داخل الفترة: البداية قبل النهاية
-        shifts.push([toks[i], toks[i+1]]);
-    }
-    if (shifts.length===2 && _toMinHr(shifts[1][0]) < _toMinHr(shifts[0][1])) return { error:'sequence' };  // الفترة الثانية بعد الأولى
-    return { shifts };
-}
-const hoursErrKey = e => e==='sequence' ? 'b2323_hours_not_sequential' : e==='shift_range' ? 'b2324_hours_shift_range' : 'b2322_hours_bad_format';
+//    v17.44 — ما يكتبه التاجر يقرؤه `HRS.setHours`، وما يُحفظ يمرّ بـ`HRS.changeHours`: واحدةٌ لتيليجرام وواتساب.
+/** شاشاتُ الساعات تُنهي سؤالَها المعلَّق («إلغاء» يعود إليها): وإلّا قُرئت الرسالةُ التالية، أيّاً كانت، ساعاتٍ. */
+const endHoursQuestion = ctx => { if (/^await_hours_/.test(getSession(tgId(ctx)).step)) setStep(tgId(ctx),'idle'); };
 async function showSellerHours(ctx){
     const s=getSession(tgId(ctx));
     if (!s.userId || !ownsStore(s)) return ctx.reply(tr('b2134_sellers_only'), { parse_mode:'MarkdownV2' });
-    const r = await rpc('bot_get_store_hours', { p_telegram_id: tgId(ctx) });
-    const wh = r?.working_hours;
-    const hasDays = !!(wh && wh.days && Object.keys(wh.days).length);
-    const enabled = !!(wh && wh.enabled);
-    // ساعات موقوفة لكن محفوظة (يمكن استعادتها) ↔ ٢٤ ساعة. v11.94
-    const lines = (enabled && HRS.isConfigured(wh)) ? HRS.weekLines(wh).map(l=>`• ${md(l)}`).join('\n')
-                : (!enabled && hasDays) ? tr('b2137_hours_off_24_7')
-                : tr('b2137_no_hours_set');
+    endHoursQuestion(ctx);
+    const h = await HRS.hoursScreen(rpc, { p_telegram_id: tgId(ctx) });
+    if (!h) return ctx.reply(tr('b2025_error_try_later'), { parse_mode:'MarkdownV2' });
+    const { enabled, canRestore } = h;   // ساعاتٌ موقوفةٌ لكن محفوظة تُستعاد ↔ ٢٤ ساعة. v11.94
+    const lines = h.lines.map(l=>`• ${md(l)}`).join('\n') || tr(canRestore ? 'b2137_hours_off_24_7' : 'b2137_no_hours_set');
     const m = tr('b2138_shop_hours', DIV, lines);
     const rows = [
         [Markup.button.callback(tr('b2140_same_hours_all_days'),'sh:all')],
         [Markup.button.callback(tr('b2141_edit_specific_day'),'sh:day')],
     ];
     if (enabled)        rows.push([Markup.button.callback(tr('b2142_disable_hours'),'sh:off')]);
-    else if (hasDays)   rows.push([Markup.button.callback(tr('b2142_restore_hours'),'sh:restore')]);
+    else if (canRestore) rows.push([Markup.button.callback(tr('b2142_restore_hours'),'sh:restore')]);
     rows.push([Markup.button.callback(tr('b2143_back'),'menu:back')]);
     await ctx.reply(m, { parse_mode:'MarkdownV2', reply_markup: Markup.inlineKeyboard(rows).reply_markup });
+}
+/** يحفظ التغييرَ ويقول نتيجتَه. وما لم يُفهم يبقى في خطوته ليُكتب من جديد. */
+async function changeSellerHours(ctx, change, done){
+    const r = await HRS.changeHours(rpc, { p_telegram_id: tgId(ctx) }, change);
+    if (r.error) return ctx.reply(md(r.error), { parse_mode:'MarkdownV2' });
+    setStep(tgId(ctx),'idle');
+    await ctx.reply(r.failed ? tr('b2326_save_failed') : done + (r.note ? `\n${md(r.note)}` : ''), { parse_mode:'MarkdownV2' });
+    return showSellerHours(ctx);
 }
 bot.command('hours', ctx => showSellerHours(ctx));
 bot.action('seller:hours', async ctx => { await ctx.answerCbQuery(); showSellerHours(ctx); });
@@ -3467,7 +3457,7 @@ bot.action('sh:all', async ctx => {
     await ctx.reply(tr('b2150_unified_hours_prompt'), { parse_mode:'MarkdownV2', reply_markup: Markup.inlineKeyboard([[Markup.button.callback(tr('b2150_cancel'),'seller:hours')]]).reply_markup });
 });
 bot.action('sh:day', async ctx => {
-    await ctx.answerCbQuery();
+    await ctx.answerCbQuery(); endHoursQuestion(ctx);
     const rows=[]; for(let i=0;i<7;i+=2) rows.push([i,i+1].filter(d=>d<7).map(d=>Markup.button.callback(tr('day_'+d),`sh:d:${d}`)));
     rows.push([Markup.button.callback(tr('b2155_back'),'seller:hours')]);
     await ctx.reply(tr('b2156_pick_day_to_edit'), { parse_mode:'MarkdownV2', reply_markup: Markup.inlineKeyboard(rows).reply_markup });
@@ -3477,19 +3467,9 @@ bot.action(/^sh:d:([0-6])$/, async ctx => {
     const s=getSession(tgId(ctx)); s.temp.hoursDay=+ctx.match[1]; setStep(tgId(ctx),'await_hours_day');
     await ctx.reply(tr('b2161_day_hours_prompt', md(tr('day_'+ctx.match[1]))), { parse_mode:'MarkdownV2', reply_markup: Markup.inlineKeyboard([[Markup.button.callback(tr('b2161_close_this_day'),`sh:close:${+ctx.match[1]}`)],[Markup.button.callback(tr('b2161_cancel'),'sh:day')]]).reply_markup });
 });
-async function saveDayHours(ctx, day, shifts){
-    const r0 = await rpc('bot_get_store_hours', { p_telegram_id: tgId(ctx) });
-    const wh = HRS.isConfigured(r0?.working_hours) ? r0.working_hours : { enabled:true, days:{} };
-    wh.enabled = true; wh.days = wh.days || {};
-    wh.days[String(day)] = shifts;
-    const r = await rpc('bot_set_store_hours', { p_telegram_id: tgId(ctx), p_hours: wh });
-    return r?.success;
-}
 bot.action(/^sh:close:([0-6])$/, async ctx => {
-    await ctx.answerCbQuery(tr('b2172_day_closed'));
-    setStep(tgId(ctx),'idle');
-    await saveDayHours(ctx, +ctx.match[1], []);
-    return showSellerHours(ctx);
+    await ctx.answerCbQuery();
+    return changeSellerHours(ctx, wh => HRS.setHours(wh, null, +ctx.match[1]), tr('b2172_day_closed'));
 });
 // إيقاف ساعات العمل: تأكيد أولاً (طلب ناصر) — ثم نُطفئ التفعيل مع *حفظ* الأيام
 // ليتسنّى استعادتها لاحقاً، بدل مسحها. v11.94
@@ -3501,21 +3481,12 @@ bot.action('sh:off', async ctx => {
     ]).reply_markup });
 });
 bot.action('sh:off:yes', async ctx => {
-    await ctx.answerCbQuery(tr('b2178_disabled'));
-    const r0 = await rpc('bot_get_store_hours', { p_telegram_id: tgId(ctx) });
-    const wh = (r0 && r0.working_hours) || {};
-    const days = (wh.days && Object.keys(wh.days).length) ? wh.days : {};   // احفظ الجدول للاستعادة
-    await rpc('bot_set_store_hours', { p_telegram_id: tgId(ctx), p_hours: { enabled:false, days } });
-    await ctx.reply(tr('b2180_hours_disabled', DIV), { parse_mode:'MarkdownV2', reply_markup: Markup.inlineKeyboard([[Markup.button.callback(tr('b2180_working_hours'),'seller:hours')],[Markup.button.callback(tr('b2180_menu'),'menu:back')]]).reply_markup });
+    await ctx.answerCbQuery();
+    return changeSellerHours(ctx, HRS.hoursOff, tr('b2180_hours_disabled', DIV));
 });
 bot.action('sh:restore', async ctx => {
     await ctx.answerCbQuery();
-    const r0 = await rpc('bot_get_store_hours', { p_telegram_id: tgId(ctx) });
-    const wh = (r0 && r0.working_hours) || {};
-    if (!(wh.days && Object.keys(wh.days).length)) return showSellerHours(ctx);
-    await rpc('bot_set_store_hours', { p_telegram_id: tgId(ctx), p_hours: { enabled:true, days: wh.days } });
-    await ctx.reply(tr('b2181_hours_restored'), { parse_mode:'MarkdownV2' });
-    return showSellerHours(ctx);
+    return changeSellerHours(ctx, HRS.hoursBack, tr('b2181_hours_restored'));
 });
 
 // ── Seller delivery settings (إعدادات التوصيل) — v14.70 ──────────────────────
@@ -3772,26 +3743,12 @@ bot.on('text', async ctx => {
         await ctx.reply(tr('b2317_bio_saved'), { parse_mode:'MarkdownV2', reply_markup: Markup.inlineKeyboard([[Markup.button.callback(tr('b2316_store_account_btn'),'seller:profile')],[Markup.button.callback(tr('b2309_menu_btn'),'menu:back')]]).reply_markup });
         return;
     }
-    if (s.step === 'await_hours_all') {                              // v11.77 — same hours for all 7 days
-        const pr = parseHoursInput(text);
-        if (pr.error) { return ctx.reply(tr(hoursErrKey(pr.error)), { parse_mode:'MarkdownV2' }); }
-        const shifts = pr.shifts;
-        setStep(tgId(ctx),'idle');
-        const days={}; for(let d=0;d<7;d++) days[String(d)]=shifts.map(x=>[x[0],x[1]]);
-        const r = await rpc('bot_set_store_hours', { p_telegram_id: tgId(ctx), p_hours: { enabled:true, days } });
-        if (!r?.success) return ctx.reply(tr('b2326_save_failed'), { parse_mode:'MarkdownV2', reply_markup: Markup.inlineKeyboard([[Markup.button.callback(tr('b2326_working_hours_btn'),'seller:hours')]]).reply_markup });
-        await ctx.reply(tr('b2327_hours_saved_all'), { parse_mode:'MarkdownV2' });
-        return showSellerHours(ctx);
-    }
-    if (s.step === 'await_hours_day') {                              // v11.77 — one specific day
-        const pr = parseHoursInput(text);
-        if (pr.error) { return ctx.reply(tr(hoursErrKey(pr.error)), { parse_mode:'MarkdownV2' }); }
-        const shifts = pr.shifts;
-        setStep(tgId(ctx),'idle');
-        const ok = await saveDayHours(ctx, s.temp.hoursDay ?? 0, shifts);
-        if (!ok) return ctx.reply(tr('b2335_save_failed'), { parse_mode:'MarkdownV2', reply_markup: Markup.inlineKeyboard([[Markup.button.callback(tr('b2335_working_hours_btn'),'seller:hours')]]).reply_markup });
-        await ctx.reply(tr('b2336_hours_saved_day', md(tr('day_'+(s.temp.hoursDay ?? 0)))), { parse_mode:'MarkdownV2' });
-        return showSellerHours(ctx);
+    // v11.77 — ساعاتُ العمل: لكلّ الأيّام، أو ليومٍ واحد
+    if (s.step === 'await_hours_all') return changeSellerHours(ctx, wh => HRS.setHours(wh, text), tr('b2327_hours_saved_all'));
+    if (s.step === 'await_hours_day') {
+        const day = s.temp.hoursDay;
+        if (!Number.isInteger(day)) return showSellerHours(ctx);
+        return changeSellerHours(ctx, wh => HRS.setHours(wh, text, day), tr('b2336_hours_saved_day', md(tr('day_'+day))));
     }
     // v14.70 — إعدادات التوصيل: رقمٌ واحد في كل خطوة، وكتابةٌ جزئية لا تدهس غيره.
     // 🪤 `normalizeDigits` أولاً: التاجر يكتب «١٥» بأرقام عربية، و`Number('١٥')` = NaN.

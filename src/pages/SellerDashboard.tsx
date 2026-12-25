@@ -299,7 +299,7 @@ const SellerOrderProgress: React.FC<{
 const SellerDashboard: React.FC = () => {
     const history = useHistory();
     const location = useLocation();
-    const { addDeal, deleteDeal, updateDeal, deals, language, user, loading, notifications, markNotifRead, storeProfiles, addNotification, bookings, customAlert, customConfirm, customPrompt, addReply, acknowledgeBooking, updateProfile, updateStoreProfile, branches, saveBranch, updateBranchCard, removeBranch, platformSettings, ingestDeals, darkMode } = useApp();
+    const { addDeal, deleteDeal, updateDeal, deals, language, user, loading, notifications, markNotifRead, addNotification, bookings, customAlert, customConfirm, customPrompt, addReply, acknowledgeBooking, updateProfile, updateStoreProfile, branches, saveBranch, updateBranchCard, removeBranch, platformSettings, ingestDeals, darkMode } = useApp();
     const { completeBooking, cancelBooking } = useBooking();
     const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم طلاءَ الرأس
     const isRTL = language === 'ar';
@@ -375,7 +375,9 @@ const SellerDashboard: React.FC = () => {
     }, [view]);
     // ساعات عمل المحل — تُحفظ في ملف التاجر (ثابتة عبر المنتجات حتى يغيّرها). v11.77
     const [hoursSaving, setHoursSaving] = useState(false);
-    const myWorkingHours = (storeProfiles[user?.id || ''] as any)?.workingHours ?? (user as any)?.workingHours;
+    // v17.44 — `undefined` = لم يصل صفُّ الحساب بعد: كان المحرّرُ يُفتح يومها على ساعاتٍ مقترَحة، وحفظُها يمحو المحفوظ.
+    // ومن صفّه لا من دليل المتاجر: الدليلُ يبدأ بلقطةٍ قديمةٍ من الجهاز، والحفظُ يكتب فوق ما يعرضه المحرّر.
+    const myWorkingHours = (user as any)?.synthetic ? undefined : (user as any)?.workingHours ?? null;
     const handleSaveHours = useCallback(async (wh: any): Promise<boolean> => {
         if (!user) return false;
         setHoursSaving(true);
@@ -3060,7 +3062,7 @@ const SellerDashboard: React.FC = () => {
                     />
                 )}
                 {view === 'form' && (!isPaymentEnabled || isSubscriptionValid) ? (
-                    <VerifyLock locked={verifyLocked} note="لا يُنشر عرضٌ جديد إلا من متجرٍ موثّق — يُفتح النموذجُ فور اعتماد التوثيق.">
+                    <VerifyLock locked={verifyLocked} note={isRTL ? 'لا يُنشر عرضٌ جديد إلا من متجرٍ موثّق — يُفتح النموذجُ فور اعتماد التوثيق.' : 'New deals can only be published by a verified store — this form unlocks as soon as your store is verified.'}>
                     <form id="setup-dealform" onSubmit={(e) => { e.preventDefault(); submitAction(false); }} style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 24, padding: '24px 20px', boxShadow: 'var(--shadow-lg)' }}>
                         {submitted && <div style={{ background: 'var(--gray-100)', color: 'var(--primary)', padding: '12px', borderRadius: 16, marginBottom: 20, textAlign: 'center', fontWeight: 700 }}>✅ {isRTL ? 'تم الحفظ بنجاح' : 'Saved Successfully'}</div>}
                         
@@ -3773,7 +3775,7 @@ const SellerDashboard: React.FC = () => {
                                                                 const mName = isRTL
                                                                     ? ['محرم','صفر','ربيع الأول','ربيع الآخر','جمادى الأولى','جمادى الآخرة','رجب','شعبان','رمضان','شوال','ذو القعدة','ذو الحجة'][m-1]
                                                                     : ['Muharram','Safar','Rabi al-Awwal','Rabi al-Thani','Jumada al-Ula','Jumada al-Akhirah','Rajab','Shaban','Ramadan','Shawwal','Dhu al-Qidah','Dhu al-Hijjah'][m-1];
-                                                                return `${d} ${mName} ${y}هـ`;
+                                                                return `${d} ${mName} ${y}${isRTL ? 'هـ' : ' AH'}`;
                                                               })()
                                                             : startDateG}
                                                     </span>
@@ -3887,7 +3889,7 @@ const SellerDashboard: React.FC = () => {
                                                                 const mName = isRTL
                                                                     ? ['محرم','صفر','ربيع الأول','ربيع الآخر','جمادى الأولى','جمادى الآخرة','رجب','شعبان','رمضان','شوال','ذو القعدة','ذو الحجة'][m-1]
                                                                     : ['Muharram','Safar','Rabi\' al-Awwal','Rabi\' al-Thani','Jumada al-Ula','Jumada al-Akhirah','Rajab','Sha\'ban','Ramadan','Shawwal','Dhu al-Qi\'dah','Dhu al-Hijjah'][m-1];
-                                                                return `${d} ${mName} ${y}هـ`;
+                                                                return `${d} ${mName} ${y}${isRTL ? 'هـ' : ' AH'}`;
                                                               })()
                                                             : expiryDate}
                                                     </span>

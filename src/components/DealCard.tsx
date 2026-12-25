@@ -10,6 +10,7 @@ import React from 'react';
 import { Deal, getLocation , geoName } from '../data/mock';
 import { useApp } from '../context/AppContext';
 import { dealService } from '../services/dealService';
+import { captureError } from '../services/sentry';
 import { isDealComingSoon, sponsorLabelText, SponsorLabel, getLovedBadge } from '../utils/helpers';
 // v16.93 — «حُجز N مرّة»: الصياغةُ من المحرّك الواحد، فـ«٢ مرّات» خطأٌ يمسكه `check-ar-plural`.
 import { arCount, enCount, TIMES } from '../utils/arPlural';
@@ -419,7 +420,7 @@ const DealCard: React.FC<Props> = ({ deal, onClick, isSponsored, sponsorLabel, p
                     return (
                         <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
                             <span style={{ fontSize: '1.2rem', fontWeight: 950, color: 'var(--danger)' }}>
-                                {vs.length ? (isRTL ? `يبدأ من ${fromPrice} ر.س` : `From ${fromPrice} SAR`) : `${deal.discountedPrice} ر.س`}
+                                {vs.length ? (isRTL ? `يبدأ من ${fromPrice} ر.س` : `From ${fromPrice} SAR`) : `${deal.discountedPrice} ${isRTL ? 'ر.س' : 'SAR'}`}
                             </span>
                             {/* v16.87 — الندرةُ أحمرُ بارزٌ لا كهرمانيّ باهت (أمرُ ناصر).
                                 و`lowStockLabel` لا تُرجع شيئاً فوق العشرة أصلاً، فهذا
@@ -510,4 +511,30 @@ const sameCard = (a: Props, b: Props): boolean =>
     a.isSponsored === b.isSponsored &&
     a.sponsorLabel === b.sponsorLabel;
 
-export default React.memo(DealCard, sameCard);
+/**
+ * v17.44 — بطاقةٌ تعذّر رسمُها تغيب وحدها. حدُّ الخطأ الوحيدُ كان في جذر التطبيق، فعرضٌ واحدٌ ببيانٍ تالف يُبدّل
+ * الرئيسيةَ وقائمةَ العروض بشاشة الخطأ لكلّ زائر (قِيس). وعرضٌ وصل تحديثُه يُرسم من جديد.
+ */
+class CardGuard extends React.Component<{ deal: Deal; children: React.ReactNode }, { deal: Deal; broken: boolean }> {
+    state = { deal: this.props.deal, broken: false };
+
+    static getDerivedStateFromError() {
+        return { broken: true };
+    }
+
+    static getDerivedStateFromProps(now: { deal: Deal }, was: { deal: Deal }) {
+        return now.deal === was.deal ? null : { deal: now.deal, broken: false };
+    }
+
+    componentDidCatch(error: Error) {
+        captureError(error, { dealId: this.props.deal.id });
+    }
+
+    render() {
+        return this.state.broken ? null : this.props.children;
+    }
+}
+
+const GuardedCard: React.FC<Props> = (props) => <CardGuard deal={props.deal}><DealCard {...props} /></CardGuard>;
+
+export default React.memo(GuardedCard, sameCard);

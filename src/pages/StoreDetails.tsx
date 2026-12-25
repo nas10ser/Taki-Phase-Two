@@ -17,7 +17,7 @@ import ReportDialog from '../components/ReportDialog';
 import { blockService } from '../services/blockService';
 import VerifiedBadge from '../components/VerifiedBadge';
 import { notifySetupGapsChanged } from '../components/seller/SetupPath';
-import { getShopStatus, statusPill, todayHoursLabel, weekHoursLines } from '../utils/workingHours';
+import { ShopHoursCard } from '../components/DealHours';
 import { getLovedBadge, waLink, withTimeout } from '../utils/helpers';
 import { telHref } from '../utils/telHref';
 import { shownName } from '../utils/pageLang';
@@ -1174,50 +1174,8 @@ const StoreDetails: React.FC = () => {
                 );
             })()}
 
-            {/* Working hours (ساعات عمل المحل) — visible to buyers on the store page */}
-            {(() => {
-                const wh = (profile as any)?.workingHours;
-                const st = getShopStatus(wh);
-                // No hours set → professional 24h/always-available card instead of
-                // hiding it entirely (owner request v11.98). store_is_open treats
-                // unconfigured stores as always-open, so this is accurate.
-                if (!st.configured) {
-                    return (
-                        <div style={{ margin: '12px 16px', background: 'var(--card-bg)', borderRadius: 20, padding: 18, boxShadow: '0 4px 20px rgba(0,0,0,0.04)', border: '1px solid var(--border-color)' }}>
-                            <h3 style={{ fontWeight: 900, marginBottom: 10, fontSize: '0.95rem', color: 'var(--text-primary)' }}>🕐 {isRTL ? 'ساعات عمل المحل' : 'Working Hours'}</h3>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                                <span style={{ background: 'rgba(16,185,129,0.12)', color: '#10b981', fontWeight: 900, fontSize: '0.8rem', padding: '5px 12px', borderRadius: 999 }}>🟢 {isRTL ? 'متاح على مدار الساعة' : 'Open 24 hours'}</span>
-                                <span style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', fontWeight: 700 }}>{isRTL ? 'لم يحدّد المتجر ساعات عمل — متاح طوال الوقت.' : 'No specific hours set — available anytime.'}</span>
-                            </div>
-                        </div>
-                    );
-                }
-                const pill = statusPill(wh, isRTL);
-                const bg = pill.tone === 'open' ? 'rgba(16,185,129,0.12)' : pill.tone === 'soon' ? 'rgba(245,158,11,0.14)' : 'rgba(239,68,68,0.12)';
-                const col = pill.tone === 'open' ? '#10b981' : pill.tone === 'soon' ? '#f59e0b' : '#ef4444';
-                const dot = pill.tone === 'closed' ? '🔴' : pill.tone === 'soon' ? '🟠' : '🟢';
-                const week = weekHoursLines(wh, isRTL);
-                return (
-                    <div style={{ margin: '12px 16px', background: 'var(--card-bg)', borderRadius: 20, padding: 18, boxShadow: '0 4px 20px rgba(0,0,0,0.04)', border: '1px solid var(--border-color)' }}>
-                        <h3 style={{ fontWeight: 900, marginBottom: 10, fontSize: '0.95rem', color: 'var(--text-primary)' }}>🕐 {isRTL ? 'ساعات عمل المحل' : 'Working Hours'}</h3>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
-                            <span style={{ background: bg, color: col, fontWeight: 900, fontSize: '0.8rem', padding: '5px 12px', borderRadius: 999 }}>{dot} {pill.text}</span>
-                            <span style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', fontWeight: 700 }}>{isRTL ? 'اليوم: ' : 'Today: '}<span style={{ direction: 'ltr', display: 'inline-block' }}>{todayHoursLabel(wh, isRTL)}</span></span>
-                        </div>
-                        <details>
-                            <summary style={{ cursor: 'pointer', color: 'var(--primary)', fontWeight: 800, fontSize: '0.8rem' }}>{isRTL ? 'عرض كل أيام الأسبوع' : 'View all week'}</summary>
-                            <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 5 }}>
-                                {week.map((w, i) => (
-                                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: '0.8rem', fontWeight: w.today ? 900 : 700, color: w.today ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
-                                        <span>{w.day}{w.today ? (isRTL ? ' (اليوم)' : ' (today)') : ''}</span>
-                                        <span style={{ direction: 'ltr' }}>{w.label}</span>
-                                    </div>
-                                ))}
-                            </div>
-                        </details>
-                    </div>
-                );
-            })()}
+            {/* ساعاتُ العمل — ومتجرٌ بلا ساعاتٍ يقول إنه متاحٌ دائماً (v11.98) بدل أن تغيب بطاقتُه */}
+            <ShopHoursCard shopWH={(profile as any)?.workingHours} isRTL={isRTL} whenAlways style={{ margin: '12px 16px', padding: 18, border: '1px solid var(--border-color)' }} />
 
             {/* Tabs — v17.30: تلتصق تحت شريط الحالة لا تحته. الترويسةُ فوقها
                 `relative` تمرّ مع الصفحة، فكانت الأزرارُ عند `top:0` تختفي

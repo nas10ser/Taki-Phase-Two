@@ -27,6 +27,7 @@
  *    قاتلِ الـ٥١٢ م.ب على Render. فلا `r.text()` ولا `r.json()` على بثٍّ
  *    غير محدودٍ في هذا المشروع — هذا الملفّ هو الموضعُ الوحيد لقراءة جسم.
  */
+/* global Headers, Response */
 
 const DEFAULT_MS = 15_000;
 const DEFAULT_MAX = 8 * 1024 * 1024;

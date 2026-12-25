@@ -3,6 +3,7 @@ import PaymentDeclarationCard from './PaymentDeclarationCard';
 import VatStatusCard from './VatStatusCard';
 import { VerifyLock } from './VerifyLock';
 import { lazyBoundary } from '../../utils/lazyBoundary';
+import { jumpToAnchor } from '../../utils/anchorJump';
 
 const WorkingHoursEditor = lazyBoundary(() => import('../WorkingHoursEditor'));
 const ReferralCard = lazyBoundary(() => import('./ReferralCard'));
@@ -55,7 +56,8 @@ export const SellerSetupCards: React.FC<{
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div id="setup-hours">
                     {/* v17.32 (SEG32-4) — المحرّرُ يُهيَّأ مرّةً من `value`: حسابٌ يتبدّل في مكانه يُعيد تركيبَه، فلا تبقى ساعاتُ الأوّل فيه وتُحفظ للثاني. */}
-                    <WorkingHoursEditor key={userId} value={workingHours as never} isRTL={isRTL} saving={hoursSaving} onSave={onSaveHours as never} />
+                    <WorkingHoursEditor key={userId} value={workingHours as never} isRTL={isRTL} saving={hoursSaving} onSave={onSaveHours as never}
+                        onFold={() => { if (document.getElementById('setup-hours')) jumpToAnchor('setup-hours'); }} />
                 </div>
                 {/* v14.18 — سياسة الاسترداد والاستبدال وشروط المتجر: تُعرض
                     للمشتري في صفحة المتجر وفي صفحة العرض **قبل الحجز**. */}

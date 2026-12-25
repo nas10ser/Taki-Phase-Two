@@ -1,14 +1,13 @@
 /**
- * lib/hours.js — تنسيق ساعات عمل المحل في البوت. حالة الفتح تأتي محسوبة من قاعدة
- * البيانات (store_is_open / open_status)؛ هنا فقط التنسيق + أيام الأسبوع. v11.77
- * كل النصوص عربية بدون رموز MarkdownV2 محجوزة (تُهرَّب عند الإدراج عبر md()).
+ * lib/hours.js — ساعات عمل المحل في البوتين: التنسيق، وقراءةُ ما يكتبه التاجر. v11.77
+ * حالةُ الفتح تأتي محسوبةً من القاعدة (store_is_open / open_status)، وحسابُ الأيّام والليالي
+ * في `shared/storeHours.js` — نفسُه في الموقع (v17.44).
+ * كل النصوص بلا رموز MarkdownV2 محجوزة (تُهرَّب عند الإدراج عبر md()).
  */
 const { tr, lang } = require('./i18n');   // request-scoped translation (ar/en) — v11.85
 const { arCount } = require('../../shared/arPlural');
-const DAY_AR = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+const { DAY, foldView, hasHours, parseDayText, riyadhNow, timeToMin, viewOf, weekView } = require('../../shared/storeHours');
 const CLOSING_SOON_MIN = 60;   // «يغلق قريباً» = خلال ساعة
-
-const toMin = hhmm => { const [h, m] = String(hhmm).split(':'); return (parseInt(h, 10) || 0) * 60 + (parseInt(m, 10) || 0); };
 
 /**
  * مدّة بشرية: «ساعتين و٢٠ دقيقة» · «٤٠ دقيقة» · «11 ساعة».
@@ -28,52 +27,99 @@ function fmtMins(min) {
         if (h <= 0) return `${m} min`;
         return m ? `${hh} ${m} min` : hh;
     }
-    if (h <= 0) return arCount(m, 'minutes');
+    if (h <= 0) return arCount(m, 'minutes', true);
     const hh = arCount(h, 'hours', true);
-    return m ? `${hh} و${arCount(m, 'minutes')}` : hh;
+    return m ? `${hh} و${arCount(m, 'minutes', true)}` : hh;
 }
-// ساعة 12 بصيغة "7:00 ص".
+// ساعة 12 بصيغة "7:00 ص" — ومنتصفُ الليل «12:00 ص» كُتب `00:00` أو `24:00`.
 function fmtClock(hhmm) {
-    // 🔴 v16.83 — نوافذُ العرض تكتب منتصفَ الليل `24:00` (و`00:00` نهايةً لا
-    //    تفتح أبداً — مقيس). وبلا هذا السطر يُقال عنها «12:00 م» أي الظهر.
-    if (hhmm === '24:00') return `12:00 ${tr('clock_am')}`;
-    const t = toMin(hhmm); let h = Math.floor(t / 60); const mm = t % 60;
-    const am = h < 12; const h12 = h % 12 === 0 ? 12 : h % 12;
-    return `${h12}:${String(mm).padStart(2, '0')} ${am ? tr('clock_am') : tr('clock_pm')}`;
+    const min = (timeToMin(hhmm) ?? 0) % DAY;
+    const h = Math.floor(min / 60);
+    return `${h % 12 || 12}:${String(min % 60).padStart(2, '0')} ${tr(h < 12 ? 'clock_am' : 'clock_pm')}`;
 }
-// فترات يوم: "7:00 ص – 10:00 م" أو "8:30 ص – 12:30 م، 4:00 م – 11:00 م" أو "مغلق".
-function dayShifts(shifts) {
-    if (!Array.isArray(shifts) || !shifts.length) return tr('day_closed');
-    // فاصل حسب اللغة (، عربي / , إنجليزي) بدل فاصلة عربية ثابتة. v11.96
-    return shifts.map(s => `${fmtClock(s[0])} – ${fmtClock(s[1])}`).join(tr('cm_sep'));
+// يومٌ كاملاً: "مغلق" · "على مدار الساعة" · "7:00 ص – 10:00 م" · "8:30 ص – 12:30 م، 4:00 م – 2:00 ص".
+function dayText({ mode, periods }) {
+    if (mode !== 'hours') return tr(mode === 'all' ? 'day_all' : 'day_closed');
+    return periods.map(p => `${fmtClock(p.from)} – ${fmtClock(p.to)}`).join(tr('cm_sep'));
 }
-// يوم الأسبوع الحالي بتوقيت الرياض (0=الأحد).
-function riyadhDow() {
-    try {
-        const wd = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Riyadh', weekday: 'short' }).format(new Date());
-        return ({ Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 })[wd] ?? 0;
-    } catch { return new Date().getDay(); }
-}
-const isConfigured = wh => !!(wh && wh.enabled && wh.days);
-// سطر الحالة المختصر للعرض: "🟢 مفتوح الآن" / "🟠 يغلق بعد ٤٠ دقيقة" / "🔴 مغلق · يفتح بعد ساعتين".
+// سطر الحالة المختصر للعرض: "🟢 مفتوح الآن" / "🟠 يغلق بعد ٤٠ دقيقة" / "🔴 مغلق · يفتح بعد ساعتين" / "🟢 متاح على مدار الساعة".
 function statusText(os) {
     if (!os || !os.configured) return '';
     if (os.open) {
         const c = os.closes_in_min;
-        return (c != null && c <= CLOSING_SOON_MIN) ? tr('hrs_closing_in', fmtMins(c)) : tr('hrs_open_now');
+        if (c == null) return tr('hrs_always_open');           // v17.44 — القاعدةُ لا تقول موعداً لمن لا يُغلق
+        return c <= CLOSING_SOON_MIN ? tr('hrs_closing_in', fmtMins(c)) : tr('hrs_open_now');
     }
     return os.opens_in_min != null ? tr('hrs_closed_opens', fmtMins(os.opens_in_min)) : tr('hrs_closed_now');
 }
-// سطر «اليوم: …» لساعات اليوم الحالي.
+// سطر «اليوم: …» — والواحدةُ فجراً من ليلةٍ بدأت أمس هي من أمس (v17.44).
 function todayLine(wh) {
-    if (!isConfigured(wh)) return '';
-    return tr('hrs_today', dayShifts(wh.days[String(riyadhDow())]));
+    const week = weekView(wh, riyadhNow());
+    return week ? tr('hrs_today', dayText(week.days[week.today])) : '';
 }
 // أسطر الأسبوع كاملاً (الأحد→السبت) مع تمييز اليوم.
 function weekLines(wh) {
-    if (!isConfigured(wh)) return [];
-    const dow = riyadhDow();
-    return [0, 1, 2, 3, 4, 5, 6].map(d => `${tr('day_' + d)}${d === dow ? tr('hrs_today_tag') : ''}: ${dayShifts(wh.days[String(d)])}`);
+    const week = weekView(wh, riyadhNow());
+    return week ? week.days.map((day, d) => `${tr('day_' + d)}${d === week.today ? tr('hrs_today_tag') : ''}: ${dayText(day)}`) : [];
+}
+
+/**
+ * v17.44 — ما كتبه التاجر («09:00 22:00» · «16:00 02:00» · «24 ساعة») ليومٍ واحد أو لكلّ الأيّام:
+ *   ⇐ `{ hours, note }` ما يُحفظ، وتنبيهُ من يُغلق بعد منتصف الليل · أو `{ error }` جملةً تقول ما يُصحَّح.
+ * والأيّامُ تُقرأ وتُكتب بلياليها: إغلاقُ الإثنين لا يقطع ليلةَ الأحد التي تمتدّ إليه.
+ * 🔴 ومتجرٌ بلا ساعاتٍ مفتوحٌ كلَّ يوم: فضبطُ يومٍ واحدٍ فيه لا يُغلق الستّةَ الأخرى (كان يفعل).
+ *    ومن أوقف ساعاتِه وله جدولٌ محفوظ يعود جدولُه، ولا يُكتب فوقه إلّا اليومُ الذي غيّره.
+ * @param {unknown} wh المحفوظُ الآن
+ * @param {string | null} text ما كُتب، و`null` يومٌ مغلق
+ * @param {number} [day] ٠ الأحد … ٦ السبت، وبلا يومٍ كلُّ الأيّام
+ */
+function setHours(wh, text, day) {
+    const typed = text === null ? { mode: 'closed', periods: [] } : parseDayText(text);
+    if (typed.error) return { error: tr('hrs_err_format') };
+    const now = hasHours(wh) || hasSchedule(wh) ? viewOf(wh.days) : Array(7).fill({ mode: 'all', periods: [] });
+    const week = now.map((d, i) => (day === undefined || i === day ? typed : d));
+    const folded = foldView(week);
+    if (folded.error) return { error: tr('hrs_err_' + folded.error, tr('day_' + folded.day), tr('day_' + ((folded.day + 1) % 7))) };
+    const last = typed.periods[typed.periods.length - 1];
+    const late = last && last.to !== '00:00' && timeToMin(last.to) < timeToMin(last.from);
+    return { hours: { enabled: true, days: folded.days }, note: late ? tr('hrs_night_note', fmtClock(last.to)) : '' };
+}
+
+/** أفي المحفوظ يومٌ له ساعاتٌ تُقرأ؟ (يُستعاد بعد الإيقاف — وجدولٌ كلُّه مغلقٌ أو تالفٌ لا يُستعاد) */
+const hasSchedule = wh => !!wh && hasHours({ enabled: true, days: wh.days }) && viewOf(wh.days).some(d => d.mode !== 'closed');
+/** الإيقافُ يُبقي الأيّامَ لتُستعاد، والاستعادةُ تُعيد تشغيلَها. */
+const hoursOff = wh => ({ hours: { enabled: false, days: (wh && wh.days) || {} } });
+const hoursBack = wh => (hasSchedule(wh) ? { hours: { enabled: true, days: wh.days } } : { failed: true });
+
+/**
+ * المحفوظُ على الخادم `{ hours }`، وساعاتُ من لم يختر `null` — أو لا شيء لقراءةٍ تعذّرت.
+ * 🔴 وقراءةٌ تعذّرت ليست «بلا ساعات»: لا تُعرض كذلك ولا يُكتب فوقها — كان ضبطُ يومٍ يومها يمحو
+ *    بقيّةَ الأسبوع (v17.44).
+ */
+async function savedHours(rpc, who) {
+    const r = await rpc('bot_get_store_hours', who);
+    return r && r.success ? { hours: r.working_hours || null } : null;
+}
+
+/** شاشةُ الساعات: أسطرُ الأسبوع، وأتُوقَف الساعاتُ أم تُستعاد — أو لا شيء لقراءةٍ تعذّرت. */
+async function hoursScreen(rpc, who) {
+    const saved = await savedHours(rpc, who);
+    if (!saved) return null;
+    const enabled = !!saved.hours && saved.hours.enabled === true;
+    return { lines: weekLines(saved.hours), enabled, canRestore: !enabled && hasSchedule(saved.hours) };
+}
+
+/**
+ * يقرأ المحفوظَ ثمّ يكتب ما اشتُقّ منه (`setHours` · `hoursOff` · `hoursBack`).
+ * @returns {Promise<{ hours?: object, note?: string, error?: string, failed?: boolean }>}
+ */
+async function changeHours(rpc, who, change) {
+    const now = await savedHours(rpc, who);
+    if (!now) return { failed: true };
+    const next = change(now.hours);
+    if (!next.hours) return next;
+    const saved = await rpc('bot_set_store_hours', { ...who, p_hours: next.hours });
+    return saved && saved.success ? next : { failed: true };
 }
 
 // ── نوافذُ إتاحةِ العرض (v16.83) — تنسيقٌ فقط، والتقييمُ في القاعدة ──
@@ -100,23 +146,15 @@ function windowLabel(dw) {
  * عند المنادي (ولا ينمو ملفُّ البوت الضخم بسببه).
  * `esc` مُهرِّبُ MarkdownV2 لتيليجرام، ويُترك فارغاً لواتساب (نصٌّ عاديّ).
  */
-/** دقائقُ اليوم الآن بتوقيت الرياض — نفسُ مرجعِ `riyadhDow`. */
-function riyadhMin() {
-    try {
-        const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
-        return toMin(p);
-    } catch { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
-}
-
 /**
  * هل نافذةُ العرض مفتوحةٌ الآن؟ (v16.98)
- * 🪤 و`24:00` نهايةُ اليوم لا منتصفُه: `toMin` تُعيد ١٤٤٠ وهو الصحيح.
+ * 🪤 و`24:00` نهايةُ اليوم لا منتصفُه: `timeToMin` تُعيد ١٤٤٠ وهو الصحيح.
  */
 function windowOpenNow(dw) {
     if (!hasWindows(dw)) return true;
-    const now = riyadhMin();
+    const now = riyadhNow().min;
     return windowShifts(dw).some(sh => {
-        const a = toMin(sh[0]); const b = toMin(sh[1]);
+        const a = timeToMin(sh[0]); const b = timeToMin(sh[1]);
         return b > a ? (now >= a && now < b) : (now >= a || now < b);   // نافذةٌ تعبر منتصفَ الليل
     });
 }
@@ -157,4 +195,4 @@ function closedMsg(kind, result, esc, ch) {
     return tr(K.winMsg, mins != null ? tr(K.winIn, mins) : '', E(windowLabel(result && result.windows)));
 }
 
-module.exports = { fmtMins, fmtClock, dayShifts, statusText, todayLine, weekLines, isConfigured, riyadhDow, DAY_AR, CLOSING_SOON_MIN, hasWindows, windowShifts, windowLabel, windowLines, windowOpenNow, closedMsg };
+module.exports = { fmtMins, fmtClock, statusText, todayLine, weekLines, setHours, hoursOff, hoursBack, savedHours, hoursScreen, changeHours, CLOSING_SOON_MIN, hasWindows, windowShifts, windowLabel, windowLines, windowOpenNow, closedMsg };

@@ -16,6 +16,7 @@
  *
  * الجلسة بالرقم عبر مخزن lib/session المشترك بمفتاح 'wa:'+phone (نفس TTL/الاكتساح).
  */
+/* global FormData, Blob */
 const C      = require('../lib/catalog');
 const { REASON_SKIP, waVoteButtons, waReasonRows } = require('../lib/voteFlow');
 const G      = require('../lib/geo');
@@ -2073,8 +2074,8 @@ function create(deps) {
                 await sendButtons(from, { body: tr('season_prompt', seasonName), buttons: [{ id: `wa:sseason:${r.deal_id}`, title: trunc(tr('season_add_btn'), 20) }, menuBtn()] });
             }
         } catch (e) { /* دعوة اختيارية — لا تكسر النشر */ }
-        // اقترح ساعات العمل أول مرة فقط
-        try { const hr = await rpc('bot_get_store_hours', aid(from)); const wh = hr && hr.working_hours; if (!(wh && wh.enabled && wh.days)) await sendButtons(from, { body: tr('wa_add_hours_prompt'), buttons: [{ id: 'wa:s:hours', title: tr('menu_working_hours') }, menuBtn()] }); } catch (e) { /* ignore */ }
+        // اقترح ساعات العمل أول مرة فقط — ومن اختار «مفتوح دائماً» أجاب، فلا يُسأل بعد كلّ عرض (v17.44)
+        try { const saved = await HRS.savedHours(rpc, aid(from)); if (saved && !saved.hours) await sendButtons(from, { body: tr('wa_add_hours_prompt'), buttons: [{ id: 'wa:s:hours', title: tr('menu_working_hours') }, menuBtn()] }); } catch (e) { /* ignore */ }
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -2120,68 +2121,32 @@ function create(deps) {
     // ════════════════════════════════════════════════════════════════════════
     async function showHours(from, s) {
         if (!sellerGate(from, s)) return;
-        const r = await rpc('bot_get_store_hours', aid(from));
-        const wh = r && r.working_hours;
-        const hasDays = !!(wh && wh.days && Object.keys(wh.days).length);
-        const enabled = !!(wh && wh.enabled);
-        const summary = (enabled && hasDays) ? HRS.weekLines(wh).join('\n') : (!enabled && hasDays) ? tr('wa_hours_off_24_7') : tr('wa_hours_none');
+        if (s.step === 'await_hours_all') s.step = 'idle';   // فتحُ الشاشة يُنهي سؤالَها: وإلّا قُرئت الرسالةُ التالية ساعاتٍ
+        const h = await HRS.hoursScreen(rpc, aid(from));
+        if (!h) return sendButtons(from, { body: tr('wa_err'), buttons: [menuBtn()] });
+        const { enabled, canRestore } = h;
+        const summary = h.lines.join('\n') || tr(canRestore ? 'wa_hours_off_24_7' : 'wa_hours_none');
         const btns = [{ id: 'wa:hall', title: tr('wa_hours_set_all') }];
         if (enabled) btns.push({ id: 'wa:hoff', title: tr('wa_hours_off') });
-        else if (hasDays) btns.push({ id: 'wa:hrestore', title: tr('wa_hours_restore') });
+        else if (canRestore) btns.push({ id: 'wa:hrestore', title: tr('wa_hours_restore') });
         btns.push(menuBtn());
         await sendButtons(from, { body: tr('wa_hours_title', summary), buttons: btns.slice(0, 3) });
     }
     async function confirmDisableHours(from, s) {
         await sendButtons(from, { body: tr('wa_hours_disable_confirm'), buttons: [{ id: 'wa:hoffyes', title: tr('wa_hours_disable_yes') }, { id: 'wa:s:hours', title: tr('wa_back') }] });
     }
-    async function restoreHours(from, s) {
-        const r0 = await rpc('bot_get_store_hours', aid(from));
-        const wh = (r0 && r0.working_hours) || {};
-        if (!(wh.days && Object.keys(wh.days).length)) return showHours(from, s);
-        await rpc('bot_set_store_hours', aid(from, { p_hours: { enabled: true, days: wh.days } }));
-        await sendText(from, tr('wa_hours_restored'));
-        return showHours(from, s);
-    }
-    async function promptHoursAll(from, s) { s.step = 'await_hours_all'; await sendText(from, tr('wa_hours_all_prompt')); }
-    const _toMin = hhmm => { const [h, m] = String(hhmm).split(':'); return (parseInt(h, 10) || 0) * 60 + (parseInt(m, 10) || 0); };
-    function parseHours(text) {
-        // يقبل "09:00-23:00" أو فترتين "09:00-12:00,16:00-23:00" — مع تحقّق:
-        // البداية قبل النهاية داخل الفترة، والفترة الثانية تبدأ بعد نهاية الأولى. v11.95
-        const shifts = []; let prevEnd = -1;
-        const parts = String(normalizeDigits(text)).split(/[,،]/).map(p => p.trim()).filter(Boolean);
-        if (!parts.length || parts.length > 2) return { error: 'format' };
-        for (const part of parts) {
-            const m = part.match(/^(\d{1,2}):(\d{2})\s*[-–]\s*(\d{1,2}):(\d{2})$/);
-            if (!m) return { error: 'format' };
-            const h1 = +m[1], m1 = +m[2], h2 = +m[3], m2 = +m[4];
-            if (h1 > 23 || h2 > 23 || m1 > 59 || m2 > 59) return { error: 'format' };
-            const a = h1 * 60 + m1, b = h2 * 60 + m2;
-            if (a >= b) return { error: 'shift_range' };          // البداية قبل النهاية
-            if (a < prevEnd) return { error: 'sequence' };        // الثانية بعد نهاية الأولى (بلا تداخل)
-            prevEnd = b;
-            shifts.push([`${String(h1).padStart(2, '0')}:${m[2]}`, `${String(h2).padStart(2, '0')}:${m[4]}`]);
-        }
-        return { shifts };
-    }
-    async function saveHoursAll(from, s, text) {
-        const pr = parseHours(text);
-        if (pr.error) { await sendText(from, tr(pr.error === 'sequence' ? 'wa_hours_not_seq' : pr.error === 'shift_range' ? 'wa_hours_shift_range' : 'wa_hours_bad')); return; }
-        const shifts = pr.shifts;
+    /** يحفظ التغييرَ ويقول نتيجتَه — نفسُ `HRS.changeHours` في تيليجرام (v17.44). وما لم يُفهم يبقى في خطوته. */
+    async function changeHours(from, s, change, done) {
+        const r = await HRS.changeHours(rpc, aid(from), change);
+        if (r.error) return sendText(from, r.error);
         s.step = 'idle';
-        const days = {}; for (let d = 0; d < 7; d++) days[String(d)] = shifts;
-        const r = await rpc('bot_set_store_hours', aid(from, { p_hours: { enabled: true, days } }));
-        await sendText(from, (r && r.success) ? tr('wa_hours_saved') : tr('wa_edit_fail'));
+        await sendText(from, r.failed ? tr('wa_edit_fail') : tr(done) + (r.note ? `\n${r.note}` : ''));
         return showHours(from, s);
     }
-    async function disableHours(from, s) {
-        // نُطفئ التفعيل مع *حفظ* الأيام لتُستعاد لاحقاً (لا نمسحها). v11.95
-        const r0 = await rpc('bot_get_store_hours', aid(from));
-        const wh = (r0 && r0.working_hours) || {};
-        const days = (wh.days && Object.keys(wh.days).length) ? wh.days : {};
-        await rpc('bot_set_store_hours', aid(from, { p_hours: { enabled: false, days } }));
-        await sendText(from, tr('wa_hours_disabled'));
-        return showHours(from, s);
-    }
+    const restoreHours = (from, s) => changeHours(from, s, HRS.hoursBack, 'wa_hours_restored');
+    const disableHours = (from, s) => changeHours(from, s, HRS.hoursOff, 'wa_hours_disabled');
+    const saveHoursAll = (from, s, text) => changeHours(from, s, wh => HRS.setHours(wh, text), 'wa_hours_saved');
+    async function promptHoursAll(from, s) { s.step = 'await_hours_all'; await sendText(from, tr('wa_hours_all_prompt')); }
     async function showSubscription(from, s) {
         if (!sellerGate(from, s)) return;
         // v12.50 — الوضع المجاني للجميع: لا اشتراك ولا باقات حتى يقرر المالك التسعير.

@@ -13,6 +13,9 @@
  *    الأسبوعي، فلا تفترق شاشةٌ عن إشعار.
  *  • كل سطرٍ يقول **الأثر** لا الاسم: «عروضك تبقى مسوّدات»، «المشتري يقرأ الآن…».
  *
+ * 🔴 v17.44 — وساعاتُ العمل اختياريّة (أمرُ ناصر: محلّاتٌ تعمل ٢٤ ساعة): تُعرض آخرَ الخطوات
+ *    ولا تُعدّ منها، فلا يبقى المسارُ مفتوحاً لأجلها وحدها.
+ *
  * 🪤 لا تُرسم `null` حتى يصل الردّ (درس v13.61): ذلك يقفز بكل ما تحته. نقرأ
  *    آخر حالة معروفة من التخزين المحلي فنرسمها في أول إطار.
  * 🪤 وفشلٌ عابر في الشبكة **ليس** «لا نواقص»: تبقى آخر حالة معروفة كما هي.
@@ -172,12 +175,6 @@ const SetupPath: React.FC<{
                     'Your logo and blurb are your store’s face on its page, in your followers’ list and on its Telegram and WhatsApp cards.'),
         },
         {
-            key: 'hours' as SetupAnchor,
-            title: t('حدّد ساعات العمل', 'Set your opening hours'),
-            why: t('المشتري لا يعرف متى يستلم، وصفحة متجرك لا تستطيع أن تقول «مفتوح الآن».',
-                   'Buyers cannot tell when to collect, and your page cannot say “open now”.'),
-        },
-        {
             key: 'refund' as SetupAnchor,
             title: t('اكتب سياسة الاسترداد', 'Write your refund policy'),
             why: t('صفحة كل عرضٍ لك تقول للمشتري الآن: «لم يُعلن هذا المتجر سياسة استرداد».',
@@ -195,13 +192,21 @@ const SetupPath: React.FC<{
             why: t('متجرٌ بلا عرضٍ حيّ لا يظهر في الرئيسية ولا في «حولي».',
                    'A store with no live deal appears neither on the home feed nor in “Nearby”.'),
         },
-    ]), [isRTL]);
+        {
+            key: 'hours' as SetupAnchor,
+            optional: true,
+            title: t('حدّد ساعات العمل (اختياري)', 'Set your opening hours (optional)'),
+            why: t('متجرك يُحجز منه في أيّ وقت. وإن كنت تغلق فاكتب ساعات كلّ يوم، ليعرف المشتري متى يستلم.',
+                   'Customers can book from you at any time. If you close, enter each day’s hours so buyers know when to collect.'),
+        },
+    ]), [isRTL, halves]);
 
     if (!steps) return null;
-    const done = rows.filter(r => steps[r.key as keyof Steps]).length;
-    if (done === rows.length) return null;   // اكتمل ⇒ يختفي وحده
+    const total = rows.filter(r => !r.optional).length;
+    const done = rows.filter(r => !r.optional && steps[r.key as keyof Steps]).length;
+    if (done === total) return null;   // اكتمل ⇒ يختفي وحده
 
-    const pct = Math.round((done / rows.length) * 100);
+    const pct = Math.round((done / total) * 100);
     const align = isRTL ? 'right' : 'left';
     // الطيّ لا يُعرض ولا يسري ما دامت خطوةٌ مكلفة مفتوحة.
     const mayFold = steps.pay && steps.refund;
@@ -229,7 +234,7 @@ const SetupPath: React.FC<{
                         borderRadius: 999, padding: '3px 12px', whiteSpace: 'nowrap',
                     }}
                 >
-                    {t(`أنجزتَ ${done} من ${rows.length}`, `${done} of ${rows.length} done`)}
+                    {t(`أنجزتَ ${done} من ${total}`, `${done} of ${total} done`)}
                 </span>
                 {mayFold && (
                     <button
@@ -251,9 +256,9 @@ const SetupPath: React.FC<{
             <div
                 role="progressbar"
                 aria-valuemin={0}
-                aria-valuemax={rows.length}
+                aria-valuemax={total}
                 aria-valuenow={done}
-                aria-valuetext={t(`أنجزتَ ${done} من ${rows.length}`, `${done} of ${rows.length} done`)}
+                aria-valuetext={t(`أنجزتَ ${done} من ${total}`, `${done} of ${total} done`)}
                 style={{ height: 8, borderRadius: 999, background: 'rgba(180,83,9,0.18)', overflow: 'hidden' }}
             >
                 <div style={{ width: `${pct}%`, height: '100%', background: '#b45309', borderRadius: 999, transition: 'width .3s ease' }} />
@@ -284,7 +289,7 @@ const SetupPath: React.FC<{
                                     color: ok ? '#fff' : '#b45309',
                                 }}
                             >
-                                {ok ? '✓' : i + 1}
+                                {ok ? '✓' : r.optional ? '+' : i + 1}
                             </span>
                             <div style={{ flex: 1, minWidth: 0 }}>
                                 <div style={{ fontWeight: 900, fontSize: '0.82rem', color: 'var(--text-primary)' }}>

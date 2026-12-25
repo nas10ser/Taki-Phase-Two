@@ -2695,7 +2695,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                          shop: newUser.shop,
                          bio: newUser.bio,
                          avatar_url: newUser.avatar_url,
-                         contactPhone: newUser.contact_phone,
+                         contactPhone: newUser.contact_phone, workingHours: newUser.working_hours === undefined ? prev.workingHours : newUser.working_hours,
                          // v14.06 — عنوان التوصيل يُحدَّث من أي جهاز آخر أيضاً
                          // (غيّره على الجوال فيسري على المتصفح بلا إعادة تحميل).
                          deliveryAddress: (newUser.delivery_address && typeof newUser.delivery_address === 'object')

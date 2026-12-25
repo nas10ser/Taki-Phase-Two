@@ -468,7 +468,7 @@ const merchantFAQ_AR: QA[] = [
     },
     {
         q: 'هل يمكنني تحديد ساعات عمل محلّي؟',
-        a: <p>نعم. من إعدادات المتجر حدّد <strong>ساعات العمل</strong> لكلّ يوم (حتى فترتين في اليوم الواحد). خارج هذه الساعات يُقفل زرّ الحجز تلقائياً ويظهر للمشتري موعد الفتح، ويستأنف الحجز فور فتح المحلّ — كما يستفيد متجرك من فلتر «مفتوح الآن» في التصفّح.</p>,
+        a: <p>نعم، وهي اختياريّة. من إعدادات المتجر افتح <strong>ساعات العمل</strong> واختر «مفتوح دائماً» فيُحجز من متجرك في أيّ وقت، أو «ساعات لكلّ يوم»: فاليوم مغلق، أو على مدار الساعة، أو بفترةٍ أو فترتين ولو امتدّت إلى ما بعد منتصف الليل. خارج ساعاتك يُقفل زرّ الحجز تلقائياً ويظهر للمشتري موعد الفتح، ويستأنف الحجز فور فتح المحلّ — كما يستفيد متجرك من فلتر «مفتوح الآن» في التصفّح.</p>,
     },
     {
         q: 'اشتركت من داخل التطبيق — من يأخذ المبلغ؟ وكيف ألغي؟',
@@ -590,7 +590,7 @@ const merchantFAQ_EN: QA[] = [
     },
     {
         q: 'Can I set my shop\'s working hours?',
-        a: <p>Yes. From the store settings, set your <strong>working hours</strong> per day (up to two shifts a day). Outside those hours the booking button locks automatically and buyers see the opening time; booking resumes the moment the shop opens — and your store benefits from the «Open now» browsing filter.</p>,
+        a: <p>Yes, and they are optional. In the store settings, open <strong>Working Hours</strong> and choose «Always open», so customers can book at any time, or «Hours for each day»: a day can be closed, open around the clock, or have one or two periods, even past midnight. Outside your hours the booking button locks automatically and buyers see the opening time; booking resumes the moment the shop opens — and your store benefits from the «Open now» browsing filter.</p>,
     },
     {
         q: 'I subscribed inside the app — who takes the money, and how do I cancel?',

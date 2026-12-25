@@ -51,16 +51,19 @@ try {
             },
             fileName: rel,
         });
-        const p = path.join(out, rel.replace(/\.tsx?$/, '.js'));
+        const p = path.join(out, 'src', rel.replace(/\.tsx?$/, '.js'));
         fs.mkdirSync(path.dirname(p), { recursive: true });
         fs.writeFileSync(p, r.outputText);
     }
+    // v17.44 — حسابُ الأوقات واحدٌ للموقع والبوتين (`shared/`)، ويُحمَّل هنا بمصدره كما هو
+    fs.mkdirSync(path.join(out, 'shared'));
+    for (const f of ['storeHours.js', 'phone.js']) fs.copyFileSync(path.join(root, 'shared', f), path.join(out, 'shared', f));
 
     const React = require(path.join(root, 'node_modules', 'react'));
     const { renderToStaticMarkup } = require(path.join(root, 'node_modules', 'react-dom', 'server'));
-    const Field = require(path.join(out, 'components', 'seller', 'DailyWindowsField.js')).default;
-    const dw = require(path.join(out, 'utils', 'dealWindow.js'));
-    const pe = require(path.join(out, 'utils', 'publishError.js'));
+    const Field = require(path.join(out, 'src', 'components', 'seller', 'DailyWindowsField.js')).default;
+    const dw = require(path.join(out, 'src', 'utils', 'dealWindow.js'));
+    const pe = require(path.join(out, 'src', 'utils', 'publishError.js'));
 
     const RULE_AR = '🔁 التكرار اليوميّ يعمل مع الانتهاء «بالأيام» أو «بالتاريخ» فقط.';
     const RULE_EN = '🔁 Daily repeat works only with “By Days” or “By Date” expiry.';

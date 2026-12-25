@@ -14,10 +14,11 @@
  *    و`["19:00","24:00"]` ⇒ open=true. والقاعدةُ ترفض الأولى الآن.
  */
 import { WorkingHours, Shift, getShopStatus, fmtClock, fmtDuration } from './workingHours';
+import { MIDNIGHT, timeToMin } from '../../shared/storeHours';
 
 export type DailyWindows = WorkingHours;
 export const MAX_WINDOWS = 2;          // «فترتين او فتره واحده» — طلبُه حرفياً
-export const MIDNIGHT = '24:00';
+export { MIDNIGHT };
 
 /**
  * أيُّ أنظمةِ الانتهاء تقبل التكرارَ اليوميّ؟ «بالأيام» و«بالتاريخ» وحدهما (v17.25).
@@ -58,11 +59,6 @@ export const buildDailyWindows = (shifts: Shift[]): DailyWindows | null => {
     return { enabled: true, days };
 };
 
-const toMin = (hhmm: string): number => {
-    const [h, m] = String(hhmm).split(':');
-    return (parseInt(h, 10) || 0) * 60 + (parseInt(m, 10) || 0);
-};
-
 /**
  * نفسُ قواعدِ رفضِ القاعدة حرفاً بحرف — فلا يرى التاجرُ حقلاً أخضرَ ثمّ يُرفض
  * حفظُه برسالةٍ لا يفهم سببها. تُعيد نصَّ الخطأ أو `null`.
@@ -78,7 +74,7 @@ export const windowsError = (shifts: Shift[], isRTL = true): string | null => {
         if (!okFmt(s[0], false) || !okFmt(s[1], true)) {
             return isRTL ? 'صيغةُ الوقت يجب أن تكون ساعة:دقيقة.' : 'Time must be HH:MM.';
         }
-        const o = toMin(s[0]), c = toMin(s[1]);
+        const o = timeToMin(s[0])!, c = timeToMin(s[1])!;
         if (c <= o) {
             return isRTL
                 ? 'وقتُ النهاية يجب أن يكون بعد البداية — ومنتصفُ الليل يُختار ١٢:٠٠ ص.'
@@ -92,13 +88,9 @@ export const windowsError = (shifts: Shift[], isRTL = true): string | null => {
     return null;
 };
 
-/** «١٢:٠٠ ص» لمنتصف الليل — `fmtClock('24:00')` وحدها تقول «١٢:٠٠ م». */
-export const fmtWindowClock = (hhmm: string, isRTL = true): string =>
-    hhmm === MIDNIGHT ? (isRTL ? '12:00 ص' : '12:00 AM') : fmtClock(hhmm, isRTL);
-
 /** «٩:٠٠ ص – ٢:٠٠ م · ٧:٠٠ م – ١٢:٠٠ ص» — للبطاقة وصفحة العرض. */
 export const windowsLabel = (dw: any, isRTL = true): string =>
-    windowsOf(dw).map(s => `${fmtWindowClock(s[0], isRTL)} – ${fmtWindowClock(s[1], isRTL)}`)
+    windowsOf(dw).map(s => `${fmtClock(s[0], isRTL)} – ${fmtClock(s[1], isRTL)}`)
                  .join(isRTL ? ' · ' : ' · ');
 
 export interface DealWindowState {

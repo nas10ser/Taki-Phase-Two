@@ -1380,7 +1380,7 @@ const DealDetails: React.FC = () => {
     // below so the page can flip to "bookable" automatically the moment
     // the timestamp passes without a refresh.
     const isComingSoon = isDealComingSoon(deal);
-    // ساعات عمل المحل — مغلق يمنع الحجز، وقرب الإغلاق (<ساعتين) يحذّر قبل التأكيد. v11.77
+    // ساعات عمل المحل — مغلق يمنع الحجز، وقرب الإغلاق (`CLOSING_SOON_MIN`) يحذّر قبل التأكيد. v11.77
     const shopWH = (storeProfiles[deal.storeId] as any)?.workingHours;
     const shopStatus = getShopStatus(shopWH);
     const shopClosed = shopStatus.configured && !shopStatus.open;
@@ -2590,9 +2590,9 @@ const DealDetails: React.FC = () => {
                                     <div style={{ background: 'linear-gradient(135deg,#475569,#334155)', color: 'white', borderRadius: 18, padding: '18px 16px', textAlign: 'center', boxShadow: '0 10px 24px rgba(51,65,85,0.35)' }}>
                                         <div style={{ fontSize: '0.78rem', fontWeight: 800, opacity: 0.9, marginBottom: 6 }}>🔒 {shopClosed ? (isRTL ? 'المحل مغلق الآن' : 'Shop closed now') : (isRTL ? 'العرض مغلق الآن' : 'Offer closed now')}</div>
                                         <div style={{ fontSize: '1.5rem', fontWeight: 950, lineHeight: 1.1 }}>
-                                            {shopClosed ? (shopStatus.opensInMin != null ? (isRTL ? `يفتح بعد ${fmtDuration(shopStatus.opensInMin, true)}` : `Opens in ${fmtDuration(shopStatus.opensInMin, false)}`) : (isRTL ? 'مغلق' : 'Closed')) : <span style={{ direction: 'ltr', display: 'inline-block' }}>{dealWin.label}</span>}
+                                            {shopClosed ? (shopStatus.opensInMin != null ? (isRTL ? `يفتح بعد ${fmtDuration(shopStatus.opensInMin, true)}` : `Opens in ${fmtDuration(shopStatus.opensInMin, false)}`) : (isRTL ? 'مغلق' : 'Closed')) : dealWin.label}
                                         </div>
-                                        <div style={{ fontSize: '0.75rem', fontWeight: 700, opacity: 0.85, marginTop: 8 }}>{shopClosed ? (isRTL ? 'يفتح الحجز فور فتح المحل' : 'Booking opens when the shop opens') : dealWin.note}</div>
+                                        {(!shopClosed || shopStatus.opensInMin != null) && <div style={{ fontSize: '0.75rem', fontWeight: 700, opacity: 0.85, marginTop: 8 }}>{shopClosed ? (isRTL ? 'يفتح الحجز فور فتح المحل' : 'Booking opens when the shop opens') : dealWin.note}</div>}
                                     </div>
                                     <button disabled className="book-btn" style={{ opacity: 0.55, cursor: 'not-allowed' }}>
                                         {shopClosed ? (isRTL ? '🔒 المحل مغلق' : '🔒 Shop Closed') : (isRTL ? '🔒 خارج وقت العرض' : '🔒 Outside offer hours')}

@@ -98,8 +98,8 @@ const MESSAGES: Record<ProfileWriteReason, [ar: string, en: string]> = {
     invalid: ['بعضُ البيانات غيرُ صالحة. راجعها وأعد المحاولة.',
         'Some details are not valid. Check them and try again.'],
     // v17.42 — الخادمُ يفحص ما كان يقبله ثمّ يتعطّل به (`tr_client_write_users` · `tr_client_write_size`).
-    hours_incomplete: ['لم تُحفظ ساعات العمل: لكلّ فترةٍ وقتُ بدايةٍ ووقتُ نهايةٍ بعدها. أكمل الناقص ثم احفظ.',
-        'Working hours were not saved: every period needs a start time and a later end time. Complete them, then save.'],
+    hours_incomplete: ['لم تُحفظ ساعات العمل: لكلّ فترةٍ وقتُ بدايةٍ ووقتُ نهاية. أكمل الناقص ثم احفظ.',
+        'Working hours were not saved: every period needs a start time and an end time. Complete them, then save.'],
     alerts_invalid: ['لم تُحفظ التنبيهات: عددُها أكبر من المسموح أو فيها تنبيهٌ غير مكتمل. احذف ما لا تحتاجه ثم أعد المحاولة.',
         'Your alerts were not saved: there are too many of them, or one is incomplete. Remove what you do not need, then try again.'],
     too_long: ['لم يُحفظ التعديل: النصُّ أطولُ من المسموح. اختصره ثم أعد المحاولة.',

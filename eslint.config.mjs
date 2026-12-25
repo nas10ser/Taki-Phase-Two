@@ -129,8 +129,10 @@ export default tseslint.config(
         },
     },
     {
-        // سكربتات البناء والفحص: Node لا متصفّح.
-        files: ['scripts/**/*.js', 'api/**/*.js', 'shared/**/*.js'],
+        // سكربتات البناء والفحص والبوتان: Node لا متصفّح.
+        // 🪤 `server/` لم يكن هنا حتى v17.44: وحدةٌ استُعملت في البوت بلا `require` داخل `try/catch`
+        //    مرّت بكلّ فحصٍ وصمتت الميزة — و`no-undef` وحدها ما يقولها.
+        files: ['scripts/**/*.js', 'api/**/*.js', 'shared/**/*.js', 'server/**/*.js'],
         extends: [js.configs.recommended],
         languageOptions: {
             sourceType: 'commonjs',
