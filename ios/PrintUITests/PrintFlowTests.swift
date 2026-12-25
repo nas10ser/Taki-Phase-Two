@@ -64,7 +64,9 @@ final class PrintFlowTests: XCTestCase {
     func testNavStaysPut() throws {
         continueAfterFailure = true
         for (name, port) in [("W1", 8101)] {
-            guard add(name, port) else { note("لم تُضف \(name)"); safari.terminate(); continue }
+            var added = add(name, port)
+            for n in 0..<4 where !added { note("محاولةٌ أخرى \(n)"); safari.terminate(); sleep(4); added = add(name, port) }
+            guard added else { note("لم تُضف \(name)"); continue }
             guard openIcon(name) else { continue }
             note("رُسمت \(drawn(web, 900))"); sleep(6); shot("\(name)-open")
             XCUIDevice.shared.press(.home); sleep(3)
