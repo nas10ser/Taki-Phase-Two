@@ -28,7 +28,9 @@ header{position:sticky;top:0;background:#123;color:#fff;padding:calc(20px + var(
 <body><header>W1</header><main></main><nav class="bottom-nav"><b>الرئيسية</b></nav></body></html>`;
 /* العلاجُ نفسُه من كود الموقع (lost.js تُبنى منه). */
 const fix = require('fs').readFileSync(require('path').join(__dirname, 'lost.js'), 'utf8');
-const fixes = [];
+const fixes = [], busy = [];
+process.on('exit', () => busy.forEach((p) => p.kill('SIGKILL')));
+process.on('SIGTERM', () => process.exit(0));
 const probe = `(${function () {
     var env, last = '', n = 0, done;
     try { window.localStorage.setItem('taki_initialized_v8', 'true'); window.localStorage.setItem('taki_home_city', JSON.stringify({ cityId: 'riyadh', regionId: 'riyadh' })); } catch (e) { /* مقفل */ }
@@ -63,6 +65,14 @@ for (const [port, v] of Object.entries(VARIANTS)) {
         if (u.pathname === '/__probe.js') { res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }); res.end(probe); return; }
         if (u.pathname === '/__fix.js') { res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }); res.end(fix); return; }
         if (u.pathname === '/__cmd') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(cmd)); return; }
+        if (u.pathname === '/__mode') {
+            // إبطاءٌ مقصود: حركاتُ النظام عشرةُ أضعاف، والمعالجُ مشغول.
+            const { spawn, spawnSync } = require('child_process'), key = 'com.apple.UIKit.SimulatorSlowMotionAnimationState';
+            const r = spawnSync('xcrun', ['simctl', 'spawn', process.env.UDID || 'booted', 'notifyutil', '-s', key, u.searchParams.get('slow') || '0', '-p', key], { encoding: 'utf8', timeout: 30000 });
+            while (busy.length) busy.pop().kill('SIGKILL');
+            for (let i = 0; i < Number(u.searchParams.get('load') || 0); i++) busy.push(spawn('yes', [], { stdio: ['ignore', 'ignore', 'ignore'] }));
+            res.writeHead(200); res.end(`ok ${r.status} ${busy.length}`); return;
+        }
         if (u.pathname === '/__last') { res.writeHead(200); res.end(`${last || '-'} FIX ${JSON.stringify(fixes)}`); return; }
         if (u.pathname === '/__as') { as = u.searchParams.get('v'); last = ''; fixes.length = 0; res.writeHead(200); res.end('ok'); return; }
         if (u.pathname === '/__do') { cmd = { id: cmd.id + 1, what: u.searchParams.get('what') }; res.writeHead(200); res.end('ok'); return; }

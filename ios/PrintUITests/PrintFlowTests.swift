@@ -81,22 +81,27 @@ final class PrintFlowTests: XCTestCase {
         var added = add(name, 8101)
         for n in 0..<4 where !added { note("محاولةٌ أخرى \(n)"); safari.terminate(); sleep(4); added = add(name, 8101) }
         guard added else { note("لم تُضف \(name)"); return }
-        var kinds = ["light", "lightfix", "real", "realfix"]
-        if ProcessInfo.processInfo.environment["PLAN"] == "fix" { kinds = ["lightfix", "light", "realfix", "real"] }
-        let end = Date().addingTimeInterval(24 * 60)
+        let modes = ["slow=1&load=0", "slow=1&load=8", "slow=0&load=8"]
+        let kinds = ProcessInfo.processInfo.environment["PLAN"] == "fix" ? ["real", "realfix"] : ["light", "real"]
+        note("MODE \(ask("__mode?slow=0&load=0"))")
+        let end = Date().addingTimeInterval(26 * 60)
         for n in 0..<40 {
-            for v in kinds {
-                if Date() > end { return }
-                XCUIDevice.shared.press(.home); sleep(1); web.terminate(); sleep(1)
-                _ = ask("__as?v=\(v)")
-                guard openIcon(name) else { continue }
-                var s = "-"
-                for _ in 0..<40 { sleep(1); s = ask("__last"); if s.hasPrefix("{") && s.contains("\"nav\":[") { break } }
-                sleep(4); s = ask("__last")
-                note("LAUNCH \(v) \(n) \(s)")
-                if s.contains("\"sy\":-") {
-                    shot("\(name)-\(v)\(n)")
-                    if !v.hasSuffix("fix") { act("scroll0"); note("ZERO \(v) \(n) \(ask("__last"))"); shot("\(name)-\(v)\(n)z") }
+            for (k, mode) in modes.enumerated() {
+                for v in kinds {
+                    if Date() > end { _ = ask("__mode?slow=0&load=0"); return }
+                    XCUIDevice.shared.press(.home); sleep(1); web.terminate(); sleep(1)
+                    let icon = sb.icons[name].firstMatch
+                    guard icon.waitForExistence(timeout: 60) else { note("لا أيقونة"); continue }
+                    _ = ask("__as?v=\(v)"); _ = ask("__mode?\(mode)")
+                    icon.tap()
+                    var s = "-"
+                    for _ in 0..<60 { sleep(1); s = ask("__last"); if s.hasPrefix("{") && s.contains("\"nav\":[") { break } }
+                    sleep(8); _ = ask("__mode?slow=0&load=0"); sleep(3); s = ask("__last")
+                    note("LAUNCH \(v)\(k) \(n) \(s)")
+                    if s.contains("\"sy\":-") {
+                        shot("\(name)-\(v)\(k)\(n)")
+                        if !v.hasSuffix("fix") { act("scroll0"); note("ZERO \(v)\(k) \(n) \(ask("__last"))"); shot("\(name)-\(v)\(k)\(n)z") }
+                    }
                 }
             }
         }
