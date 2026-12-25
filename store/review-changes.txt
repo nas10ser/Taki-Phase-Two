@@ -1,0 +1,9 @@
+WHAT CHANGED SINCE THE LAST REVIEW
+Guideline 2.1(a) - the activity indicator that kept spinning at launch (iPad Air 11-inch (M3), iPadOS 27.2.1).
+Cause: our start-up code read the web storage before drawing the first screen. When that read was refused, the start-up stopped and the indicator stayed on screen.
+Fix, in three layers:
+1. Every storage read and write is guarded: the app opens normally even when storage is not available.
+2. The first screen is drawn by an independent timer, whatever happens to any other start-up step.
+3. If nothing is drawn within a few seconds, the indicator is replaced by a message and a "Try again" button, so it can no longer spin forever.
+Automated tests check all three before every build is made.
+Browsing offers, stores and the map needs no account. The demo account is needed only to book.

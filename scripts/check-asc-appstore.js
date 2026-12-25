@@ -3,7 +3,7 @@
  * check-asc-appstore.js — **النشرُ الرسميّ في متجر أبل يُجرَّب على خادمٍ يرفض ما ترفضه أبل** (v17.47)
  *
  * الخادمُ الوهميّ يتحقّق من التوقيع فعلاً، ولا يُسند حزمةً إلى إصدارٍ لا يُعدَّل، ويرفض عنصراً مربوطاً
- * بطلبٍ آخر، ويرفض تقديمَ إصدارٍ بلا «ما الجديد» أو بلا حزمة — وتلك ردودُ أبل المقيسة في
+ * بطلبٍ آخر، ويرفض تقديمَ إصدارٍ بلا «ما الجديد» أو بلا حزمة أو مرفوضاً لم يُعلَّم محلولاً — وتلك ردودُ أبل المقيسة في
  * `store/APP-STORE-REQUIREMENTS.md`. ولكلّ حكمٍ كسرةٌ تُسقطه.
  */
 const fs = require('fs');
@@ -20,16 +20,16 @@ const load = (src) => {
 
 const keys = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const creds = { keyPem: keys.privateKey.export({ type: 'pkcs8', format: 'pem' }), keyId: 'KID', issuer: 'ISS' };
-const SECRET = 'كلمة-سرّ-المراجعة';
+const SECRET = 'كلمة-سرّ-المراجعة', NOTES = 'ملاحظاتُ المراجع كما كانت';
 
 /** متجرُ أبل بحالٍ معطاة. `writes` كلُّ كتابةٍ وصلت، بالترتيب. */
-function apple({ versions = [], submissions = [], build = 'VALID', review = true, slowBuild = 0, stuck = false }) {
+function apple({ versions = [], submissions = [], build = 'VALID', review = true, slowBuild = 0, stuck = false, notReady = 0, notes = NOTES }) {
     const db = {
-        versions: versions.map((v, i) => ({ id: `v${i}`, name: v[0], state: v[1], build: v[2] || null, at: `2026-12-0${9 - i}`, news: {} })),
-        subs: submissions.map((s, i) => ({ id: `s${i}`, state: s[0], items: s[1] || [], at: s[0] === 'READY_FOR_REVIEW' ? null : '2026-12-08' })),
+        versions: versions.map((v, i) => ({ id: `v${i}`, name: v[0], state: v[1], build: v[2] || null, release: 'MANUAL', at: `2026-12-0${9 - i}`, news: {} })),
+        subs: submissions.map((s, i) => ({ id: `s${i}`, state: s[0], items: (s[1] || []).map((v) => (typeof v === 'string' ? { v, state: s[0] === 'UNRESOLVED_ISSUES' ? 'REJECTED' : 'READY_FOR_REVIEW' } : v)).map((x, n) => ({ ...x, id: `i${i}${n}` })), at: s[0] === 'READY_FOR_REVIEW' ? null : '2026-12-08' })),
     };
     const writes = [], asked = [];
-    let polls = 0;
+    let polls = 0, early = notReady;
     const editable = (v) => ['PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY'].includes(v.state);
     const reply = (status, body) => ({ status, text: async () => (body === undefined ? '' : JSON.stringify(body)) });
     const deny = (status, code, detail) => reply(status, { errors: [{ code, detail }] });
@@ -46,7 +46,7 @@ function apple({ versions = [], submissions = [], build = 'VALID', review = true
         if (p.startsWith('/v1/apps?')) return reply(200, { data: [{ id: 'app' }] });
         if (method === 'GET' && p.startsWith('/v1/apps/app/appStoreVersions?')) {
             return reply(200, {
-                data: db.versions.map((v) => ({ id: v.id, attributes: { versionString: v.name, appVersionState: v.state, createdDate: v.at }, relationships: { build: { data: v.build ? { id: `b${v.build}` } : null } } })),
+                data: db.versions.map((v) => ({ id: v.id, attributes: { versionString: v.name, appVersionState: v.state, createdDate: v.at, releaseType: v.release }, relationships: { build: { data: v.build ? { id: `b${v.build}` } : null } } })),
                 included: db.versions.filter((v) => v.build).map((v) => ({ type: 'builds', id: `b${v.build}`, attributes: { version: v.build } })),
             });
         }
@@ -54,7 +54,8 @@ function apple({ versions = [], submissions = [], build = 'VALID', review = true
             return reply(200, { data: db.subs.map((s) => ({ id: s.id, attributes: { state: s.state, submittedDate: s.at } })) });
         }
         if (method === 'GET' && (m = p.match(/^\/v1\/reviewSubmissions\/(\w+)\/items/))) {
-            return reply(200, { data: db.subs.find((s) => s.id === m[1]).items.map((v) => ({ relationships: { appStoreVersion: { data: { id: v } } } })) });
+            return reply(200, { data: db.subs.find((s) => s.id === m[1]).items.map((x) => ({ id: x.id, attributes: { state: x.state },
+                relationships: x.v ? { appStoreVersion: { data: { id: x.v } } } : { appAssetLibraryImage: { data: { id: 'img' } } } })) });
         }
         if (method === 'GET' && p.startsWith('/v1/builds?')) {
             polls += 1;
@@ -66,15 +67,25 @@ function apple({ versions = [], submissions = [], build = 'VALID', review = true
         }
         if ((m = p.match(/^\/v1\/appStoreVersions\/(\w+)\/appStoreReviewDetail(.*)$/))) {
             if (!review) return reply(200, { data: null });
-            const only = /fields\[appStoreReviewDetails\]=demoAccountRequired$/.test(m[2]);
-            return reply(200, { data: { attributes: only ? { demoAccountRequired: true } : { demoAccountRequired: true, demoAccountPassword: SECRET } } });
+            const asks = /fields\[appStoreReviewDetails\]=demoAccountRequired,notes$/.test(m[2]);
+            return reply(200, { data: { id: 'rd', attributes: { demoAccountRequired: true, notes: db.notes, ...(asks ? {} : { demoAccountPassword: SECRET }) } } });
         }
         if (method === 'PATCH' && (m = p.match(/^\/v1\/appStoreVersionLocalizations\/(\w+)\.(.+)$/))) {
             vOf(m[1]).news[m[2]] = data.attributes.whatsNew; return reply(200, { data: {} });
         }
+        if (method === 'PATCH' && p === '/v1/appStoreReviewDetails/rd') {
+            if (data.attributes.notes.length > 4000) return deny(409, 'ENTITY_ERROR.ATTRIBUTE.INVALID.TOO_LONG', 'notes');
+            db.notes = data.attributes.notes; return reply(200, { data: {} });
+        }
+        if (method === 'PATCH' && (m = p.match(/^\/v1\/reviewSubmissionItems\/(\w+)$/))) {
+            const x = db.subs.flatMap((s) => s.items).find((y) => y.id === m[1]);
+            if (data.attributes.resolved !== true) return deny(409, 'STATE_ERROR', 'Item was already submitted');
+            x.state = 'READY_FOR_REVIEW'; return reply(200, { data: {} });
+        }
+        if (method === 'PATCH' && (m = p.match(/^\/v1\/appStoreVersions\/(\w+)$/))) { vOf(m[1]).release = data.attributes.releaseType; return reply(200, { data: {} }); }
         if (method === 'POST' && p === '/v1/appStoreVersions') {
             if (db.versions.some(editable)) return deny(409, 'ENTITY_ERROR', 'You cannot create a new version of the App in the current state.');
-            const v = { id: 'vnew', name: data.attributes.versionString, state: 'PREPARE_FOR_SUBMISSION', build: null, at: '2026-12-25', news: {}, later: db.versions.length > 0 };
+            const v = { id: 'vnew', name: data.attributes.versionString, state: 'PREPARE_FOR_SUBMISSION', build: null, at: '2026-12-25', news: {}, release: data.attributes.releaseType, later: db.versions.length > 0 };
             db.versions.push(v); return reply(201, { data: { id: v.id } });
         }
         if (method === 'PATCH' && (m = p.match(/^\/v1\/appStoreVersions\/(\w+)\/relationships\/build$/))) {
@@ -84,13 +95,14 @@ function apple({ versions = [], submissions = [], build = 'VALID', review = true
         if (method === 'POST' && p === '/v1/reviewSubmissions') { db.subs.push({ id: 'snew', state: 'READY_FOR_REVIEW', items: [], at: null }); return reply(201, { data: { id: 'snew' } }); }
         if (method === 'POST' && p === '/v1/reviewSubmissionItems') {
             const v = data.relationships.appStoreVersion.data.id;
-            if (db.subs.some((s) => s.items.includes(v) && s.state !== 'COMPLETE')) return deny(409, 'STATE_ERROR.ITEM_PART_OF_ANOTHER_SUBMISSION', 'item');
-            db.subs.find((s) => s.id === data.relationships.reviewSubmission.data.id).items.push(v); return reply(201, { data: {} });
+            if (db.subs.some((s) => s.items.some((x) => x.v === v) && s.state !== 'COMPLETE')) return deny(409, 'STATE_ERROR.ITEM_PART_OF_ANOTHER_SUBMISSION', 'item');
+            db.subs.find((s) => s.id === data.relationships.reviewSubmission.data.id).items.push({ v, id: 'inew', state: 'READY_FOR_REVIEW' }); return reply(201, { data: {} });
         }
         if (method === 'PATCH' && (m = p.match(/^\/v1\/reviewSubmissions\/(\w+)$/))) {
             const s = db.subs.find((x) => x.id === m[1]);
-            if (data.attributes.canceled) { s.state = 'COMPLETE'; s.items.forEach((v) => { vOf(v).state = 'DEVELOPER_REJECTED'; }); return reply(200, { data: {} }); }
-            const v = vOf(s.items[0]);
+            if (data.attributes.canceled) { s.state = 'COMPLETE'; s.items.forEach((x) => { vOf(x.v).state = 'DEVELOPER_REJECTED'; }); return reply(200, { data: {} }); }
+            const v = vOf(s.items[0]?.v);
+            if (s.items.some((x) => x.state === 'REJECTED') || early-- > 0) return deny(409, 'STATE_ERROR', 'Version is not ready to be submitted yet, please try again later');
             if (!v || !v.build) return deny(409, 'STATE_ERROR', 'Version is not ready to be submitted yet');
             if (v.later && (!v.news['ar-SA'] || !v.news['en-US'])) return deny(409, 'STATE_ERROR', 'whatsNew is required');
             if (!stuck) { s.state = 'WAITING_FOR_REVIEW'; v.state = 'WAITING_FOR_REVIEW'; }
@@ -98,6 +110,7 @@ function apple({ versions = [], submissions = [], build = 'VALID', review = true
         }
         return deny(404, 'NOT_FOUND', `${method} ${p}`);
     };
+    db.notes = notes;
     return { fetchFn, writes, asked, db };
 }
 
@@ -105,7 +118,7 @@ async function go(mod, world, opts = {}) {
     const a = apple(world), out = [];
     let code;
     try {
-        code = await mod.run({ action: 'submit', creds, version: '17.47', buildNo: '174700', whatsNew: { ar: 'جديد', en: 'new' }, copyright: '2026 TAKI',
+        code = await mod.run({ action: 'submit', creds, version: '17.47', buildNo: '174700', whatsNew: { ar: 'جديد', en: 'new' }, changes: 'CHANGED', copyright: '2026 TAKI',
             base: 'http://apple', log: (t) => out.push(t), pollMs: 1, budgetMs: 40, ...opts, fetchFn: a.fetchFn });
     } catch (e) { code = 1; out.push(`!${e.message}`); }
     return { ...a, code, out: out.join('\n') };
@@ -120,7 +133,21 @@ const CASES = {
     'منشورٌ: إصدارٌ جديدٌ بنصّه وحزمته ثمّ يُقدَّم': async (m) => { const r = await go(m, LIVE); const v = r.db.versions.find((x) => x.name === '17.47'); return r.code === 0 && v?.state === 'WAITING_FOR_REVIEW' && v.build === '174700' && v.news['ar-SA'] === 'جديد' && v.news['en-US'] === 'new'; },
     'أوّلُ إصدارٍ بلا «ما الجديد»': async (m) => { const r = await go(m, {}); return r.code === 0 && !r.writes.some((w) => /Localizations/.test(w)); },
     'قابلٌ للتعديل: لا إصدارَ جديد': async (m) => { const r = await go(m, { versions: [['1.0', 'DEVELOPER_REJECTED', '167000']] }); return r.code === 0 && r.db.versions.length === 1 && r.db.versions[0].build === '174700' && r.db.versions[0].state === 'WAITING_FOR_REVIEW'; },
-    'مرفوضٌ مفتوح: تُسند الحزمةُ ويُسمّى الزرّان': async (m) => { const r = await go(m, REJECTED); return r.code === 0 && r.writes.length === 1 && r.db.versions[0].build === '174700' && /Update Review.*Resubmit to App Review/.test(r.out); },
+    'مرفوضٌ مفتوح: تُسند الحزمةُ ويُعلَّم محلولاً ثمّ يُعاد تقديمُه': async (m) => {
+        const r = await go(m, REJECTED); const at = (x) => r.writes.findIndex((w) => w.startsWith(x));
+        return r.code === 0 && r.db.subs[0].state === 'WAITING_FOR_REVIEW' && r.db.versions[0].build === '174700' && !r.writes.some((w) => w.startsWith('POST'))
+            && at('PATCH /v1/appStoreVersions/v0/relationships/build') < at('PATCH /v1/reviewSubmissionItems/i00') && at('PATCH /v1/reviewSubmissionItems/i00') < at('PATCH /v1/reviewSubmissions/s0');
+    },
+    'والقراءةُ تقول ما فيه ولا تكتب': async (m) => { const r = await go(m, REJECTED, { action: 'state' }); return r.code === 0 && !r.writes.length && /1 REJECTED appStoreVersion/.test(r.out) && /الخطوة: resubmit/.test(r.out); },
+    '«حاول لاحقاً» يُعاد، وغيرُه يوقف': async (m) => { const r = await go(m, { ...REJECTED, notReady: 3 }, { budgetMs: 2000 }); const n = await go(m, { ...REJECTED, notReady: 1e9 }); return r.code === 0 && n.code === 1 && /please try again later/.test(n.out); },
+    'عنصرٌ مرفوضٌ غيرُ الإصدار يوقف بلا كتابة': async (m) => { const r = await go(m, { ...REJECTED, submissions: [['UNRESOLVED_ISSUES', ['v0', { state: 'REJECTED' }]]] }); return r.code === 1 && !r.writes.length && /رسالةُ المراجع/.test(r.out); },
+    'وصورةٌ لم تُرفض لا توقف ولا تُمسّ': async (m) => { const r = await go(m, { ...REJECTED, submissions: [['UNRESOLVED_ISSUES', ['v0', { state: 'READY_FOR_REVIEW' }]]] }); return r.code === 0 && !r.writes.some((w) => w.includes('/i01')); },
+    'الملاحظاتُ تُفتح بما تغيّر ويبقى ما كان': async (m) => {
+        const r = await go(m, REJECTED); const again = await go(m, { ...REJECTED, notes: r.db.notes });
+        return r.db.notes.startsWith('CHANGED\n') && r.db.notes.endsWith(NOTES) && again.db.notes === r.db.notes && !(r.out + again.out).includes(NOTES);
+    },
+    'وملاحظاتٌ لا تسع تقف بلا كتابة': async (m) => { const r = await go(m, { ...REJECTED, notes: 'س'.repeat(3990) }); return r.code === 1 && !r.writes.length; },
+    'يُنشر وحده لحظةَ القبول': async (m) => { const r = await go(m, REJECTED); const n = await go(m, LIVE); return r.db.versions[0].release === 'AFTER_APPROVAL' && n.db.versions.find((v) => v.name === '17.47').release === 'AFTER_APPROVAL'; },
     'ينتظر المراجعة: لا يُسحب بلا طلب': async (m) => { const r = await go(m, WAITING); return r.code === 1 && !r.writes.length && /بخيار الاستبدال/.test(r.out); },
     'ينتظر وبطلبٍ صريح: يُسحب ثمّ يُقدَّم الجديد': async (m) => { const r = await go(m, WAITING, { replaceWaiting: true }); return r.code === 0 && r.db.versions[0].build === '174700' && r.db.subs[0].state === 'COMPLETE' && r.db.versions[0].state === 'WAITING_FOR_REVIEW'; },
     'قيد المراجعة: لا يُمسّ ولو طُلب الاستبدال': async (m) => { const r = await go(m, { versions: [['1.0', 'IN_REVIEW', '167000']], submissions: [['IN_REVIEW', ['v0']]] }, { replaceWaiting: true }); return r.code === 1 && !r.writes.length; },
@@ -139,7 +166,15 @@ const BREAKS = [
     ['const texts = version ? (await', 'const texts = !version ? (await', 'أوّلُ إصدارٍ بلا «ما الجديد»'],
     ['whatsNew.ar : whatsNew.en', 'whatsNew.en : whatsNew.ar', 'منشورٌ: إصدارٌ جديدٌ بنصّه وحزمته ثمّ يُقدَّم'],
     ["if (EDITABLE.includes(version.state)) return { act: 'submit'", "if (EDITABLE.includes(version.state)) return { act: 'new'", 'قابلٌ للتعديل: لا إصدارَ جديد'],
-    ["if (at('UNRESOLVED_ISSUES')) return { act: 'attach' };", '', 'مرفوضٌ مفتوح: تُسند الحزمةُ ويُسمّى الزرّان'],
+    ["if (at('UNRESOLVED_ISSUES')) return { act: 'resubmit', draft: at('UNRESOLVED_ISSUES').id };", '', 'مرفوضٌ مفتوح: تُسند الحزمةُ ويُعلَّم محلولاً ثمّ يُعاد تقديمُه'],
+    ['attributes: { resolved: true }', 'attributes: { removed: true }', 'مرفوضٌ مفتوح: تُسند الحزمةُ ويُعلَّم محلولاً ثمّ يُعاد تقديمُه'],
+    ["rejected = items.filter((i) => i.state === 'REJECTED');", 'rejected = items;', 'وصورةٌ لم تُرفض لا توقف ولا تُمسّ'],
+    ['if (rejected.some((i) => i.version !== version.id)) {', 'if (false) {', 'عنصرٌ مرفوضٌ غيرُ الإصدار يوقف بلا كتابة'],
+    ['if (/not ready to be submitted|try again later/i.test(e.message)) return e.message;', '', '«حاول لاحقاً» يُعاد، وغيرُه يوقف'],
+    ["if (refused) { say('error',", "if (false) { say('error',", '«حاول لاحقاً» يُعاد، وغيرُه يوقف'],
+    ['old.includes(NOTES_END) ?', 'false ?', 'الملاحظاتُ تُفتح بما تغيّر ويبقى ما كان'],
+    ['if (notes.length > NOTES_MAX) {', 'if (false) {', 'وملاحظاتٌ لا تسع تقف بلا كتابة'],
+    ["attributes: { releaseType: 'AFTER_APPROVAL' } });", "attributes: { releaseType: 'MANUAL' } });", 'يُنشر وحده لحظةَ القبول'],
     ['return replaceWaiting ? {', 'return !replaceWaiting ? {', 'ينتظر المراجعة: لا يُسحب بلا طلب'],
     ['attributes: { canceled: true }', 'attributes: { submitted: true }', 'ينتظر وبطلبٍ صريح: يُسحب ثمّ يُقدَّم الجديد'],
     ["if (at('IN_REVIEW')) return { act: 'stop', why: 'IN_REVIEW' };", '', 'قيد المراجعة: لا يُمسّ ولو طُلب الاستبدال', "return { act: 'stop', why: version.state };", "return { act: 'submit' };"],
@@ -151,7 +186,7 @@ const BREAKS = [
     ['if (review?.attributes?.demoAccountRequired !== true) {', 'if (false) {', 'بلا بيانات حساب المراجعة لا يُقدَّم'],
     ["if (at('CANCELING') || at('COMPLETING')) return { act: 'stop', why: 'BUSY' };", '', 'رفضُ أبل يوقف بنصّه'],
     ["if (!['WAITING_FOR_REVIEW', 'IN_REVIEW'].includes(sent)) {", 'if (!sent) {', 'رفضُ أبل يوقف بنصّه'],
-    ['?fields[appStoreReviewDetails]=demoAccountRequired', '', 'لا سرَّ في السجلّ'],
+    ['?fields[appStoreReviewDetails]=demoAccountRequired,notes', '', 'لا سرَّ في السجلّ'],
     ["dsaEncoding: 'ieee-p1363'", "dsaEncoding: 'der'", 'القراءةُ لا تكتب شيئاً'],
 ];
 
@@ -170,6 +205,8 @@ const BREAKS = [
     if (!/default: state/.test(yml)) bad.push('افتراضُ السير القراءة');
     const news = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'store', 'whats-new.json'), 'utf8'));
     if (!news.ar || !news.en || news.ar.length > 4000 || news.en.length > 4000 || /[\u0600-\u06FF]/.test(news.en)) bad.push('نصُّ «ما الجديد» باللغتين وضمن سقفه');
+    const changes = fs.readFileSync(path.join(__dirname, '..', 'store', 'review-changes.txt'), 'utf8');
+    if (!changes.trim() || changes.length > 2000 || /[\u0600-\u06FF]/.test(changes)) bad.push('ما تغيّر للمراجع: إنجليزيٌّ وقصير');
     if (bad.length) { console.log(`❌ متجرُ أبل:\n${bad.map((b) => `   ✗ ${b}`).join('\n')}`); return; }
     console.log(`✅ متجرُ أبل: ${Object.keys(CASES).length} حالة · ${broken} كسرة`);
     process.exitCode = 0;

@@ -10,8 +10,9 @@
  *
  * القرارُ في `planFor` وحدها، بلا نداء — وما لا نعرف عاقبتَه يقف ولا يُخمَّن:
  *   · `IN_REVIEW` لا يُمسّ · `WAITING_FOR_REVIEW` لا يُسحب إلّا بطلبٍ صريح (`REPLACE_WAITING=yes`).
- *   · طلبٌ مرفوضٌ مفتوح (`UNRESOLVED_ISSUES`): تُسند الحزمةُ ويُضغط الزرّان من الويب — إعادةُ إرساله
- *     بالواجهة البرمجيّة تردّها أبل (`store/APP-STORE-REQUIREMENTS.md` § ٦ب، مقيس).
+ *   · طلبٌ مرفوضٌ مفتوح (`UNRESOLVED_ISSUES`): تُسند الحزمةُ، ثمّ يُعلَّم عنصرُ الإصدار المرفوض محلولاً
+ *     (`resolved`)، ثمّ يُقدَّم الطلبُ نفسُه — وهو زرّا «Update Review» و«Resubmit to App Review» في الويب.
+ *     وعنصرٌ مرفوضٌ غيرُ الإصدار يوقف: لا يُقال «حُلّ» عمّا لم نقرأ سببَه.
  *   · ومسودّةُ طلبٍ قائمةٌ يُعاد استعمالُها: طلبٌ فارغٌ جديدٌ لا يُحذف برمجيّاً.
  *
  * 🔐 السجلُّ عامّ: لا يُطبع مفتاحٌ ولا توكن، ولا تُقرأ بياناتُ حساب المراجعة إلّا حقلُ «هل يلزم؟»
@@ -43,7 +44,7 @@ function planFor({ version, submissions, replaceWaiting }) {
     const draft = at('READY_FOR_REVIEW');
     if (at('IN_REVIEW')) return { act: 'stop', why: 'IN_REVIEW' };
     if (at('CANCELING') || at('COMPLETING')) return { act: 'stop', why: 'BUSY' };
-    if (at('UNRESOLVED_ISSUES')) return { act: 'attach' };
+    if (at('UNRESOLVED_ISSUES')) return { act: 'resubmit', draft: at('UNRESOLVED_ISSUES').id };
     if (at('WAITING_FOR_REVIEW')) {
         return replaceWaiting ? { act: 'replace', cancel: at('WAITING_FOR_REVIEW').id } : { act: 'stop', why: 'WAITING_FOR_REVIEW' };
     }
@@ -64,8 +65,15 @@ function mintToken({ keyPem, keyId, issuer }) {
 
 const ref = (type, id) => ({ data: { type, id } });
 
+/** ملاحظاتُ المراجع: ما تغيّر أوّلاً، وما كان مكتوباً يبقى بعده. وتشغيلٌ ثانٍ يستبدل قسمَنا ولا يكرّره. */
+const NOTES_MAX = 4000, NOTES_END = '--- end of changes ---';
+const notesWith = (changes, old) => {
+    const rest = old.includes(NOTES_END) ? old.slice(old.indexOf(NOTES_END) + NOTES_END.length) : old;
+    return `${changes.trim()}\n${NOTES_END}\n\n${rest.trim()}`.trim();
+};
+
 /** يُعيد رمزَ الخروج: ٠ تمّ أو لا شيء يلزم · ١ لم يتمّ. */
-async function run({ action, replaceWaiting = false, creds, version: ver, buildNo, whatsNew, copyright,
+async function run({ action, replaceWaiting = false, creds, version: ver, buildNo, whatsNew, changes, copyright,
     fetchFn = fetch, base = API, log = console.log, pollMs = 15000, budgetMs = 20 * 60 * 1000 }) {
     const say = (level, text) => {
         log(text);
@@ -104,10 +112,19 @@ async function run({ action, replaceWaiting = false, creds, version: ver, buildN
         `/v1/reviewSubmissions?filter[app]=${appId}&filter[platform]=IOS&limit=20`))?.data || [])
         .map((s) => ({ id: s.id, state: s.attributes?.state, at: s.attributes?.submittedDate }));
 
+    // ما في الطلب: حالُ كلّ عنصرٍ ونوعُه.
+    const KINDS = ['appStoreVersion', 'appAssetLibraryImage', 'appAssetLibraryVideo'];
+    const readItems = async (sub) => ((await call('GET',
+        `/v1/reviewSubmissions/${sub}/items?fields[reviewSubmissionItems]=state,${KINDS}&include=${KINDS}&limit=200`))?.data || [])
+        .map((i) => ({ id: i.id, state: i.attributes?.state, version: i.relationships?.appStoreVersion?.data?.id,
+            kind: KINDS.find((k) => i.relationships?.[k]?.data) || 'غير معروف' }));
+    const readReview = async (versionId) => (await call('GET',
+        `/v1/appStoreVersions/${versionId}/appStoreReviewDetail?fields[appStoreReviewDetails]=demoAccountRequired,notes`))?.data;
+
     const raw = await readVersions();
     const builds = new Map((raw?.included || []).filter((i) => i.type === 'builds').map((b) => [b.id, b.attributes?.version]));
     const versions = (raw?.data || []).map((v) => ({
-        id: v.id, name: v.attributes?.versionString, state: v.attributes?.appVersionState || v.attributes?.appStoreState,
+        id: v.id, name: v.attributes?.versionString, state: v.attributes?.appVersionState || v.attributes?.appStoreState, release: v.attributes?.releaseType,
         at: v.attributes?.createdDate || '', build: builds.get(v.relationships?.build?.data?.id) || '—',
     })).sort((a, b) => (a.at < b.at ? 1 : -1));
     const submissions = await readSubmissions();
@@ -124,9 +141,27 @@ async function run({ action, replaceWaiting = false, creds, version: ver, buildN
             say('', `نصوصُ ${t.attributes?.locale} · وصف ${n('description')} · كلمات ${n('keywords')} · جديد ${n('whatsNew')}`);
         }
     }
+    // الطلبُ المرفوض: يُقرأ كلُّ ما يلزم قبل أيّ كتابة.
+    let rejected = [], notes = '', reviewId = null;
+    if (plan.act === 'resubmit') {
+        const items = await readItems(plan.draft);
+        const tally = new Map();
+        for (const i of items) tally.set(`${i.state} ${i.kind}`, (tally.get(`${i.state} ${i.kind}`) || 0) + 1);
+        say('', `عناصرُ الطلب · ${[...tally].map(([k, n]) => `${n} ${k}`).join(' · ') || 'لا شيء'}`);
+        rejected = items.filter((i) => i.state === 'REJECTED');
+        const detail = await readReview(version.id);
+        reviewId = detail?.id; notes = notesWith(changes || '', detail?.attributes?.notes || '');
+        say('', `ملاحظاتُ المراجعة · المكتوب ${(detail?.attributes?.notes || '').length} · وبعد إضافة ما تغيّر ${notes.length} من ${NOTES_MAX}`);
+    }
     say('notice', `الخطوة: ${plan.act}${plan.why ? ` (${plan.why})` : ''} — أحدثُ إصدار ${version ? `${version.name} ${version.state}` : 'لا إصدار'}`);
     if (action !== 'submit') return 0;
     if (plan.act === 'stop') { say('warning', `لم يُقدَّم شيء: ${STOP[plan.why] || `حالةٌ لا نعرف عاقبتَها (${plan.why})`}`); return 1; }
+
+    if (rejected.some((i) => i.version !== version.id)) {
+        say('error', 'في الطلب المرفوض عنصرٌ مرفوضٌ غيرُ الإصدار — تُقرأ رسالةُ المراجع أوّلاً. لم يُكتب شيء.');
+        return 1;
+    }
+    if (notes.length > NOTES_MAX) { say('error', `ملاحظاتُ المراجعة تجاوزت السقف (${notes.length}) — لم يُكتب شيء.`); return 1; }
 
     // الحزمةُ أوّلاً: لا يُكتب شيءٌ عند أبل قبل أن تكون جاهزة.
     const build = await until(async () => (await call('GET',
@@ -163,12 +198,12 @@ async function run({ action, replaceWaiting = false, creds, version: ver, buildN
     await call('PATCH', `/v1/appStoreVersions/${id}/relationships/build`, { type: 'builds', id: build.id });
     say('', `أُسندت الحزمة ${buildNo} إلى الإصدار ${plan.act === 'new' ? ver : version.name}.`);
 
-    if (plan.act === 'attach') {
-        say('warning', 'بقي زرّان من صفحة الإصدار في App Store Connect: «Update Review» ثمّ «Resubmit to App Review».');
-        return 0;
+    // «رسميّاً»: يُنشر وحده لحظةَ القبول، بلا زرٍّ يُنتظر.
+    if (plan.act !== 'new' && version.release !== 'AFTER_APPROVAL') {
+        await call('PATCH', `/v1/appStoreVersions/${id}`, { type: 'appStoreVersions', id, attributes: { releaseType: 'AFTER_APPROVAL' } });
     }
 
-    const review = (await call('GET', `/v1/appStoreVersions/${id}/appStoreReviewDetail?fields[appStoreReviewDetails]=demoAccountRequired`))?.data;
+    const review = await readReview(id);
     if (review?.attributes?.demoAccountRequired !== true) {
         say('error', 'بياناتُ حساب المراجعة غيرُ موجودةٍ في هذا الإصدار — تُكتب من صفحته ثمّ يُعاد التشغيل. لم يُقدَّم.');
         return 1;
@@ -177,16 +212,27 @@ async function run({ action, replaceWaiting = false, creds, version: ver, buildN
     const sub = plan.draft || (await call('POST', '/v1/reviewSubmissions', {
         type: 'reviewSubmissions', attributes: { platform: 'IOS' }, relationships: { app: ref('apps', appId) },
     }))?.data?.id;
-    const inside = plan.draft
-        ? ((await call('GET', `/v1/reviewSubmissions/${sub}/items?include=appStoreVersion&limit=50`))?.data || [])
-            .some((i) => i.relationships?.appStoreVersion?.data?.id === id) : false;
+    if (plan.act === 'resubmit') {
+        if (reviewId) await call('PATCH', `/v1/appStoreReviewDetails/${reviewId}`, { type: 'appStoreReviewDetails', id: reviewId, attributes: { notes } });
+        for (const i of rejected) {
+            await call('PATCH', `/v1/reviewSubmissionItems/${i.id}`, { type: 'reviewSubmissionItems', id: i.id, attributes: { resolved: true } });
+        }
+    }
+    const inside = plan.draft ? (await readItems(sub)).some((i) => i.version === id) : false;
     if (!inside) {
         await call('POST', '/v1/reviewSubmissionItems', {
             type: 'reviewSubmissionItems',
             relationships: { reviewSubmission: ref('reviewSubmissions', sub), appStoreVersion: ref('appStoreVersions', id) },
         });
     }
-    await call('PATCH', `/v1/reviewSubmissions/${sub}`, { type: 'reviewSubmissions', id: sub, attributes: { submitted: true } });
+    // بعد الإسناد تردّ أبل لحظاتٍ «not ready to be submitted yet, please try again later» — وهذا وحده يُعاد.
+    const refused = await until(async () => {
+        try { await call('PATCH', `/v1/reviewSubmissions/${sub}`, { type: 'reviewSubmissions', id: sub, attributes: { submitted: true } }); return ''; } catch (e) {
+            if (/not ready to be submitted|try again later/i.test(e.message)) return e.message;
+            throw e;
+        }
+    }, (why) => !why);
+    if (refused) { say('error', `لم تقبل أبل التقديمَ بعد: ${refused}`); return 1; }
 
     // «أُرسل» تُقال بقراءةٍ بعد الكتابة، لا بقبول الكتابة.
     const sent = (await until(readSubmissions, (all) => ['WAITING_FOR_REVIEW', 'IN_REVIEW'].includes(all.find((s) => s.id === sub)?.state)))
@@ -213,7 +259,7 @@ if (require.main === module) {
     run({
         action: process.argv[2] === 'submit' ? 'submit' : 'state',
         replaceWaiting: process.env.REPLACE_WAITING === 'yes',
-        creds, whatsNew: news,
+        creds, whatsNew: news, changes: fs.readFileSync(path.join(ROOT, 'store', 'review-changes.txt'), 'utf8'),
         version: `${Number(pkg[0])}.${Number(pkg[1])}`,
         buildNo: pkg.map((n) => String(parseInt(n, 10)).padStart(2, '0')).join(''),
         copyright: `${new Date().getUTCFullYear()} TAKI`,
