@@ -47,19 +47,6 @@ jobs:
           echo "::notice title=${{ matrix.tag }}::$NAME · $RT"
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           ( xcrun simctl boot "$UDID" || true ) &
-      - name: الواجهة
-        working-directory: app
-        env:
-          V_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          V_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
-        run: |
-          set -euo pipefail
-          npm ci > "${RUNNER_TEMP}/npm.log" 2>&1
-          if [ -n "${V_SUPABASE_URL:-}" ]; then export SUPABASE_URL="${V_SUPABASE_URL}"; fi
-          if [ -n "${V_SUPABASE_ANON_KEY:-}" ]; then export SUPABASE_ANON_KEY="${V_SUPABASE_ANON_KEY}"; fi
-          node scripts/native-env.js || true
-          node ../lab/navlab/build.js > "${RUNNER_TEMP}/web.log" 2>&1 || { tail -40 "${RUNNER_TEMP}/web.log"; exit 1; }
-          tail -2 "${RUNNER_TEMP}/web.log"
       - name: اللمس
         env:
           UDID: ${{ steps.sim.outputs.udid }}
@@ -67,7 +54,7 @@ jobs:
           set -uo pipefail
           xcrun simctl bootstatus "$UDID" -b > /dev/null
           mkdir -p "${RUNNER_TEMP}/film"
-          node lab/navlab/webclip.js app/dist > "${RUNNER_TEMP}/web-probe.log" 2>&1 & WEB=$!
+          node lab/navlab/webclip.js https://www.takisa.net > "${RUNNER_TEMP}/web-probe.log" 2>&1 & WEB=$!
           sleep 2; curl -s http://localhost:8102/ | grep -o 'apple-mobile-web-app-[a-z-]*"\? content="\?[A-Za-z0-9-]*' | head -4
           xcodebuild test -project lab/ios/PrintUITests/PrintUITests.xcodeproj -scheme PrintUITests -destination "id=$UDID" \
             -derivedDataPath "${RUNNER_TEMP}/dd-ui" -resultBundlePath "${RUNNER_TEMP}/ui.xcresult" > "${RUNNER_TEMP}/ui.log" 2>&1

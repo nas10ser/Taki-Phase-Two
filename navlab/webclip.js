@@ -1,7 +1,13 @@
 /* خادمٌ محلّيٌّ لصيغ أيقونة الشاشة الرئيسية: كلُّ منفذٍ صيغةٌ، والمسبارُ يرسل قياسَه إليه فيُطبع سطراً. */
-const http = require('http'), fs = require('fs'), path = require('path');
-const root = path.resolve(process.argv[2]);
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg' };
+const http = require('http');
+const SITE = process.argv[2];   // الموقعُ المنشور نفسُه: تُؤخذ ملفّاتُه كما هي، ولا يُغيَّر إلّا ما تقوله الصيغة
+const kept = new Map();
+async function live(p) {
+    if (kept.has(p)) return kept.get(p);
+    const r = await fetch(SITE + p); const e = { ok: r.ok, type: r.headers.get('content-type') || 'application/octet-stream', body: Buffer.from(await r.arrayBuffer()) };
+    if (r.ok) kept.set(p, e);
+    return e;
+}
 const style = (to) => (h) => h.replace(/(<meta name="?apple-mobile-web-app-status-bar-style"? content="?)[a-z-]+("?)/, (m, a, b) => a + to + b);
 const VARIANTS = {
     8101: { name: 'W1', edit: (h) => h },
@@ -30,23 +36,23 @@ const probe = `(${function () {
     });
 }})();`;
 for (const [port, v] of Object.entries(VARIANTS)) {
-    http.createServer((req, res) => {
+    http.createServer(async (req, res) => {
         const u = new URL(req.url, 'http://x');
         if (u.pathname === '/__probe') { console.log(`TAKI_WEB ${v.name} ${Date.now()} ${u.searchParams.get('d')}`); res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); res.end(); return; }
         if (u.pathname === '/__probe.js') { res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }); res.end(probe); return; }
         if (u.pathname === '/sw.js') { res.writeHead(404); res.end(); return; }
-        let f = path.join(root, path.normalize(decodeURIComponent(u.pathname)));
-        if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.extname(u.pathname) ? '' : path.join(root, 'index.html');
-        if (!f) { res.writeHead(404); res.end(); return; }
-        const ext = path.extname(f); let body = fs.readFileSync(f);
-        if (ext === '.html') {
-            let h = v.edit(body.toString('utf8'));
+        const f = await live(u.pathname + u.search).catch((e) => { console.log(`TAKI_WEB ${v.name} ${u.pathname} ${e.message}`); return null; });
+        if (!f || !f.ok) { res.writeHead(f ? 404 : 502); res.end(); return; }
+        let body = f.body;
+        if (/text\/html/.test(f.type)) {
+            let h = body.toString('utf8').replace(/<meta http-equiv="?content-security-policy"?[^>]*>/i, '');
+            h = v.edit(h);
             h = h.replace(/(<meta name="?apple-mobile-web-app-title"? content="?)[^">]+("?)/, (m, a, b) => a + v.name + b);
             h = h.replace(/<head(?: [^>]*)?>|(?=<meta )/, (m) => `${m}<script src="/__probe.js"></script>`);
-            if (!h.includes('/__probe.js') || !h.includes(v.name)) { console.log(`TAKI_WEB ${v.name} لم يُحقن`); }
+            if (!h.includes('/__probe.js') || !h.includes(v.name) || /upgrade-insecure/.test(h)) console.log(`TAKI_WEB ${v.name} لم يُحقن`);
             body = Buffer.from(h);
         }
-        if (ext === '.webmanifest' || ext === '.json') body = Buffer.from(body.toString('utf8').replace(/"(short_name|name)"\s*:\s*"[^"]*"/g, (m, k) => `"${k}":"${v.name}"`));
-        res.writeHead(200, { 'content-type': TYPES[ext] || 'application/octet-stream', 'cache-control': 'no-store' }); res.end(body);
+        if (/manifest/.test(f.type) || /\.webmanifest$/.test(u.pathname)) body = Buffer.from(body.toString('utf8').replace(/"(short_name|name)"\s*:\s*"[^"]*"/g, (m, k) => `"${k}":"${v.name}"`));
+        res.writeHead(200, { 'content-type': f.type, 'cache-control': 'no-store' }); res.end(body);
     }).listen(Number(port), () => console.log(`TAKI_WEB ${v.name} يسمع ${port}`));
 }
