@@ -51,11 +51,12 @@ jobs:
         env:
           UDID: ${{ steps.sim.outputs.udid }}
         run: |
-          set -uo pipefail
-          xcrun simctl bootstatus "$UDID" -b > /dev/null
+          set +e
+          xcrun simctl bootstatus "$UDID" -b 2>&1 | tail -1
           mkdir -p "${RUNNER_TEMP}/film"
           node lab/navlab/webclip.js https://www.takisa.net > "${RUNNER_TEMP}/web-probe.log" 2>&1 & WEB=$!
-          sleep 2; curl -s http://localhost:8102/ | grep -o 'apple-mobile-web-app-[a-z-]*"\? content="\?[A-Za-z0-9-]*' | head -4
+          for _ in $(seq 1 40); do curl -sf -o /dev/null http://localhost:8101/ && break; sleep 1; done
+          curl -s http://localhost:8102/ > "${RUNNER_TEMP}/w2.html"; grep -c '__probe.js' "${RUNNER_TEMP}/w2.html"
           xcodebuild test -project lab/ios/PrintUITests/PrintUITests.xcodeproj -scheme PrintUITests -destination "id=$UDID" \
             -derivedDataPath "${RUNNER_TEMP}/dd-ui" -resultBundlePath "${RUNNER_TEMP}/ui.xcresult" > "${RUNNER_TEMP}/ui.log" 2>&1
           rc=$?; kill "$WEB" 2>/dev/null || true
@@ -65,7 +66,7 @@ jobs:
       - name: الصور
         if: always()
         run: |
-          set -uo pipefail
+          set +e
           OUT="${RUNNER_TEMP}/att"; mkdir -p "$OUT"
           xcrun xcresulttool export attachments --path "${RUNNER_TEMP}/ui.xcresult" --output-path "$OUT" > /dev/null || true
           node lab/navlab/pictures.js "$OUT" "${RUNNER_TEMP}/film" "${RUNNER_TEMP}/ui.log"
