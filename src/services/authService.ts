@@ -349,7 +349,7 @@ export const authService = {
         });
     },
 
-    signUpWithEmail: async (email: string, password: string, userData: { name: string, phone: string, user_type: string, shop?: string | null, contact_phone?: string, address?: string, referral_source?: string | null, referral_source_detail?: string | null, referred_by_code?: string | null, lang?: 'ar' | 'en' }, captchaToken?: string) => {
+    signUpWithEmail: async (email: string, password: string, userData: { name: string, phone: string, user_type: string, shop?: string | null, contact_phone?: string, address?: string, referral_source?: string | null, referral_source_detail?: string | null, referred_by_code?: string | null, lang?: 'ar' | 'en', phone_proof?: string }, captchaToken?: string) => {
         return await supabase.auth.signUp({
             email,
             password,
@@ -386,6 +386,9 @@ export const authService = {
                     // ما يجعل بريد التأكيد يصل عربياً لمن يسجّل بالعربية
                     // وإنجليزياً لمن يسجّل بالإنجليزية. غيابه = عربي.
                     lang: userData.lang === 'en' ? 'en' : 'ar',
+                    // v17.47 — إثباتُ جوّال التاجر الجديد (`services/merchantOtp.ts`): القاعدةُ تطلبه حين يكون
+                    // التحقّقُ مشغَّلاً، ولا يُرسَل حقلُه أصلاً لمشترٍ ولا والمفتاحُ مطفأ.
+                    ...(userData.phone_proof ? { phone_proof: userData.phone_proof } : {}),
                 }
             }
         });

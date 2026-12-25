@@ -543,7 +543,7 @@ export const toHijri = (dateStr: string): string => {
     if (!dateStr) return '';
     try {
         const date = new Date(dateStr);
-        const formatter = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-uma', {
+        const formatter = new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura', {
             day: 'numeric',
             month: 'long',
             year: 'numeric'

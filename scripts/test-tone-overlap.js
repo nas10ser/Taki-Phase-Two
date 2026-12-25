@@ -148,7 +148,7 @@ const checkFiles = () => {
     try { svc = strip(fs.readFileSync(path.join(root, 'src/services/notificationSound.ts'), 'utf8')); } catch { /* يسقط */ }
     const body = svc.slice(svc.indexOf('export const playSound'));
     check('حارسُ «لا نغمةَ فوق الإنذار» داخل `playSound` نفسِها',
-        /alarm && !alarm\.paused/.test(body.slice(0, 400)),
+        /^export const playSound = \(\): void => \{\s*if \(isAlarmRinging\(\)\) return;/.test(body),
         'الحارسُ غائبٌ أو خارج الدالّة.');
 };
 

@@ -117,7 +117,7 @@ const ReportDialog: React.FC<Props> = ({ reportedId, reportedRole, reportedName,
                     width: '100%', maxWidth: 520,
                     borderTopLeftRadius: 24, borderTopRightRadius: 24,
                     padding: 20,
-                    paddingBottom: 'calc(20px + env(safe-area-inset-bottom))',
+                    paddingBottom: 'calc(20px + var(--taki-safe-bottom))',
                     boxShadow: '0 -8px 30px rgba(0,0,0,0.25)',
                     maxHeight: '88vh', overflowY: 'auto',
                 }}

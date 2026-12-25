@@ -78,6 +78,16 @@ export const CAPTCHA_UNFINISHED_TEXT: Pair = [
     '🤖 The human check did not finish. Wait a moment, then try again.',
 ];
 
+/**
+ * v17.47 — رفضُ القاعدة `PHONE_NOT_VERIFIED` (`P0043`): جوّالُ تاجرٍ وصلها بلا إثباتٍ يصلح. يقع حين تكون الصفحةُ أقدمَ
+ * من تشغيل التحقّق فلا يظهر زرُّه، وحين يقدُم إثباتٌ أو يُستعمل. مصدرٌ واحدٌ لكاتب الملفّ الشخصيّ (`profileWrite.ts`)
+ * وللتسجيل (`accountErrorText`). واسمُ الزرّ كما ترسمه `MerchantPhoneStep.tsx`.
+ */
+export const PHONE_NOT_VERIFIED_TEXT: Pair = [
+    'لم يُحفظ رقم الجوال لأنه لم يُتحقّق منه. اضغط «إرسال رمز التحقق» بجانب الرقم ثمّ أعد المحاولة، وإن لم يظهر لك الزرّ فحدّث الصفحة.',
+    'The mobile number was not saved because it is not verified. Tap “Send verification code” next to the number, then try again. If you do not see that button, refresh the page.',
+];
+
 /** أسبابُ فشل الدخول بالبريد (رموزُ GoTrue في `/token?grant_type=password`) — بلغتين، بلا نصّ الخادم الخامّ. */
 const LOGIN_FAIL: Record<'creds' | 'unconfirmed' | 'banned' | 'busy' | 'down' | 'offline' | 'other', Pair> = {
     creds: ['كلمة المرور أو البريد/الجوال غير صحيح، يرجى المحاولة مرة أخرى.', 'Wrong password or email/phone — please try again.'],
@@ -197,6 +207,7 @@ export const accountErrorText = (e: any, en: boolean, unknown?: Pair): string =>
     if (e?.name === 'LocalizedError' && e?.message) return String(e.message);
     const raw = String(e?.message || e?.error_description || e || '');
     const code = String(e?.code || '');
+    if (/PHONE_NOT_VERIFIED|\bP0043\b/.test(`${raw} ${code} ${e?.hint || ''}`)) return pick(PHONE_NOT_VERIFIED_TEXT, en);
     // 🪤 auth-js يرمي `AuthRetryableFetchError` لـ502/503/504 برسالة `JSON.stringify(response)` = «{}» (قِيس
     //    بتمرير ردٍّ حقيقيٍّ في `handleError`) — فكان المستخدمُ يرى «فشل الحفظ: {}» حين يُعاد تشغيلُ الخادم.
     if (e?.name === 'AuthRetryableFetchError' && Number(e?.status) >= 500) {

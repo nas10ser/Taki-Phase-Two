@@ -1,0 +1,42 @@
+# النشرُ الرسميّ في متجر أبل (v17.47) — بيدٍ بشريّة وحدها، بعد أن تصل الحزمةُ أبل من build-ios.yml.
+# «state» يقرأ ولا يكتب. و«submit» يُسند حزمةَ هذه النسخة ويقدّمها للمراجعة. والقرارُ وحدودُه في
+# scripts/asc-appstore.js، وفحصُه في scripts/check-asc-appstore.js.
+name: النشر الرسمي في متجر أبل
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'state = قراءة الحال فقط · submit = تقديم حزمة هذه النسخة للمراجعة'
+        type: choice
+        options: [state, submit]
+        default: state
+      replace_waiting:
+        description: 'سحب إصدار ينتظر المراجعة واستبدال حزمته'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: appstore-release
+  cancel-in-progress: false
+
+jobs:
+  appstore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: متجر أبل
+        env:
+          ASC_KEY: ${{ secrets.APPLE_ASC_KEY_P8_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.APPLE_ASC_KEY_ID }}
+          ASC_ISSUER: ${{ secrets.APPLE_ASC_ISSUER_ID }}
+          ACTION: ${{ inputs.action }}
+          REPLACE_WAITING: ${{ inputs.replace_waiting && 'yes' || 'no' }}
+        run: node scripts/asc-appstore.js "$ACTION"

@@ -48,11 +48,10 @@ check('عنصرا الصوت **يُعاد استعمالهما** (نغمةٌ و�
     && /let alarm: HTMLAudioElement \| null = null/.test(SND)
     && /if \(!tone\)/.test(SND) && /if \(!alarm\)/.test(SND),
     'عنصرٌ لكلّ نغمة لا يرث إذنَ التشغيل التلقائي فيُحجب بصمت');
-check('ويُفتح قفلُهما **معاً في نفس اللمسة**',
-    /for \(const a of \[toneEl\(\), alarmEl\(\)\]\)/.test(SND)
-    && /addEventListener\(ev, open, \{ once: true/.test(SND)
-    && /'pointerdown', 'touchstart', 'keydown'/.test(SND),
-    'الإذنُ لكلّ عنصرٍ على حِدة: عنصرُ إنذارٍ يُفتح لاحقاً بلا لمسةٍ يبقى محجوباً');
+check('ويُفتح قفلُهما **معاً في نفس اللمسة**، وبأحداثٍ تمنح الإذن',
+    /tryQuietly\(toneEl\(\)\);\s*if \(alarmKeys\.length\) ring\(\); else tryQuietly\(alarmEl\(\)\);/.test(SND)
+    && /const GESTURES = \['pointerup', 'touchend', 'mousedown', 'click', 'keydown'\]/.test(SND),
+    'الإذنُ لكلّ عنصرٍ على حِدة، و`pointerdown` باللمس و`touchstart` لا يمنحانه');
 check('والفتحُ يُنادى فعلاً من خطّافٍ يعمل في كلّ جلسة',
     /unlockSound\(\)/.test(HOOK),
     'دالّةٌ تُعرَّف ولا تُنادى = نفسُ العيب بلا صوت');
@@ -71,11 +70,10 @@ check('🔴 والإنذارُ **ملفٌّ بـ`loop`** لا نغمةٌ كلَ�
 check('ونغمةُ الحدث الواحد **بلا** `loop`',
     /tone = make\(TONE_SRC, false\)/.test(SND),
     'لو لُفّت نغمةُ الإشعار لصار كلُّ إشعارٍ إنذاراً لا يسكت');
-// 🪤 والقوسُ لازمٌ في النمط: `ReturnType<typeof setInterval>` تعليقُ نوعٍ لا
-//    نداء، فعدُّها جعل الفحصَ يتّهم كوداً سليماً في أوّل تشغيل.
-check('ولا `setInterval` في مسار الصوت — إلّا حارسَ السقف وحده',
-    (SND.match(/setInterval\(/g) || []).length === 1 && /Date\.now\(\) > alarmUntil/.test(SND),
-    'أيُّ مؤقّتٍ يُنتج صوتاً يُخنق في التاب الخلفيّ؛ والسقفُ يُقاس بالساعة لا بالعدّ');
+check('والمؤقّتُ الوحيدُ يسأل ولا يعزف، وبلا سقفِ وقت',
+    (SND.match(/setInterval\(/g) || []).length === 1 && /watch = setInterval\(lookAfter, WATCH_MS\)/.test(SND)
+    && !/MAX_ALARM|alarmUntil/.test(SND),
+    'أمرُ ناصر: لا تنطفئ إلّا بتأكيدٍ أو إلغاء — ومؤقّتٌ يُنتج الصوتَ يُخنق في التاب الخلفيّ');
 check('وملفُّ الإنذار موجودٌ في المستودع ويُنسخ إلى النشرة',
     fs.existsSync(path.join(__dirname, '..', 'order-alarm.mp3'))
     && /'order-alarm\.mp3'/.test(R('scripts/copy-static.js')),
@@ -87,12 +85,8 @@ check('والإسكاتُ يُوفَّق **بالقائمة** لا بحدثٍ ب
     && /if \(!want\.length\) \{ stopOrderAlarm\(\); return; \}/.test(SND),
     'ربطُ الإسكات بحدثٍ واحدٍ يترك الإنذارَ يرنّ إن وصل التغييرُ بمسارٍ آخر');
 check('🔴 وإنذارٌ **واحد** لعشرات الطلبات',
-    /if \(!a\.paused\) return;/.test(SND) && !/forEach\(k => start/.test(SND),
+    /if \(!a \|\| !a\.paused\) return;/.test(SND) && !/forEach\(k => start/.test(SND),
     'مؤقّتٌ لكلّ طلبٍ يُنتج نغماتٍ متراكبةً — تشويشٌ لا تنبيه');
-check('وطلبٌ جديدٌ يُجدّد مهلةَ السقف',
-    /const fresh = want\.some\(k => !alarmKeys\.includes\(k\)\)/.test(SND)
-    && /if \(fresh\) alarmUntil = Date\.now\(\) \+ MAX_ALARM_MS;/.test(SND),
-    'بلا تجديدٍ يُسكت السقفُ طلبات حقيقيّة');
 check('وكلُّ رنينٍ يُوقَف عند الخروج',
     /stopOrderAlarm/.test(HOOK)
     && /useEffect\(\(\) => \(\) => \{ stopOrderAlarm\(\); \}, \[\]\)/.test(HOOK),

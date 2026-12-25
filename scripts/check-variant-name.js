@@ -118,8 +118,8 @@ ck('والتحقّقُ قبل الإرسال على الشرط نفسِه',
     /if \(windowsOn && windowsAllowed\(expiryType\)\)/.test(s),
     'تحقّقٌ على شرطٍ أوسع يرفض حفظاً لن يُرسَل فيه شيء');
 ck('وكتابةُ الكمّية لا تقلب «بالأيام/بالتاريخ» إلى «بالكمية»',
-    /if \(!isUnlimited && val && expiryType === 'hours'\) setExpiryType\('stock'\)/.test(s)
-        && !/if \(!isUnlimited && val\) setExpiryType\('stock'\)/.test(s),
+    /if \(!expiryKept && !isUnlimited && val && expiryType === 'hours'\) setExpiryType\('stock'\)/.test(s)
+        && !/if \((?:!expiryKept && )?!isUnlimited && val\) setExpiryType\('stock'\)/.test(s),
     'كان يقلب النوعَ مع أوّل رقمٍ يُكتب فيختفي التكرارُ ويُحذف عند الحفظ بلا كلمة');
 ck('والقاعدةُ ترفض كلَّ ما سواهما — وهي المانعُ الحقيقيّ',
     /expiry_type IS DISTINCT FROM 'duration'\s+AND NEW\.expiry_type IS DISTINCT FROM 'date'[\s\S]{0,300}windows_need_days_or_date/.test(fn),

@@ -141,7 +141,7 @@ const ComplaintDialog: React.FC<Props> = ({ isRTL, onClose }) => {
                 style={{
                     background: 'var(--card-bg, #fff)', color: 'var(--text-primary, #111)',
                     width: '100%', maxWidth: 520, borderTopLeftRadius: 24, borderTopRightRadius: 24,
-                    padding: 20, paddingBottom: 'calc(20px + env(safe-area-inset-bottom))',
+                    padding: 20, paddingBottom: 'calc(20px + var(--taki-safe-bottom))',
                     boxShadow: '0 -8px 30px rgba(0,0,0,0.25)', maxHeight: '88vh', overflowY: 'auto',
                 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>

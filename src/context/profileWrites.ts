@@ -40,9 +40,9 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { SmartAlertRule, UserProfile } from '../services/authService';
 import { authService } from '../services/authService';
 import {
-    patchProfile, readProfileLists, writeListIfUnchanged, ProfileWriteError, profileWriteErrorFrom,
+    patchProfile, readAccountBasics, readProfileLists, writeListIfUnchanged, ProfileWriteError, profileWriteErrorFrom,
 } from '../repositories/profileWrite';
-import type { ProfileLists, ProfilePatch } from '../repositories/profileWrite';
+import type { AccountBasics, ProfileLists, ProfilePatch } from '../repositories/profileWrite';
 import { logger } from '../utils/logger';
 
 /** ما يكتبه «حفظ» النماذج — القوائمُ لها كتّابُها، واللغةُ لها `setLanguage`. */
@@ -358,9 +358,27 @@ export function useProfileWrites(d: Deps) {
         if (typeof defined.contactPhone === 'string') mirrorStoreContact?.(uid, defined.contactPhone);
     }, [userRef, setUser, mirrorStoreContact]);
 
+    /**
+     * v17.47 — جوّالٌ حفظه الخادمُ نفسُه بعد أن صحّ رمزُه (`hooks/useMerchantOtp.ts`): تُحدَّث به الواجهةُ من صفّ الحساب ولا
+     * يُكتب ثانيةً، ومعه رقمُ التواصل — ينقله الخادمُ حين كان هو الجوّالَ نفسَه. يُعيد الصفَّ كما قُرئ، ويرمي كأخيه.
+     * 🪤 وصاحبُ الجلسة يُسأل بعد القراءة أيضاً: تبدّلُه وهي في الطريق يكتب جوّالَ الأوّل في شاشة الثاني.
+     */
+    const refreshPhones = useCallback(async (expectId: string): Promise<AccountBasics> => {
+        const still = () => userRef.current?.id === expectId && (authService.getUser()?.id ?? expectId) === expectId;
+        if (!still()) throw new ProfileWriteError('account_changed');
+        const row = await readAccountBasics(expectId);
+        if (!still()) throw new ProfileWriteError('account_changed');
+        const phones = { phone: row.phone, contactPhone: row.contactPhone };
+        const session = authService.getUser();
+        if (session) authService.setUser({ ...session, ...phones });
+        setUser((prev: any) => (prev && prev.id === expectId ? { ...prev, ...phones } : prev));
+        mirrorStoreContact?.(expectId, row.contactPhone);
+        return row;
+    }, [userRef, setUser, mirrorStoreContact]);
+
     return {
         followedMerchants, smartAlerts, blockedMerchants,
         setFollowMerchant, setBlockMerchant, addSmartAlert, removeSmartAlert,
-        setLanguage, updateProfile, listsLoaded,
+        setLanguage, updateProfile, refreshPhones, listsLoaded,
     };
 }

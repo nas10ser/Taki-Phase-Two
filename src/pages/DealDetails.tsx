@@ -2496,7 +2496,7 @@ const DealDetails: React.FC = () => {
                     border: '1px solid var(--border-color)',
                     borderRadius: 20,
                     padding: '20px 20px',
-                    marginBottom: 'calc(env(safe-area-inset-bottom, 0px) + 80px)',
+                    marginBottom: 'calc(var(--taki-safe-bottom) + 80px)',
                     transition: 'background 0.3s ease'
                 }}>
                     {isSeller ? (
@@ -2652,7 +2652,7 @@ const DealDetails: React.FC = () => {
                         role="dialog"
                         aria-modal="true"
                         aria-label={isRTL ? 'إتمام الحجز' : 'Complete booking'}
-                        className="taki-sheet-panel" style={{ background: 'var(--body-bg)', padding: '24px 20px', paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 28px)', borderTopLeftRadius: 30, borderTopRightRadius: 30, overflowY: 'auto', boxShadow: '0 -10px 40px rgba(0,0,0,0.1)', animation: 'slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1)' }}>
+                        className="taki-sheet-panel" style={{ background: 'var(--body-bg)', padding: '24px 20px', paddingBottom: 'calc(var(--taki-safe-bottom) + 28px)', borderTopLeftRadius: 30, borderTopRightRadius: 30, overflowY: 'auto', boxShadow: '0 -10px 40px rgba(0,0,0,0.1)', animation: 'slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1)' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
                             <h2 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 900 }}>{isRTL ? 'إتمام الحجز' : 'Complete Booking'}</h2>
                             <button onClick={() => setShowBookingModal(false)} style={{ background: 'var(--gray-200)', color: 'var(--text-primary)', border: 'none', width: 36, height: 36, borderRadius: 18, fontWeight: 900, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✕</button>
@@ -3353,7 +3353,7 @@ const DealDetails: React.FC = () => {
                             background: 'var(--body-bg)',
                             borderTopLeftRadius: 30, borderTopRightRadius: 30,
                             padding: '18px 16px',
-                            paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)',
+                            paddingBottom: 'calc(var(--taki-safe-bottom) + 24px)',
                             overflowY: 'auto', WebkitOverflowScrolling: 'touch',
                             boxShadow: '0 -10px 40px rgba(0,0,0,0.35)',
                             animation: 'slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1)',

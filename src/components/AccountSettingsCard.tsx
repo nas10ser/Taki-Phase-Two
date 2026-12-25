@@ -41,6 +41,7 @@ import { arCount, SECONDS } from '../utils/arPlural';
 import { normalizeArabicNumerals } from '../utils/helpers';
 import { samePhone } from '../../shared/phone';
 import { phoneChangePatch, ProfileWriteError, readAccountBasics } from '../repositories/profileWrite';
+import type { AccountBasics } from '../repositories/profileWrite';
 import { authService } from '../services/authService';
 import {
     accountErrorText, emailChangeSentText, emailPendingText, EMAIL_CHANGE_NOTE, isSyntheticAuthEmail, renameRequestText, SYNTHETIC_ACCOUNT_TEXT, isWrongPassword,
@@ -48,15 +49,22 @@ import {
 } from '../utils/accountEdit';
 import TurnstileWidget from './TurnstileWidget';
 import PasswordField, { pwIsStrong, pwChecks } from './PasswordField';
+import MerchantPhoneStep from './MerchantPhoneStep';
+import { otpFixFirst, otpNotNeeded, useMerchantOtp } from '../hooks/useMerchantOtp';
+import type { OtpPassed } from '../hooks/useMerchantOtp';
+import { otpRefusalText } from '../services/merchantOtp';
 
 type Section = 'name' | 'phone' | 'email' | 'password' | null;
+
+/** رقمٌ جديدٌ ينتظر رمزَه: صاحبُه، وما كان سيُكتب له لو لم يلزم الرمز. */
+interface PendingPhone { owner: string; phone: string; patch: ReturnType<typeof phoneChangePatch>['patch']; storeToo: boolean }
 
 /** أقصى محاولات خاطئة لكلمة السر الحالية قبل تهدئة إجبارية. */
 const MAX_REAUTH_TRIES = 5;
 const COOLDOWN_MS = 60_000;
 
 const AccountSettingsCard: React.FC = () => {
-    const { user, language, updateProfile, customAlert } = useApp();
+    const { user, language, updateProfile, refreshPhones, platformSettings, customAlert } = useApp();
     const isRTL = language === 'ar';
     const [open, setOpen] = useState<Section>(null);
     const [busy, setBusy] = useState(false);
@@ -79,6 +87,14 @@ const AccountSettingsCard: React.FC = () => {
     // تهدئة محلية: تمنع تجربة كلمات سر بالتسلسل من داخل الصفحة.
     const [failedTries, setFailedTries] = useState(0);
     const [cooldownUntil, setCooldownUntil] = useState(0);
+    /**
+     * v17.47 — جوّالُ التاجر الجديد يُثبَت برمزٍ قبل أن يصير جوّالَه (حين يكون التحقّقُ مشغَّلاً). والقديمُ باقٍ في الحساب حتى يصحّ
+     * الرمز: يحفظ الخادمُ الجديدَ لحظتَها، فلا يُكتب من هنا ثانيةً — ومن أغلق القسمَ أو أخطأ الرمزَ لم يتغيّر له شيء.
+     */
+    const [pending, setPending] = useState<PendingPhone | null>(null);
+    const otp = useMerchantOtp({ purpose: 'change_phone', phone: pending?.phone ?? '', owner: pending?.owner });
+    /** أيُّ فتحةٍ للأقسام هذه: تزيد مع كلّ فتحٍ وإغلاق، فيُعرف أن قسماً طُلب منه الرمزُ تُرك. */
+    const visit = useRef(0);
     // v17.32 — طلبُ تغيير بريدٍ معلّق (`new_email` في GoTrue): يُقرأ عند فتح القسم ويُعرض.
     const [pendingEmail, setPendingEmail] = useState<string | null>(null);
 
@@ -105,8 +121,13 @@ const AccountSettingsCard: React.FC = () => {
     // حسابُ تيليجرام بلا كلمة سرّ: لا يُطلب منه ما لا يملكه، ولا يُعرض بريدُه المصطنع كأنه بريدُه.
     const passwordless = isSyntheticAuthEmail(user.email);
 
+    /** لا خطوةَ تنتظر رمزاً، ولا جوابٌ في الطريق يفتحها بعد الآن. */
+    const dropPending = () => { visit.current++; setPending(null); otp.reset(); };
+
     const close = () => {
         setOpen(null);
+        openFor.current = null;
+        dropPending();
         setCurrentPw(''); setNewPw(''); setConfirmPw(''); renewCaptcha();
     };
 
@@ -214,9 +235,58 @@ const AccountSettingsCard: React.FC = () => {
         } finally { setBusy(false); }
     };
 
+    const sayPhoneSaved = (storeToo: boolean) => customAlert(isRTL
+        ? '✅ تم حفظ رقم الجوال' + (storeToo ? '\n\n📞 وصار رقمُ التواصل الظاهر للزبائن في صفحة متجرك هو الرقمَ الجديد أيضاً.' : '')
+        : '✅ Phone saved' + (storeToo ? '\n\n📞 The contact number customers see on your store page is now the new number too.' : ''));
+
+    /**
+     * v17.47 — يطلب رمزاً إلى الرقم الجديد ويفتح خطوتَه. `false`: لا يلزمه (المفتاحُ مطفأ · مشترٍ · قال الخادمُ إنها لا تلزم)،
+     * فيُحفظ كما كان يُحفظ. ويرمي ما يُصحَّح في الحقل (رقمٌ لغيره · جلسةٌ انتهت).
+     * 🪤 `at`: فتحةُ القسم لحظةَ الضغط. تركَه صاحبُه قبل الإرسال ⇒ لا رسالةَ لمن لا خانةَ له؛ وبعده ⇒ لا تُفتح خطوتُه، ولا
+     *    يُمسح ما كتبه في القسم الذي فتحه (كلمةُ السرّ حقلٌ واحدٌ للأقسام كلِّها). وفي الحالين رقمُه كما هو.
+     */
+    const askForCode = async (row: AccountBasics, next: string, owner: string, at: number): Promise<boolean> => {
+        if (!platformSettings.merchantPhoneOtp || row.userType === 'buyer') return false;
+        if (visit.current !== at) return true;
+        const sent = await otp.send(next, owner);
+        if (otpNotNeeded(sent)) return false;
+        if (otpFixFirst(sent)) throw new LocalizedError(otpRefusalText(sent)[isRTL ? 0 : 1]);
+        if (visit.current === at) { setPending({ owner, phone: next, ...phoneChangePatch(row, next) }); setCurrentPw(''); }
+        return true;
+    };
+
+    /**
+     * اجتاز الرقمُ خطوتَه. صحّ الرمزُ ⇒ حفظه الخادمُ في حساب `job.owner`: تُقرأ الواجهةُ من الصفّ، وتعذّرُ قراءته ليس «فشلَ
+     * الحفظ». أو قال الخادمُ إن الخطوةَ لا تلزم ⇒ يُكتب كما كان يُكتب.
+     * 🪤 وقد يكون قسمُه أُغلق وهو في الطريق وفُتح غيرُه: لا يُغلق هنا إلّا قسمُ جوّاله هو، فلا يضيع ما كُتب في الآخر.
+     */
+    const phonePassed = async (job: PendingPhone, how: OtpPassed) => {
+        const writing = how === 'not_needed';
+        if (writing) setBusy(true);
+        try {
+            if (writing) {
+                await updateProfile(job.patch, job.owner);
+                await sayPhoneSaved(job.storeToo);
+            } else {
+                const row = await refreshPhones(job.owner).catch(() => null);
+                if (row) await sayPhoneSaved(job.storeToo && samePhone(row.contactPhone, job.phone));
+                else if (stillOwner(job.owner)) {
+                    await customAlert(isRTL ? '✅ تم حفظ رقم الجوال.\n\nحدّث الصفحة ليظهر الرقم الجديد هنا.' : '✅ Phone saved.\n\nRefresh the page to see the new number here.');
+                } else {
+                    await customAlert(isRTL ? '✅ حُفظ رقم الجوال الجديد في الحساب الذي طلبتَه له، والحسابُ المسجَّل في هذا المتصفّح الآن غيرُه.'
+                        : '✅ The new number was saved to the account you requested it for. A different account is now signed in on this browser.');
+                }
+            }
+            setOpen(o => (o === 'phone' && openFor.current === job.owner ? null : o));
+        } catch (e: any) {
+            await customAlert((isRTL ? 'فشل الحفظ: ' : 'Save failed: ') + humanError(e));
+        } finally { if (writing) setBusy(false); }
+    };
+
     const savePhone = async () => {
         if (busy) return;
         const owner = openFor.current ?? '';
+        const at = visit.current;
         const cleaned = normalizeArabicNumerals(phone).replace(/\D/g, '');
         if (!/^05\d{8}$/.test(cleaned)) {
             await customAlert(isRTL ? 'رقم الجوال يجب أن يبدأ بـ 05 ويتكون من 10 أرقام' : 'Phone must start with 05 and be 10 digits');
@@ -239,11 +309,10 @@ const AccountSettingsCard: React.FC = () => {
                 close();
                 return;
             }
+            if (await askForCode(row, cleaned, owner, at)) return;
             const { patch, storeToo } = phoneChangePatch(row, cleaned);
             await updateProfile(patch, owner);   // ومرآةُ صفحة المتجر في الذاكرة تتبع رقمَ التواصل هناك
-            await customAlert(isRTL
-                ? '✅ تم حفظ رقم الجوال' + (storeToo ? '\n\n📞 وصار رقمُ التواصل الظاهر للزبائن في صفحة متجرك هو الرقمَ الجديد أيضاً.' : '')
-                : '✅ Phone saved' + (storeToo ? '\n\n📞 The contact number customers see on your store page is now the new number too.' : ''));
+            await sayPhoneSaved(storeToo);
             close();
         } catch (e: any) {
             renewCaptcha();
@@ -366,6 +435,7 @@ const AccountSettingsCard: React.FC = () => {
         openFor.current = next ? user.id : null;
         setOpen(next);
         setCurrentPw(''); setNewPw(''); setConfirmPw(''); renewCaptcha();
+        dropPending();
         if (!next) return;
         setName(user.name || '');
         setShop(user.shop || '');
@@ -464,6 +534,29 @@ const AccountSettingsCard: React.FC = () => {
         </>
     );
 
+    /** v17.47 — بعد «حفظ الجوال»: الرقمُ الجديد ينتظر رمزَه، ويُقال إن الحاليَّ باقٍ حتى يصحّ (يُستدعى كدالة لِما ذُكر أعلاه). */
+    const phoneStep = (job: PendingPhone) => (
+        <>
+            <div style={noteStyle}>
+                {isRTL ? 'رقمك الجديد. ويبقى رقمك الحالي كما هو حتى يتمّ التحقق.' : 'Your new number. Your current number stays as it is until this one is verified.'}
+            </div>
+            <MerchantPhoneStep
+                otp={otp}
+                isRTL={isRTL}
+                surface="card"
+                ready
+                field={<input type="tel" value={job.phone} readOnly aria-label={isRTL ? 'رقمك الجديد' : 'Your new number'} dir="ltr" style={inputStyle} />}
+                inputStyle={inputStyle}
+                labelStyle={{ ...noteStyle, display: 'block', marginBottom: 6 }}
+                onPassed={how => { void phonePassed(job, how); }}
+            />
+            <div style={{ display: 'flex', gap: 8 }}>
+                {/* معطَّلٌ لحظةَ التحقّق: «إلغاء» لا يُلغي رقماً يحفظه الخادمُ الآن */}
+                <button onClick={close} disabled={busy || otp.busy === 'verify'} style={{ ...ghostBtn, opacity: busy || otp.busy === 'verify' ? 0.6 : 1 }}>{isRTL ? 'إلغاء' : 'Cancel'}</button>
+            </div>
+        </>
+    );
+
     return (
         <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', padding: 20, borderRadius: 20 }}>
             <h3 style={{ fontSize: '1rem', fontWeight: 900, marginBottom: 15 }}>
@@ -499,7 +592,12 @@ const AccountSettingsCard: React.FC = () => {
                     value={user.phone || '—'}
                     action={isRTL ? 'تعديل' : 'Edit'}
                 />
-                {open === 'phone' && (
+                {open === 'phone' && pending && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, background: 'var(--body-bg)', borderRadius: 12 }}>
+                        {phoneStep(pending)}
+                    </div>
+                )}
+                {open === 'phone' && !pending && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, background: 'var(--body-bg)', borderRadius: 12 }}>
                         <input
                             type="tel"

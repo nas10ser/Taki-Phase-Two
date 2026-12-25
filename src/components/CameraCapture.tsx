@@ -407,7 +407,7 @@ const CameraCapture: React.FC<Props> = ({
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     padding: '16px 24px',
-                    paddingBottom: 'calc(18px + env(safe-area-inset-bottom))',
+                    paddingBottom: 'calc(18px + var(--taki-safe-bottom))',
                     gap: 14,
                 }}
             >

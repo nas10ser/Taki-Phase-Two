@@ -111,7 +111,7 @@ const InstallPrompt: React.FC = () => {
                 position: 'fixed',
                 left: 12,
                 right: 12,
-                bottom: 'calc(84px + env(safe-area-inset-bottom, 0px))',
+                bottom: 'calc(84px + var(--taki-safe-bottom))',
                 zIndex: 1500,
                 background: 'var(--card-bg)',
                 border: '1.5px solid var(--border-color)',

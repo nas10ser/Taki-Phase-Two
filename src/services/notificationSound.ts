@@ -1,5 +1,5 @@
 /**
- * notificationSound — نغمةُ الإشعار، وإنذارُ الطلب الذي لا يسكت (v16.58)
+ * notificationSound — نغمةُ الإشعار، وإنذارُ الطلب الذي لا يسكت (v16.58 · v17.47)
  * ═══════════════════════════════════════════════════════════════════════════
  * أمرا ناصر:
  *   ③ «عند إرسال طلبٍ من متجر أريد نفس نغمة الإشعار، ولكن تتكرّر إلى أن
@@ -10,30 +10,25 @@
  * توقّف** إلى أن يؤكّد التاجرُ الاستلام أو تُلغى… ونغمةٌ واحدةٌ لن يفرّق بها
  * التاجرُ بينها وبين إشعار، خصوصاً مع عشرات الطلبات في نفس الوقت».
  *
- * ── ثلاثةُ قراراتٍ مقيسة ───────────────────────────────────────────────────
- * 🔴 ① **عنصرٌ واحدٌ يُعاد استعماله، لا عنصرٌ لكلّ نغمة.** إذنُ التشغيل
- *    التلقائي يُمنح **للعنصر الذي لمسه المستخدم**، فعنصرٌ يُولد لحظةَ الإشعار
- *    لا يرثه وتُرفض `play()` بصمت. قِيس بمتصفّحٍ وهميٍّ يُحاكي السياسة: بكود
- *    v16.02 ⇒ ٢٤٨ عنصراً و**نغمةٌ واحدةٌ سُمعت**؛ بعنصرٍ مفتوحٍ ⇒ ٢٤٧.
+ * وفي v17.47: «عندي حجز منتج جديد من اي مشتري لابد انه في حساب التاجر من النغمة
+ * تبقى شغاله ولا تنطفي الا في حال اكد استلام الطلب او الغاه».
  *
- * 🔴 ② **الإنذارُ ملفٌّ يُكرَّر بذاته (`loop`)، لا `setInterval`.** كان في
- *    v16.57 مؤقّتاً كلَّ ١٥ ثانية، وذاك خطأٌ من وجهين: فجوةُ الصمت تُسمع
- *    «سكوتاً» (وهو بلاغُ ناصر حرفياً)، و**كروم يُبطّئ المؤقّتاتِ في التاب
- *    الخلفيّ** إلى نحو واحدةٍ في الدقيقة — أي يخنق الإنذارَ في اللحظة التي
- *    يكون التاجرُ فيها مشغولاً بشاشةٍ أخرى. وتشغيلُ الوسائط **لا يُبطّأ**:
- *    عنصرٌ بـ`loop` يرنّ إلى أن يُوقَف. (و`order-alarm.mp3` = نفسُ النغمة
- *    وفسحةٌ، خمسَ دوراتٍ — يبنيه `scripts/build-alarm-tone.js`.)
+ * 🔴 ① عنصرٌ واحدٌ يُعاد استعماله: إذنُ التشغيل يُمنح للعنصر الذي شُغّل داخل لمسة،
+ *    فعنصرٌ يُولد لحظةَ الإشعار تُرفض `play()` عليه بصمت.
+ * 🔴 ② الإنذارُ ملفٌّ يُلَفّ بذاته (`loop`)، لا نغمةٌ يُعيدها مؤقّت: المتصفّحُ يُبطّئ
+ *    المؤقّتاتِ في التاب الخلفيّ ولا يُبطّئ الصوت. والملفُّ يبنيه
+ *    `scripts/build-alarm-tone.js`.
+ * 🔴 ③ إنذارٌ واحدٌ لكلّ الطلبات المنتظرة — عشرةٌ متراكبةٌ تشويشٌ لا تنبيه.
+ * 🔴 ④ اللمسةُ الواحدةُ عدّةُ أحداث. كانت التجربةُ الصامتةُ تبدأ مرّتين في اللمسة
+ *    نفسِها، فتقرأ الثانيةُ الكتمَ الذي وضعته الأولى وتُعيده: يبقى العنصران
+ *    مكتومَين حتى يُغلق التطبيق، والكودُ يظنّ أنه يرنّ (قِيس في كروم بلمسٍ
+ *    حقيقيّ). فالتجربةُ لعنصرٍ متوقّفٍ وحده، ولا تُعيد إلّا «غيرَ مكتوم».
+ * 🔴 ⑤ من يُسكته غيرُنا (مكالمة · زرُّ الوسائط · تحميلٌ انقطع · خروجٌ وعودة)
+ *    يُعيده الكودُ وحده ما دام طلبٌ ينتظر، وبلا سقفِ وقت.
  *
- * 🔴 ③ **إنذارٌ واحدٌ لكلّ الطلبات المنتظرة، لا إنذارٌ لكلّ طلب.** كان لكلّ
- *    طلبٍ مؤقّتُه، فعشرةُ طلباتٍ = عشرُ نغماتٍ متراكبةٍ في نفس اللحظة: تشويشٌ
- *    لا تنبيه. فالإنذارُ حالةٌ واحدة: «هل ينتظرني شيء؟».
- *
- * 🪤 **ويُشغَّل والصفحةُ مخفيّة** — مقيسٌ على كروم ببروتوكول المطوّرين: بعد
- *    لمسةٍ موثوقةٍ واحدة و`visibilityState === 'hidden'` تُستوفى `play()` و
- *    `paused === false` و`currentTime` يتقدّم. والحارسُ الذي كتبتُه أوّلاً
- *    (`if (document.hidden) return`) كان يُسكت الإنذارَ في أهمّ الحالات.
- * 🪤 ويبقى قيدٌ لا يزول: آيفون يُوقف الصوتَ والمؤقّتاتِ إذا **خرج** المستخدمُ
- *    من التطبيق. والتنبيهُ والتطبيقُ مغلقٌ وظيفةُ **إشعار الجوّال** (v14.13).
+ * ويُشغَّل والصفحةُ مخفيّة: التاجرُ في تابٍ آخر أحوجُ إليه.
+ * 🪤 وقيدٌ لا يزول من هنا: الجوّالُ يُوقف الصوتَ إذا خرج المستخدمُ من التطبيق.
+ *    والتنبيهُ والتطبيقُ مغلقٌ وظيفةُ إشعار الجوّال.
  */
 
 /** نغمةُ الحدث الواحد — ملفٌّ محلّيٌّ عمداً: الخارجيَّ حجبته سياسةُ الأمان (v16.02). */
@@ -43,20 +38,23 @@ const TONE_SRC = '/notify.mp3';
 const ALARM_SRC = '/order-alarm.mp3';
 
 /**
- * سقفُ الإنذار المتّصل. ناصر لم يطلب سقفاً («إلى أن يُستلم أو يُلغى»)، وهذا
- * هو السلوكُ ما دام أحدٌ أمام الشاشة — لكنّ تاباً منسيّاً على مكتبٍ لا يجوز
- * أن يرنّ إلى الصباح. ساعةٌ **تُجدَّد مع كلّ طلبٍ جديد**، فلا تُسكِت إنذاراً
- * حقيقياً أبداً. 🪤 ولا يُكتب هذا الرقمُ في أيّ نصٍّ ظاهر.
+ * كلَّ كم يُسأل «أما زال يُسمع؟» ما دام طلبٌ ينتظر. ليس هو الذي يرنّ (الملفُّ يُلفّ
+ * بذاته) بل الذي **يُعيده** إن أسكته غيرُنا: زرُّ الوسائط · مكالمة · ملفٌّ لم يُحمَّل.
+ *
+ * 🔴 v17.47 — ولا سقفَ للرنين. كان هنا سقفُ ساعةٍ أُضيف احتياطاً لتابٍ منسيّ، وأمرُ
+ *    ناصر صريح: «النغمة تبقى شغّالة ولا تنطفي إلّا في حال أكّد استلامَ الطلب أو ألغاه».
+ *    ونهايتُه الطبيعيّة قائمة: خروجُ الطلب من الانتظار (تأكيد · إلغاء · انتهاءُ مهلته).
  */
-const MAX_ALARM_MS = 60 * 60 * 1000;
+const WATCH_MS = 3000;
 
-/** كم مرّةً يُفحص السقف — وهو المؤقّتُ الوحيد، وتباطؤُه لا يُسكت شيئاً. */
-const GUARD_MS = 30000;
+/** كم سؤالاً متتالياً بلا تقدّمٍ قبل أن يُعاد تحميلُ الملفّ — أطولُ من تحميله الأوّل على شبكةٍ بطيئة. */
+const STILL_TIMES = 6;
 
 let tone: HTMLAudioElement | null = null;
 let alarm: HTMLAudioElement | null = null;
-let unlocked = false;
 let unlockBound = false;
+/** عنصرٌ نال إذنَ التشغيل — يُشغَّل بعدها بلا لمسة. */
+const granted = new WeakSet<HTMLAudioElement>();
 
 const make = (src: string, loop: boolean): HTMLAudioElement | null => {
     if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
@@ -93,7 +91,7 @@ const alarmEl = (): HTMLAudioElement | null => {
                     alarm.dataset.fallback = '1';
                     alarm.src = TONE_SRC;
                     alarm.loop = true;
-                    if (alarmKeys.length) { const p = alarm.play(); if (p && p.catch) p.catch(() => { /* ignore */ }); }
+                    if (alarmKeys.length) { const p = alarm.play(); if (p && p.catch) p.catch(() => { /* تُعيده المراقبة */ }); }
                 } catch { /* ignore */ }
             }, { once: true });
         }
@@ -102,52 +100,62 @@ const alarmEl = (): HTMLAudioElement | null => {
 };
 
 /**
- * يُفتح القفلُ عند **أوّل تفاعلٍ حقيقيّ**: يُشغَّل العنصران صامتين ثمّ يُوقَفان،
- * فيمنح المتصفّحُ كلَّ واحدٍ منهما إذناً دائماً.
+ * الأحداثُ التي يمنح بها المتصفّحُ إذنَ الصوت — من مواصفة HTML («activation triggering
+ * input event»): `keydown` · `mousedown` · `pointerup` لغير الفأرة · `touchend`؛ و`click`
+ * معها لأنه ما تشترطه WebKit. 🪤 و`touchstart` و`pointerdown` باللمس **ليسا منها** (قد
+ * يكونان أوّلَ تمرير) — وكانا الوحيدين هنا حتى v17.47.
+ */
+const GESTURES = ['pointerup', 'touchend', 'mousedown', 'click', 'keydown'] as const;
+
+/**
+ * يأخذ الإذنَ لعنصرٍ واحد: يُشغَّل مكتوماً داخل اللمسة ثمّ يُوقَف.
+ *
+ * 🔴 v16.73 — **`muted` لا `volume`.** وثيقةُ أبل بنصّها: «On iOS devices … **The volume
+ *    property is not settable in JavaScript.**» فكان `volume = 0` يعزف النغمةَ والإنذارَ
+ *    بكامل الصوت عند أوّل لمسة. و`muted` قابلٌ للضبط هناك.
+ *
+ * 🔴 v17.47 — **تجربةٌ واحدةٌ في كلّ وقت، والكتمُ يُرفع إلى «مسموع» لا إلى «ما كان».**
+ *    اللمسةُ الواحدة تُطلق عدّةَ أحداث، فكانت التجربةُ تبدأ مرّتين متداخلتين: الثانيةُ
+ *    تقرأ `muted = true` الذي كتبته الأولى فتحفظه «الأصلَ» وتُعيده في النهاية ⇒ النغمةُ
+ *    والإنذارُ **مكتومان إلى أن يُغلَق التطبيق**، والطلبُ يصل بلا صوت (قِيس في كروم
+ *    باللمس: `paused=false muted=true`). وهو بلاغُ ناصر ٢٥ ديسمبر.
+ */
+const tryQuietly = (a: HTMLAudioElement | null): void => {
+    if (!a || granted.has(a) || !a.paused) return;
+    a.muted = true;
+    const settle = (ok: boolean) => {
+        if (ok) granted.add(a);
+        try { a.pause(); a.currentTime = 0; } catch { /* ignore */ }
+        a.muted = false;
+        if (a === alarm) ring();   // طلبٌ وصل أثناء التجربة
+    };
+    try {
+        const p = a.play();
+        if (p && typeof p.then === 'function') p.then(() => settle(true), () => settle(false));
+        else settle(true);
+    } catch { settle(false); }
+};
+
+/**
+ * يربط الصوتَ بتفاعل المستخدم وبعودته إلى الصفحة.
  * 🔴 **والعنصران معاً في نفس اللمسة**: الإذنُ لكلّ عنصرٍ على حِدة، فعنصرُ إنذارٍ
  *    يُفتح قفلُه لاحقاً (بلا لمسة) يبقى محجوباً — وهو العيبُ نفسُه مكرَّراً.
+ * 🔴 v17.47 — **واللمسةُ لا تُجرّب عنصراً يرنّ**: كانت توقفه (والتطبيقُ يرنّ قبل أوّل لمسة،
+ *    إذ لا يشترطها) ولا يُعيده شيء. وطلبٌ ينتظر يُسمَع بصوته داخل اللمسة نفسِها.
+ * 🔴 **والمستمعُ يبقى**: لمسةٌ واحدةٌ قد تُرفض، وآيفون يُوقف الصوتَ كلّما خرج صاحبُه من
+ *    التطبيق — فكلُّ لمسةٍ وكلُّ عودةٍ تسأل: أطلبٌ ينتظر ولا يُسمَع؟
  */
 export const unlockSound = (): void => {
-    if (unlocked || unlockBound || typeof window === 'undefined') return;
+    if (unlockBound || typeof window === 'undefined') return;
     unlockBound = true;
-    const open = () => {
-        for (const a of [toneEl(), alarmEl()]) {
-            if (!a) { unlocked = true; continue; }
-            /**
-             * 🔴 v16.73 — **`muted` لا `volume`.** كان هنا `a.volume = 0` ظنّاً
-             *    أن التشغيلَ التجريبيَّ صامت، و**هذا السطرُ لا يفعل شيئاً على
-             *    آيفون**. وثيقةُ أبل بنصّها: «On iOS devices, the audio level is
-             *    always under the user's physical control. **The volume property
-             *    is not settable in JavaScript.** Reading the volume property
-             *    always returns 1.»
-             *
-             *    فكان فتحُ القفل يعزف **النغمةَ والإنذارَ بكامل الصوت** عند أوّل
-             *    لمسةٍ بعد فتح التطبيق. والإنذارُ `loop = true` وملفُّه نغمةُ
-             *    الإشعار مكرَّرة ⇒ عدّةُ رنّاتٍ ثمّ صمتٌ حين يصل أمرُ الإيقاف.
-             *    وهذا حرفياً بلاغُ ناصر: «نغمة كأنّ مشترياً اشترى… ٥ مرّات ثمّ
-             *    تتوقّف، في حساب التاجر والمشتري معاً، ولا أحدَ اشترى شيئاً».
-             *    وقِيس في القاعدة: **صفرُ طلبٍ معلّق** — فلم يكن إنذاراً حقيقياً.
-             *
-             * 🪤 و`muted` **قابلٌ للضبط على آيفون** (وهو ما توصي به أبل لهذه
-             *    الحالة بعينها)، ويُرفع بعد الإيقاف فلا يُكتم صوتٌ حقيقيّ بعده.
-             */
-            const wasMuted = a.muted;
-            const settle = () => {
-                try { a.pause(); a.currentTime = 0; } catch { /* ignore */ }
-                a.muted = wasMuted;
-            };
-            try {
-                a.muted = true;
-                const p = a.play();
-                if (p && typeof p.then === 'function') {
-                    p.then(() => { settle(); unlocked = true; }).catch(() => { settle(); });
-                } else { settle(); unlocked = true; }
-            } catch { a.muted = wasMuted; }
-        }
+    const touched = () => {
+        tryQuietly(toneEl());
+        if (alarmKeys.length) ring(); else tryQuietly(alarmEl());
     };
-    for (const ev of ['pointerdown', 'touchstart', 'keydown']) {
-        try { window.addEventListener(ev, open, { once: true, passive: true }); } catch { /* ignore */ }
-    }
+    const back = () => { if (typeof document === 'undefined' || !document.hidden) ring(); };
+    for (const ev of GESTURES) window.addEventListener(ev, touched, { passive: true });
+    for (const ev of ['focus', 'pageshow', 'online']) window.addEventListener(ev, back);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', back);
 };
 
 /**
@@ -181,7 +189,7 @@ let lastToneAt = 0;
  */
 export const playSound = (): void => {
     // ① الإنذارُ يرنّ ⇒ النغمةُ المفردة مكرَّرةٌ لا مفيدة.
-    if (alarm && !alarm.paused) return;
+    if (isAlarmRinging()) return;
     const now = Date.now();
     // ② حدثان متقاربان ⇒ نغمةٌ واحدة.
     if (now - lastToneAt < TONE_GAP_MS) return;
@@ -200,30 +208,43 @@ export const playSound = (): void => {
 // إنذارُ الطلب — حالةٌ واحدة: «هل ينتظرني طلبٌ لم أستلمه؟»
 // ═══════════════════════════════════════════════════════════════════════════
 let alarmKeys: string[] = [];
-let alarmUntil = 0;
-let guard: ReturnType<typeof setInterval> | null = null;
+let watch: ReturnType<typeof setInterval> | null = null;
+/** موضعُ العزف عند آخر سؤال، وكم سؤالاً لم يتقدّم — ما لا يتقدّم لا يُسمع. */
+let lastAt = -1;
+let still = 0;
 
-/** يبدأ الرنينَ المتّصل. نداءٌ ثانٍ وهو يرنّ **لا يُعيده من البداية**. */
-export const startOrderAlarm = (): void => {
-    const a = alarmEl();
-    if (!a) return;
-    if (!a.paused) return;
+/** يُسمِع الإنذارَ إن كان طلبٌ ينتظر ولا يرنّ. نداءٌ ثانٍ وهو يرنّ **لا يُعيده من البداية**. */
+const ring = (): void => {
+    const a = alarmKeys.length ? alarmEl() : null;
+    if (!a || !a.paused) return;
     try {
+        a.muted = false;
         a.currentTime = 0;
+        lastAt = -1;
+        still = 0;
         const p = a.play();
-        if (p && typeof p.catch === 'function') p.catch(() => { /* محجوبٌ حتى أوّل تفاعل */ });
+        if (p && typeof p.then === 'function') p.then(() => { granted.add(a); }, () => { /* محجوبٌ حتى لمسةٍ أو عودة */ });
     } catch { /* ignore */ }
-    if (!guard) {
-        guard = setInterval(() => {
-            if (Date.now() > alarmUntil) stopOrderAlarm();
-        }, GUARD_MS);
-    }
 };
 
-/** يُسكت الإنذار — عند الاستلام أو الإلغاء أو الخروج. */
+/**
+ * المراقبة: ما دام طلبٌ ينتظر، يُسمَع. متوقّفٌ ⇒ يُشغَّل؛ «يعمل» ولا يتقدّم (انقطع تحميلُ
+ * ملفّه) ⇒ يُحمَّل من جديد. 🪤 وتباطؤُ المؤقّت في تابٍ خلفيٍّ لا يُسكت شيئاً: الرنينُ للملفّ.
+ */
+const lookAfter = (): void => {
+    const a = alarm;
+    if (a && !a.paused) {
+        still = a.currentTime === lastAt ? still + 1 : 0;
+        lastAt = a.currentTime;
+        if (still >= STILL_TIMES) { try { a.pause(); a.load(); } catch { /* ignore */ } }
+    }
+    ring();
+};
+
+/** يُسكت الإنذار — حين لا يبقى طلبٌ ينتظر، أو عند الخروج من الحساب. */
 export const stopOrderAlarm = (): void => {
     alarmKeys = [];
-    if (guard) { clearInterval(guard); guard = null; }
+    if (watch) { clearInterval(watch); watch = null; }
     if (alarm) {
         try { alarm.pause(); alarm.currentTime = 0; } catch { /* ignore */ }
     }
@@ -236,22 +257,19 @@ export const stopOrderAlarm = (): void => {
  *    (استلام/إلغاء) يترك الإنذارَ يرنّ إن وصل التغييرُ بمسارٍ آخر — إعادةُ
  *    جلبٍ، أو إلغاءٌ من المشتري، أو انتهاءُ مهلة. والمقارنةُ بالقائمة تُصيب
  *    كلَّ المسارات.
- * 🪤 وأيُّ طلبٍ **جديد** يُجدّد مهلةَ السقف: فلا يُسكِت السقفُ إنذاراً حقيقياً.
  */
 export const syncOrderAlarm = (keys: string[]): void => {
     const want = (keys || []).filter(Boolean);
     if (!want.length) { stopOrderAlarm(); return; }
-    const fresh = want.some(k => !alarmKeys.includes(k));
     alarmKeys = want;
-    if (fresh) alarmUntil = Date.now() + MAX_ALARM_MS;
-    if (Date.now() > alarmUntil) { stopOrderAlarm(); return; }
-    startOrderAlarm();
+    ring();
+    if (!watch) watch = setInterval(lookAfter, WATCH_MS);
 };
 
-/** للاختبار وحده: هل يرنّ الآن؟ */
-export const isAlarmRinging = (): boolean => !!alarm && !alarm.paused;
+/** هل يُسمَع الإنذارُ الآن؟ (تجربةُ الإذن الصامتةُ ليست رنيناً.) */
+export const isAlarmRinging = (): boolean => !!alarm && !alarm.paused && alarmKeys.length > 0;
 
 /** للاختبار وحده: كم طلباً ينتظر؟ */
 export const waitingCount = (): number => alarmKeys.length;
 
-export default { unlockSound, playSound, startOrderAlarm, stopOrderAlarm, syncOrderAlarm };
+export default { unlockSound, playSound, stopOrderAlarm, syncOrderAlarm };

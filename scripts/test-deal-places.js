@@ -31,7 +31,7 @@ export const edit = ({ deal, branches, activeLocationsList = [], primaryKey, unp
     const locKeyOf = (d: any) => locKey(d.locationId, d.mapLocation?.lat, d.mapLocation?.lng);
     let extraLocKeys: string[] = [], dealPlaces: any[] = [], variantLocGroups: any = {};
     const setExtraLocKeys = (v: any) => { extraLocKeys = v; }, setDealPlaces = (v: any) => { dealPlaces = v; }, setVariantLocGroups = (v: any) => { variantLocGroups = v; };
-${cut('        if (deal.locations && deal.locations.length > 1) {', "        // Prefer the seller's original choice")}
+${cut('        if (deal.locations && deal.locations.length > 1) {', '        openedStock.current = fullStock(deal);')}
 ${cut('    const storeLocationChips: LocationChip[] = React.useMemo(() => {', '    const currentCandidateKey = locKeyOf({')}
     const currentCandidateKey = primaryKey, listed = mergedLocationChips.map((c: any) => c.label), topCard = storeLocationChips.length;
     extraLocKeys = extraLocKeys.filter((k) => !unpick.includes(k));

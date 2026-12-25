@@ -148,7 +148,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                     // see in a native iOS drawer (sits roughly level with
                     // the battery glyph instead of crowding the notch).
                     paddingTop: 'calc(var(--taki-safe-top) + 36px)',
-                    paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)',
+                    paddingBottom: 'calc(var(--taki-safe-bottom) + 16px)',
                     paddingInline: 18,
                     display: 'flex',
                     flexDirection: 'column',

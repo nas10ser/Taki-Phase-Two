@@ -254,6 +254,7 @@ const Privacy: React.FC = () => {
                     <><strong>الجهات النظامية والأمنية والقضائية</strong>: عند ورود طلب رسميّ بموجب الأنظمة، أو عند الحاجة لحماية المنصّة أو مستخدميها أو الغير من ضرر محتمل.</>,
                     <><strong>مزوّد بيانات الخرائط</strong> (OpenStreetMap / Nominatim): لا يَصله منك حساب ولا جهاز ولا عنوان إنترنت — يَصله <strong>من خادمنا</strong> نقطةٌ جغرافيّةٌ تقريبيّةٌ وحدها حين تطلب وصفَ عنوانك من الخريطة، ويُحفظ الوصفُ عندنا فلا يُعاد سؤاله عن النقطة نفسها.</>,
                     <><strong>خدمات إيصال الإشعارات</strong> (أبل · جوجل · مُشغّل متصفّحك): حين تأذن بالإشعارات على جهازك يمرّ بها نصُّ الإشعار وعنوان جهازك لتُوصِله إليه. وفي المتصفّح يخرج النصُّ من خادمنا مشفَّراً لا يفكّه إلّا جهازك.</>,
+                    <><strong>مزوّد الرسائل النصّية</strong>: حين نطلب من <strong>التاجر</strong> إثبات رقم جوّاله — عند إنشاء حسابه أو تغيير رقمه — يصله من خادمنا رقمُ الجوّال ورمزُ التحقّق وحدهما، ليُوصِل الرمز في رسالة نصّية لا لأيّ غرضٍ آخر. ولا يصله الاسمُ ولا البريدُ ولا شيءٌ آخر من الحساب، ولا يُطلب ذلك من المشترين.</>,
                     <><strong>الأغراض المشروعة الأخرى</strong>: كالتدقيق، حلّ النزاعات، عمليات إعادة الهيكلة أو التَنازل، أو أيّ غرض آخر تَسمح به الأنظمة.</>,
                 ] : [
                     <><strong>The other party to the transaction</strong>: the merchant receives what is needed to contact you and hand over the offer, and the buyer sees what the merchant has published of their store and offer details.</>,
@@ -261,6 +262,7 @@ const Privacy: React.FC = () => {
                     <><strong>Regulatory, security and judicial authorities</strong>: upon receipt of an official request under the law, or where necessary to protect the platform, its users or third parties from potential harm.</>,
                     <><strong>The map-data provider</strong> (OpenStreetMap / Nominatim): it receives no account, no device and no IP address from you — it receives, <strong>from our server</strong>, only an approximate geographic point when you ask for your address description from the map, and the description is stored with us so the same point is never queried again.</>,
                     <><strong>Push notification services</strong> (Apple, Google, your browser’s operator): once you allow notifications on your device, the text of the notification and your device’s address pass through them so that it reaches you. In a browser, the text leaves our server encrypted and only your device can decrypt it.</>,
+                    <><strong>The text-message provider</strong>: when we ask a <strong>merchant</strong> to confirm a mobile number — on creating a merchant account or changing that number — it receives from our server only the mobile number and the verification code, solely to send that code by text message. It does not receive the name, the email or anything else from the account, and buyers are never asked for this.</>,
                     <><strong>Other legitimate purposes</strong>: such as auditing, dispute resolution, restructuring or assignment, or any other purpose permitted by law.</>,
                 ]} />
                 <Paragraph>

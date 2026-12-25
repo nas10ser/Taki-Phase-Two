@@ -184,7 +184,7 @@ export const BannerImageEditor: React.FC<Props> = ({
     };
 
     const headerH = 'calc(var(--taki-safe-top) + 58px)';
-    const footerH = 'calc(env(safe-area-inset-bottom, 12px) + 132px)';
+    const footerH = 'calc(var(--taki-safe-bottom) + 132px)';
     const ready = !!nat && !loadErr && baseScale > 0;
 
     const node = (
@@ -301,7 +301,7 @@ export const BannerImageEditor: React.FC<Props> = ({
 
             {/* Footer: zoom slider + actions */}
             <div style={{
-                height: footerH, paddingBottom: 'env(safe-area-inset-bottom, 12px)',
+                height: footerH, paddingBottom: 'var(--taki-safe-bottom)',
                 paddingLeft: 16, paddingRight: 16, paddingTop: 14,
                 display: 'flex', flexDirection: 'column', gap: 12,
                 borderTop: '1px solid rgba(255,255,255,0.08)', background: '#0b0b0c',

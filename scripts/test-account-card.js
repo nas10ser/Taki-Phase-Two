@@ -60,6 +60,8 @@ const PW = 'Good#Pass1';
 const SYN = 'tg42@telegram.taki.app';
 const TG = { a: { email: SYN }, authA: { email: SYN, password: 'random-uuid-pair-never-shown' } };
 const CARD_JS = new Map();
+// v17.47 — إثباتُ الجوّال مطفأٌ في هذا الاختبار وله اختبارُه (`test-merchant-otp-ui.js`): من ناداه هنا فقد خالف المفتاح.
+const otpOffHere = () => { throw new Error('إثباتُ الجوّال نُودي ومفتاحُه مطفأ'); };
 
 /* global Response */
 // 🪤 عالميٌّ في نود ١٨+ ويغيب عن قائمة المدقّق لسكربتات Node — فيُعلَن هنا لا في الإعداد العامّ (درسُ v17.25).
@@ -154,6 +156,7 @@ const world = (mutations = [], opts = {}) => {
     const app = H.mount(env, { ...a }, { mirror: () => {} });
     const alerts = [];
     const ctx = { user: { ...a }, language: opts.lang || 'ar', updateProfile: (...x) => app.W.updateProfile(...x),
+        platformSettings: { merchantPhoneOtp: false }, refreshPhones: otpOffHere,
         customAlert: async (m) => { alerts.push(String(m)); } };
 
     // React ثانٍ للبطاقة (الأوّلُ يحمل `profileWrites`): خاناتٌ منفصلة كما في شجرةٍ حقيقيّة.
@@ -187,6 +190,9 @@ const world = (mutations = [], opts = {}) => {
         './TurnstileWidget': { __esModule: true, default: () => null },
         './PasswordField': { __esModule: true, default: (p) => ({ type: 'PasswordField', props: { ...p, children: [] } }),
             pwIsStrong: () => true, pwChecks: () => ({}) },
+        '../hooks/useMerchantOtp': { useMerchantOtp: () => ({ busy: '', reset() {}, send: otpOffHere }), otpFixFirst: otpOffHere, otpNotNeeded: otpOffHere },
+        './MerchantPhoneStep': { __esModule: true, default: otpOffHere },
+        '../services/merchantOtp': { otpRefusalText: otpOffHere },
     };
     const mod = { exports: {} };
     new Function('module', 'exports', 'require', js)(mod, mod.exports, (id) => {

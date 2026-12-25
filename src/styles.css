@@ -232,7 +232,7 @@
         على `<html>` مباشرةً فيدهس ما نكتبه هنا. */
   --taki-safe-top: env(safe-area-inset-top, 0px);
   --taki-safe-right: env(safe-area-inset-right, 0px);
-  --taki-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --taki-safe-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--taki-lost, 0px));
   --taki-safe-left: env(safe-area-inset-left, 0px);
 }
 
@@ -555,7 +555,7 @@ textarea:focus {
   background: var(--nav-bg);
   backdrop-filter: blur(20px) saturate(180%);
   border-top: 1px solid var(--nav-border);
-  padding: 6px 0 env(safe-area-inset-bottom, 8px);
+  padding: 6px 0 var(--taki-safe-bottom);
   z-index: 1100;
   isolation: isolate;
   display: flex;
@@ -948,7 +948,7 @@ textarea:focus {
    `bottom: 0` overlapped the nav when BottomNav was added to DealDetails. */
 .book-cta {
   position: fixed;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 60px);
+  bottom: calc(var(--taki-safe-bottom) + 60px);
   left: 0;
   right: 0;
   padding: 12px 16px;
@@ -1553,7 +1553,7 @@ textarea:focus {
   .profile-header { padding: 18px 20px 24px; }
   .nav-item { padding: 4px 10px; font-size: 0.7rem; }
   .nav-item span:first-child { font-size: 1.05rem !important; }
-  .bottom-nav { padding-top: 4px; padding-bottom: max(env(safe-area-inset-bottom, 4px), 4px); }
+  .bottom-nav { padding-top: 4px; padding-bottom: max(var(--taki-safe-bottom), 4px); }
   .page-content { padding-bottom: 70px; }
 }
 
@@ -1569,12 +1569,12 @@ textarea:focus {
 
 @supports (padding: env(safe-area-inset-bottom)) {
   .bottom-nav {
-    padding-bottom: max(env(safe-area-inset-bottom), 8px);
+    padding-bottom: max(var(--taki-safe-bottom), 8px);
     padding-left: env(safe-area-inset-left, 0px);
     padding-right: env(safe-area-inset-right, 0px);
   }
   .book-cta {
-    padding-bottom: max(env(safe-area-inset-bottom), 12px);
+    padding-bottom: max(var(--taki-safe-bottom), 12px);
     padding-left: max(env(safe-area-inset-left, 0px), 16px);
     padding-right: max(env(safe-area-inset-right, 0px), 16px);
   }
@@ -1589,7 +1589,7 @@ textarea:focus {
     padding-right: max(env(safe-area-inset-right, 0px), 20px);
   }
   .page-content {
-    padding-bottom: calc(90px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(90px + var(--taki-safe-bottom));
   }
   /* 🔴 v16.45 (بلاغُ ناصر ٢٠ نوفمبر ٢٠٢٦): «عند فتح صفحة شكواي لا زال رمز
      الرجوع مرتفع في أعلى الصفحة بحيث إني لا أستطيع النقر عليه — موجود مكان

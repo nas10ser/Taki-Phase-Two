@@ -5,6 +5,7 @@ import App from './App';
 import ErrorBoundary from './components/ErrorBoundary';
 import { initSentry } from './services/sentry';
 import { looksLikeTelegram, ensureTelegramSdk, initTelegramMiniApp } from './services/telegramMiniApp';
+import { watchLostViewport } from './utils/lostViewport';
 
 // Error monitoring — no-op until SENTRY_DSN is configured (see services/sentry.ts).
 initSentry();
@@ -63,6 +64,9 @@ if ((globalThis as any).Capacitor?.isNativePlatform?.()) {
         },
     }));
 }
+
+// v17.47 — ومن فتحها من أيقونة Safari: ما يلتصق بأسفل الشاشة يبقى ظاهراً. وتعذُّرُه لا يمنع التصيير.
+try { watchLostViewport(); } catch { /* الصفحةُ كما كانت */ }
 
 const renderApp = () => root.render(
     <ErrorBoundary>

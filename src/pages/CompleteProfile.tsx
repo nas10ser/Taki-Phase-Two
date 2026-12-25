@@ -8,6 +8,11 @@ import { accountErrorText } from '../utils/accountEdit';
 import { useBandSurface } from '../utils/statusBand';
 import { completionDefaults, mirrorAuthMetadata, planProfileCompletion, readAccountBasics } from '../repositories/profileWrite';
 import { samePhone } from '../../shared/phone';
+import { useCaptchaToken } from '../hooks/useCaptchaToken';
+import { useMerchantOtp } from '../hooks/useMerchantOtp';
+import type { OtpPassed } from '../hooks/useMerchantOtp';
+import MerchantPhoneStep from '../components/MerchantPhoneStep';
+import TurnstileWidget from '../components/TurnstileWidget';
 
 // Shown after a user signs in via Google/Apple OAuth. The OAuth provider
 // gives us email + name but never the Saudi phone number, the buyer/seller
@@ -17,7 +22,7 @@ import { samePhone } from '../../shared/phone';
 const CompleteProfile: React.FC = () => {
     const history = useHistory();
     const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم خلفيّةَ الشاشة
-    const { user, language, customAlert, updateProfile } = useApp();
+    const { user, language, customAlert, updateProfile, refreshPhones, platformSettings } = useApp();
     const isRTL = language === 'ar';
     const t = useCallback((ar: string, en: string) => (isRTL ? ar : en), [isRTL]);
 
@@ -47,6 +52,17 @@ const CompleteProfile: React.FC = () => {
     const [phoneError, setPhoneError] = useState('');
     const [phoneChecking, setPhoneChecking] = useState(false);
     const [loading, setLoading] = useState(false);
+
+    /**
+     * v17.47 — جوّالُ التاجر يُثبَت برمزٍ حين يكون التحقّقُ مشغَّلاً، والمشتري لا يُسأل عن شيء. وهو حالان: مَن يصير تاجراً من
+     * حسابه (`register`: يربط الخادمُ التحقّقَ بحسابه، والقاعدةُ تطلبه عند «متابعة»)، وتاجرٌ ينقصه الجوّالُ (`change_phone`:
+     * يحفظه الخادمُ لحظةَ صحّ الرمز). ورقمُ التاجر كما هو في حسابه لا يلزمه شيء.
+     */
+    const captcha = useCaptchaToken();
+    const otp = useMerchantOtp({ purpose: defaults.seller ? 'change_phone' : 'register', phone, owner: user?.id, spend: defaults.seller ? undefined : captcha.spend });
+    const otpOn = platformSettings.merchantPhoneOtp && userType === 'seller' && !otp.off;
+    const otpSkip = defaults.seller && samePhone(phone, user?.phone);
+    const phoneUnproven = otpOn && !otpSkip && otp.stage !== 'verified';
 
     // Match the Register page background so iOS rubber-band overscroll
     // doesn't expose the light --body-bg behind the navy gradient.
@@ -171,10 +187,21 @@ const CompleteProfile: React.FC = () => {
             history.replace(plan.userType === 'seller' ? '/seller' : '/');
         } catch (err: any) {
             console.error('complete profile failed', err);
+            if (err?.reason === 'phone_not_verified') otp.reset();   // قدُم التحقّقُ أو استُعمل: لا تبقى الشاشةُ تقول «تم»
             await customAlert('⚠️ ' + accountErrorText(err, language !== 'ar', ['لم تُحفظ بياناتك — أعد المحاولة بعد قليل.', 'Your details were not saved — please try again shortly.']));
         } finally {
             setLoading(false);
         }
+    };
+
+    /**
+     * تاجرٌ صحّ رمزُه ⇒ حُفظ جوّالُه للتوّ، فقد ينقله اكتمالُ صفّه من هذه الشاشة (الريل-تايم) قبل أن يضغط «متابعة» فيضيع ما
+     * كتبه فيها ⇒ تُحدَّث الواجهةُ من الصفّ ويُكمَل الحفظُ من ضغطته هذه. ومن يصير تاجراً الآن لم يُحفظ له شيءٌ بعد: يضغطها هو.
+     */
+    const onPhonePassed = async (how: OtpPassed) => {
+        if (how !== 'verified' || !defaults.seller || !user) return;
+        await refreshPhones(user.id).catch(() => undefined);   // تعذّرت القراءة ⇒ يقولها الحفظُ بعدها، وهو يقرأ الصفَّ بنفسه
+        if (name.trim() && (defaults.shop || shopName.trim())) await handleSubmit();
     };
 
     const containerStyle: React.CSSProperties = {
@@ -205,7 +232,29 @@ const CompleteProfile: React.FC = () => {
         fontWeight: 700, transition: 'all 0.2s'
     });
 
-    const submitDisabled = loading || phoneChecking || !!phoneError || !name.trim() || !userType || !isPhoneFormatValid || (userType === 'seller' && !defaults.shop && !shopName.trim());
+    const submitDisabled = loading || phoneChecking || !!phoneError || !name.trim() || !userType || !isPhoneFormatValid || (userType === 'seller' && !defaults.shop && !shopName.trim()) || phoneUnproven;
+
+    const phoneField = (
+        <input type="tel" value={phone} onChange={handlePhoneChange} onBlur={handlePhoneBlur}
+               placeholder="05xxxxxxxx" inputMode="numeric" dir="ltr"
+               style={{ ...inputStyle, borderColor: phoneError ? '#ef4444' : (isPhoneFormatValid && !phoneChecking ? '#10b981' : 'rgba(148, 163, 184, 0.25)') }} />
+    );
+    const phoneLines = (
+        <>
+            {phoneError && (
+                <div style={{ marginTop: 8, fontSize: '0.82rem', color: '#fca5a5', fontWeight: 700,
+                    background: 'rgba(239,68,68,0.08)', padding: '10px 14px', borderRadius: 12,
+                    border: '1px solid rgba(239,68,68,0.2)' }}>
+                    {phoneError}
+                </div>
+            )}
+            {phoneChecking && (
+                <div style={{ marginTop: 6, fontSize: '0.78rem', color: '#f59e0b', fontWeight: 600 }}>
+                    ⏳ {t('جاري التحقق من التوفر...', 'Checking availability...')}
+                </div>
+            )}
+        </>
+    );
 
     return (
         <div ref={bandRef} style={containerStyle}>
@@ -244,21 +293,15 @@ const CompleteProfile: React.FC = () => {
 
                     <div>
                         <label style={labelStyle}>{t('رقم الجوال', 'Phone Number')} <span style={{ color: '#ef4444' }}>*</span></label>
-                        <input type="tel" value={phone} onChange={handlePhoneChange} onBlur={handlePhoneBlur}
-                               placeholder="05xxxxxxxx" inputMode="numeric" dir="ltr"
-                               style={{ ...inputStyle, borderColor: phoneError ? '#ef4444' : (isPhoneFormatValid && !phoneChecking ? '#10b981' : 'rgba(148, 163, 184, 0.25)') }} />
-                        {phoneError && (
-                            <div style={{ marginTop: 8, fontSize: '0.82rem', color: '#fca5a5', fontWeight: 700,
-                                background: 'rgba(239,68,68,0.08)', padding: '10px 14px', borderRadius: 12,
-                                border: '1px solid rgba(239,68,68,0.2)' }}>
-                                {phoneError}
-                            </div>
-                        )}
-                        {phoneChecking && (
-                            <div style={{ marginTop: 6, fontSize: '0.78rem', color: '#f59e0b', fontWeight: 600 }}>
-                                ⏳ {t('جاري التحقق من التوفر...', 'Checking availability...')}
-                            </div>
-                        )}
+                        {otpOn ? (
+                            <MerchantPhoneStep otp={otp} isRTL={isRTL} surface="navy" field={phoneField} skip={otpSkip}
+                                ready={isPhoneFormatValid && !phoneError} inputStyle={inputStyle} labelStyle={labelStyle}
+                                onPassed={how => { void onPhonePassed(how); }}>
+                                {phoneLines}
+                            </MerchantPhoneStep>
+                        ) : <>{phoneField}{phoneLines}</>}
+                        {/* كلُّ إرسالٍ يُنفق رمزَ «لست روبوتاً» — ومن له حسابُ تاجرٍ يُعرف بجلسته */}
+                        {otpOn && !defaults.seller && <TurnstileWidget onToken={captcha.onToken} isRTL={isRTL} resetSignal={captcha.nonce} />}
                         {userType === 'seller' && contactFollowsPhone && (
                             <div style={{ marginTop: 8, fontSize: '0.75rem', color: 'rgba(180, 195, 220, 0.6)', lineHeight: 1.5 }}>
                                 {t('📞 يظهر هذا الرقم لزبائنك رقماً للتواصل مع متجرك. ولتغييره بعد إكمال بياناتك: «حسابي ← الإعدادات ← معلومات التواصل للمتجر».',
@@ -300,6 +343,11 @@ const CompleteProfile: React.FC = () => {
                             }}>
                         {loading ? t('جاري الحفظ...', 'Saving...') : t('متابعة', 'Continue')}
                     </button>
+                    {phoneUnproven && (
+                        <div style={{ fontSize: '0.75rem', color: 'rgba(251, 191, 36, 0.95)', textAlign: 'center', fontWeight: 700 }}>
+                            ⚠️ {t('تحقّق من رقم جوالك للمتابعة', 'Verify your mobile number to continue')}
+                        </div>
+                    )}
                 </div>
             </div>
         </div>

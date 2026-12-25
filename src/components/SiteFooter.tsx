@@ -114,7 +114,7 @@ const SiteFooter: React.FC = () => {
         <footer dir={isRTL ? 'rtl' : 'ltr'}
             style={{
                 marginTop: 28,
-                padding: '20px 16px calc(env(safe-area-inset-bottom, 0px) + 104px)',
+                padding: '20px 16px calc(var(--taki-safe-bottom) + 104px)',
                 background: 'var(--card-bg)',
                 borderTop: '1px solid var(--border-color)',
                 fontFamily: 'inherit',

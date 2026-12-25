@@ -506,7 +506,7 @@ const AdminDashboard: React.FC = () => {
             <div
                 style={{
                     position: 'fixed', insetInline: 0,
-                    bottom: 'calc(env(safe-area-inset-bottom, 0px) + 12px)',
+                    bottom: 'calc(var(--taki-safe-bottom) + 12px)',
                     zIndex: 25, display: 'flex', justifyContent: 'center',
                     gap: 8, paddingInline: 14, pointerEvents: 'none',
                 }}

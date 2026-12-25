@@ -79,6 +79,12 @@ export interface PlatformSettings {
      *  🪤 وفشلٌ مغلق: غيابُ الصفّ = مخفيّ، لا ظاهر. */
     stockLinkEnabled: boolean;
     /**
+     * v17.47 — أيُثبت التاجرُ جوّالَه برمزٍ في رسالةٍ نصّية حين يفتح حساباً وحين يغيّر رقمَه؟
+     * 🪤 مطفأٌ حتى يقول الصفُّ `{"enabled": true}` بلفظه: غيابُه أو تعذُّرُ قراءته يعني الشاشاتِ كما كانت. والقاعدةُ
+     *    هي الحارس (`P0043`)، وهذا لِما يُعرض وحده. والمشتري لا يُسأل في الحالين (`hooks/useMerchantOtp.ts`).
+     */
+    merchantPhoneOtp: boolean;
+    /**
      * عناوينُ التواصل المنشورة — **فارغةٌ افتراضاً، فلا تُعرض**.
      * 🔴 ولا تُكتب في الكود: عنوانٌ منشورٌ لا صندوقَ له يستقبله يعني
      *    مستخدماً يشكو إلى الفراغ، ومراجعاً في المتجر يُرسل ولا يُجاب.
@@ -111,6 +117,7 @@ export const PLATFORM_SETTING_KEYS = [
     'chat_after_close_hours',
     'chat_limits', 'verification', 'refund_window',
     'stock_link_enabled', 'image_cdn_host', 'contact_emails',
+    'merchant_phone_otp',
     // 🔴 v16.25 — `tax_settings` أُضيف إلى **نفس الدفعة** لا إلى نداءٍ ثانٍ.
     //    قِيس على الإنتاج: كلُّ صفحةٍ فيها تذييلٌ كانت تُطلق نداءً مستقلّاً
     //    (`key=eq.tax_settings`) من `operatorIdentity`، وثالثاً من `useVatMode`
@@ -191,6 +198,7 @@ export const defaultPlatformSettings = (seasonalTheme = ''): PlatformSettings =>
     refundWindow: { hours: 2, merchantButton: true },
     // 🔴 مطفأ افتراضياً: فشلٌ مغلق — غيابُ الصفّ يعني مخفيّاً لا ظاهراً.
     stockLinkEnabled: false,
+    merchantPhoneOtp: false,
     contactEmails: { info: '', complain: '' },
 });
 
@@ -316,6 +324,8 @@ export const applyPlatformSetting = (
             // 🪤 `=== true` لا `!== false`: البوتُ «يفشل مفتوحاً» لأنه خدمةٌ
             //    قائمة، وهذه ميزةٌ **لم تُؤكَّد بعد** فتفشل **مغلقة**.
             return prev => ({ ...prev, stockLinkEnabled: value === true });
+        case 'merchant_phone_otp':
+            return prev => ({ ...prev, merchantPhoneOtp: (value || {}).enabled === true });
         case 'chat_after_close_hours':
             // 🪤 صفرٌ قيمةٌ صالحةٌ («تُقفل فوراً») فالحدُّ الأدنى ٠ لا ١.
             return prev => ({ ...prev, chatAfterCloseHours: num(value, 72, 0, 8760) });

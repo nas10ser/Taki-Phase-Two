@@ -43,7 +43,7 @@ const SmartHijriDatePicker: React.FC<SmartHijriDatePickerProps> = ({
 }) => {
     const [viewDate, setViewDate] = useState(() => {
         const now = new Date();
-        const formatter = new Intl.DateTimeFormat('en-u-ca-islamic-uma-nu-latn', {
+        const formatter = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn', {
             day: 'numeric',
             month: 'numeric',
             year: 'numeric'
@@ -59,7 +59,7 @@ const SmartHijriDatePicker: React.FC<SmartHijriDatePickerProps> = ({
 
     // Get Hijri parts for any Gregorian date
     const getHijri = (date: Date) => {
-        const parts = new Intl.DateTimeFormat('en-u-ca-islamic-uma-nu-latn', {
+        const parts = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura-nu-latn', {
             day: 'numeric', month: 'numeric', year: 'numeric'
         }).formatToParts(date);
         return {

@@ -337,7 +337,7 @@ export const ImageCropEditor: React.FC<Props> = ({
 
     // ===== Render =====
     const headerH = 'calc(var(--taki-safe-top) + 60px)';
-    const footerH = 'calc(env(safe-area-inset-bottom, 12px) + 76px)';
+    const footerH = 'calc(var(--taki-safe-bottom) + 76px)';
 
     const cornerStyle: React.CSSProperties = {
         position: 'absolute',
@@ -470,7 +470,7 @@ export const ImageCropEditor: React.FC<Props> = ({
             {/* Bottom action bar */}
             <div style={{
                 height: footerH,
-                paddingBottom: 'env(safe-area-inset-bottom, 12px)',
+                paddingBottom: 'var(--taki-safe-bottom)',
                 paddingLeft: 16, paddingRight: 16, paddingTop: 12,
                 display: 'flex', gap: 10,
                 borderTop: '1px solid rgba(255,255,255,0.08)',

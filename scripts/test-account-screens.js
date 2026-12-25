@@ -444,9 +444,9 @@ const SCREENS = [
         'ويقرأ حقلَي الضريبة عند كلّ فتحٍ للمحرّر (⑥)'],
     /* 14 */ [SD, '        const vatBase = tax.base.current;\n        const vatNext = tax.vat.trim();\n',
         'والحفظُ يقارن الرقمَ الضريبيّ بما فُتح عليه الحقل (⑥)'],
-    /* 15 */ [ASC, '            const { patch, storeToo } = phoneChangePatch(row, cleaned);\n            await updateProfile(patch, owner);\n'
-        + "            await customAlert(isRTL\n                ? '✅ تم حفظ رقم الجوال' + (storeToo ? '\\n\\n📞 وصار رقمُ التواصل الظاهر للزبائن في صفحة متجرك هو الرقمَ الجديد أيضاً.' : '')\n"
-        + "                : '✅ Phone saved' + (storeToo ? '\\n\\n📞 The contact number customers see on your store page is now the new number too.' : ''));\n",
+    /* 15 */ [ASC, ["    const sayPhoneSaved = (storeToo: boolean) => customAlert(isRTL\n        ? '✅ تم حفظ رقم الجوال' + (storeToo ? '\\n\\n📞 وصار رقمُ التواصل الظاهر للزبائن في صفحة متجرك هو الرقمَ الجديد أيضاً.' : '')\n"
+        + "        : '✅ Phone saved' + (storeToo ? '\\n\\n📞 The contact number customers see on your store page is now the new number too.' : ''));\n",
+        '            const { patch, storeToo } = phoneChangePatch(row, cleaned);\n            await updateProfile(patch, owner);\n            await sayPhoneSaved(storeToo);\n'],
     'تغييرُ الجوّال يُكتب لصاحب القسم، ويقول «📞» من `storeToo` وحده (SEG32-4)'],
     /* 16 */ [PRO, 'const [contactPhone, editContactPhone, contactSaved] = useStoredField(storedContact, user?.id);',
         '«حسابي»: حقلُ التواصل من `useStoredField` لصاحبه (④)'],
@@ -668,9 +668,9 @@ const M_FIELD_OWNER_NOT_DEP = { [HOOK]: [{ anchor: '    }, [stored, owner]);\n',
     const FLOWS = [
         { n: '①', run: loginCases, ok: loginOk, files: [ACC, AUTH] },
         { n: '②', run: cardTexts, ok: (o) => cardOk(o, pc), files: [ACC, HOOK, PWS] },
-        { n: '③', run: mirrorFlow, ok: mirrorOk, files: [PWS] },
+        { n: '③', run: mirrorFlow, ok: mirrorOk, files: [ACC, PWS] },
         { n: '④', run: fieldFlow, ok: fieldOk, files: [ACC, HOOK, PWS] },
-        { n: '⑥', run: taxFlow, ok: taxOk, files: [PWS, TAX] },
+        { n: '⑥', run: taxFlow, ok: taxOk, files: [ACC, PWS, TAX] },
     ];
 
     const lt = await attempt('①', loginCases);

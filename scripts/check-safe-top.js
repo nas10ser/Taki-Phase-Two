@@ -101,9 +101,11 @@ console.log('\nالحافّةُ العلويّة — الأنماطُ والتط
 
 // ── ① الحوافُّ الأربع من مصدرٍ واحد في `:root` ─────────────────────────────
 check('`:root` قائمٌ في الأنماط', !!rootBlock);
+// والسفليّةُ تجمع ما ينزل خلف حافّة الشاشة في أيقونة Safari (`utils/lostViewport.ts`، v17.47).
+const EDGE = (side) => (side === 'bottom' ? 'calc(env(safe-area-inset-bottom, 0px) + var(--taki-lost, 0px))' : `env(safe-area-inset-${side}, 0px)`);
 for (const side of ['top', 'right', 'bottom', 'left']) {
-    check(`\`--taki-safe-${side}\` = \`env(safe-area-inset-${side}, 0px)\``,
-        val(rootBlock, `--taki-safe-${side}`) === `env(safe-area-inset-${side}, 0px)`,
+    check(`\`--taki-safe-${side}\` = \`${EDGE(side)}\``,
+        val(rootBlock, `--taki-safe-${side}`) === EDGE(side),
         `القيمةُ الآن: ${val(rootBlock, `--taki-safe-${side}`) || 'غائبة'} — والارتدادُ صفر، ولا يُستعمل إلّا لاسمٍ لا يعرفه المتصفّح (ومتصفّحٌ لا يعرف \`env()\` أصلاً يُسقط القيمةَ كلَّها عند الاستعمال)`);
 }
 const tokenHomes = blocks.filter((b) => b.decls.some((d) => /^--taki-safe-(top|right|bottom|left)$/.test(d.prop)));

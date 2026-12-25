@@ -1,248 +1,207 @@
 #!/usr/bin/env node
 /**
- * test-alert-tone.js — الإنذارُ **يُشغَّل فعلاً** ولا يسكت حتى يُجاب (v16.58)
- * ═══════════════════════════════════════════════════════════════════════════
- * 🔴 **ولماذا تشغيلٌ لا `grep`**: العيبان اللذان أبلغ عنهما ناصر **لا يظهران
- *    في أيّ فحصٍ نصّيّ**:
- *    ① `new Audio(...).play()` سليمٌ قراءةً وسقوطُه سلوكُ متصفّح (الإذنُ
- *       للعنصر الذي لُمس، فعنصرٌ يُولد لحظةَ الإشعار محجوبٌ بصمت).
- *    ② ومؤقّتٌ كلَّ ١٥ ثانية «تكرارٌ» في النصّ و**سكوتٌ** في الأذن.
+ * test-alert-tone.js — الطلبُ يُسمع حتى يُجاب (v16.58 ⇐ أُعيدت كتابتُه في v17.47)
  *
- * فيُترجَم الملفُّ ويُنفَّذ تحت متصفّحٍ وهميّ:
- *   · `Audio` تُسجّل كم عنصراً أُنشئ، و`play()` **تُرفض** إلّا على عنصرٍ سبق
- *     أن شُغّل داخل نافذةِ تفاعل — وهذه هي السياسةُ الحقيقيّة.
- *   · والمؤقّتاتُ والساعةُ وهميّتان فيُقفز الزمنُ ساعاتٍ في ملّي ثانية.
+ * بلاغُ ناصر (٢٥ ديسمبر ٢٠٢٦): «عندي حجز منتج جديد من اي مشتري لابد انه في حساب التاجر
+ * من النغمة تبقى شغاله ولا تنطفي الا في حال اكد استلام الطلب او الغاه».
  *
- * 🪤 ومخرَجُ الترجمة **داخل المشروع** (`node_modules/.cache-*`): حلُّ الوحدات
- *    يصعد من موضع الملفّ (درس v16.28).
+ * 🔴 وكان هذا الاختبارُ أخضرَ والإنذارُ صامتٌ على كلّ جوّال: لمستُه حدثٌ واحد، واللمسةُ
+ *    الحقيقيّة عدّةُ أحداث تتداخل بينها تجربتا الإذن فيبقى الصوتُ مكتوماً. فالمتصفّحُ
+ *    الوهميُّ هنا (`lib/fakeAudio`) بقواعده كما تُنفَّذ، ويُقاس **ما سُمع** لا ما نُودي.
+ *
+ * وكلُّ حالةٍ تُسقطها كسرةٌ في الكود تخصّها.
  */
-const { execFileSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
+'use strict';
+process.exitCode = 1;
+const React = require('react');
+const { read, makeLoader, live } = require('./lib/realModules');
+const { browser } = require('./lib/fakeAudio');
 
-const root = path.resolve(__dirname, '..');
-const out = path.join(root, 'node_modules', '.cache-alert-tone');
+const SOUND = 'src/services/notificationSound.ts';
+const HOOK = 'src/hooks/useOrderAlertTone.ts';
+const ALARM = '/order-alarm.mp3', TONE = '/notify.mp3';
+const SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN;
+const orders = (n) => Array.from({ length: n }, (_, i) => `order:${i + 1}`);
 
-let pass = 0, fail = 0;
-const check = (name, ok, detail) => {
-    console.log(`${ok ? '  ✓' : '  ✗'} ${name}`);
-    if (!ok && detail) console.log(`      ${detail}`);
-    ok ? pass++ : fail++;
+const NAMES = {
+    quiet: 'أوّلُ لمسةٍ بلا طلبٍ لا يُسمع منها شيء',
+    after: 'لمسةٌ ثمّ طلب: يُسمع من أوّله بلا انقطاع',
+    before: 'طلبٌ قبل أوّل لمسة: يُسمع من اللمسة',
+    during: 'طلبٌ وصل والإذنُ يُؤخذ: يُسمع',
+    swipe: 'والتمريرُ بالإصبع لا يضيّع الإذنَ على اللمسة بعده',
+    app: 'وفي التطبيق يرنّ بلا لمسة، واللمسةُ لا تُسكته',
+    forgets: 'ومتصفّحٌ لا يحفظ الإذنَ يُسمِع الطلبَ داخل اللمسة نفسِها',
+    hours: 'خمسُ ساعاتٍ بلا سقف',
+    interrupted: 'ومكالمةٌ أو زرُّ الوسائط تُوقفه: يعود وحده',
+    away: 'خرج من التطبيق وعاد: يُسمع لحظةَ عودته',
+    stuck: 'وملفٌّ انقطع في منتصفه يُحمَّل من جديد',
+    slow: 'وملفٌّ بطيءُ التحميل يُنتظر ولا يُعاد من أوّله',
+    missing: 'وملفٌّ لا يصل: تُلَفّ نغمةُ الإشعار مكانه',
+    many: 'ثلاثون طلباً إنذارٌ واحد، والتحديثُ لا يُعيده من أوّله',
+    partly: 'أُجيب واحدٌ وبقي غيرُه: يرنّ',
+    answered: 'أُجيب الأخير: يسكت فوراً ولا يبقى مؤقّت',
+    race: 'أُجيب والصوتُ لم يبدأ بعد: لا يبدأ',
+    again: 'وطلبٌ جديدٌ بعد الصمت يرنّ بلا لمسة',
+    tone: 'نغمةُ الإشعار تُسمع مرّةً، ولا تُعزف فوق الإنذار',
+    who: 'ومن يرنّ عنده: التاجرُ وحده، وعلى ما لم يُجَب',
+    out: 'والخروجُ من الحساب يُسكته',
 };
 
-console.log('\nإنذارُ الطلب — يرنّ بلا توقّف، ويسكت حين يُجاب');
+const cases = async (patched = {}) => {
+    const got = {};
+    const open = (opts) => {
+        const b = browser(opts);
+        const load = makeLoader({ patched, globals: b.globals });
+        const S = load(SOUND.replace('.ts', ''));
+        return { b, S, load };
+    };
+    const ready = async (opts) => { const o = open(opts); o.S.unlockSound(); await o.b.tap(); await o.b.run(200); return o; };
+    /** كم سُمع من الإنذار في هذه المدّة؟ */
+    const during = async (b, ms, src = ALARM) => { const was = b.heard(src); await b.run(ms); return b.heard(src) - was; };
+    let o;
 
-fs.rmSync(out, { recursive: true, force: true });
-try {
-    execFileSync('npx', ['tsc', 'src/services/notificationSound.ts',
-        '--outDir', out, '--module', 'commonjs', '--target', 'es2017',
-        '--lib', 'es2017,dom', '--skipLibCheck', '--strict'],
-        { cwd: root, stdio: 'pipe' });
-} catch (e) {
-    console.log('  ✗ تعذّرت ترجمةُ الخدمة');
-    console.log(String(e.stdout || e.stderr || e).slice(0, 2000));
-    process.exit(1);
-}
+    o = await ready();
+    got.quiet = b0(o) && o.b.els.length === 2 && o.b.els.every((a) => a.ok && !a.muted && a.paused);
 
-// ── متصفّحٌ وهميّ ────────────────────────────────────────────────────────────
-let created = [], instances = [], plays = 0, rejected = 0, pauses = 0;
-let inGesture = false;
-/**
- * 🔴 v16.73 — **عدّادُ ما يُسمع فعلاً**، لا ما يُشغَّل. العيبُ الذي أبلغ عنه
- *    ناصر («نغمةٌ ٥ مرّاتٍ عند فتح التطبيق ولا أحدَ اشترى شيئاً») مرّ من هنا
- *    لأن المحاكاةَ كانت تعدّ `play()` ولا تسأل **هل كان مكتوماً**.
- * 🔴 و`iosVolumeLock` يُحاكي قيدَ أبل الحقيقيّ: «The volume property is not
- *    settable in JavaScript. Reading the volume property always returns 1.»
- *    فمحاكاةٌ تسمح بـ`volume = 0` تُبرّئ كوداً يصرخ في أذن مستخدم آيفون.
- */
-let audible = 0;
-// 🔴 **مُفعَّلٌ دائماً**: مستخدمو تاكي على آيفون، والمحاكاةُ المتساهلةُ هي
-// التي برّأت العيبَ شهراً. وما يمرّ تحت هذا القيد يمرّ على الويب من باب أولى.
-let iosVolumeLock = true;
+    o = await ready();
+    o.S.syncOrderAlarm(orders(1));
+    got.after = await during(o.b, MIN) > MIN - 100 && o.S.isAlarmRinging();
 
-/**
- * 🪤 والمدّةُ حقيقيّةٌ مقيسةٌ من الملفّين (`afinfo`): ٠٫٣٩ ث و٦٫٠١ ث. وبلا
- *    نمذجةِ **انتهاء** التشغيل لا يستطيع الاختبارُ التفريقَ بين `loop` وعدمه
- *    — فيمرّ على كودٍ يرنّ مرّةً ويسكت، وهو بلاغُ ناصر بعينه.
- */
-const DUR = { '/notify.mp3': 0.392, '/order-alarm.mp3': 6.008 };
+    o = open(); o.S.unlockSound(); o.S.syncOrderAlarm(orders(1));
+    const blocked = await during(o.b, 10 * SEC);
+    await o.b.tap();
+    got.before = blocked === 0 && await during(o.b, MIN) > MIN - 300;
 
-class FakeAudio {
-    constructor(src) {
-        created.push(src); instances.push(this); this.src = src; this._vol = 1; this.currentTime = 0;
-        this.loop = false; this.paused = true; this.dataset = {}; this._blessed = false; this._ls = {};
-        this.muted = false;
-        this.duration = DUR[src] || 1;
-    }
-    addEventListener(ev, fn, opts) { (this._ls[ev] = this._ls[ev] || []).push({ fn, once: !!(opts && opts.once) }); }
-    fire(ev) { for (const l of (this._ls[ev] || [])) l.fn(); this._ls[ev] = (this._ls[ev] || []).filter(l => !l.once); }
-    /** قيدُ آيفون: الكتابةُ تُهمَل والقراءةُ تعود ١ دائماً. */
-    get volume() { return iosVolumeLock ? 1 : this._vol; }
-    set volume(v) { if (!iosVolumeLock) this._vol = v; }
-    play() {
-        // 🔴 السياسةُ الحقيقيّة: الإذنُ يُمنح للعنصر الذي شُغّل أثناء التفاعل.
-        if (inGesture) this._blessed = true;
-        if (!this._blessed) { rejected++; return Promise.reject(new Error('NotAllowedError')); }
-        plays++;
-        if (!this.muted && this.volume > 0) audible++;   // ← ما يصل أذنَ المستخدم
-        this.paused = false; return Promise.resolve();
-    }
-    pause() { pauses++; this.paused = true; }
-}
+    o = open(); o.S.unlockSound();
+    const tapping = o.b.tap(); o.S.syncOrderAlarm(orders(1)); await tapping;
+    const mid = open(); mid.S.unlockSound(); await mid.b.tap(); mid.S.syncOrderAlarm(orders(1));   // التجربةُ لم تُستوفَ
+    got.during = await during(o.b, MIN) > MIN - 300 && await during(mid.b, MIN) > MIN - 300;
 
-const listeners = [];
-global.Audio = FakeAudio;
-global.window = { addEventListener: (ev, fn, opts) => listeners.push({ ev, fn, once: !!(opts && opts.once) }) };
-global.document = { hidden: false };
+    o = open(); o.S.unlockSound(); await o.b.swipe(); await o.b.run(SEC); await o.b.tap(); await o.b.run(SEC);
+    o.S.syncOrderAlarm(orders(1));
+    got.swipe = await during(o.b, MIN) > MIN - 100;
 
-let seq = 0, clock = 0;
-const timers = [];
-global.setInterval = (fn, ms) => { const t = { id: ++seq, fn, ms, next: clock + ms }; timers.push(t); return t.id; };
-global.clearInterval = (id) => { const i = timers.findIndex(t => t.id === id); if (i > -1) timers.splice(i, 1); };
-// 🪤 والساعةُ وهميّةٌ أيضاً: السقفُ يُقاس بـ`Date.now()` لا بعدّ الدورات.
-const realNow = Date.now;
-global.Date.now = () => realNow() + clock;
-const advance = (ms) => {
-    // 🔴 ما لا يُلفّ ينتهي عند آخره فيصير `paused` — وهو ما يجعل فحصَ «يبقى
-    //    يرنّ» فحصاً حقيقياً لا شكلياً.
-    for (const a of instances) {
-        if (!a.paused && !a.loop && ms / 1000 >= a.duration) { a.paused = true; a.fire('ended'); }
-    }
-    const end = clock + ms;
-    for (;;) {
-        const due = timers.filter(t => t.next <= end).sort((a, b) => a.next - b.next)[0];
-        if (!due) break;
-        clock = due.next; due.next += due.ms; due.fn();
-    }
-    clock = end;
+    o = open({ autoplay: true }); o.S.unlockSound(); o.S.syncOrderAlarm(orders(1));
+    const untouched = await during(o.b, MIN);
+    await o.b.tap(); const at = o.b.of(ALARM)[0].at;
+    got.app = untouched > MIN - 100 && await during(o.b, MIN) === MIN && at > 0;
+
+    o = open({ forgets: true }); o.S.unlockSound(); o.S.syncOrderAlarm(orders(1));
+    await o.b.run(SEC); await o.b.tap();
+    got.forgets = await during(o.b, MIN) > MIN - 300;
+
+    o = await ready(); o.S.syncOrderAlarm(orders(1));
+    got.hours = await during(o.b, 5 * HOUR) > 5 * HOUR - 100;
+
+    o = await ready(); o.S.syncOrderAlarm(orders(1)); await o.b.run(10 * SEC); o.b.interrupt();
+    got.interrupted = await during(o.b, 10 * SEC) > 6 * SEC;
+
+    o = await ready(); o.S.syncOrderAlarm(orders(1)); await o.b.run(10 * SEC); await o.b.leave();
+    const gone = await during(o.b, MIN);
+    await o.b.comeBack();
+    got.away = gone === 0 && await during(o.b, SEC) > SEC - 100;
+
+    o = await ready(); o.S.syncOrderAlarm(orders(1)); await o.b.run(10 * SEC); o.b.of(ALARM)[0].stuck = true;
+    got.stuck = await during(o.b, MIN) > 30 * SEC;
+
+    o = open({ autoplay: true, slow: 12 * SEC }); o.S.unlockSound(); o.S.syncOrderAlarm(orders(1));
+    got.slow = await during(o.b, MIN) > 45 * SEC;
+
+    o = open({ autoplay: true, missing: [ALARM] }); o.S.unlockSound(); o.S.syncOrderAlarm(orders(1));
+    got.missing = await during(o.b, MIN, TONE) > MIN - 5 * SEC;
+
+    o = await ready(); o.S.syncOrderAlarm(orders(30)); await o.b.run(2 * SEC);
+    const before = o.b.of(ALARM)[0].at;
+    o.S.syncOrderAlarm(orders(30)); o.S.syncOrderAlarm(orders(31));
+    got.many = o.b.of(ALARM).length === 1 && before > SEC && o.b.of(ALARM)[0].at === before && await during(o.b, MIN) === MIN;
+
+    o.S.syncOrderAlarm(orders(31).slice(1));
+    got.partly = await during(o.b, MIN) === MIN;
+
+    o.S.syncOrderAlarm([]);
+    got.answered = await during(o.b, HOUR) === 0 && o.b.timers() === 0 && !o.S.isAlarmRinging();
+
+    o = await ready(); o.S.syncOrderAlarm(orders(1)); o.S.syncOrderAlarm([]);
+    const trial = open(); trial.S.unlockSound(); await trial.b.tap(); trial.S.syncOrderAlarm(orders(1)); trial.S.syncOrderAlarm([]);
+    got.race = await during(o.b, MIN) === 0 && await during(trial.b, MIN) === 0 && trial.b.els.every((a) => !a.muted && a.paused);
+
+    o.S.syncOrderAlarm(['order:جديد']);
+    got.again = await during(o.b, MIN) > MIN - 100;
+
+    o = await ready(); o.S.playSound(); await o.b.run(5 * SEC);
+    const once = o.b.heard(TONE);
+    o.S.syncOrderAlarm(orders(1)); await o.b.run(5 * SEC); o.S.playSound();
+    const over = await during(o.b, 5 * SEC, TONE);
+    const app = open({ autoplay: true }); app.S.unlockSound(); app.S.playSound(); await app.b.run(100); await app.b.tap();   // لمسةٌ في وسطها
+    got.tone = once > 300 && once <= 392 && over === 0 && await during(app.b, 5 * SEC, TONE) > 300;
+
+    // الخطّافُ كما يناديه التطبيق
+    const { b, load } = open({ autoplay: true });
+    const { useOrderAlertTone } = load(HOOK.replace('.ts', ''));
+    const Shop = (p) => { useOrderAlertTone(p.bookings, p.me); return React.createElement('i', null); };
+    const rings = async (bookings, me = 'me') => {
+        const ui = live(Shop, { bookings, me }); const n = await during(b, 5 * SEC); ui.close(); return n > 4 * SEC;
+    };
+    const order = (status, storeId = 'me') => ({ barcode: `${status}1`, status, userId: 'x', deal: { storeId } });
+    got.who = await rings([order('completed'), order('pending')])
+        && !await rings([order('pending', 'غيري')]) && !await rings(undefined)
+        && !await rings(['acknowledged', 'completed', 'cancelled', 'expired'].map((s) => order(s)));
+    const props = { bookings: [order('pending')], me: 'me' };
+    const shop = live(Shop, props);
+    const inside = await during(b, 5 * SEC);
+    props.me = undefined; shop.draw();                 // خرج، والشاشةُ مفتوحة
+    const outside = await during(b, MIN);
+    props.me = 'me'; shop.draw(); await b.run(SEC); shop.close();   // أُزيلت الشاشةُ كلُّها
+    got.out = inside > 4 * SEC && outside === 0 && await during(b, MIN) === 0;
+    return got;
 };
-const touch = async (ev = 'pointerdown') => {
-    inGesture = true;
-    for (const l of listeners.filter(l => l.ev === ev)) l.fn();
-    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
-    inGesture = false;
-};
-const K = (n) => Array.from({ length: n }, (_, i) => `order:${i + 1}`);
-/**
- * v16.63 — تجاوزُ مُهلة النغمة المفردة قبل قياسِ عزفةٍ جديدة.
- * 🪤 ولماذا: `playSound` صارت تكتم ما يقع داخل مهلةٍ قصيرة (بلاغُ ناصر
- *    «تداخلٌ وتكرارٌ في أصوات النغمة» — ونفسُ النغمة كانت تُعزف مع الإنذار
- *    الذي هو تكرارُها). فالفحوصُ أدناه تقيس **هل تُسمع أصلاً** و**هل تُسمع
- *    والصفحةُ مخفيّة** — وكلاهما ما زال مطلوباً حرفاً بحرف. المتغيّرُ هو
- *    شرطُ القياس لا الشرطُ المقيس: تُنتظر المهلةُ بينهما، ولا تُلمس العتبة.
- */
-const pastToneGap = () => new Promise(r => setTimeout(r, 1600));
-/** عنصرُ الإنذار — يُعرَف بمصدره لا بترتيبه (الترتيبُ يتغيّر بتغيّر الكود). */
-const alarmOf = () => instances.find(a => a.src === '/order-alarm.mp3');
+/** لم يُسمع شيءٌ من الملفّين. */
+const b0 = ({ b }) => b.heard(ALARM) === 0 && b.heard(TONE) === 0;
 
-const S = require(path.join(out, 'notificationSound.js'));
+const BREAKS = [
+    ['الكتمُ لا يُرفع (ما أسكت الجوّالات)', SOUND, "        a.muted = false;\n        if (a === alarm) ring();", '        if (a === alarm) ring();', 'quiet race tone'],
+    ['اللمسةُ تقطع نغمةً تُعزف', SOUND, 'granted.has(a) || !a.paused', 'granted.has(a)', 'tone'],
+    ['الإذنُ يُطلب من أحداثٍ لا تمنحه (القديم)', SOUND, "['pointerup', 'touchend', 'mousedown', 'click', 'keydown']", "['pointerdown', 'touchstart', 'keydown']", 'quiet after before during swipe forgets hours interrupted away stuck many partly again tone'],
+    ['التجربةُ تُسمع', SOUND, '!a.paused) return;\n    a.muted = true;', '!a.paused) return;', 'quiet tone'],
+    ['ما وصل أثناء التجربة يُنسى', SOUND, '        if (a === alarm) ring();   //', '        //', 'during'],
+    ['لمسةٌ تكتفي بالتجربة والطلبُ ينتظر', SOUND, 'if (alarmKeys.length) ring(); else tryQuietly(alarmEl());', 'tryQuietly(alarmEl());', 'forgets'],
+    ['لمسةٌ توقف ما يرنّ (القديم)', SOUND, "        if (alarmKeys.length) ring(); else tryQuietly(alarmEl());", "        if (alarm) { alarm.pause(); }\n        tryQuietly(alarmEl());", 'app forgets'],
+    ['سقفُ ساعة (القديم)', SOUND, 'const lookAfter = (): void => {\n', 'const lookAfter = (): void => {\n    if (Date.now() > 1e6 + 3600000) { stopOrderAlarm(); return; }\n', 'hours'],
+    ['لا أحدَ يراقب', SOUND, 'watch = setInterval(lookAfter, WATCH_MS)', 'watch = setInterval(() => {}, WATCH_MS)', 'interrupted stuck'],
+    ['العودةُ لا تُسمِع', SOUND, "document.addEventListener('visibilitychange', back)", "document.addEventListener('x', back)", 'away'],
+    ['المنقطعُ يُترك', SOUND, 'if (still >= STILL_TIMES) {', 'if (still < 0) {', 'stuck'],
+    ['والبطيءُ يُعاد تحميلُه قبل أن يصل', SOUND, 'STILL_TIMES = 6', 'STILL_TIMES = 1', 'slow'],
+    ['لا بديلَ للملفّ الغائب', SOUND, '                    alarm.src = TONE_SRC;\n', '', 'missing'],
+    ['الإنذارُ لا يُلَفّ', SOUND, 'make(ALARM_SRC, true)', 'make(ALARM_SRC, false)', 'after before during swipe app forgets hours stuck slow many partly again'],
+    ['كلُّ تحديثٍ يُعيده من أوّله', SOUND, 'const a = alarmKeys.length ? alarmEl() : null;\n    if (!a || !a.paused) return;', 'const a = alarmKeys.length ? alarmEl() : null;\n    if (!a) return;', 'app stuck many'],
+    ['الإسكاتُ لا يُسكت', SOUND, 'try { alarm.pause(); alarm.currentTime = 0; }', 'try { alarm.currentTime = 0; }', 'answered race who out'],
+    ['والمؤقّتُ يبقى بعده', SOUND, 'clearInterval(watch); ', '', 'answered'],
+    ['والإشعارُ يُعزف فوق الإنذار', SOUND, 'if (isAlarmRinging()) return;', '', 'tone'],
+    ['والمستلَمُ يرنّ', HOOK, "b?.status === 'pending' &&", "b?.status !== 'cancelled' &&", 'who'],
+    ['والمشتري يرنّ عنده', HOOK, ' && b?.deal?.storeId === userId', '', 'who'],
+    ['والخروجُ لا يُسكته', HOOK, 'if (!userId) { stopOrderAlarm(); return; }', 'if (!userId) return;', 'out'],
+    ['وإزالةُ الشاشة لا تُسكته', HOOK, 'useEffect(() => () => { stopOrderAlarm(); }, []);', '', 'out'],
+];
 
 (async () => {
-    // ── ① قبل أيّ لمسة: كلُّ شيءٍ محجوب (عيبُ v16.02) ─────────────────────
-    S.playSound(); S.syncOrderAlarm(K(1));
-    await Promise.resolve();
-    check('قبل أيّ تفاعلٍ: المتصفّحُ يحجب الصوت (سلوكُه لا عيبُنا)',
-        plays === 0 && rejected >= 1,
-        `plays=${plays} · rejected=${rejected} — لو مرّ هذا فالمحاكاةُ خاطئةٌ ولا قيمةَ لباقي الفحوص`);
-    S.stopOrderAlarm();
+    let bad = 0;
+    const say = (ok, name, why) => { console.log(`${ok ? '  ✓' : '  ✗'} ${name}${ok || !why ? '' : `\n      ${why}`}`); if (!ok) bad++; };
+    console.log('\nالطلبُ يُسمع حتى يُجاب');
+    const got = await cases();
+    for (const [k, name] of Object.entries(NAMES)) say(got[k] === true, name, `${k} = ${got[k]}`);
 
-    // ── ② لمسةٌ واحدة تفتح قفلَ **العنصرين** ──────────────────────────────
-    S.unlockSound();
-    check('و`unlockSound` تربط ثلاثةَ أحداثٍ بـ`once`',
-        listeners.length === 3 && listeners.every(l => l.once), `ربطَ ${listeners.length}`);
-    await touch();
-    check('واللمسةُ تفتح القفلَ صامتةً ثمّ تُوقف', pauses >= 2,
-        'إن سُمع صوتٌ عند اللمسة فهو إزعاجٌ لا فتحُ قفل');
-    check('🔴 وصفرُ صوتٍ **مسموع** أثناء فتح القفل', audible === 0,
-        `سُمع ${audible} — فتحُ القفل يجب أن يكون مكتوماً، لا «بصوتٍ منخفض»`);
-    check('🔴 ولمسةٌ واحدةٌ تفتح قفلَ **النغمة والإنذار معاً**',
-        created.length === 2 && created.includes('/notify.mp3') && created.includes('/order-alarm.mp3'),
-        `أُنشئ ${created.length}: ${created.join(' · ')} — الإذنُ لكلّ عنصرٍ على حِدة، `
-        + 'فعنصرُ إنذارٍ يُنشأ لاحقاً يبقى محجوباً');
-
-    await pastToneGap();
-    const beforeTone = plays;
-    S.playSound(); await Promise.resolve();
-    check('ونغمةُ الحدث الواحد **تُسمع فعلاً**', plays === beforeTone + 1,
-        'هذا جوهرُ إصلاح v16.57: عنصرٌ مفتوحُ القفل يُعاد استعماله');
-
-    // ── ③ وتُشغَّل والصفحةُ مخفيّة (مقيسٌ على كروم: 0 ⇐ 0.243 في 1.2 ث) ────
-    await pastToneGap();
-    const beforeHidden = plays;
-    global.document.hidden = true;
-    S.playSound(); await Promise.resolve();
-    check('🔴 وتُشغَّل والصفحةُ مخفيّة (التاجرُ في تابٍ آخر — أهمُّ الحالات)',
-        plays === beforeHidden + 1, 'حارسُ `document.hidden` يُسكتها حين يحتاجها التاجرُ أكثر');
-    global.document.hidden = false;
-
-    // ── ④ 🔴 الإنذارُ **ملفٌّ يُلفّ بذاته** لا مؤقّت ────────────────────────
-    S.syncOrderAlarm(K(1)); await Promise.resolve();
-    check('🔴 طلبٌ واحدٌ ⇒ الإنذارُ **يرنّ**', S.isAlarmRinging(),
-        'بلاغُ ناصر: «لا تُعاد وتسكت على طول»');
-    check('وعنصرُ الإنذار بـ`loop` ونغمةُ الحدث بلا `loop`',
-        alarmOf() !== undefined && alarmOf().loop === true
-        && instances.find(a => a.src === '/notify.mp3').loop === false,
-        'بلا `loop` يرنّ مرّةً ويسكت؛ ولو لُفّت نغمةُ الإشعار لصار كلُّ إشعارٍ إنذاراً');
-
-    // 🔴 الدليلُ القاطع: **بلا أيّ دورةِ مؤقّت**، يبقى يرنّ.
-    const playsAtStart = plays;
-    advance(5 * 60 * 1000);                       // خمسُ دقائق
-    check('🔴 وبلا أيّ نداءِ تشغيلٍ جديد يبقى يرنّ خمسَ دقائق',
-        S.isAlarmRinging() && plays === playsAtStart,
-        `نغماتٌ جديدة=${plays - playsAtStart} — لو احتاج نداءً فهو مؤقّتٌ يخنقه التابُ الخلفيّ`);
-
-    // ── ⑤ 🔴 عشراتُ الطلبات ⇒ إنذارٌ **واحد** ──────────────────────────────
-    const before10 = plays;
-    S.syncOrderAlarm(K(30)); await Promise.resolve();
-    check('🔴 ثلاثون طلباً ⇒ إنذارٌ **واحد** لا ثلاثون متراكبة',
-        S.isAlarmRinging() && plays === before10 && S.waitingCount() === 30,
-        `نغماتٌ=${plays - before10} · منتظر=${S.waitingCount()} — التراكبُ تشويشٌ لا تنبيه`);
-
-    // ── ⑥ ولا يُعاد من البداية مع كلّ إعادةِ تصيير ─────────────────────────
-    const beforeRe = plays;
-    S.syncOrderAlarm(K(30)); S.syncOrderAlarm(K(30)); await Promise.resolve();
-    check('ونداءٌ مكرّرٌ بنفس القائمة لا يُعيده من أوّله',
-        plays === beforeRe, `أُعيد ${plays - beforeRe} مرّة — فتُسمع قطعاً مقطوعة`);
-
-    // ── ⑦ 🔴 والاستلامُ (أو الإلغاء) يُسكته — بأيّ مسارٍ وصل ───────────────
-    S.syncOrderAlarm(K(30).slice(1));      // استُلم واحد
-    check('واستلامُ طلبٍ من ثلاثين يُبقي الإنذارَ (٢٩ ما زالت تنتظر)',
-        S.isAlarmRinging() && S.waitingCount() === 29, `منتظر=${S.waitingCount()}`);
-    S.syncOrderAlarm([]);
-    check('🔴 وفراغُ القائمة يُسكته فوراً',
-        !S.isAlarmRinging() && S.waitingCount() === 0,
-        'أمرُ ناصر: «إلى أن يؤكّد التاجرُ الاستلام أو تُلغى من أحد الطرفين»');
-
-    // ── ⑧ وسقفُ الساعة شبكةَ أمانٍ لتابٍ منسيّ ─────────────────────────────
-    S.syncOrderAlarm(K(1));
-    check('تابٌ منسيّ: يرنّ بعد نصف ساعة', (advance(30 * 60 * 1000), S.isAlarmRinging()),
-        'نصفُ ساعةٍ أقلُّ من السقف فلا يجوز أن يسكت');
-    advance(40 * 60 * 1000);
-    check('ويسكت بعد تجاوز السقف', !S.isAlarmRinging(),
-        'تطبيقٌ مفتوحٌ على مكتبٍ لا يرنّ إلى الصباح');
-
-    // ── ⑨ 🔴 وطلبٌ **جديد** يُجدّد المهلة فلا يُسكِت السقفُ إنذاراً حقيقياً ──
-    S.syncOrderAlarm(['order:جديد']);
-    check('🔴 وطلبٌ جديدٌ بعد السقف **يُبدئ الرنين** من جديد', S.isAlarmRinging(),
-        'لو لم تُجدَّد المهلةُ لصار السقفُ يُسكت طلباتٍ حقيقيّة');
-    advance(30 * 60 * 1000);
-    check('ويبقى يرنّ بعد نصف ساعةٍ من تجديده', S.isAlarmRinging());
-    S.stopOrderAlarm();
-
-    // ── ⑩ شبكةُ أمانٍ: لو لم يصل ملفُّ الإنذار (٤٠٤) يُرتدّ إلى النغمة ويرنّ ─
-    //     صمتٌ هنا أسوأ من إيقاعٍ غير مثاليّ — فالسكوتُ هو العيبُ الذي نُصلحه.
-    S.syncOrderAlarm(K(1)); await Promise.resolve();
-    const a = alarmOf();
-    a.fire('error');
-    await Promise.resolve(); await Promise.resolve();
-    check('🔴 ولو غاب ملفُّ الإنذار يُرتدّ إلى نغمة الإشعار **ويبقى يرنّ**',
-        a.src === '/notify.mp3' && a.loop === true && S.isAlarmRinging(),
-        `src=${a.src} · loop=${a.loop} · يرنّ=${S.isAlarmRinging()} — نشرةٌ ناقصةٌ تُسكت الإنذارَ كلَّه`);
-    check('ولا يُرتدّ مرّتين (حدثٌ ثانٍ لا يُغيّر شيئاً)',
-        (a.fire('error'), a.src === '/notify.mp3'), 'ارتدادٌ متكرّرٌ يُعيد الرنينَ من أوّله بلا داعٍ');
-    S.stopOrderAlarm();
-
-    console.log(`\n${fail === 0 ? '✅' : '❌'} ${pass} ناجح · ${fail} فاشل`);
-    console.log(`   (عناصرُ صوتٍ أُنشئت: ${created.length} · نداءاتُ تشغيل: ${plays} · محجوبة: ${rejected})\n`);
-    process.exit(fail === 0 ? 0 : 1);
-})();
+    console.log('🔨 كسرات');
+    const fellOnce = new Set();
+    for (const [name, file, from, to, want] of BREAKS) {
+        const src = read(file);
+        if (src.split(from).length !== 2) { say(false, name, `المرساةُ ${src.split(from).length - 1} مرّة`); continue; }
+        let fell;
+        try { const g = await cases({ [file]: src.replace(from, () => to) }); fell = Object.keys(NAMES).filter((k) => g[k] !== true); } catch (e) { fell = [`رمت: ${e.message.slice(0, 120)}`]; }
+        fell.forEach((k) => fellOnce.add(k));
+        say(fell.join(' ') === want, name, `سقط: ${fell.join(' ') || 'لا شيء'} · المتوقَّع: ${want}`);
+    }
+    const never = Object.keys(NAMES).filter((k) => !fellOnce.has(k));
+    say(!never.length, 'وكلُّ حالةٍ أسقطتها كسرة', never.join(' '));
+    console.log(bad ? `\n❌ ${bad} فاشلاً\n` : `\n✅ ${Object.keys(NAMES).length} حالةً · ${BREAKS.length} كسرة\n`);
+    process.exitCode = bad ? 1 : 0;
+})().catch((e) => { console.error(e); process.exitCode = 1; });

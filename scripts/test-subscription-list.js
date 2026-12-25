@@ -24,6 +24,7 @@ const check = (name, ok, detail) => { if (ok) pass++; else fail++; console.log(`
 
 const DAY = 86400000;
 /** لحظةٌ في يوم الرياض بعد `n` من الأيّام، عند الساعة `hour`. */
+// 🪤 «أمس» يُكتب عند آخر لحظةٍ منه: أمس الثالثةُ والعشرين مضى عليه يومٌ كاملٌ بعد الحادية عشرة مساءً، فتسقط كسرةٌ في تلك الساعة وحدها.
 const at = (n, hour) => new Date(Math.floor((Date.now() + 3 * 3600000) / DAY) * DAY - 3 * 3600000 + n * DAY + hour * 3600000).toISOString();
 const END = 23.999;
 
@@ -89,7 +90,7 @@ const cases = async (patched = {}) => {
         left: left('paid', at(0, END)) === '⏳ تنتهي مدته اليوم' && left('paid', at(1, 1)) === '⏳ يتبقّى يوم واحد' && left('free_period', at(2, 1)) === '⏳ يتبقّى يومان' && left('exempt', null) === 'معفى دائماً' && left(null, null) === 'بلا اشتراك',
         ended: left('ended', at(-3, 12)) === '⛔ انتهت مدته منذ 3 أيام' && left('ended', new Date(Date.now() - 1000).toISOString()).startsWith('⛔ انتهت مدته') && list.isEnded({ plan: 'ended', expires_at: null })
             && left('trial', at(-2, 12)) === '⛔ انتهت مدته منذ يومين' && list.isEnded({ plan: 'premium', expires_at: new Date(Date.now() - 1000).toISOString() }),
-        renewing: left('paid', at(-1, 23)) === 'باقة سارية' && !list.isEnded({ plan: 'paid', expires_at: at(-1, 23) }) && word('paid', at(-1, 23)) === '',
+        renewing: left('paid', at(-1, 23.999)) === 'باقة سارية' && !list.isEnded({ plan: 'paid', expires_at: at(-1, 23.999) }) && word('paid', at(-1, 23.999)) === '',
         soon: soon('paid', at(0, END)) && soon('paid', at(7, END)) && !soon('paid', at(8, 1)) && !soon('ended', at(3, 9)) && !soon('exempt', null) && !soon('paid', at(-1, 23)) && !soon('waiting', at(-30, 9)),
         rows: of('أ').includes('ينتهي اليوم · ') && of('ب').includes('ينتهي خلال يومين · ') && of('ج').includes('منتهي · ') && of('د').length > 5 && !/نتهي/.test(of('د')) && /\d{4}/.test(of('هـ')) && !/نتهي/.test(of('هـ')),
         money: money.includes('437') && money.includes('خصم 35%') && money.includes('خصم ≥ 30%') && money.includes('المبلغ الشهري=437|الخصم %=35') && money.includes('المبلغ الشهري=|الخصم %=|')

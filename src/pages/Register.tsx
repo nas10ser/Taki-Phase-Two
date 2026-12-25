@@ -19,6 +19,9 @@ import PasswordField, { pwIsStrong, pwChecks } from '../components/PasswordField
 import { isPasswordRecovery } from '../utils/passwordRecovery';
 import { useBandSurface } from '../utils/statusBand';
 import { useCaptchaToken } from '../hooks/useCaptchaToken';
+import { useMerchantOtp } from '../hooks/useMerchantOtp';
+import { signupProofRefused, SIGNUP_PROOF_REFUSED_TEXT } from '../services/merchantOtp';
+import MerchantPhoneStep from '../components/MerchantPhoneStep';
 import { usePasswordReset } from '../hooks/usePasswordReset';
 import { setPromoPushOptIn, promoNotSavedText } from '../services/promoPushConsent';
 import PromoConsentCheck from '../components/PromoConsentCheck';
@@ -117,6 +120,11 @@ const Register: React.FC = () => {
     // رمزُ «لست روبوتاً» يُستهلك مرّةً واحدة (v13.52 · v13.96): `spend` تأخذه وتطلب غيرَه، ومن يُرسله بيده يُجدّده بعده.
     const captcha = useCaptchaToken();
     const { token: captchaToken, renew: renewCaptcha } = captcha;
+    // v17.47 — التاجرُ الجديد يُثبت جوّالَه برمزٍ قبل إنشاء حسابه حين يكون التحقّقُ مشغَّلاً؛ والمشتري والدخولُ لا يمرّان به.
+    // 🪤 والرقمُ كما يستقرّ في الحقل: خانةٌ حاديةَ عشرةَ تظهر لحظةً ثمّ تُسقَط، فلا تُلغي نجاحاً لم يتغيّر رقمُه.
+    const otp = useMerchantOtp({ purpose: 'register', phone: normalizeArabicNumerals(phone).replace(/\D/g, '').slice(0, 10), spend: captcha.spend });
+    const otpOn = platformSettings.merchantPhoneOtp && mode === 'form' && userType === 'seller' && !otp.off;
+    const phoneUnproven = otpOn && otp.stage !== 'verified';
     const [password, setPassword] = useState('');
     const [shopName, setShopName] = useState('');
     const [code, setCode] = useState('');
@@ -330,6 +338,13 @@ const Register: React.FC = () => {
                 return;
             }
 
+            // مفتاحُ الإدخال في خانة كلمة المرور يصل هنا بلا زرّ — فتعطيلُ الزرّ وحده لا يكفي.
+            if (phoneUnproven) {
+                await customAlert(t('تحقّق من رقم جوالك أوّلاً: اضغط «إرسال رمز التحقق» بجانب الرقم ثمّ اكتب الرمز الذي يصلك.',
+                    'Verify your mobile number first: tap “Send verification code” next to it, then enter the code you receive.'));
+                return;
+            }
+
             if (userType === 'seller' && !shopName.trim()) {
                 await customAlert(t('يرجى إدخال اسم المحل بشكل صحيح', 'Please enter the shop name correctly'));
                 return;
@@ -394,6 +409,7 @@ const Register: React.FC = () => {
                 // فيصل بريد التأكيد بلغة المستخدم لا بالإنجليزية دائماً.
                 lang: language,
                 gender: gender || null, age_band: ageBand || null,  // v16.39 — اختياريان؛ قائمةُ السماح في `handle_new_user`
+                ...(otpOn ? { phone_proof: otp.proof } : {}),
             };
 
             // 🔴 v17.09 — زرُّ التسجيل كان يبقى على «جاري المعالجة» إلى الأبد
@@ -405,7 +421,10 @@ const Register: React.FC = () => {
                 customAlert(t('⚠️ الشبكة بطيئة جداً. تأكد من الإنترنت وحاول مرة أخرى.',
                               '⚠️ Network is too slow. Check your internet and try again.'));
             });
-            const response = await authService.signUpWithEmail(trimmedEmail, password, userData, captchaToken);
+            // v17.47 — إرسالُ رمز الجوّال أنفق رمزَ «لست روبوتاً» للتوّ، فالتسجيلُ بعده يأخذ واحداً له (`spend`).
+            const response = otpOn
+                ? await captcha.spend(token => authService.signUpWithEmail(trimmedEmail, password, userData, token))
+                : await authService.signUpWithEmail(trimmedEmail, password, userData, captchaToken);
             stopSignupWatch();
             if (signupTimedOut && (!response || response.error)) return;
 
@@ -417,10 +436,13 @@ const Register: React.FC = () => {
             }
 
             if (response.error) {
-                renewCaptcha();   // الرمز أُنفق — المحاولة التالية تحتاج تحدّياً جديداً
+                if (!otpOn) renewCaptcha();   // الرمز أُنفق — المحاولة التالية تحتاج تحدّياً جديداً (و`spend` جدّدته)
                 const errorStr = String(response.error.message || response.error).toLowerCase();
 
-                if (errorStr.includes('already registered') || errorStr.includes('user already exists') || errorStr.includes('already been registered')) {
+                if (otpOn && signupProofRefused(response.error)) {
+                    otp.reset();   // وإلّا بقيت الشاشةُ تقول «تم التحقق» عن إثباتٍ لا تقبله القاعدة
+                    await customAlert(t(...SIGNUP_PROOF_REFUSED_TEXT));
+                } else if (errorStr.includes('already registered') || errorStr.includes('user already exists') || errorStr.includes('already been registered')) {
                     setEmailError(t('الايميل مسجل مسبقا', 'Email is already registered'));
                 } else if (errorStr.includes('duplicate key') || errorStr.includes('unique constraint')) {
                     if (errorStr.includes('phone') || errorStr.includes('جوال')) {
@@ -456,6 +478,7 @@ const Register: React.FC = () => {
                 return;
             }
 
+            if (otpOn) otp.reset();   // الإثباتُ استُعمل مع هذا الحساب
             if (response.data && response.data.session) {
                 await customAlert(t('تم التسجيل بنجاح!', 'Registration successful!'));
                 // AuthRedirector will automatically redirect them
@@ -867,12 +890,37 @@ const Register: React.FC = () => {
             ? (emailError.includes('جاري') || emailError.includes('checking') || (email.length > 0 && !!emailError && !emailError.includes('مسجل') && !emailError.includes('registered') && !/^\d+$/.test(email)))
             : (!!emailError || !!phoneError);
 
-        const isSubmitDisabled = loading || emailChecking || phoneChecking || hasCriticalError || !password || (isLogin ? false : !isPasswordValid) || (!isLogin && !acceptedLegal);
+        const isSubmitDisabled = loading || emailChecking || phoneChecking || hasCriticalError || !password || (isLogin ? false : !isPasswordValid) || (!isLogin && !acceptedLegal) || phoneUnproven;
 
         // Login = green glow, Register = navy
         const activeBtnColor = isLogin ? '#10b981' : 'var(--primary)';
         const activeBtnGlow = isLogin ? '0 8px 25px rgba(16, 185, 129, 0.45)' : '0 8px 25px var(--primary-glow)';
         const buttonOpacity = isSubmitDisabled ? 0.4 : 1;
+
+        const phoneField = (
+            <div style={{ position: 'relative' }}>
+                <input
+                    type="tel"
+                    value={phone}
+                    onChange={handlePhoneChange}
+                    onBlur={handlePhoneBlur}
+                    placeholder="05xxxxxxxx"
+                    style={{ ...inputStyle, paddingLeft: isRTL ? 40 : 18, paddingRight: isRTL ? 18 : 40, borderColor: phoneError ? (phoneExistsError ? '#ef4444' : '#f59e0b') : (isPhoneAvailableState ? '#10b981' : 'rgba(148, 163, 184, 0.25)'), boxShadow: phoneError ? (phoneExistsError ? '0 0 0 2px rgba(239,68,68,0.15)' : '0 0 0 2px rgba(245,158,11,0.1)') : (isPhoneAvailableState ? '0 0 0 2px rgba(16,185,129,0.18)' : 'none') }}
+                    dir="ltr"
+                    inputMode="numeric"
+                />
+                {phoneChecking && <span style={{ position: 'absolute', top: '50%', transform: 'translateY(-50%)', [isRTL ? 'left' : 'right']: 14, fontSize: '0.85rem', color: '#f59e0b' }}>⏳</span>}
+                {!phoneChecking && phoneSuccess && !phoneError && <span style={{ position: 'absolute', top: '50%', transform: 'translateY(-50%)', [isRTL ? 'left' : 'right']: 14, fontSize: '0.85rem', color: '#10b981' }}>✅</span>}
+                {!phoneChecking && phoneExistsError && <span style={{ position: 'absolute', top: '50%', transform: 'translateY(-50%)', [isRTL ? 'left' : 'right']: 14, fontSize: '0.85rem', color: '#ef4444' }}>❌</span>}
+            </div>
+        );
+        const phoneLines = (
+            <>
+                {phoneError && <div className="inline-error">{phoneError}</div>}
+                {phoneChecking && <div style={{ marginTop: 6, fontSize: '0.78rem', color: '#f59e0b', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>⏳ {t('جاري التحقق من التوفر...', 'Checking availability...')}</div>}
+                {isPhoneAvailableState && !phoneError && !(otpOn && otp.stage === 'verified') && <div style={{ marginTop: 6, fontSize: '0.78rem', color: '#10b981', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>✅ {t('الرقم متاح وصالح', 'Phone is available')}</div>}
+            </>
+        );
 
         return (
             <div ref={bandRef} style={commonContainerStyle}>
@@ -964,24 +1012,11 @@ const Register: React.FC = () => {
                         {!isLogin && (
                             <div>
                                 <label style={labelStyle}>{t('رقم الجوال', 'Phone Number')} <span style={{ color: '#ef4444' }}>*</span> <span style={{ opacity: 0.4, fontSize: '0.75rem' }}>{t('(يقبل عربي وإنجليزي)', '(Arabic & English digits)')}</span></label>
-                                <div style={{ position: 'relative' }}>
-                                    <input
-                                        type="tel"
-                                        value={phone}
-                                        onChange={handlePhoneChange}
-                                        onBlur={handlePhoneBlur}
-                                        placeholder="05xxxxxxxx"
-                                        style={{ ...inputStyle, paddingLeft: isRTL ? 40 : 18, paddingRight: isRTL ? 18 : 40, borderColor: phoneError ? (phoneExistsError ? '#ef4444' : '#f59e0b') : (isPhoneAvailableState ? '#10b981' : 'rgba(148, 163, 184, 0.25)'), boxShadow: phoneError ? (phoneExistsError ? '0 0 0 2px rgba(239,68,68,0.15)' : '0 0 0 2px rgba(245,158,11,0.1)') : (isPhoneAvailableState ? '0 0 0 2px rgba(16,185,129,0.18)' : 'none') }}
-                                        dir="ltr"
-                                        inputMode="numeric"
-                                    />
-                                    {phoneChecking && <span style={{ position: 'absolute', top: '50%', transform: 'translateY(-50%)', [isRTL ? 'left' : 'right']: 14, fontSize: '0.85rem', color: '#f59e0b' }}>⏳</span>}
-                                    {!phoneChecking && phoneSuccess && !phoneError && <span style={{ position: 'absolute', top: '50%', transform: 'translateY(-50%)', [isRTL ? 'left' : 'right']: 14, fontSize: '0.85rem', color: '#10b981' }}>✅</span>}
-                                    {!phoneChecking && phoneExistsError && <span style={{ position: 'absolute', top: '50%', transform: 'translateY(-50%)', [isRTL ? 'left' : 'right']: 14, fontSize: '0.85rem', color: '#ef4444' }}>❌</span>}
-                                </div>
-                                {phoneError && <div className="inline-error">{phoneError}</div>}
-                                {phoneChecking && <div style={{ marginTop: 6, fontSize: '0.78rem', color: '#f59e0b', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>⏳ {t('جاري التحقق من التوفر...', 'Checking availability...')}</div>}
-                                {isPhoneAvailableState && !phoneError && <div style={{ marginTop: 6, fontSize: '0.78rem', color: '#10b981', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>✅ {t('الرقم متاح وصالح', 'Phone is available')}</div>}
+                                {otpOn ? (
+                                    <MerchantPhoneStep otp={otp} isRTL={isRTL} surface="navy" field={phoneField} ready={isPhoneAvailableState} inputStyle={inputStyle} labelStyle={labelStyle}>
+                                        {phoneLines}
+                                    </MerchantPhoneStep>
+                                ) : <>{phoneField}{phoneLines}</>}
                             </div>
                         )}
 
@@ -1193,7 +1228,7 @@ const Register: React.FC = () => {
                         <TurnstileWidget onToken={captcha.onToken} isRTL={isRTL} resetSignal={captcha.nonce} />
 
                         <button className="auth-submit" onClick={isLogin ? handleLoginSubmit : handleProceedToVerify} disabled={isSubmitDisabled} style={{ ...primaryButtonStyle, background: isSubmitDisabled ? 'rgba(15,23,42,0.2)' : activeBtnColor, opacity: buttonOpacity, marginTop: 16, cursor: isSubmitDisabled ? 'not-allowed' : 'pointer', boxShadow: isSubmitDisabled ? 'none' : activeBtnGlow, transition: 'all 0.3s cubic-bezier(0.4,0,0.2,1)' }}>
-                            {loading ? t('جاري المعالجة...', 'Processing...') : isLogin ? t('تسجيل الدخول', 'Sign In') : t('إرسال كود التحقق', 'Send Verification Code')}
+                            {loading ? t('جاري المعالجة...', 'Processing...') : isLogin ? t('تسجيل الدخول', 'Sign In') : otpOn ? t('إكمال التسجيل', 'Complete registration') : t('إرسال كود التحقق', 'Send Verification Code')}
                         </button>
                         {!isLogin && !acceptedLegal && (
                             <div style={{
@@ -1204,6 +1239,11 @@ const Register: React.FC = () => {
                                 fontWeight: 700,
                             }}>
                                 ⚠️ {t('ضع علامة الموافقة على الشروط لإكمال التسجيل', 'Tick the agreement box to complete registration')}
+                            </div>
+                        )}
+                        {phoneUnproven && (
+                            <div style={{ marginTop: 8, fontSize: '0.75rem', color: 'rgba(251, 191, 36, 0.95)', textAlign: 'center', fontWeight: 700 }}>
+                                ⚠️ {t('تحقّق من رقم جوالك لإكمال التسجيل', 'Verify your mobile number to complete registration')}
                             </div>
                         )}
                     </div>

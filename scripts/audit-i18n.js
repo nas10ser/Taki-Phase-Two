@@ -126,7 +126,7 @@ const audit = (read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8')) => wal
  * وينقص ⇒ يقف أيضاً حتى يُخفض هنا، فلا يبقى مكانٌ يختبئ فيه النصُّ التالي.
  */
 const ON_PURPOSE = {
-    'src/utils/arPlural.ts': [90, 'جداولُ الجمع العربيّ — والإنجليزيُّ له `enCount`'],
+    'src/utils/arPlural.ts': [95, 'جداولُ الجمع العربيّ — والإنجليزيُّ له `enCount`'],
     'src/repositories/operationsRepository.ts': [28, 'شاشاتُ الإدارة وحدها'],
     'src/repositories/outageCreditRepository.ts': [16, 'شاشاتُ الإدارة وحدها'],
     'src/utils/invoice.ts': [17, 'الفاتورةُ الضريبيّة لاشتراك تاكي — مستندٌ عربيٌّ بنظامه'],

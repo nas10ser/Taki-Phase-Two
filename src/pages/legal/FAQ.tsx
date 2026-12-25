@@ -441,7 +441,7 @@ const merchantFAQ_AR: QA[] = [
         q: 'كيف أُسجِّل كتاجر؟',
         a: <ol className="list-decimal ps-5 space-y-1">
             <li>ادخل صفحة التسجيل واختر «تاجر».</li>
-            <li>أَدخِل بيانات متجرك: الاسم، الفئة، الموقع، الفروع، صور تعريفية.</li>
+            <li>أَدخِل بيانات متجرك: الاسم، الفئة، الموقع، الفروع، صور تعريفية. وقد يُطلب منك إثبات رقم جوّالك برمزٍ يصلك في رسالة نصّية.</li>
             <li>تَوافق على الشروط القانونية الإلزامية.</li>
             <li>يُفعَّل الحساب فوراً بعد الإكمال، وتَبدأ باستخدام لوحة التاجر مباشرةً. وللإدارة الحقّ في طَلب أيّ وثائق نظامية لاحقاً عند الحاجة.</li>
         </ol>,
@@ -563,7 +563,7 @@ const merchantFAQ_EN: QA[] = [
         q: 'How do I register as a merchant?',
         a: <ol className="list-decimal ps-5 space-y-1">
             <li>Open the registration page and choose «Merchant».</li>
-            <li>Enter your store details: name, category, location, branches, and introductory images.</li>
+            <li>Enter your store details: name, category, location, branches, and introductory images. You may be asked to confirm your mobile number with a code sent to you by text message.</li>
             <li>Accept the binding legal terms.</li>
             <li>The account is activated immediately on completion and you can start using the merchant dashboard right away. The administration retains the right to request regulatory documents at any later point if needed.</li>
         </ol>,

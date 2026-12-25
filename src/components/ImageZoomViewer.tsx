@@ -351,7 +351,7 @@ const ImageZoomViewer: React.FC<{
             )}
 
             <div style={{
-                position: 'absolute', bottom: 'calc(env(safe-area-inset-bottom, 12px) + 20px)',
+                position: 'absolute', bottom: 'calc(var(--taki-safe-bottom) + 20px)',
                 left: '50%', transform: 'translateX(-50%)',
                 display: 'flex', gap: 10, alignItems: 'center'
             }}>

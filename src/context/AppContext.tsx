@@ -166,7 +166,7 @@ interface AppContextType {
     /** v13.80 — اجلب ملفات المتاجر الناقصة بمعرّفاتها (دفعة واحدة، بلا تكرار). */
     ensureStoreProfiles: (ids: (string | undefined | null)[]) => void;
     /** v17.32 — يكتب الحقولَ الممرَّرة وحدها، ويرمي `ProfileWriteError` برسالةٍ بلغة الواجهة. و`expectId`: حسابُ النموذج. */
-    updateProfile: (data: ProfileFieldsPatch, expectId: string) => Promise<void>;
+    updateProfile: (data: ProfileFieldsPatch, expectId: string) => Promise<void>; refreshPhones: (expectId: string) => Promise<{ phone: string; contactPhone: string }>;
     checkMarketingAlerts: (lat?: number, lng?: number) => Promise<void>;
     liveLocation: { lat: number; lng: number } | null;
     locationPermission: 'unknown' | 'granted' | 'prompt' | 'denied' | 'unsupported';
@@ -482,7 +482,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, [updateStoreProfile]);
 
     const { followedMerchants, smartAlerts, blockedMerchants,
-        setFollowMerchant, setBlockMerchant, addSmartAlert, removeSmartAlert, setLanguage, updateProfile,
+        setFollowMerchant, setBlockMerchant, addSmartAlert, removeSmartAlert, setLanguage, updateProfile, refreshPhones,
         listsLoaded } = useProfileWrites({ user, userRef, setUser, setLanguageState, isAuthReady, alertRef: customAlertRef,
         mirrorStoreContact });
 
@@ -2886,7 +2886,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         topLocation, setTopLocation,
         homeCity, setHomeCity,
         smartAlerts, addSmartAlert, removeSmartAlert,
-        storeProfiles, sponsors, updateStoreProfile, ensureStoreProfiles, updateProfile, checkMarketingAlerts,
+        storeProfiles, sponsors, updateStoreProfile, ensureStoreProfiles, updateProfile, refreshPhones, checkMarketingAlerts,
         liveLocation, locationPermission, locationIsFresh, requestLiveLocation,
         darkMode, toggleDarkMode,
         customAlert, customConfirm, customPrompt,
@@ -2914,7 +2914,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         topLocation, setTopLocation,
         homeCity, setHomeCity,
         smartAlerts, addSmartAlert, removeSmartAlert,
-        storeProfiles, sponsors, updateStoreProfile, ensureStoreProfiles, updateProfile, checkMarketingAlerts,
+        storeProfiles, sponsors, updateStoreProfile, ensureStoreProfiles, updateProfile, refreshPhones, checkMarketingAlerts,
         liveLocation, locationPermission, locationIsFresh, requestLiveLocation,
         darkMode, toggleDarkMode,
         customAlert, customConfirm, customPrompt,

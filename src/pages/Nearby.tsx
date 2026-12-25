@@ -483,7 +483,7 @@ const Nearby: React.FC = () => {
                     // bottom padding.
                     // Bigger floor for map-only since nothing sits under it; in
                     // hybrid mode the list provides its own padding-bottom.
-                    marginBottom: viewMode === 'map' ? 'calc(env(safe-area-inset-bottom, 0px) + 120px)' : 24,
+                    marginBottom: viewMode === 'map' ? 'calc(var(--taki-safe-bottom) + 120px)' : 24,
                     transition: 'height 0.3s ease',
                     position: 'relative',
                 }}
@@ -579,7 +579,7 @@ const Nearby: React.FC = () => {
                     style={{
                         position: 'absolute',
                         insetInlineEnd: 14,
-                        bottom: viewMode === 'map' ? 'calc(env(safe-area-inset-bottom, 0px) + 28px)' : 16,
+                        bottom: viewMode === 'map' ? 'calc(var(--taki-safe-bottom) + 28px)' : 16,
                         zIndex: 1000,
                         width: 46, height: 46, borderRadius: '50%',
                         border: 'none',
@@ -598,7 +598,7 @@ const Nearby: React.FC = () => {
             
             {/* List View Below Map */}
             {viewMode !== 'map' && (
-            <div style={{ padding: '0 16px calc(env(safe-area-inset-bottom, 0px) + 120px)' }}>
+            <div style={{ padding: '0 16px calc(var(--taki-safe-bottom) + 120px)' }}>
                 {searchQuery.trim() && matchingStores.length > 0 && (
                     <div style={{ marginBottom: 18 }}>
                         <h2 style={{ fontSize: '1rem', fontWeight: 900, marginBottom: 12, color: 'var(--text-primary)' }}>{isRTL ? 'المتاجر 🏪' : 'Stores 🏪'}</h2>

@@ -37,6 +37,8 @@ import { isEnded } from '../utils/subscription';
 import { askMoreInFormText, askMoreOnSaveText, CAP_UNKNOWN, capFullText, dealOverCapText, inUseText, outOf, trimmedToCapText } from '../utils/locationCapText';
 import { chipId, withDealPlaces, type LocationChip } from '../utils/dealPlaces';
 import { dealLocationCount, refreshDealLifespan, needsLifespanRefresh, fetchStoreMaxBranches, clearSoldOut } from '../utils/dealRenewal';
+import { isSpanRunning, startChanged, keepSpan, keptEndTs, expiryFields, fullStock, keptStock, hijriOf, stockGap, stockGapText, zeroStockText, endedWhileEditingText, backOnSaleAsk } from '../utils/dealExpiryEdit';
+import { ExpiryKept, ExpiryNote, StockGone } from '../components/seller/ExpiryKept';
 import { validationService } from '../services/validationService'; import { authService } from '../services/authService';
 import { logger } from '../utils/logger'; import { jumpToAnchor, anchorJumpLive } from '../utils/anchorJump';
 import { normalizeArabicNumerals, toHijri, withTimeout, TimeoutError, sanitizeDecimalInput, getCurrentPositionSafe, geoErrorMessage, isDealExpiredByTime } from '../utils/helpers';
@@ -55,8 +57,6 @@ import OrderCloseActions from '../components/seller/OrderCloseActions'; import O
 import { thumbUrl, imgFallback, thumbSrcSet } from '../utils/thumb'; import { lazyBoundary } from '../utils/lazyBoundary'; import PushOptIn from '../components/PushOptIn';
 import { useBandSurface } from '../utils/statusBand';
 const StoreLocationPicker = lazyBoundary(() => import('../components/seller/StoreLocationPicker'));
-
-// SmartHijriDatePicker is now a separate component
 
 /**
  * v14.06 — شريط التوصيل في بطاقة طلب التاجر.
@@ -703,10 +703,20 @@ const SellerDashboard: React.FC = () => {
     const [expiryType, setExpiryType] = useState<'duration' | 'date' | 'stock' | 'hours'>('hours');
     const [days, setDays] = useState('');
     const [expiryHours, setExpiryHours] = useState('');
-    const [expiryDate, setExpiryDate] = useState(''); // Gregorian YYYY-MM-DD (used for calculation)
     // v12.54 — وقت الانتهاء في يوم «بالتاريخ» (طلب ناصر: التاريخ وحده بلا ساعة
     // كان ينهي العرض منتصف الليل). الافتراضي نهاية اليوم.
     const [expiryTimeStr, setExpiryTimeStr] = useState('23:59');
+    // v17.47 (بلاغ ناصر) — عرضٌ وقتُه باقٍ يُعدَّل وموعدُ انتهائه كما هو؛ لا يُسأل
+    // عن المدّة إلّا إن انتهت أو طلب تغييرَها. القاعدةُ في utils/dealExpiryEdit.ts.
+    const [expiryKept, setExpiryKept] = useState(false);
+    const openedStock = useRef<number | 'unlimited' | null>(null);   // كمّيةُ العرض لحظةَ فتح النموذج
+    const editingDeal = editingDealId ? deals.find(d => d.id === editingDealId) : undefined;
+    const openExpiry = (deal: Deal) => {
+        const f = expiryFields(deal);
+        setExpiryKept(isSpanRunning(deal));
+        setExpiryType(f.type); setExpiryHours(f.hours); setDays(f.days);
+        setExpiryGregorian(f.date); setExpiryHijriDisplay(f.hijri); setExpiryTimeStr(f.time);
+    };
     // v11.20 — Coming Soon scheduling. Off by default so existing sellers
     // see no behavior change. When ON we capture a single datetime-local
     // value (browser-native picker, native validation). The 30-day cap is
@@ -1703,7 +1713,6 @@ const SellerDashboard: React.FC = () => {
         setDescription('');
         setWindowsOn(false);
         setWinShifts([['09:00', '14:00']]);
-        setExpiryDate('');
         setExpiryGregorian('');
         setExpiryHijriDisplay('');
         // v11.20 — reset Coming Soon scheduling
@@ -1711,6 +1720,7 @@ const SellerDashboard: React.FC = () => {
         setScheduledAt('');
         setStartDateG(''); setStartTimeStr(''); setStartHijriDisplay(''); // v12.55
         setExpiryTimeStr('23:59');
+        setExpiryKept(false); openedStock.current = null;
 
         // Reset location to shop defaults
         if (user?.lat && user?.lng) {
@@ -1777,59 +1787,9 @@ const SellerDashboard: React.FC = () => {
             setExtraLocKeys([]); setDealPlaces([]); setVariantLocGroups({});
         }
 
-        // Prefer the seller's original choice (stored on the row) so the
-        // edit form opens on the same tab they last picked. Fall back to
-        // inferring from `expiresInMinutes` only when the row predates the
-        // expiry_type column (older deals from before migration v8.16).
-        const savedType = deal.expiryType;
-        const minutes = deal.expiresInMinutes || 0;
-        if (savedType === 'hours') {
-            setExpiryType('hours');
-            setExpiryHours(minutes ? (minutes / 60).toString() : '');
-            setDays('');
-            setExpiryGregorian('');
-            setExpiryDate('');
-        } else if (savedType === 'duration') {
-            setExpiryType('duration');
-            setDays(minutes ? Math.ceil(minutes / (24 * 60)).toString() : '');
-            setExpiryHours('');
-            setExpiryGregorian('');
-            setExpiryDate('');
-        } else if (savedType === 'date') {
-            setExpiryType('date');
-            if (deal.expiryDate) {
-                setExpiryGregorian(deal.expiryDate);
-                // Recompute hijri from the gregorian date for display
-                try {
-                    const parts = new Intl.DateTimeFormat('en-US-u-ca-islamic-uma', { year: 'numeric', month: '2-digit', day: '2-digit' })
-                        .formatToParts(new Date(deal.expiryDate));
-                    const hY = parts.find(p => p.type === 'year')?.value || '';
-                    const hM = parts.find(p => p.type === 'month')?.value || '';
-                    const hD = parts.find(p => p.type === 'day')?.value || '';
-                    if (hY && hM && hD) setExpiryHijriDisplay(`${hY}-${hM}-${hD}`);
-                } catch {}
-            }
-            setDays('');
-            setExpiryHours('');
-        } else if (savedType === 'stock') {
-            setExpiryType('stock');
-            setDays('');
-            setExpiryHours('');
-            setExpiryGregorian('');
-            setExpiryDate('');
-        } else if (minutes) {
-            // Legacy heuristic for rows without expiry_type
-            if (minutes < 1440) {
-                setExpiryType('hours');
-                setExpiryHours((minutes / 60).toString());
-                setDays('');
-            } else {
-                setExpiryType('duration');
-                setDays(Math.ceil(minutes / (24 * 60)).toString());
-                setExpiryHours('');
-            }
-        }
-        
+        openedStock.current = fullStock(deal);
+        openExpiry(deal);
+
         // v11.20 — restore Coming Soon scheduling when editing.
         if (typeof deal.startsAt === 'number' && deal.startsAt > Date.now()) {
             setScheduledEnabled(true);
@@ -1842,11 +1802,7 @@ const SellerDashboard: React.FC = () => {
             // v12.55 — المنتقي الموحد: تاريخ + وقت + العرض الهجري
             setStartDateG(g);
             setStartTimeStr(`${pad(d.getHours())}:${pad(d.getMinutes())}`);
-            try {
-                const parts = new Intl.DateTimeFormat('en-US-u-ca-islamic-uma', { year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(d);
-                const hy = parts.find(p => p.type === 'year')?.value, hm = parts.find(p => p.type === 'month')?.value, hd = parts.find(p => p.type === 'day')?.value;
-                if (hy && hm && hd) setStartHijriDisplay(`${hy}-${hm.padStart(2, '0')}-${hd.padStart(2, '0')}`);
-            } catch { setStartHijriDisplay(''); }
+            setStartHijriDisplay(hijriOf(g));
         } else {
             setScheduledEnabled(false);
             setScheduledAt('');
@@ -1904,7 +1860,13 @@ const SellerDashboard: React.FC = () => {
         // was missing the user stared at a spinner for 5 seconds before
         // seeing an alert. Validate everything cheap first — only enter
         // the saving state once we know we're actually going to write.
-        const existingDeal = editingDealId ? deals.find(d => d.id === editingDealId) : null;
+        const existingDeal = editingDeal ?? null;
+        const keepEnd = expiryKept && !!existingDeal;
+        if (keepEnd && !isSpanRunning(existingDeal!)) {   // انتهت والنموذجُ مفتوح
+            openExpiry(existingDeal!);
+            await customAlert(endedWhileEditingText(isRTL));
+            return;
+        }
 
         const rawQuantity = isUnlimited ? 'unlimited' : (Number(normalizeArabicNumerals(quantity.toString())) || 0);
         // Time-based offers (hours/duration/date) without an explicit quantity
@@ -1916,7 +1878,7 @@ const SellerDashboard: React.FC = () => {
             : rawQuantity;
         const finalDays = days ? Number(normalizeArabicNumerals(days)) : 0;
         const finalHours = expiryHours ? Number(normalizeArabicNumerals(expiryHours)) : 0;
-        const hasDate = expiryType === 'date' && expiryDate;
+        const hasDate = expiryType === 'date' && expiryGregorian;
         const hasHours = expiryType === 'hours' && finalHours > 0;
         const hasDuration = expiryType === 'duration' && finalDays > 0;
         // v15.33 — `hasStock` تُحسب بعد قرار الإسقاط (أسفل)، لأن الإسقاط قد
@@ -2031,12 +1993,21 @@ const SellerDashboard: React.FC = () => {
         // Logic enforcement:
         // 1. If Unlimited -> needs SOME end signal (hours / days / date).
         //    'stock' is incompatible with unlimited. The seller picks which.
-        if (isUnlimited && !hasHours && !hasDuration && !hasDate && !_hasMultiStock) {
+        const endsByTime = keepEnd && expiryType !== 'stock';   // v17.47 — له موعدٌ باقٍ لا يُسأل عنه
+        if (isUnlimited && !endsByTime && !hasHours && !hasDuration && !hasDate && !_hasMultiStock) {
             await customAlert(isRTL
                 ? '⚠️ عند اختيار "لا محدود" حدّد متى ينتهي العرض: بالساعات أو الأيام أو بتاريخ.'
                 : '⚠️ Unlimited deals still need an end: hours, days, or a date.');
             return;
         }
+
+        // v17.47 — ما نفدت كمّيتُه لا يعود إلّا بكمّية: كان الصفرُ مع مدّةٍ زمنيّة
+        // يُحفظ «لامحدود» بصمت، فيُباع ما ليس عند التاجر.
+        const _nextQty: number | 'unlimited' = (_matrixEarly || _baseEarly) ? (_multiAllCapped ? _multiSumEarly : 'unlimited') : _effBaseQty;
+        const _typedZero = !isUnlimited && variants.length === 0 && !_isMultiLocEarly && quantity !== '' && rawQuantity === 0;
+        const _held = stockGap(existingDeal, _typedZero ? 0 : _nextQty);
+        if (_held !== null) { await customAlert(stockGapText(_held, isRTL)); return; }
+        if (_typedZero) { await customAlert(zeroStockText(isRTL)); return; }
 
         // 2. If Stock-based -> MUST have quantity
         if (expiryType === 'stock' && _multiAllCapped && _multiSumEarly === 0) { await customAlert(allZeroText(isRTL)); return; } // v15.34
@@ -2055,14 +2026,14 @@ const SellerDashboard: React.FC = () => {
         }
 
         // 3. Must have at least one expiration method
-        if (!hasDate && !hasDuration && !hasStock && !hasHours && !_hasMultiStock) {
+        if (!endsByTime && !hasDate && !hasDuration && !hasStock && !hasHours && !_hasMultiStock) {
             await customAlert(isRTL ? '⚠️ يرجى تحديد تاريخ انتهاء أو مدة بالساعات أو الأيام' : '⚠️ Please specify an end date, hours, or duration');
             return;
         }
 
         // v12.54 — «بالتاريخ» (طلب ناصر): امنع تاريخ الأمس/الماضي أو وقتاً أقرب
         // من ١٠ دقائق من لحظة النشر — كان النظام يقبلها بصمت فيولد عرضاً ميتاً.
-        if (expiryType === 'date' && expiryGregorian) {
+        if (!keepEnd && expiryType === 'date' && expiryGregorian) {
             const t = /^\d{2}:\d{2}$/.test(expiryTimeStr) ? expiryTimeStr : '23:59';
             const endMsCheck = new Date(`${expiryGregorian}T${t}:00`).getTime();
             if (isNaN(endMsCheck)) {
@@ -2093,7 +2064,8 @@ const SellerDashboard: React.FC = () => {
                 return;
             }
             const minMs = Date.now() + 10 * 60 * 1000; // at least 10 min ahead
-            if (startMs < minMs) {
+            // موعدٌ لم يُغيَّر لا يُردّ لأنه اقترب والتاجرُ يعدّل شيئاً آخر.
+            if (startMs < minMs && !(keepEnd && !startChanged(existingDeal!, startMs))) {
                 await customAlert(isRTL
                     ? '⚠️ يجب أن يكون موعد البدء بعد ١٠ دقائق على الأقل من الآن'
                     : '⚠️ Schedule must be at least 10 minutes in the future');
@@ -2105,10 +2077,10 @@ const SellerDashboard: React.FC = () => {
             // that date — otherwise the deal would go live already expired.
             // Hours / days / stock anchor their lifespan to startsAt, so they
             // can never collide with the launch time.
-            if (expiryType === 'date' && expiryGregorian) {
+            if (expiryType === 'date' && (keepEnd || expiryGregorian)) {
                 // v12.54 — المقارنة صارت بالتاريخ + الوقت (لا منتصف الليل فقط)
                 const tEnd = /^\d{2}:\d{2}$/.test(expiryTimeStr) ? expiryTimeStr : '23:59';
-                const expiryMs = new Date(`${expiryGregorian}T${tEnd}:00`).getTime();
+                const expiryMs = keepEnd ? keptEndTs(existingDeal!, existingDeal!.startsAt) : new Date(`${expiryGregorian}T${tEnd}:00`).getTime();
                 if (!isNaN(expiryMs) && startMs >= expiryMs) {
                     await customAlert(isRTL
                         ? '⛔ تاريخ الانتهاء قبل (أو يساوي) موعد بدء العرض — لا يمكن أن ينتهي العرض قبل أن يبدأ. عدّل أحد التاريخين.'
@@ -2127,12 +2099,14 @@ const SellerDashboard: React.FC = () => {
         }
 
         // 4. Hours mode needs an explicit hour count — no silent default.
-        if (expiryType === 'hours' && !finalHours) {
+        if (!keepEnd && expiryType === 'hours' && !finalHours) {
             await customAlert(isRTL ? '⚠️ حدّد عدد الساعات قبل النشر' : '⚠️ Please specify how many hours');
             return;
         }
 
         if (optionGroups.some(g => !g.title.trim() && g.choices.some(c => c.label.trim()))) { await customAlert(isRTL ? '✨ اكتب «عنوان القسم» فوق خياراتك في «إضافات المنتج» (مثال: نوع الكوب) — بدونه لا تُحفظ الخيارات.' : '✨ Name the options group (e.g. Cup type) above your choices — without a title they are not saved.'); return; }   // v16.91 — كان يُسقطها بصمت
+        const backOnSale = existingDeal?.soldOut === true
+            && (_nextQty !== openedStock.current || await customConfirm(backOnSaleAsk(isRTL)));
         const claim = priceClaimGuard([   // v16.79 — تجربةُ مستخدمٍ لا حماية (المانعُ مشغّلُ القاعدة): يُسمّي الحقل
             { label: isRTL ? 'اسم العرض' : 'the offer name', value: [itemName, ...completeVariants.map(v => v.label)].join(' · ') },
             { label: isRTL ? 'وصف العرض' : 'the description', value: description },
@@ -2220,18 +2194,6 @@ const SellerDashboard: React.FC = () => {
                 }
             }
 
-        const parseHijriAndGetMinutes = (hijriDate: string) => {
-            const [y, m, d] = hijriDate.split('-').map(Number);
-            if(!y || !m || !d) return 525600;
-            const currParts = new Intl.DateTimeFormat('en-US-u-ca-islamic-uma', {year:'numeric', month:'numeric', day:'numeric'}).formatToParts(new Date());
-            const cY = parseInt(currParts.find(p=>p.type==='year')?.value||'1445', 10);
-            const cM = parseInt(currParts.find(p=>p.type==='month')?.value||'1', 10);
-            const cD = parseInt(currParts.find(p=>p.type==='day')?.value||'1', 10);
-            let diffDays = (y - cY) * 354 + (m - cM) * 29.5 + (d - cD);
-            if (diffDays < 1) diffDays = 1;
-            return Math.floor(diffDays * 24 * 60);
-        };
-
         const calcExpiryMinutes = () => {
             if (expiryType === 'hours') {
                 return finalHours * 60;
@@ -2248,9 +2210,6 @@ const SellerDashboard: React.FC = () => {
                 const t = /^\d{2}:\d{2}$/.test(expiryTimeStr) ? expiryTimeStr : '23:59';
                 if (expiryGregorian) {
                     return Math.max(1, Math.floor((new Date(`${expiryGregorian}T${t}:00`).getTime() - anchor) / 60000));
-                }
-                if (expiryDate) {
-                    return parseHijriAndGetMinutes(expiryDate); // هجري بلا ميلادي: دقة يومية تكفي
                 }
             }
             return (finalDays ? finalDays * 24 * 60 : 525600);
@@ -2273,7 +2232,7 @@ const SellerDashboard: React.FC = () => {
                     return;
                 }
                 if (expiryType !== 'stock') {
-                    const endMs = anchor + calcExpiryMinutes() * 60000;
+                    const endMs = keepEnd ? keptEndTs(existingDeal!, computedStartsAt) : anchor + calcExpiryMinutes() * 60000;
                     if (endMs > seasonEndMs) {
                         await customAlert(isRTL
                             ? `⚠️ عرض الموسم لا يمكن أن يمتد بعد نهاية الموسم (${seasonCamp.publicTo}). قصّر المدة أو اختر تاريخاً داخل الموسم — أو عطّل «شارك في عروض الموسم» ليعود العرض حراً.`
@@ -2424,21 +2383,19 @@ const SellerDashboard: React.FC = () => {
             // منتج واحد بعدة مواقع = shared (مخزون عام)؛ موقع واحد = undefined.
             locQtyMode: isMultiLoc ? ((matrixActive || baseGroupsActive) ? 'per_location' : 'shared') : undefined,
             reliabilityScore: existingDeal ? existingDeal.reliabilityScore : 100,
-            expiresInMinutes: calcExpiryMinutes(),
-            expiryType,
-            expiryDate: expiryType === 'date' ? (expiryGregorian || undefined) : undefined,
+            // v17.47 — العمرُ يُكتب معاً أو يبقى معاً: الوقتُ الباقي كما هو، والمدّةُ
+            // الجديدة من لحظة الحفظ. (وعرضٌ انطلق لا يعود إلى المستقبل إلّا بموعدٍ يختاره.)
+            ...(keepEnd ? keepSpan(existingDeal!, computedStartsAt) : {
+                expiresInMinutes: calcExpiryMinutes(),
+                expiryType,
+                expiryDate: expiryType === 'date' ? (expiryGregorian || undefined) : undefined,
+                createdAt: Date.now(),
+                startsAt: computedStartsAt,
+            }),
             dailyWindows: windowsOn && windowsAllowed(expiryType) ? buildDailyWindows(winShifts) : null,  // v17.25 — «بالأيام»/«بالتاريخ» وحدهما
-            quantity: effQuantity,
-            initialQuantity: effQuantity,
+            ...(keepEnd ? keptStock(existingDeal!, openedStock.current, effQuantity) : { quantity: effQuantity, initialQuantity: effQuantity }),
             ratings: existingDeal ? existingDeal.ratings : [],
-            createdAt: Date.now(), // Always refresh timestamp on publish/save to ensure fresh countdown
             status: forcePublish ? 'active' : (existingDeal?.status || 'active') as any,
-            // v11.20 — startsAt is set ONLY when scheduling is on. Editing
-            // an already-launched deal CANNOT push it back into the future
-            // (computedStartsAt is undefined unless the toggle is on AND a
-            // future date is picked), so a buyer who opened the locked
-            // detail page mid-launch never sees the lock reappear.
-            startsAt: computedStartsAt,
             // v12.28 — حدود الحجز: undefined = بلا حد (يُحفظ NULL في القاعدة)
             maxPerBooking: Number(normalizeArabicNumerals(String(maxPerBooking))) || undefined,
             maxBookingsPerBuyer: Number(normalizeArabicNumerals(String(maxBookingsPerBuyer))) || undefined,
@@ -2502,11 +2459,16 @@ const SellerDashboard: React.FC = () => {
                 // 🔴 v15.85 — تُقرأ النتيجة: كانت تُهمَل فيظهر «✅ تم الحفظ بنجاح»
                 //    فوق نافذةِ الرفض نفسها، ويبقى العرضُ غيرَ محفوظ. و`finally`
                 //    يُطفئ دوّارةَ الحفظ، فالعودةُ هنا لا تترك الزرَّ معلّقاً.
+                if (backOnSale && !(await clearSoldOut(existingDeal!))) {
+                    await customAlert(isRTL ? '❌ لم يُحفظ — حدّث الصفحة وحاول مجدداً.' : '❌ Not saved — refresh and retry.');
+                    return;
+                }
                 const saved = editingDealId
                     ? await withTimeout(updateDeal(newDeal), 40000)
                     : await withTimeout(addDeal(newDeal), 40000);
                 if (!saved) return;
                 if (editingDealId && !stayOnForm) setEditingDealId(null);
+                if (editingDealId && stayOnForm) { setExpiryKept(true); openedStock.current = effQuantity; }   // سارٍ الآن بما حُفظ
                 // Auto-save this deal's location as a re-usable branch so it
                 // shows up in the "📍 لوكيشن سابق" chip picker next time.
                 // Skipped if a branch already exists at the same locKey
@@ -2876,7 +2838,7 @@ const SellerDashboard: React.FC = () => {
                     aria-live="polite"
                     style={{
                         position: 'fixed',
-                        bottom: 'calc(env(safe-area-inset-bottom, 0px) + 88px)',
+                        bottom: 'calc(var(--taki-safe-bottom) + 88px)',
                         left: '50%',
                         transform: 'translateX(-50%)',
                         zIndex: 1000,
@@ -3672,6 +3634,11 @@ const SellerDashboard: React.FC = () => {
 
                         <div style={{ marginBottom: 20 }}>
                             <label style={labelStyle}>{isRTL ? 'نظام انتهاء العرض' : 'Offer Expiry System'}</label>
+                            {expiryKept && editingDeal ? (
+                                <ExpiryKept deal={editingDeal} isRTL={isRTL} onChange={() => setExpiryKept(false)}
+                                    start={scheduledEnabled ? (new Date(scheduledAt).getTime() || editingDeal.startsAt) : undefined} />
+                            ) : <>
+                            <ExpiryNote deal={editingDeal} type={expiryType} scheduled={scheduledEnabled} isRTL={isRTL} onKeep={() => editingDeal && openExpiry(editingDeal)} />
                             <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
                                 <button type="button" onClick={() => { setExpiryType('hours'); setWindowsOn(false); }} style={{ flex: 1, padding: '10px', borderRadius: 12, border: '1.5px solid', borderColor: expiryType === 'hours' ? 'var(--primary)' : 'var(--gray-200)', background: expiryType === 'hours' ? 'var(--primary)' : 'transparent', color: expiryType === 'hours' ? 'white' : 'var(--text-primary)', fontWeight: 800, fontSize: '0.75rem' }}>
                                     {isRTL ? 'بالساعات' : 'By Hours'}
@@ -3715,16 +3682,16 @@ const SellerDashboard: React.FC = () => {
                                             justifyContent: 'space-between',
                                             cursor: 'pointer',
                                             textAlign: isRTL ? 'right' : 'left',
-                                            border: (expiryGregorian || expiryDate)
+                                            border: expiryGregorian
                                                 ? '1.5px solid var(--primary)'
                                                 : '1px solid var(--gray-200)',
-                                            background: (expiryGregorian || expiryDate)
+                                            background: expiryGregorian
                                                 ? 'var(--notif-unread-bg)'
                                                 : 'var(--gray-50)',
                                         }}
                                     >
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                                            {(expiryGregorian || expiryDate) ? (
+                                            {expiryGregorian ? (
                                                 <>
                                                     <span style={{ fontSize: '0.88rem', fontWeight: 800, color: 'var(--text-primary)' }}>
                                                         {expiryHijriDisplay
@@ -3735,7 +3702,7 @@ const SellerDashboard: React.FC = () => {
                                                                     : ['Muharram','Safar','Rabi\' al-Awwal','Rabi\' al-Thani','Jumada al-Ula','Jumada al-Akhirah','Rajab','Sha\'ban','Ramadan','Shawwal','Dhu al-Qi\'dah','Dhu al-Hijjah'][m-1];
                                                                 return `${d} ${mName} ${y}${isRTL ? 'هـ' : ' AH'}`;
                                                               })()
-                                                            : expiryDate}
+                                                            : expiryGregorian}
                                                     </span>
                                                     {expiryGregorian && (
                                                         <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
@@ -3771,6 +3738,7 @@ const SellerDashboard: React.FC = () => {
                                     />
                                 </div>
                             )}
+                            </>}
                         </div>
 
                         <DailyWindowsField  /* v17.25 (أمرُ ناصر) — مع «بالأيام» و«بالتاريخ» وحدهما، ومع غيرهما يقول السبب */
@@ -3786,6 +3754,7 @@ const SellerDashboard: React.FC = () => {
                             • عدة مواقع → «مجموعات كمية» للمنتج الأساسي (طلب ناصر: كميات مختلفة
                               لكل موقع لمنتج واحد) عبر المفتاح '__base__' → تُسطَّح إلى
                               locations[].quantity، والمواقع غير المحدّدة تبقى مفتوحة. */}
+                        <StockGone deal={editingDeal} isRTL={isRTL} />
                         {variants.length === 0 && !isMultiLocSel && (
                             <div style={{ marginBottom: 20, background: 'var(--gray-50)', border: '1px solid var(--border-color)', borderRadius: 16, padding: 14 }}>
                                 <label style={labelStyle}>
@@ -3793,7 +3762,7 @@ const SellerDashboard: React.FC = () => {
                                     <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, float: isRTL ? 'left' : 'right', color: '#38bdf8', cursor: 'pointer', fontSize: '0.75rem' }}>
                                         <input type="checkbox" checked={isUnlimited} onChange={e => {
                                             setIsUnlimited(e.target.checked);
-                                            if (e.target.checked && expiryType === 'stock') setExpiryType('hours');
+                                            if (e.target.checked && expiryType === 'stock') { setExpiryType('hours'); setExpiryKept(false); }
                                         }} />
                                         {isRTL ? 'لامحدود' : 'Unlim'}
                                     </label>
@@ -3801,7 +3770,7 @@ const SellerDashboard: React.FC = () => {
                                 <input type="tel" style={{ ...fieldInputStyle, opacity: isUnlimited ? 0.5 : 1 }} value={isUnlimited ? '' : quantity} disabled={isUnlimited} placeholder={isRTL ? 'مثال: 50' : 'e.g. 50'} onChange={e => {
                                     const val = normalizeArabicNumerals(e.target.value).replace(/\D/g, '');
                                     setQuantity(val === '' ? '' : Number(val));
-                                    if (!isUnlimited && val && expiryType === 'hours') setExpiryType('stock'); // v17.25 — لا يقلب «بالأيام/بالتاريخ»: كان يُخفي التكرارَ ويُسقط التاريخ
+                                    if (!expiryKept && !isUnlimited && val && expiryType === 'hours') setExpiryType('stock'); // v17.25 — لا يقلب «بالأيام/بالتاريخ»: كان يُخفي التكرارَ ويُسقط التاريخ
                                 }} />
                                 <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginTop: 6, lineHeight: 1.6 }}>
                                     💡 {isRTL ? 'اكتب ما عندك كاملاً — تاكي تطرح المحجوز وتعرض المتبقّي للمشترين، فحفظُك لا يُعيد قطعةً محجوزة إلى البيع. منتج بشكل واحد؟ اكتب كميته هنا وتجاهل «أنواع المنتج». والكمية إلزامية فقط مع الانتهاء «بالكمية».' : 'Enter your FULL stock — TAKI subtracts open holds and shows buyers what is left, so saving never resells a held unit. One-form product? Just enter its quantity here. Required only with “by stock” expiry.'}
@@ -5142,7 +5111,6 @@ const SellerDashboard: React.FC = () => {
                         setStartHijriDisplay(hijri);
                         return;
                     }
-                    setExpiryDate(hijri);         // hijri for parseHijriAndGetMinutes fallback
                     setExpiryGregorian(gregorian); // gregorian for accurate minutes calc
                     setExpiryHijriDisplay(hijri);  // hijri YYYY-MM-DD for display label
                 }}

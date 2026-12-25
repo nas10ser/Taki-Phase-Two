@@ -8,6 +8,7 @@
  *   globals: { setTimeout: clock.set, clearTimeout: clock.clear }   ساعةُ الكود المختبَر
  *   await clock.later(30)       تأخيرٌ داخل الخادم الوهميّ
  *   await clock.run(1000)       تمرّ ثانية
+ *   clock.now()                 كم مرّ منذ البداية (م.ث)
  *   await clock.ask(promise)    جوابُه · أو «رمى: …» · أو «لم يُجب» إن لم يبقَ ما يُحسم به
  *   const p = hold(promise)     لنداءٍ يُنتظر لاحقاً: ما يرميه قبل ذلك يصير جواباً ولا يوقف الاختبار
  */
@@ -51,7 +52,7 @@ const makeClock = () => {
             if (!await step(end) && !got) return 'لم يُجب';
         }
     };
-    return { set, clear, run, ask, later: (ms = 1) => new Promise((r) => { set(r, ms); }) };
+    return { set, clear, run, ask, now: () => now, later: (ms = 1) => new Promise((r) => { set(r, ms); }) };
 };
 
 module.exports = { makeClock, hold };

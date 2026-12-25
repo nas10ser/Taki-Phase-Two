@@ -33,6 +33,7 @@ import { supabase } from '../services/supabaseClient';
 import { withTimeout } from '../utils/helpers';
 import { samePhone, toLatinDigits, waNumber } from '../../shared/phone';
 import { isValidSaudiVat } from '../utils/saudiVat';
+import { PHONE_NOT_VERIFIED_TEXT } from '../utils/accountEdit';
 import { logger } from '../utils/logger';
 import type { UserProfile } from '../services/authService';
 
@@ -61,11 +62,11 @@ export type ProfilePatch = Partial<Pick<UserProfile,
 
 export type ProfileWriteReason =
     | 'loading' | 'follow_sign_in' | 'offline' | 'timeout' | 'forbidden' | 'not_saved'
-    | 'phone_taken' | 'store_rename' | 'store_name_taken' | 'store_name_words' | 'store_name_invalid'
+    | 'phone_taken' | 'phone_not_verified' | 'store_rename' | 'store_name_taken' | 'store_name_words' | 'store_name_invalid'
     | 'price_claim' | 'invalid' | 'hours_incomplete' | 'alerts_invalid' | 'too_long'
     | 'no_store' | 'follow_blocked' | 'account_changed' | 'unknown';
 
-const MESSAGES: Record<ProfileWriteReason, [ar: string, en: string]> = {
+const MESSAGES: Record<ProfileWriteReason, readonly [ar: string, en: string]> = {
     loading: ['لم يكتمل تحميلُ حسابك بعد — أعد المحاولة بعد لحظات.',
         'Your account is still loading — try again in a moment.'],
     // زائرٌ بلا حساب: المتابعةُ تُحفظ في الحساب وبها تصل إشعاراتُ المتجر، فلا متابعةَ بلا دخول.
@@ -81,6 +82,7 @@ const MESSAGES: Record<ProfileWriteReason, [ar: string, en: string]> = {
         'The change was not saved. Reload the page and try again.'],
     phone_taken: ['رقم الجوال مسجَّل لحساب آخر.',
         'This phone number belongs to another account.'],
+    phone_not_verified: PHONE_NOT_VERIFIED_TEXT,
     // 🪤 طلبُ التغيير في بطاقة «بيانات الحساب» وحدها (`AccountSettingsCard.tsx`) — وكانت الرسالةُ تُحيل
     //    إلى لوحة التاجر ولا طلبَ فيها. ونصُّ القاعدة (`taki_guard_store_rename`) يقول الشيءَ نفسَه.
     store_rename: ['تغيير اسم المتجر يمرّ بموافقة إدارة تاكي — اطلبه من «حسابي ← الإعدادات ← بيانات الحساب».',
@@ -162,6 +164,8 @@ export const profileWriteErrorFrom = (err: any, status?: number): ProfileWriteEr
     if (code === 'P0001' && hint === 'P0037') return new ProfileWriteError('hours_incomplete', err);
     if (code === 'P0001' && hint === 'P0038') return new ProfileWriteError('alerts_invalid', err);
     if (code === 'P0001' && hint === 'P0039') return new ProfileWriteError('too_long', err);
+    // v17.47 — 🪤 والرمزُ حيث وُضع: في `hint` كأخواته، أو في `code` نفسِه.
+    if (code === 'P0043' || (code === 'P0001' && hint === 'P0043')) return new ProfileWriteError('phone_not_verified', err);
     return new ProfileWriteError('unknown', err);
 };
 
