@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: nav-lab-web
+  group: nav-lab-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   nav:
