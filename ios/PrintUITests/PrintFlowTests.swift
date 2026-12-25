@@ -57,6 +57,7 @@ final class PrintFlowTests: XCTestCase {
         guard any("label == 'الرئيسية'").waitForExistence(timeout: 150) else { state("0-none"); XCTFail("لا لوحةَ سفليّة"); return }
         sleep(6); allow()
         state("01-open")
+        let later = any("label == 'لاحقاً'"); if later.exists && later.isHittable { later.tap(); sleep(2); note("أُغلقت نافذة المدينة") }
         if openKeyboard() { state("02-kbd"); app.typeText("a"); state("03-typed"); closeKeyboard() }
         state("04-kbd-closed")
         leaveAndReturn(3); state("05-back")

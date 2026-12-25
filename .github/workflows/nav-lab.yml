@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: nav-lab-27
+  group: nav-lab-kbd
   cancel-in-progress: true
 jobs:
   nav:
@@ -14,6 +14,8 @@ jobs:
       matrix:
         include:
           - { tag: new27, runner: xcode-27, xcode: '', ref: '' }
+          - { tag: new26, runner: macos-15, xcode: Xcode_26.3.app, ref: '' }
+          - { tag: old26, runner: macos-15, xcode: Xcode_26.3.app, ref: app-v17.23.0 }
           - { tag: old27, runner: xcode-27, xcode: '', ref: app-v17.23.0 }
     name: ${{ matrix.tag }}
     runs-on: ${{ matrix.runner }}

@@ -1,6 +1,10 @@
 /* global window, document, getComputedStyle, requestAnimationFrame */
 (function () {
     'use strict';
+    try {
+        window.localStorage.setItem('taki_initialized_v8', 'true');
+        if (!window.localStorage.getItem('taki_home_city')) window.localStorage.setItem('taki_home_city', JSON.stringify({ cityId: 'riyadh', regionId: 'riyadh' }));
+    } catch (e) { /* تخزينٌ مقفل */ }
     var r1 = function (v) { return Math.round(parseFloat(v) * 10) / 10; };
     var box, env, seen = { min: 1e9, max: -1e9, vv: 0 };
     function rect(e) { var r = e.getBoundingClientRect(); return [r1(r.top), r1(r.bottom)]; }
