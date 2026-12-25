@@ -3,6 +3,7 @@
  *
  * ① الحكمُ (`lostBelow`) على أرقامٍ مقيسة: محاكي iOS 26.3 وآيفون القابلُ للطيّ على 27.2، ولقطةُ ناصر.
  * ② `watchLostViewport` نفسُها على صفحةٍ وهميّة: تكتب ما ضاع، وتمحوه حين يعود النظامُ إلى رشده والصفحةُ مفتوحة.
+ *    وصفحةٌ واقفةٌ فوق أوّلها (محاكي iOS 27) تُعاد إليه حين تسكن، ولا يُقطع إصبعٌ ولا ارتداد، ونظامٌ يأبى يُرفع له الشريط.
  * ③ الربط: قبل الرسم، وكلُّ ما يلتصق بالأسفل يقرأ الحافّةَ من مصدرٍ واحد.
  * ثمّ يُكسر كلُّ حكمٍ وحده ويُرى سقوطُه هو.
  */
@@ -29,24 +30,51 @@ const FACTS = {
     'جوّالٌ بزرّ المنزل': [{ standalone: true, screenW: 375, screenH: 667, pageW: 375, pageH: 667, top: 0, bottom: 0 }, 20],
 };
 
-/** صفحةٌ وهميّة: الحافّتان والارتفاعُ يتغيّران كما يغيّرهما النظام، ومن يراقب يُنادى. */
-const page = ({ standalone = true, native = false } = {}) => {
-    const now = { h: 926, top: 0, bottom: 34 };
-    const vars = {}, probes = [], watchers = [], on = {};
+/**
+ * صفحةٌ وهميّة: الحافّتان والارتفاعُ وموضعُ التمرير يتغيّرون كما يغيّرهم النظام، ومن يراقب يُنادى، والساعةُ بيدنا.
+ * `mood`: ‏`good` يقبل العودةَ إلى الأوّل · `refuse` لا يتحرّك · `push` يقبلها ثمّ يردّها.
+ */
+const page = ({ standalone = true, native = false, mood = 'good', ...first } = {}) => {
+    const now = { h: 926, top: 0, bottom: 34, y: 0, ...first };
+    const vars = {}, probes = [], watchers = [], on = {}, timers = new Map(), jumps = [];
+    let clock = 0, ids = 0;
     const listen = (name, fn) => { (on[name] ||= []).push(fn); };
+    const fire = (name, e = {}) => (on[name] || []).forEach((f) => f(e));
+    const move = (y) => { if (y !== now.y) { now.y = y; fire('scroll'); } };
+    const body = { appendChild: (el) => probes.push(el) };
     const globals = {
         navigator: { standalone },
-        window: { innerWidth: 428, screen: { width: 428, height: 926 }, addEventListener: listen },
+        window: {
+            innerWidth: 428, screen: { width: 428, height: 926 }, addEventListener: listen,
+            get scrollY() { return now.y; },
+            scrollTo: (x, y) => { jumps.push([x, y, now.y]); const was = now.y; if (mood !== 'refuse') move(y); if (mood === 'push') move(was); },
+            setTimeout: (fn, ms) => { ids += 1; timers.set(ids, { fn, at: clock + ms }); return ids; },
+            clearTimeout: (id) => timers.delete(id),
+        },
         document: {
             createElement: () => ({ style: {}, setAttribute() {}, getBoundingClientRect: () => ({ height: now.h }) }),
-            body: { appendChild: (el) => probes.push(el) },
+            body,
             documentElement: { style: { setProperty: (k, v) => { vars[k] = v; } } },
             addEventListener: listen,
         },
         getComputedStyle: (el) => (el === probes[0] ? { paddingTop: `${now.top}px`, paddingBottom: `${now.bottom}px` } : {}),
-        ResizeObserver: class { constructor(fn) { this.fn = fn; } observe(el) { if (el === probes[0]) watchers.push(this.fn); } },
+        ResizeObserver: class { constructor(fn) { this.fn = fn; } observe(el) { watchers.push([el, this.fn]); } },
     };
-    return { now, vars, probes, globals, native, resize: () => watchers.forEach((f) => f()), fire: (name) => (on[name] || []).forEach((f) => f()) };
+    const seen = (el) => watchers.filter(([w]) => w === el).forEach(([, f]) => f());
+    return {
+        now, vars, probes, globals, native, jumps, timers, on, fire, move,
+        resize: () => seen(probes[0]), grow: () => seen(body),
+        finger: (n) => fire(n ? 'touchstart' : 'touchend', { touches: Array(n).fill({}) }),
+        wait: (ms) => {
+            const until = clock + ms;
+            for (;;) {
+                const [id, t] = [...timers].sort((a, b) => a[1].at - b[1].at)[0] || [];
+                if (!id || t.at > until) break;
+                timers.delete(id); clock = t.at; t.fn();
+            }
+            clock = until;
+        },
+    };
 };
 
 const cases = (src) => {
@@ -63,10 +91,38 @@ const cases = (src) => {
     got['ويعود عند العودة إلى التطبيق'] = p.vars['--taki-lost'] === '47px';
     p.now.h = 879; p.fire('resize');
     got['ويُمحى حين يخصم النظامُ الشريط'] = p.vars['--taki-lost'] === '0px';
+    // iOS 27: الحافّةُ ٤٧ صحيحة، والصفحةُ واقفةٌ عند ‎-٤٧ (قِيس: الشريطُ ٨٦٥–٩٧٣ من ٩٢٦)
+    const IOS27 = { top: 47, y: -47 };
+    const lost = (q) => q.vars['--taki-lost'];
+    const a = page(IOS27); open(a).watchLostViewport(); a.wait(1000);
+    got['صفحةٌ فوق أوّلها تُعاد إليه'] = a.now.y === 0 && a.jumps.length === 1 && lost(a) === '0px';
+    for (let n = 0; n < 6; n++) { a.finger(1); a.move(500); a.finger(0); a.move(-47); a.wait(1000); }
+    got['وكلّما سكنت فوقه بعد لمسة'] = a.now.y === 0 && a.jumps.length === 7;
+    a.move(-47); a.wait(1000);
+    got['وبلا لمسةٍ كذلك'] = a.now.y === 0 && a.jumps.length === 8;
+    a.finger(1); a.move(-90); a.wait(5000);
+    got['ولا تُنتزع من تحت الإصبع'] = a.now.y === -90 && a.jumps.length === 8;
+    a.finger(0); a.move(-47); a.wait(1000);
+    got['وتُعاد حين يُرفع'] = a.now.y === 0 && a.jumps.length === 9;
+    const b = page({ top: 47 }); open(b).watchLostViewport(); b.wait(1000);
+    b.finger(1); b.move(-80); b.finger(0);
+    for (const y of [-78, -60, -41, -25, -12, -5, -1, 0]) { b.move(y); b.wait(60); }
+    b.wait(1000);
+    got['وارتدادُ السحب لا يُقطع'] = b.jumps.length === 0 && lost(b) === '0px';
+    const c = page({ ...IOS27, mood: 'refuse' }); open(c).watchLostViewport(); c.wait(60000);
+    got['نظامٌ يأبى: يُرفع الشريطُ بقدر ما نزل، بلا حلقة'] = c.jumps.length === 3 && lost(c) === '47px' && c.timers.size === 0;
+    c.move(300); c.wait(1000);
+    got['ويعود الشريطُ حين يمرّر'] = lost(c) === '0px';
+    const d = page({ ...IOS27, mood: 'push' }); open(d).watchLostViewport(); d.wait(60000);
+    got['نظامٌ يردّها كلَّ مرّة: بلا حلقة'] = d.jumps.length === 3 && lost(d) === '47px' && d.timers.size === 0;
+    const world = { ...IOS27, mood: 'refuse' }, e = page(world); open(e).watchLostViewport(); e.wait(5000); e.grow(); e.wait(5000);
+    got['وحين يصل المحتوى يُعاد السؤال'] = e.jumps.length === 6;
+    const f = page({ top: 0, y: -47 }); open(f).watchLostViewport(); f.wait(5000);
+    got['حافّةٌ صفر: لا تُعاد تحت الساعة، ويُرفع الشريطُ مرّةً لا مرّتين'] = f.jumps.length === 0 && lost(f) === '47px';
     const web = page({ standalone: false }); open(web).watchLostViewport();
-    got['ولا شيءَ في المتصفّح'] = web.probes.length === 0 && !('--taki-lost' in web.vars);
+    got['ولا شيءَ في المتصفّح'] = web.probes.length === 0 && !('--taki-lost' in web.vars) && !Object.keys(web.on).length && !web.timers.size;
     const app = page({ native: true }); open(app).watchLostViewport();
-    got['ولا شيءَ في تطبيق المتجر'] = app.probes.length === 0 && !('--taki-lost' in app.vars);
+    got['ولا شيءَ في تطبيق المتجر'] = app.probes.length === 0 && !('--taki-lost' in app.vars) && !Object.keys(app.on).length && !app.timers.size;
     return got;
 };
 
@@ -92,10 +148,23 @@ const breaks = [
     ['العرضيُّ لا يُستثنى', ' || f.pageW > f.pageH', '', ['شاشةٌ عرضُها أكبرُ من طولها']],
     ['المتصفّحُ يُحسب أيقونة', '!f.standalone || ', '', ['المتصفّحُ نفسُه']],
     ['المجهولُ صفر', '?? (f.bottom > 0 ? TALLEST : HOME_BUTTON)', '?? 0', ['طولٌ لا نعرفه وله خطُّ المنزل', 'جوّالٌ بزرّ المنزل']],
-    ['لا يُراقَب المسبار', "if (typeof ResizeObserver !== 'undefined') new ResizeObserver(measure).observe(probe);", '', ['ويُمحى حين يملأ الشاشة']],
-    ['لا يُقاس عند العودة', "document.addEventListener('visibilitychange', measure);", '', ['ويعود عند العودة إلى التطبيق']],
-    ['لا يُقاس عند تغيّر الحجم', "['resize', 'orientationchange', 'pageshow']", "['orientationchange']", ['ويُمحى حين يخصم النظامُ الشريط']],
-    ['لا يُقاس عند الفتح', '    measure();\n    //', '    //', ['يُكتب ما ضاع عند الفتح']],
+    ['لا يُراقَب المسبار', 'watch?.observe(probe);', '', ['ويُمحى حين يملأ الشاشة']],
+    ['لا يُراقَب المحتوى', 'watch?.observe(document.body);', '', ['وحين يصل المحتوى يُعاد السؤال']],
+    ['لا يُقاس عند العودة', "document.addEventListener('visibilitychange', look);", '', ['ويعود عند العودة إلى التطبيق']],
+    ['لا يُقاس عند تغيّر الحجم', "['resize', 'orientationchange', 'pageshow', 'load']", "['orientationchange']", ['ويُمحى حين يخصم النظامُ الشريط']],
+    ['لا يُقاس عند الفتح', '    look();\n    const watch', '    const watch', ['يُكتب ما ضاع عند الفتح', 'صفحةٌ فوق أوّلها تُعاد إليه']],
+    ['لا تُعاد الصفحة', '            window.scrollTo(0, 0);\n', '', ['صفحةٌ فوق أوّلها تُعاد إليه', 'وكلّما سكنت فوقه بعد لمسة']],
+    ['تُنتزع من تحت الإصبع', '        if (held) return;\n', '', ['ولا تُنتزع من تحت الإصبع']],
+    ['رفعُ الإصبع لا يُسمع', "'touchstart', 'touchend', 'touchcancel'", "'touchstart'", ['وتُعاد حين يُرفع']],
+    ['لا يُنتظر السكون', 'const REST_MS = 120;', 'const REST_MS = 0;', ['وارتدادُ السحب لا يُقطع']],
+    ['مؤقّتٌ لا يُجدَّد', '        window.clearTimeout(timer);\n', '', ['وارتدادُ السحب لا يُقطع']],
+    ['محاولاتٌ بلا حدّ', 'tries < TRIES && ', '', ['نظامٌ يأبى: يُرفع الشريطُ بقدر ما نزل، بلا حلقة', 'نظامٌ يردّها كلَّ مرّة: بلا حلقة']],
+    ['اللمسةُ لا تُجدّد المحاولات', '= e.touches.length > 0;\n        tries = 0;', '= e.touches.length > 0;', ['وكلّما سكنت فوقه بعد لمسة']],
+    ['لا يُسأل بعد المحاولة', '            later();\n            return;', '            return;', ['نظامٌ يأبى: يُرفع الشريطُ بقدر ما نزل، بلا حلقة']],
+    ['ما نزل لا يُحفظ', '        sunk = above;\n', '', ['نظامٌ يأبى: يُرفع الشريطُ بقدر ما نزل، بلا حلقة']],
+    ['التمريرُ لا يُسمع', "    window.addEventListener('scroll', later, { passive: true });\n", '', ['وبلا لمسةٍ كذلك', 'ويعود الشريطُ حين يمرّر']],
+    ['الحافّةُ الصفرُ لا تُسأل', ' && measure() > 0', '', ['حافّةٌ صفر: لا تُعاد تحت الساعة، ويُرفع الشريطُ مرّةً لا مرّتين']],
+    ['يُجمع المقداران', 'Math.max(lost, sunk)', 'lost + sunk', ['حافّةٌ صفر: لا تُعاد تحت الساعة، ويُرفع الشريطُ مرّةً لا مرّتين']],
     ['يعمل في تطبيق المتجر', 'isNative() || ', '', ['ولا شيءَ في تطبيق المتجر']],
     ['يعمل في المتصفّح', ' || (navigator as Navigator & { standalone?: boolean }).standalone !== true', '', ['ولا شيءَ في المتصفّح']],
 ];
