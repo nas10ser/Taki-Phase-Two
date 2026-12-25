@@ -1,0 +1,92 @@
+name: مختبرُ اللوحة السفليّة
+on:
+  push:
+    branches: [claude/ios-nav-lab]
+permissions:
+  contents: read
+concurrency:
+  group: nav-lab
+  cancel-in-progress: true
+jobs:
+  nav:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { tag: new26, runner: macos-15, xcode: Xcode_26.3.app, ref: '' }
+          - { tag: new27, runner: xcode-27, xcode: '', ref: '' }
+          - { tag: old26, runner: macos-15, xcode: Xcode_26.3.app, ref: app-v17.23.0 }
+          - { tag: old27, runner: xcode-27, xcode: '', ref: app-v17.23.0 }
+    name: ${{ matrix.tag }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: lab }
+      - uses: actions/checkout@v4
+        with: { path: app, ref: "${{ matrix.ref || github.sha }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - if: matrix.xcode != ''
+        run: echo "DEVELOPER_DIR=/Applications/${{ matrix.xcode }}/Contents/Developer" >> "${GITHUB_ENV}"
+      - name: الجهاز
+        id: sim
+        run: |
+          set -euo pipefail
+          xcodebuild -version | head -1
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          RT=$(xcrun simctl list runtimes available -j | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8")).runtimes.filter(x=>/iOS/.test(x.name)).sort((a,b)=>parseFloat(b.version)-parseFloat(a.version))[0];console.log(r.identifier)')
+          UDID=""
+          for t in "iPhone 14 Plus" "iPhone 13 Pro Max" "iPhone 15 Plus" "iPhone 16 Plus"; do
+            if UDID=$(xcrun simctl create TakiNav "$t" "$RT" 2>/dev/null); then echo "::notice title=${{ matrix.tag }}::$t · $RT"; break; fi
+          done
+          [ -n "$UDID" ]
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          ( xcrun simctl boot "$UDID" || true ) &
+      - name: الواجهة
+        working-directory: app
+        env:
+          TAKI_NATIVE_BUILD: '1'
+          V_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          V_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          npm ci > "${RUNNER_TEMP}/npm.log" 2>&1
+          if [ -n "${V_SUPABASE_URL:-}" ]; then export SUPABASE_URL="${V_SUPABASE_URL}"; fi
+          if [ -n "${V_SUPABASE_ANON_KEY:-}" ]; then export SUPABASE_ANON_KEY="${V_SUPABASE_ANON_KEY}"; fi
+          node scripts/native-env.js || true
+          node ../lab/navlab/build.js > "${RUNNER_TEMP}/web.log" 2>&1 || { tail -40 "${RUNNER_TEMP}/web.log"; exit 1; }
+          tail -2 "${RUNNER_TEMP}/web.log"
+          node scripts/native-sync.js > "${RUNNER_TEMP}/sync.log" 2>&1 || { tail -30 "${RUNNER_TEMP}/sync.log"; exit 1; }
+          if [ -f scripts/ios-project-patch.js ]; then node scripts/ios-project-patch.js | tail -2; fi
+          node ../lab/navlab/inject.js ios/App/App/public
+      - name: بناءُ التطبيق
+        run: |
+          set -euo pipefail
+          cd app/ios/App
+          xcodebuild -scheme App -configuration Debug -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "${RUNNER_TEMP}/dd" \
+            -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO CODE_SIGN_ENTITLEMENTS="" build > "${RUNNER_TEMP}/xb.log" 2>&1 \
+            || { grep -E "error:" "${RUNNER_TEMP}/xb.log" | sort -u | head -30; tail -20 "${RUNNER_TEMP}/xb.log"; exit 1; }
+          tail -2 "${RUNNER_TEMP}/xb.log"
+      - name: اللمس
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          set -uo pipefail
+          APP=$(find "${RUNNER_TEMP}/dd/Build/Products" -maxdepth 2 -name 'App.app' -path '*iphonesimulator*' | head -1)
+          xcrun simctl bootstatus "$UDID" -b > /dev/null
+          xcrun simctl install "$UDID" "$APP" || exit 1
+          mkdir -p "${RUNNER_TEMP}/film"
+          ( while :; do xcrun simctl io "$UDID" screenshot --type=jpeg "${RUNNER_TEMP}/film/$(node -e 'console.log(Date.now())').jpg" > /dev/null 2>&1 || true; sleep 0.3; done ) & FILM=$!
+          xcodebuild test -project lab/ios/PrintUITests/PrintUITests.xcodeproj -scheme PrintUITests -destination "id=$UDID" \
+            -derivedDataPath "${RUNNER_TEMP}/dd-ui" -resultBundlePath "${RUNNER_TEMP}/ui.xcresult" > "${RUNNER_TEMP}/ui.log" 2>&1
+          rc=$?; kill "$FILM" 2>/dev/null || true
+          grep -E "TAKI_UI|error:|\*\* " "${RUNNER_TEMP}/ui.log" | cut -c1-1200 | awk '!s[$0]++' | head -90
+          [ "$rc" -eq 0 ] || tail -15 "${RUNNER_TEMP}/ui.log"
+      - name: الصور
+        if: always()
+        run: |
+          set -uo pipefail
+          OUT="${RUNNER_TEMP}/att"; mkdir -p "$OUT"
+          xcrun xcresulttool export attachments --path "${RUNNER_TEMP}/ui.xcresult" --output-path "$OUT" > /dev/null || true
+          node lab/navlab/pictures.js "$OUT" "${RUNNER_TEMP}/film" "${RUNNER_TEMP}/ui.log"

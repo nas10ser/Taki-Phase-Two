@@ -1,0 +1,7 @@
+const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
+const [dir, film, log] = process.argv.slice(2);
+function emit(name, f, z) { const j = `${f}.small.jpg`; execFileSync('sips', ['-Z', String(z), '-s', 'format', 'jpeg', '-s', 'formatOptions', '40', f, '--out', j], { stdio: 'ignore' });
+  const b = fs.readFileSync(j).toString('base64'), n = Math.ceil(b.length / 6000); for (let i = 0; i < n; i++) console.log(`TAKI_IMG ${name} ${i + 1}/${n} ${b.slice(i * 6000, (i + 1) * 6000)}`); }
+try { for (const a of JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).flatMap((t) => t.attachments || [])) if (/\.png$/i.test(a.exportedFileName)) emit(String(a.suggestedHumanReadableName || a.exportedFileName).replace(/_\d+_[0-9A-F-]{30,}/i, '').replace(/\.png$/i, ''), path.join(dir, a.exportedFileName), 700); } catch (e) { console.log('لا مرفقات', e.message); }
+const T = fs.readFileSync(log, 'utf8'); const shots = fs.readdirSync(film).filter((x) => /^\d+\.jpg$/.test(x)).map((x) => +x.slice(0, -4)).sort((a, b) => a - b); console.log('لقطاتُ الفيلم', shots.length);
+for (const m of T.matchAll(/HOLD (\S+) (\d+)[\s\S]*?HELD \1 (\d+)/g)) { const s = shots.filter((t) => t > +m[2] && t < +m[3]); const pick = s.length > 3 ? [s[Math.floor(s.length / 2)], s[s.length - 2]] : s; pick.forEach((t, i) => emit(`hold-${m[1]}-${i}`, path.join(film, `${t}.jpg`), 700)); }
