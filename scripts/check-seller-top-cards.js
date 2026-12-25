@@ -88,7 +88,7 @@ if (m) {
 
 // ── ② موضعا التصيير مشروطان، و`SetupPath` **ليس** مشروطاً ─────────────────
 check('بطاقةُ الاشتراك مشروطةٌ بالقاعدة',
-    /isPaymentEnabled && showsTopCards\(view\) && <SubscriptionStatusCard compact \/>/.test(DASH),
+    /\{sub\?\.required && showsTopCards\(view\) && <SubscriptionStatusCard sub=\{sub\} compact \/>\}/.test(DASH),
     'كانت تُصيَّر فوق كلّ تبويب (v11.38)');
 check('وبطاقةُ التوثيق مشروطةٌ بها نفسِها',
     /<SetupPath [^>]*showVerification=\{showsTopCards\(view\)\}/.test(DASH),

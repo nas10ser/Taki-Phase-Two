@@ -41,6 +41,8 @@ import {
     admNum, toneFg, toneBg,
     admCount, MINUTES, HOURS, DAYS, WARNINGS, CANCELLATIONS, OPEN_F, SHOWN_M, WORDS, STORES, ROWS,
 } from '../../components/admin/ui';
+import HiddenDealsCard from '../../components/admin/HiddenDealsCard';
+import useHideDeal from '../../components/admin/useHideDeal';
 import useListSearch from '../../hooks/useListSearch';
 import type { Tone, AdmColumn } from '../../components/admin/ui';
 
@@ -154,6 +156,8 @@ const ToneButton: React.FC<{
 const AdminModeration: React.FC = () => {
     const { customAlert, customConfirm, customPrompt, hasPermission } = useApp();
     const canAct = hasPermission('action_delete_deals');
+    const hide = useHideDeal();
+    const [hides, setHides] = useState(0);   // كم أُخفي من هنا: تُعاد به قراءةُ «عروض أخفتها الإدارة»
     const [overview, setOverview] = useState<{ total_open: number; stores: StoreRow[] } | null>(null);
     const [flags, setFlags] = useState<FlagRow[]>([]);
     // v16.30 — بحثٌ في المخالفات: القائمةُ تصل دفعةً واحدة (سقف ٣٠٠) فالترشيحُ
@@ -266,16 +270,7 @@ const AdminModeration: React.FC = () => {
      */
     const hideDeal = async (f: FlagRow) => {
         if (!f.ref_id) { await customAlert('⚠️ هذه المخالفة قديمة ولا تحمل مرجعاً للعرض — المخالفات الجديدة تحمله.'); return; }
-        const why = await customPrompt(
-            '🚫 إخفاء هذا العرض؟\n\nيختفي عن كل المشترين فوراً، وتبقى طلباته وفواتيره كما هي.\nيصل التاجر إشعار بالسبب ويُسجَّل في سجلّه.\n\nاكتب السبب:');
-        if (why == null) return;
-        const reason = String(why).trim();
-        if (reason.length < 3) { await customAlert('⚠️ اكتب سبباً واضحاً — يصل التاجر.'); return; }
-        const { data, error } = await supabase.rpc('admin_hide_deal', {
-            p_deal_id: f.ref_id, p_hide: true, p_reason: reason,
-        });
-        if (error || !(data as any)?.ok) { await customAlert('❌ ' + (error?.message || (data as any)?.error || '')); return; }
-        await customAlert('🚫 أُخفي العرض ووصل التاجر السبب.');
+        if (await hide(f.ref_id)) setHides((n) => n + 1);
     };
 
     const removeRating = async (f: FlagRow) => {
@@ -558,6 +553,8 @@ const AdminModeration: React.FC = () => {
                             </div>
                         )}
                     </AdmSection>
+
+                    {canAct && <HiddenDealsCard refresh={hides} />}
 
                     {/* ── الإعدادات: تحت البيانات لا فوقها، ومطويّةٌ وحالتُها ظاهرة ── */}
 

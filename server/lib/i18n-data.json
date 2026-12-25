@@ -2052,8 +2052,8 @@
     "en": "⚠️ Failed to load statistics\\."
   },
   "b1903_seller_stats": {
-    "ar": "📊 *إحصائيات {0}*\n{1}\n🌅 حجوزات اليوم: *{2}*\n📦 إجمالي الحجوزات: *{3}*\n⏳ بانتظار التأكيد: *{4}*\n🏷 عروض نشطة: *{5}*\n💰 الإيرادات: *{6} ر\\.س*\n\n{1}\n🔖 الخطة: *{7}*\n📅 تنتهي: *{8}*",
-    "en": "📊 *Statistics for {0}*\n{1}\n🌅 Today's bookings: *{2}*\n📦 Total bookings: *{3}*\n⏳ Pending confirmation: *{4}*\n🏷 Active deals: *{5}*\n💰 Revenue: *{6} SAR*\n\n{1}\n🔖 Plan: *{7}*\n📅 Expires: *{8}*"
+    "ar": "📊 *إحصائيات {0}*\n{1}\n🌅 حجوزات اليوم: *{2}*\n📦 إجمالي الحجوزات: *{3}*\n⏳ بانتظار التأكيد: *{4}*\n🏷 عروض نشطة: *{5}*\n💰 الإيرادات: *{6} ر\\.س*",
+    "en": "📊 *Statistics for {0}*\n{1}\n🌅 Today's bookings: *{2}*\n📦 Total bookings: *{3}*\n⏳ Pending confirmation: *{4}*\n🏷 Active deals: *{5}*\n💰 Revenue: *{6} SAR*"
   },
   "b1914_pending_count": {
     "ar": "\n⏳ *{0}* حجز نشط \\(بانتظار التأكيد أو قيد التحضير\\)",
@@ -2270,54 +2270,6 @@
   "b2040_option_sellers_only": {
     "ar": "❗ هذا الخيار للتجار فقط\\.",
     "en": "❗ This option is for sellers only\\."
-  },
-  "b2042_subscription_load_failed": {
-    "ar": "⚠️ تعذّر تحميل الاشتراك\\.",
-    "en": "⚠️ Failed to load the subscription\\."
-  },
-  "b2047_current_subscription": {
-    "ar": "💳 *اشتراكك الحالي*\n{0}\n🔖 الباقة: *{1}*\n{2}\n📍 حد المواقع: *{3}*\n📅 تنتهي: *{4}*\n{0}\n_اختر باقة للاشتراك أو الترقية_",
-    "en": "💳 *Your current subscription*\n{0}\n🔖 Plan: *{1}*\n{2}\n📍 Locations limit: *{3}*\n📅 Expires: *{4}*\n{0}\n_Choose a plan to subscribe or upgrade_"
-  },
-  "b2048_packages_and_sub": {
-    "ar": "🔼 الباقات والاشتراك",
-    "en": "🔼 Packages and subscription"
-  },
-  "b2056_no_packages": {
-    "ar": "⚠️ لا توجد باقات متاحة حالياً\\.",
-    "en": "⚠️ No packages are available right now\\."
-  },
-  "b2057_locations_packages": {
-    "ar": "📦 *باقات المواقع*\n{0}\n_الدفع محاكى حالياً — يُفعّل الاشتراك فوراً_\n\n",
-    "en": "📦 *Location packages*\n{0}\n_Payment is currently simulated — the subscription is activated instantly_\n\n"
-  },
-  "b2064_back": {
-    "ar": "◀️ رجوع",
-    "en": "◀️ Back"
-  },
-  "b2074_confirm_subscription": {
-    "ar": "🧾 *تأكيد الاشتراك*\n{0}\n🔖 {1}\n📍 حتى *{2}* موقع\n💰 *{3}* ر\\.س لمدة *{4}* يوم\n{0}\n_الدفع محاكى — سيُفعّل فوراً_\nهل تؤكّد؟",
-    "en": "🧾 *Confirm subscription*\n{0}\n🔖 {1}\n📍 Up to *{2}* locations\n💰 *{3}* SAR for *{4}* days\n{0}\n_Payment is simulated — it will activate instantly_\nDo you confirm?"
-  },
-  "b2075_confirm_and_subscribe": {
-    "ar": "✅ تأكيد واشتراك",
-    "en": "✅ Confirm and subscribe"
-  },
-  "b2078_activating": {
-    "ar": "جاري التفعيل…",
-    "en": "Activating…"
-  },
-  "b2081_sellers_only": {
-    "ar": "❗ للتجار فقط\\.",
-    "en": "❗ For sellers only\\."
-  },
-  "b2085_subscription_activated": {
-    "ar": "🎉 *تم تفعيل اشتراكك\\!*\n{0}\n🔖 {1}\n📍 حد المواقع: *{2}*\n💰 *{3}* ر\\.س\n📅 ساري حتى: *{4}*\n\n_تقدر الآن تنشر عروضك حسب حدّ باقتك ✅_",
-    "en": "🎉 *Your subscription is now active\\!*\n{0}\n🔖 {1}\n📍 Locations limit: *{2}*\n💰 *{3}* SAR\n📅 Valid until: *{4}*\n\n_You can now publish your deals within your plan limit ✅_"
-  },
-  "b2086_my_deals": {
-    "ar": "🏷 عروضي",
-    "en": "🏷 My deals"
   },
   "b2093_sellers_only": {
     "ar": "❗ للتجار فقط\\.",
@@ -2635,10 +2587,6 @@
     "ar": "❗ هذا الخيار للتجار فقط\\.",
     "en": "❗ This option is for merchants only\\."
   },
-  "cm_plan_unavailable": {
-    "ar": "⚠️ الباقة غير متاحة\\.",
-    "en": "⚠️ This plan is unavailable\\."
-  },
   "cm_deleting": {
     "ar": "جاري الحذف…",
     "en": "Deleting…"
@@ -2828,8 +2776,8 @@
     "en": "⏸ *Paused*"
   },
   "sd135_blocked": {
-    "ar": "⚠️ تعذّر التفعيل — تأكد من فعالية اشتراكك وحدّ المواقع في باقتك\\.",
-    "en": "⚠️ Couldn't activate — make sure your subscription is active and within your plan's location limit\\."
+    "ar": "⚠️ تعذّر تفعيل العرض\\. افتح لوحة التاجر في الموقع لترى السبب\\.",
+    "en": "⚠️ The deal could not be turned back on\\. Open your seller dashboard on the website to see why\\."
   },
   "sd136_updatefail": {
     "ar": "⚠️ تعذّر التحديث\\.",
@@ -3428,16 +3376,16 @@
     "en": "⚠️ Couldn't update the schedule\\."
   },
   "sd535_package_cap": {
-    "ar": "📦 باقتك: {0}/{1} موقع نشط",
-    "en": "📦 Your plan: {0}/{1} active locations"
+    "ar": "📦 مواقع متجرك: {0} من {1}",
+    "en": "📦 Your locations: {0} of {1}"
   },
   "sd554_region_city_mall": {
     "ar": "🗺 منطقة → مدينة → مول/سوق",
     "en": "🗺 Region → City → Mall/Market"
   },
   "sd557_upgrade_plan": {
-    "ar": "💳 ترقية باقتي لمواقع أكثر",
-    "en": "💳 Upgrade my plan for more locations"
+    "ar": "💳 كيف أزيد مواقعي؟",
+    "en": "💳 How do I get more locations?"
   },
   "sd558_manage_locations": {
     "ar": "📍 إدارة مواقعي",
@@ -3448,8 +3396,8 @@
     "en": "\n\n🗂 *Your available locations* — tap the link to see where each one is 👇{0}"
   },
   "sd570_plan_limit_reached": {
-    "ar": "⛔️ *وصلت حدّ باقتك* — كل مواقعك النشطة مستخدمة.\nاختر موقعاً نشطاً مسبقاً (🔒) لإضافة عرض عليه، أو رقِّ باقتك لإضافة موقع جديد 👇\n",
-    "en": "⛔️ *You reached your plan limit* — all your active locations are in use.\nPick an already-active location (🔒) to add a deal on it, or upgrade your plan to add a new location 👇\n"
+    "ar": "⛔️ *اكتملت مواقع متجرك*\nاختر موقعاً نشطاً (🔒) لتضيف العرض عليه 👇\n",
+    "en": "⛔️ *Your store has reached its location limit*\nPick an active location (🔒) to add the deal there 👇\n"
   },
   "sd572_loc_choose_saved": {
     "ar": "اختر موقعاً محفوظاً بالأسفل، أو أضف جديداً 👇",
@@ -3699,25 +3647,13 @@
     "ar": "♻️ *تم تفعيل العرض بنفس الإعدادات* — ظاهر الآن للمشترين ✅",
     "en": "♻️ *Deal reactivated with the same settings* — now visible to buyers ✅"
   },
-  "sd827_btn_subscription": {
-    "ar": "💳 الاشتراك",
-    "en": "💳 Subscription"
-  },
-  "sd827_btn_my_locations": {
-    "ar": "📍 مواقعي",
-    "en": "📍 My Locations"
-  },
   "sd827_btn_back": {
     "ar": "◀️ رجوع",
     "en": "◀️ Back"
   },
-  "sd827_over_location_limit": {
-    "ar": "📍 *تجاوزت حدّ المواقع* — احذف موقعاً أو رقِّ باقتك\\.",
-    "en": "📍 *Location limit reached* — remove a location or upgrade your plan\\."
-  },
   "sd827_reactivate_failed": {
-    "ar": "⚠️ تعذّر التفعيل — تأكد من فعالية اشتراكك\\.",
-    "en": "⚠️ Activation failed — make sure your subscription is active\\."
+    "ar": "⚠️ تعذّر التفعيل الآن\\. حاول بعد قليل\\.",
+    "en": "⚠️ It could not be turned back on right now\\. Try again shortly\\."
   },
   "sd836_end_date_future": {
     "ar": "⚠️ تاريخ النهاية يجب أن يكون في المستقبل\\.",
@@ -3764,16 +3700,16 @@
     "en": "⚠️ Failed to load locations\\."
   },
   "sd885_my_locations_head": {
-    "ar": "📍 *مواقعي*\n━━━━━━━━━━━━━━━━━━\n📦 باقتك: حتى *{0}* موقع نشط  •  المستخدَم الآن: *{1}*\n",
-    "en": "📍 *My Locations*\n━━━━━━━━━━━━━━━━━━\n📦 Your plan: up to *{0}* active location(s)  •  Currently used: *{1}*\n"
+    "ar": "📍 *مواقعي*\n━━━━━━━━━━━━━━━━━━\n📦 المستعمل الآن *{1}* من *{0}*\n",
+    "en": "📍 *My Locations*\n━━━━━━━━━━━━━━━━━━\n📦 In use now: *{1}* of *{0}*\n"
   },
   "sd886_plan_full": {
-    "ar": "\n⚠️ _وصلت حدّ باقتك — احذف موقعاً غير مرتبط أو رقِّ باقتك_",
-    "en": "\n⚠️ _You’ve reached your plan limit — remove an unlinked location or upgrade your plan_"
+    "ar": "\n⚠️ _اكتملت مواقع متجرك: أوقف كل عروض أحدها ليفرغ مكانه، أو افتح «الاشتراك» لمواقع أكثر_",
+    "en": "\n⚠️ _Your store has reached its location limit: pause all deals at one location to free its place, or open “Subscription” for more_"
   },
   "sd890_tag_locked": {
-    "ar": "🔒 مرتبط بعرض نشط \\(محسوب من باقتك\\)",
-    "en": "🔒 Linked to an active deal \\(counts toward your plan\\)"
+    "ar": "🔒 مرتبط بعرض نشط \\(محسوب من مواقعك\\)",
+    "en": "🔒 Linked to an active deal \\(counts toward your locations\\)"
   },
   "sd891_primary": {
     "ar": "  ⭐ الرئيسي",
@@ -3991,10 +3927,6 @@
     "ar": "⏳ العدّاد",
     "en": "⏳ Countdown"
   },
-  "b2071_package_unavailable": {
-    "ar": "⚠️ الباقة غير متاحة\\.",
-    "en": "⚠️ The package is unavailable\\."
-  },
   "sd144_deleting": {
     "ar": "جاري الحذف…",
     "en": "Deleting…"
@@ -4120,8 +4052,8 @@
     "en": "⚠️ Couldn't save the location\\."
   },
   "sd653_loc_blocked": {
-    "ar": "⚠️ هذا موقع جديد يتجاوز حدّ باقتك — اختر موقعاً مستخدماً أو رقِّ باقتك\\.",
-    "en": "⚠️ This is a new location exceeding your plan limit — pick a used location or upgrade your plan\\."
+    "ar": "⚠️ هذا موقع جديد ومواقع متجرك مكتملة\\. اختر موقعاً من مواقعك الحالية\\.",
+    "en": "⚠️ This is a new location, and your store has reached its limit\\. Pick one of your current locations\\."
   },
   "sd863_unlimited": {
     "ar": "غير محدود",
@@ -4367,26 +4299,6 @@
     "ar": "⚠️ خطأ، حاول لاحقاً",
     "en": "⚠️ Error, please try again later"
   },
-  "b2075_cancel": {
-    "ar": "❌ إلغاء",
-    "en": "❌ Cancel"
-  },
-  "b2081_package_unavailable": {
-    "ar": "⚠️ الباقة غير متاحة\\.",
-    "en": "⚠️ The package is unavailable\\."
-  },
-  "b2081_subscribe_failed": {
-    "ar": "⚠️ تعذّر الاشتراك، حاول لاحقاً\\.",
-    "en": "⚠️ Subscription failed, please try again later\\."
-  },
-  "b2086_add_deal": {
-    "ar": "➕ إضافة عرض",
-    "en": "➕ Add deal"
-  },
-  "b2086_menu": {
-    "ar": "◀️ القائمة",
-    "en": "◀️ Menu"
-  },
   "b2117_cancel": {
     "ar": "❌ إلغاء",
     "en": "❌ Cancel"
@@ -4440,8 +4352,8 @@
     "en": "*Step 11* — 📍 *Where is this deal located?*"
   },
   "sd678_saved_fail": {
-    "ar": "⚠️ تعذّر حفظه كموقع دائم \\(قد تكون وصلت حدّ باقتك\\) — لكنه مُستخدَم في هذا العرض\\.",
-    "en": "⚠️ Couldn't save it as a permanent location \\(you may have hit your plan limit\\) — but it's used in this deal\\."
+    "ar": "⚠️ تعذّر حفظه موقعاً دائماً \\(قد تكون مواقع متجرك اكتملت\\)، لكنه مستعمل في هذا العرض\\.",
+    "en": "⚠️ Couldn't save it as a permanent location \\(your store may have reached its limit\\), but it is used in this deal\\."
   },
   "sd691_photos_head_add": {
     "ar": "*الخطوة ١٢* — 🖼 *صور المنتج*\nأرسل من *١ إلى ٤ صور* \\(إجباري صورة واحدة على الأقل\\)",
@@ -4460,12 +4372,12 @@
     "en": "❌ Cancel"
   },
   "sd754_over_cap": {
-    "ar": "📍 *تجاوزت حدّ المواقع في باقتك*\nاختر موقعاً مستخدماً مسبقاً، أو احذف موقعاً غير مستخدم، أو رقِّ باقتك\\.",
-    "en": "📍 *You've exceeded your plan's location limit*\nPick a location you already use, delete an unused one, or upgrade your plan\\."
+    "ar": "📍 *اكتملت مواقع متجرك*\nاختر موقعاً من مواقعك الحالية، أو احذف موقعاً لا تستعمله\\. ولمواقع أكثر افتح «الاشتراك»\\.",
+    "en": "📍 *Your store has reached its location limit*\nPick one of your current locations, or delete one you do not use\\. For more locations, open “Subscription”\\."
   },
   "sd755_publish_blocked": {
-    "ar": "⚠️ تعذّر النشر — تأكد من فعالية اشتراكك وحدّ المواقع\\.",
-    "en": "⚠️ Could not publish — make sure your subscription is active and within the location limit\\."
+    "ar": "⚠️ تعذّر نشر العرض\\. افتح لوحة التاجر في الموقع لترى السبب\\.",
+    "en": "⚠️ The deal could not be published\\. Open your seller dashboard on the website to see why\\."
   },
   "sd755_publish_fail": {
     "ar": "⚠️ تعذّر النشر، حاول لاحقاً\\.",
@@ -5059,21 +4971,9 @@
     "ar": "حول موقعك",
     "en": "around your location"
   },
-  "q1903_free_plan": {
-    "ar": "مجاني",
-    "en": "Free"
-  },
   "q2030_verify_result": {
     "ar": "*نتيجة التحقق*",
     "en": "*Verification result*"
-  },
-  "q2046_plan_premium": {
-    "ar": "مدفوعة (Premium)",
-    "en": "Paid (Premium)"
-  },
-  "q2048_active": {
-    "ar": "🟢 *فعّال*",
-    "en": "🟢 *Active*"
   },
   "q2064_up_to_locations_price": {
     "ar": "— حتى *{0}* موقع — *{1}* ر\\.س/شهر",
@@ -5118,18 +5018,6 @@
   "q1873_all_regions": {
     "ar": "كل المناطق",
     "en": "All regions"
-  },
-  "q2046_plan_trial": {
-    "ar": "تجريبية",
-    "en": "تجريبية"
-  },
-  "q2046_plan_free": {
-    "ar": "مجانية",
-    "en": "مجانية"
-  },
-  "q2048_inactive": {
-    "ar": "🔴 *غير فعّال*",
-    "en": "🔴 *غير فعّال*"
   },
   "q2525_wa_remaining": {
     "ar": "📦 المتبقّي: {0} قطعة",
@@ -5187,26 +5075,6 @@
     "ar": "الكمية",
     "en": "Quantity"
   },
-  "q2060_package_fallback": {
-    "ar": "باقة {0}",
-    "en": "Package {0}"
-  },
-  "q2061_package_button": {
-    "ar": "{0} — {1} ر.س",
-    "en": "{0} — {1} SAR"
-  },
-  "q2061_package_fallback": {
-    "ar": "باقة {0}",
-    "en": "Package {0}"
-  },
-  "q2073_package_fallback": {
-    "ar": "باقة {0}",
-    "en": "Package {0}"
-  },
-  "q2095_plan_free": {
-    "ar": "مجاني",
-    "en": "Free"
-  },
   "q2097_rating_line": {
     "ar": "\n⭐ التقييم: *{0}* \\({1} تقييم\\)",
     "en": "\n⭐ Rating: *{0}* \\({1} ratings\\)"
@@ -5224,8 +5092,8 @@
     "en": "\n\n📝 _No bio yet — add an intro shown to buyers_"
   },
   "q2099_store_account": {
-    "ar": "🏪 *حساب المتجر — {0}*\n{1}\n👤 {2}{3}\n🏷 عروض نشطة: *{4}*\n🔖 الخطة: *{5}*  •  📅 تنتهي: *{6}*{7}",
-    "en": "🏪 *Store account — {0}*\n{1}\n👤 {2}{3}\n🏷 Active offers: *{4}*\n🔖 Plan: *{5}*  •  📅 Expires: *{6}*{7}"
+    "ar": "🏪 *حساب المتجر — {0}*\n{1}\n👤 {2}{3}\n🏷 عروض نشطة: *{4}*{5}{6}",
+    "en": "🏪 *Store account — {0}*\n{1}\n👤 {2}{3}\n🏷 Active offers: *{4}*{5}{6}"
   },
   "q2114_current_bio": {
     "ar": "\n{0}\n*النبذة الحالية:*\n_{1}_",
@@ -5471,54 +5339,6 @@
     "ar": "🌐 افتح موقع تاكي: {0}",
     "en": "🌐 Open the TAKI website: {0}"
   },
-  "pkg_hub_header": {
-    "ar": "💎 *باقات الاشتراك*\n{0}\n{1}\n_كل باقة في صندوقها أدناه — الأسعار وعدد المواقع تُحدَّث مباشرةً من إدارة الموقع_",
-    "en": "💎 *Subscription packages*\n{0}\n{1}\n_Each plan in its own box below — prices and location counts update live from the site admin_"
-  },
-  "pkg_hub_current": {
-    "ar": "📍 باقتك الحالية تغطّي *{0}* موقع",
-    "en": "📍 Your current plan covers *{0}* locations"
-  },
-  "pkg_hub_none": {
-    "ar": "🆕 لا يوجد اشتراك فعّال بعد — اختر باقتك",
-    "en": "🆕 No active subscription yet — choose your plan"
-  },
-  "pkg_c_loc_one": {
-    "ar": "📍 موقع جغرافي واحد فقط",
-    "en": "📍 1 distinct location only"
-  },
-  "pkg_c_loc_many": {
-    "ar": "📍 حتى *{0}* مواقع جغرافية مختلفة",
-    "en": "📍 Up to *{0}* distinct locations"
-  },
-  "pkg_c_price": {
-    "ar": "💰 *{0}* ر\\.س / شهرياً",
-    "en": "💰 *{0}* SAR / month"
-  },
-  "pkg_c_discount": {
-    "ar": "🏷 *{0}* ر\\.س",
-    "en": "🏷 Instead of *{0}* SAR — save *{1}%*"
-  },
-  "pkg_c_duration": {
-    "ar": "🗓 المدة: *{0}* يوماً",
-    "en": "🗓 Duration: *{0}* days"
-  },
-  "pkg_c_current_badge": {
-    "ar": "  ✅ \\(باقتك الحالية\\)",
-    "en": "  ✅ \\(your current plan\\)"
-  },
-  "pkg_c_feat": {
-    "ar": "✓ عروض وحجوزات غير محدودة\n✓ صفر عمولة على المبيعات\n✓ نشر فوري لعروضك",
-    "en": "✓ Unlimited deals & bookings\n✓ Zero sales commission\n✓ Instant publishing"
-  },
-  "pkg_c_subscribe_btn": {
-    "ar": "💳 اشترك في هذه الباقة — {0} ر.س",
-    "en": "💳 Subscribe to this plan — {0} SAR"
-  },
-  "pkg_hub_footer": {
-    "ar": "{0}\n_اضغط «اشترك» تحت الباقة المناسبة لك ✅_",
-    "en": "{0}\n_Tap «Subscribe» under the plan that suits you ✅_"
-  },
   "wa_book_when_open": {
     "ar": "🔒 المحل مغلق الآن — لا يمكن الحجز إلا بعد أن يفتح.\n📲 افتح العرض للحجز فور الفتح: {0}",
     "en": "🔒 The shop is currently closed — booking is only possible once it opens.\n📲 Open the deal to book as soon as it opens: {0}"
@@ -5668,8 +5488,8 @@
     "en": "Store opening hours"
   },
   "wa_row_sub_desc": {
-    "ar": "باقتك والمواقع",
-    "en": "Your plan & locations"
+    "ar": "حالة اشتراكك وعدد مواقعك",
+    "en": "Your subscription and locations"
   },
   "wa_row_pstats_desc": {
     "ar": "إحصائيات عامّة للمنصّة",
@@ -6568,12 +6388,12 @@
     "en": "🛒 Market"
   },
   "wa_loc_full": {
-    "ar": "🔒 بلغت حدّ مواقع باقتك — اختر موقعاً نشطاً أو رقِّ الاشتراك.",
-    "en": "🔒 You hit your plan's location limit — pick an active one or upgrade."
+    "ar": "🔒 اكتملت مواقع متجرك. اختر موقعاً نشطاً من القائمة.",
+    "en": "🔒 Your store has reached its location limit. Pick an active one from the list."
   },
   "wa_loc_upgrade": {
-    "ar": "⬆️ ترقية الاشتراك",
-    "en": "⬆️ Upgrade plan"
+    "ar": "💳 كيف أزيد مواقعي؟",
+    "en": "💳 Get more locations"
   },
   "wa_no_locations_here": {
     "ar": "📭 لا أماكن مسجّلة هنا — استخدم رابطاً أو شارك موقعك.",
@@ -6636,8 +6456,8 @@
     "en": "⚠️ The price must be greater than zero."
   },
   "wa_publish_overcap": {
-    "ar": "⚠️ بلغت حدّ مواقع باقتك. رقِّ الاشتراك أو استخدم موقعاً موجوداً.",
-    "en": "⚠️ You hit your plan's location limit. Upgrade or reuse a location."
+    "ar": "⚠️ اكتملت مواقع متجرك. اختر موقعاً من مواقعك الحالية، أو احذف موقعاً لا تستعمله. ولمواقع أكثر افتح «الاشتراك».",
+    "en": "⚠️ Your store has reached its location limit. Pick one of your current locations, or delete one you do not use. For more locations, open “Subscription”."
   },
   "wa_publish_fail": {
     "ar": "⚠️ تعذّر النشر، حاول مجدداً.",
@@ -6715,46 +6535,6 @@
     "ar": "✅ عُطّلت الساعات (المتجر مفتوح دائماً).",
     "en": "✅ Hours disabled (always open)."
   },
-  "wa_sub_title": {
-    "ar": "💳 *اشتراك المتجر*\nالباقة: *{0}*\nالمواقع المسموحة: *{1}*\nالحالة: {2}{3}",
-    "en": "💳 *Store subscription*\nPlan: *{0}*\nAllowed locations: *{1}*\nStatus: {2}{3}"
-  },
-  "wa_sub_active": {
-    "ar": "نشط ✅",
-    "en": "Active ✅"
-  },
-  "wa_sub_inactive": {
-    "ar": "غير نشط",
-    "en": "Inactive"
-  },
-  "wa_sub_expires": {
-    "ar": "\nينتهي: {0}",
-    "en": "\nExpires: {0}"
-  },
-  "wa_sub_packages": {
-    "ar": "📦 عرض الباقات",
-    "en": "📦 View packages"
-  },
-  "wa_sub_pkg_row": {
-    "ar": "{0} موقع • {1} {2}",
-    "en": "{0} locations • {1} {2}"
-  },
-  "wa_sub_pick": {
-    "ar": "اختر باقة للاشتراك 👇",
-    "en": "Choose a plan 👇"
-  },
-  "wa_sub_no_packages": {
-    "ar": "📭 لا توجد باقات متاحة حالياً.",
-    "en": "📭 No packages available now."
-  },
-  "wa_sub_ok": {
-    "ar": "🎉 تم الاشتراك! المواقع المسموحة الآن: {0}.",
-    "en": "🎉 Subscribed! Allowed locations now: {0}."
-  },
-  "wa_sub_fail": {
-    "ar": "⚠️ تعذّر الاشتراك.",
-    "en": "⚠️ Subscription failed."
-  },
   "wa_profile_title": {
     "ar": "🏬 *حساب المتجر*\nالاسم: {0}\n⭐ {1} ({2} تقييم)\n📝 النبذة: {3}",
     "en": "🏬 *Store account*\nName: {0}\n⭐ {1} ({2} ratings)\n📝 Bio: {3}"
@@ -6807,10 +6587,6 @@
     "ar": "موقع مخصّص",
     "en": "Custom location"
   },
-  "sd752_no_subscription": {
-    "ar": "🔒 *تحتاج اشتراكاً فعّالاً*\n{0}\nلعرض منتجاتك في تاكي \\(البوت والموقع والتطبيق\\) يجب أن يكون لديك *اشتراك فعّال* في إحدى الباقات\\.\n\n⚠️ بدون اشتراك: لا تظهر عروضك، ولا يمكنك إضافة منتجات جديدة\\. وعند انتهاء الاشتراك تُخفى عروضك تلقائياً حتى التجديد\\.\n\n_اشترك الآن لتفعيل عرض منتجاتك 👇_",
-    "en": "🔒 *You need an active subscription*\n{0}\nTo display your products on TAKI \\(bot, website and app\\) you must have an *active subscription* to one of the packages\\.\n\n⚠️ Without one: your deals don’t show and you can’t add new products\\. When the subscription ends, your deals are hidden automatically until renewal\\.\n\n_Subscribe now to start showing your products 👇_"
-  },
   "b1595_alert_map": {
     "ar": "📍 موقع التنبيه على خرائط قوقل:",
     "en": "📍 Alert location on Google Maps:"
@@ -6834,10 +6610,6 @@
   "wa_hours_restored": {
     "ar": "♻️ تم استعادة ساعات العمل السابقة.",
     "en": "♻️ Previous working hours restored."
-  },
-  "wa_publish_no_sub": {
-    "ar": "🔒 يلزم اشتراك فعّال في إحدى الباقات لعرض/إضافة المنتجات. اشترك أولاً لتظهر عروضك في البوت.",
-    "en": "🔒 An active subscription is required to show/add products. Subscribe first so your deals appear in the bot."
   },
   "cat_Glasses": {
     "ar": "نظارات",
@@ -7303,14 +7075,6 @@
     "ar": "✏️ تعديل تقييمي",
     "en": "✏️ Edit my rating"
   },
-  "pkg_free_mode": {
-    "ar": "🎉 *تاكي مجاني بالكامل حالياً*\n{0}\nلا حاجة لأي اشتراك أو باقة الآن — انشر عروضك بلا رسوم\\.\nسنعلن قبل تفعيل الباقات بوقت كافٍ\\.",
-    "en": "🎉 *TAKI is completely free right now*\n{0}\nNo subscription or plan is needed — publish your deals free of charge\\.\nWe will announce before plans are enabled\\."
-  },
-  "wa_sub_free_mode": {
-    "ar": "🎉 تاكي مجاني بالكامل حالياً — لا حاجة لأي اشتراك أو باقة. انشر عروضك بلا رسوم، وسنعلن قبل تفعيل الباقات بوقت كافٍ.",
-    "en": "🎉 TAKI is completely free right now — no subscription or plan needed. Publish your deals free of charge."
-  },
   "season_none": {
     "ar": "التجار يجهّزون عروض الموسم — عد قريباً!",
     "en": "Sellers are preparing their seasonal deals — check back soon!"
@@ -7403,17 +7167,9 @@
     "ar": "⏳ محاولات كثيرة خلال وقت قصير — انتظر قليلاً ثم أعد المحاولة.",
     "en": "⏳ Too many attempts in a short time — please wait a bit and try again."
   },
-  "sub_vat_line": {
-    "ar": "\n🧾 ضريبة القيمة المضافة \\({0}٪\\): *{1}* ر\\.س\n💳 *الإجمالي المستحق: {2}* ر\\.س",
-    "en": "\n🧾 VAT \\({0}%\\): *{1}* SAR\n💳 *Total due: {2}* SAR"
-  },
   "wa_sub_vat_line": {
     "ar": "\n🧾 ضريبة القيمة المضافة ({0}٪): {1} ر.س\n💳 الإجمالي المستحق: {2} ر.س",
     "en": "\n🧾 VAT ({0}%): {1} SAR\n💳 Total due: {2} SAR"
-  },
-  "wa_sub_ok_vat": {
-    "ar": "🎉 تم الاشتراك! المواقع المسموحة الآن: {0}.\n💳 الإجمالي المدفوع: {1} ر.س (شامل {2} ر.س ضريبة).",
-    "en": "🎉 Subscribed! Allowed locations now: {0}.\n💳 Total paid: {1} SAR (incl. {2} SAR VAT)."
   },
   "inv_btn": {
     "ar": "🧾 الفاتورة",
@@ -8307,14 +8063,6 @@
     "ar": "موقوف",
     "en": "off"
   },
-  "b2081_subscribe_unpaid": {
-    "ar": "💳 *لم تصل دفعةُ الاشتراك بعد*\\.\nأكمِل الدفع من صفحة الاشتراك في الموقع، ثمّ أعد المحاولة هنا\\.",
-    "en": "💳 *No subscription payment received yet*\\.\nComplete the payment on the website’s subscription page, then try again here\\."
-  },
-  "wa_sub_unpaid": {
-    "ar": "💳 لم تصل دفعةُ الاشتراك بعد. أكمِل الدفع من صفحة الاشتراك في الموقع ثمّ أعد المحاولة.",
-    "en": "💳 No subscription payment received yet. Complete the payment on the website’s subscription page, then try again."
-  },
   "b_confirm_receipt_too_soon": {
     "ar": "⏳ لم تمضِ المهلة بعد — يُفتح الزرّ بعد {0} من وقت الحجز\\.",
     "en": "⏳ Not yet — the button unlocks in {0} after booking\\."
@@ -8386,5 +8134,177 @@
   "deal_window_closed_now": {
     "ar": "🔒 مغلق الآن",
     "en": "🔒 Closed now"
+  },
+  "subs_btn_packages": {
+    "ar": "📦 الباقات",
+    "en": "📦 Packages"
+  },
+  "subs_btn_status": {
+    "ar": "💳 الاشتراك",
+    "en": "💳 Subscription"
+  },
+  "subs_btn_deals": {
+    "ar": "🏷 عروضي",
+    "en": "🏷 My deals"
+  },
+  "subs_btn_locations": {
+    "ar": "📍 مواقعي",
+    "en": "📍 My locations"
+  },
+  "subs_btn_choose": {
+    "ar": "✅ اختر هذه الباقة",
+    "en": "✅ Choose this one"
+  },
+  "subs_btn_activate": {
+    "ar": "✅ فعّل الباقة",
+    "en": "✅ Activate it"
+  },
+  "subs_btn_site": {
+    "ar": "🌐 صفحة الاشتراك في الموقع",
+    "en": "🌐 Subscription page on the website"
+  },
+  "subs_btn_verify": {
+    "ar": "🪪 وثّق متجرك",
+    "en": "🪪 Verify your store"
+  },
+  "subs_deals_place": {
+    "ar": "«عروضي»",
+    "en": "“My deals”"
+  },
+  "subs_unknown_title": {
+    "ar": "📡 تعذّر تحميل حالة اشتراكك",
+    "en": "📡 Your subscription status could not be loaded"
+  },
+  "subs_unknown_body": {
+    "ar": "لم يتغيّر شيء في متجرك. حاول بعد قليل، أو افتح صفحة الاشتراك في الموقع.",
+    "en": "Nothing changed in your store. Try again shortly, or open the subscription page on the website."
+  },
+  "subs_more_locations": {
+    "ar": "لمواقع أكثر راسلنا من «اتصل بنا» أسفل صفحة «حسابي» في الموقع.",
+    "en": "For more locations, write to us from “Contact us” at the bottom of “Profile” on the website."
+  },
+  "subs_locations": {
+    "ar": "المواقع",
+    "en": "Locations"
+  },
+  "subs_up_to": {
+    "ar": "حتى {0}",
+    "en": "up to {0}"
+  },
+  "subs_price": {
+    "ar": "السعر",
+    "en": "Price"
+  },
+  "subs_price_for": {
+    "ar": "{0} ر.س لمدة {1}",
+    "en": "{0} SAR for {1}"
+  },
+  "subs_price_none": {
+    "ar": "بلا مقابل، ومدتها {0}",
+    "en": "free of charge, for {0}"
+  },
+  "subs_vat_added": {
+    "ar": "تُضاف ضريبة القيمة المضافة {0}٪: {1} ر.س، والإجمالي {2} ر.س.",
+    "en": "VAT {0}% is added: {1} SAR, for a total of {2} SAR."
+  },
+  "subs_vat_inside": {
+    "ar": "السعر يشمل ضريبة القيمة المضافة {0}٪.",
+    "en": "The price includes {0}% VAT."
+  },
+  "subs_pkg_name": {
+    "ar": "باقة {0}",
+    "en": "Package {0}"
+  },
+  "subs_pkgs_none": {
+    "ar": "📦 لا باقات متاحة الآن",
+    "en": "📦 No packages are available right now"
+  },
+  "subs_pkgs_title": {
+    "ar": "📦 باقات تاكي",
+    "en": "📦 TAKI packages"
+  },
+  "subs_pkgs_note": {
+    "ar": "في كل باقة عروض وحجوزات بلا حد، وبلا عمولة على مبيعاتك. والفرق بينها عدد المواقع.",
+    "en": "Every package has unlimited deals and bookings, and no commission on your sales. They differ in the number of locations."
+  },
+  "subs_verify_first": {
+    "ar": "وثّق متجرك أولاً: النشر مغلق حتى يُعتمد توثيقك، فلا تبدأ باقة قبله.",
+    "en": "Verify your store first: publishing is closed until your verification is approved, so no package starts before that."
+  },
+  "subs_app_store": {
+    "ar": "باقتك من متجر التطبيقات: غيّرها من صفحة الاشتراك داخل التطبيق.",
+    "en": "Your package is from the app store: change it from the subscription page inside the app."
+  },
+  "subs_pkg_current": {
+    "ar": "✅ باقتك الحالية",
+    "en": "✅ Your current package"
+  },
+  "subs_pkg_last": {
+    "ar": "آخر باقة لك",
+    "en": "Your last package"
+  },
+  "subs_pkg_gone": {
+    "ar": "📦 هذه الباقة لم تعد متاحة",
+    "en": "📦 This package is no longer available"
+  },
+  "subs_free_terms": {
+    "ar": "تبدأ فوراً وتتجدد وحدها، وتوقف تجديدها متى شئت من صفحة الاشتراك في الموقع.",
+    "en": "It starts right away and renews by itself; you can stop its renewal at any time from the subscription page on the website."
+  },
+  "subs_done": {
+    "ar": "✅ فُعّلت الباقة.",
+    "en": "✅ The package is active."
+  },
+  "subs_done_deals": {
+    "ar": "إن كان لك عرض متوقف فأعد تفعيله من «عروضي».",
+    "en": "If any of your deals is paused, turn it back on from “My deals”."
+  },
+  "subs_failed_title": {
+    "ar": "⚠️ لم تُفعَّل الباقة",
+    "en": "⚠️ The package was not activated"
+  },
+  "subs_not_store": {
+    "ar": "هذه الباقات لحسابات المتاجر.",
+    "en": "These packages are for store accounts."
+  },
+  "subs_running": {
+    "ar": "لك باقة سارية. اختر غيرها بعد انتهائها.",
+    "en": "You already have a running package. Choose another one after it ends."
+  },
+  "subs_not_free": {
+    "ar": "هذه الباقة بمقابل، ولم يُخصم منك شيء. اخترها من صفحة الاشتراك في الموقع.",
+    "en": "This package has a price, and nothing was charged. Choose it from the subscription page on the website."
+  },
+  "subs_failed": {
+    "ar": "لم يتغيّر شيء في متجرك. حاول بعد قليل.",
+    "en": "Nothing changed in your store. Try again shortly."
+  },
+  "subs_need_title": {
+    "ar": "⌛ انتهت مدة متجرك",
+    "en": "⌛ Your store’s period has ended"
+  },
+  "subs_need_body": {
+    "ar": "لا يُنشر عرض ولا يُعاد تفعيله حتى تختار باقة. ولم يُحذف شيء من عروضك.",
+    "en": "No deal can be published or turned back on until you choose a package. None of your deals were deleted."
+  },
+  "subs_need_after": {
+    "ar": "بعد اختيار باقتك أعد تفعيل كل عرض من «عروضي».",
+    "en": "After choosing your package, turn each deal back on from “My deals”."
+  },
+  "subs_cap_title": {
+    "ar": "📍 اكتملت مواقع متجرك",
+    "en": "📍 Your store has reached its location limit"
+  },
+  "subs_cap_body": {
+    "ar": "اختر موقعاً من مواقعك الحالية، أو أوقف كل عروض أحدها ليفرغ مكانه.",
+    "en": "Pick one of your current locations, or pause all deals at one of them to free its place."
+  },
+  "subs_cap_more": {
+    "ar": "ولمواقع أكثر افتح «الاشتراك».",
+    "en": "For more locations, open “Subscription”."
+  },
+  "subs_line": {
+    "ar": "💳 الاشتراك: {0}",
+    "en": "💳 Subscription: {0}"
   }
 }

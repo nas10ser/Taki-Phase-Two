@@ -4,6 +4,7 @@
 
 import React from 'react';
 import { LEGAL_VERSION } from '../../data/legalVersion';
+import { sendComplaintPlace } from '../../data/complaints';
 import { LegalLayout, Section, Paragraph, Bullets } from './LegalLayout';
 import { useApp } from '../../context/AppContext';
 import OperatorIdentityBlock from '../../components/OperatorIdentityBlock';
@@ -114,13 +115,13 @@ const About: React.FC = () => {
                         <>
                             نُحبّ سماع رأيك واقتراحاتك. زُر صفحة{' '}
                             <a href="/contact" className="text-emerald-600 font-bold underline">اتصل بنا</a>{' '}
-                            أو راسلنا عبر زرّ «📣 الشكاوى / تواصل الإدارة» داخل التطبيق.
+                            أو راسلنا من {sendComplaintPlace(true)}.
                         </>
                     ) : (
                         <>
                             We would love to hear your feedback and suggestions. Visit the{' '}
                             <a href="/contact" className="text-emerald-600 font-bold underline">Contact Us</a>{' '}
-                            page or message us through the «📣 Complaints / Contact the Admin» button inside the app.
+                            page or message us through {sendComplaintPlace(false)}.
                         </>
                     )}
                 </Paragraph>

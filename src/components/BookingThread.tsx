@@ -8,6 +8,7 @@ import { chatAttachments } from '../services/chatAttachments';
 import { blockService } from '../services/blockService';
 import { clickable } from '../utils/clickable';
 import { attachmentProblem } from '../utils/attachments';
+import { sendComplaintPlace } from '../data/complaints';
 
 /**
  * المرفق داخل الفقاعة. المستودع خاصّ، فالصورة لا تُعرض بعنوان مباشر وإنما
@@ -485,8 +486,8 @@ const BookingThread: React.FC<Props> = ({ barcode, myRole }) => {
                         fontWeight: 800, fontSize: '0.78rem', textAlign: 'center',
                     }}>
                         {isRTL
-                            ? '🔒 انتهت مهلةُ الكتابة على هذا الطلب — والمحادثةُ محفوظةٌ للقراءة. لأيّ مشكلةٍ استعمل «📣 الشكاوى» داخل التطبيق.'
-                            : '🔒 The writing window for this order has ended — the thread stays readable. For any issue use “📣 Complaints” in the app.'}
+                            ? `🔒 انتهت مهلةُ الكتابة على هذا الطلب — والمحادثةُ محفوظةٌ للقراءة. لأيّ مشكلةٍ استعمل ${sendComplaintPlace(true)}.`
+                            : `🔒 The writing window for this order has ended — the thread stays readable. For any issue use ${sendComplaintPlace(false)}.`}
                     </div>
                 ) : (
                 <>

@@ -24,7 +24,11 @@ const FORMS = {
     // و`scripts/check-ar-plural.js` يقارنهما فيُفشل البناءَ إن انحرفتا.
     // 🪤 و«يوماً» في `many` مفردٌ منصوب: «١١ يوماً» صوابٌ و«١١ يوم» خطأ.
     days:     { one: 'يوم واحد',    two: 'يومان',   twoGen: 'يومين',   few: 'أيام',  many: 'يوماً' },
+    locations: { one: 'موقع واحد', two: 'موقعان', twoGen: 'موقعين', few: 'مواقع', many: 'موقعاً' },
 };
+
+/** «١١ يوماً» لكن «١٠٠ يوم»: بعد المئات يزول التنوين. */
+const bare = (w) => w.replace(/اً(?=\s|$)/g, '');
 
 /**
  * العدد مصوغاً بالعربية. `genitive` لما بعد حرف الجرّ («خلال ساعتين»).
@@ -42,8 +46,10 @@ function arCount(n, forms, genitive = false, fmt = String) {
     if (!Number.isInteger(n)) return `${fmt(n)} ${f.many}`;
     if (n === 1) return f.one;
     if (n === 2) return genitive ? (f.twoGen || f.two) : f.two;
-    if (n >= 3 && n <= 10) return `${fmt(n)} ${f.few}`;
-    return `${fmt(n)} ${f.many}`;
+    const r = Math.abs(n) % 100;
+    if (r >= 3 && r <= 10) return `${fmt(n)} ${f.few}`;
+    if (r >= 11) return `${fmt(n)} ${f.many}`;
+    return `${fmt(n)} ${f.hundred || bare(f.many)}`;
 }
 
 /** الإنجليزية تُخطئ أيضاً: «1 messages». */

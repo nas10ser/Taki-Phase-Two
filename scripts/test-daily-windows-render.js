@@ -42,7 +42,7 @@ catch (e) { console.log('  ✗ لا مترجم TypeScript — ' + e.message); pr
 const out = fs.mkdtempSync(path.join(root, 'node_modules', '.cache-taki-dailywin-'));
 try {
     for (const rel of ['components/seller/DailyWindowsField.tsx', 'utils/dealWindow.ts',
-                       'utils/workingHours.ts', 'utils/arPlural.ts', 'utils/publishError.ts']) {
+                       'utils/workingHours.ts', 'utils/arPlural.ts', 'utils/locationCapText.ts', 'utils/publishError.ts']) {
         const src = fs.readFileSync(path.join(root, 'src', rel), 'utf8');
         const r = ts.transpileModule(src, {
             compilerOptions: {

@@ -101,15 +101,22 @@ check('ولا تحسبه بنفسها', !/mode === 'required'/.test(dash),
 // 🪤 والرابطُ سطرٌ واحد، وهو **منطقُ مال**: لو رُبط يوماً بشرطٍ أوسع (كأن
 //    يُقال «غيرُ موثّق» بلا النظر إلى الوضع) لتوقّفت المطالبةُ بالدفع عن
 //    كلّ من لم يُوثّق ولو كان التوثيقُ مُطفأً أصلاً — وهو تعطيلُ إيرادٍ صامت.
-const deferLine = /if \s*\(\s*verifyLocked\s*\)\s*\{\s*setIsSubscriptionValid\(true\)\s*;\s*return\s*;\s*\}/;
-check('تأجيلُ الدفع مربوطٌ بـ`verifyLocked` حرفاً', deferLine.test(dash),
-    'الرابطُ تغيّر — يُراجَع يدوياً: هذا منطقُ مالٍ لا تنسيق');
-
-// ولا يُؤجَّل بشرطٍ أوسع يتجاوز القاعدة الواحدة
+// v17.45 — حالةُ الاشتراك من الخادم (`useMySubscription`)، والمطالبةُ بباقةٍ سطرٌ واحد: انتهت مدّتُه **وليس** مقفلاً بالتوثيق.
 const stripped = dash.replace(/(^[ \t]*|\{)\/\*[\s\S]*?\*\//gm, '$1').replace(/\/\/[^\n]*/g, '');
-const defers = (stripped.match(/setIsSubscriptionValid\(true\)/g) || []).length;
-check('ولا تأجيلَ إلا من مواضعَ معروفة', defers <= 3,
-    `وُجد ${defers} موضعاً يُمرّر الاشتراكَ — راجِعها: الأصلُ ثلاثة (الأدمن · البوّابة مُطفأة · القفل)`);
+const defers = (src) => ({
+    line: /const subscriptionEnded = isEnded\(sub\) && !verifyLocked;/.test(src),
+    once: (src.match(/isEnded\(/g) || []).length === 1 && !/state\s*[!=]==\s*'ended'/.test(src),
+    used: /if \(isCurrentlyPaused && subscriptionEnded\)/.test(src) && /\{view === 'form' && !subscriptionEnded \?/.test(src),
+});
+const now = defers(stripped);
+check('تأجيلُ الدفع مربوطٌ بـ`verifyLocked` حرفاً', now.line,
+    'الرابطُ تغيّر — يُراجَع يدوياً: هذا منطقُ مالٍ لا تنسيق');
+check('ولا يُعاد حسابُ «انتهت مدّتُه» في موضعٍ آخر من اللوحة', now.once,
+    'حكمٌ ثانٍ في الشاشة نفسِها ينحرف عن الأوّل: أحدُهما يطالب غيرَ الموثَّق بباقة');
+check('وبه وحدَه تُقفل «إضافة عرض» وإعادةُ التفعيل', now.used);
+const broken = (from, to) => { const x = stripped.replace(from, to); return x === stripped ? null : defers(x); };
+check('🔨 بلا `!verifyLocked` ⇒ يسقط الرابط', broken('isEnded(sub) && !verifyLocked', 'isEnded(sub)')?.line === false);
+check('🔨 وحكمٌ ثانٍ في الشاشة ⇒ يسقط', broken("{view === 'form' && !subscriptionEnded ?", "{view === 'form' && !isEnded(sub) ?")?.once === false);
 
 console.log(`\n${fail ? '❌' : '✅'} نطاقُ قفل التوثيق: ${pass} ناجحاً · ${fail} فاشلاً`);
 process.exit(fail ? 1 : 0);

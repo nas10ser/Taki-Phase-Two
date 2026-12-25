@@ -36,7 +36,7 @@ import { thumbUrl, imgFallback, hideBrokenImg, heroUrl, heroSrcSet, HERO_SIZES }
 import { dealQuantityCeiling } from '../utils/dealQuantity'; import { qtyPillStyle } from '../utils/dealBadges';
 import ImageZoomViewer from '../components/ImageZoomViewer';
 import { holdLabel } from '../utils/bookingHold';
-import { arCount, MINUTES } from '../utils/arPlural';
+import { arCount, LOCATIONS, MINUTES } from '../utils/arPlural';
 import { useStoreHold } from '../hooks/useStoreHold';
 import StorePolicies from '../components/StorePolicies';
 import { applyPageSeo, applyJsonLd, dealJsonLd, breadcrumbJsonLd } from '../utils/seo';
@@ -2173,7 +2173,7 @@ const DealDetails: React.FC = () => {
                 {dealLocations && (
                     <div className="animate-fade-in" style={{ background: 'var(--card-bg)', borderRadius: 24, padding: 20, marginBottom: 12, boxShadow: '0 4px 20px rgba(0,0,0,0.04)' }}>
                             <div style={{ fontSize: '0.95rem', fontWeight: 900, color: 'var(--text-primary)', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
-                                📍 {isRTL ? `متوفر في ${dealLocations.length} مواقع — اختر الأقرب لك` : `Available at ${dealLocations.length} locations — pick one`}
+                                📍 {isRTL ? `متوفر في ${arCount(dealLocations.length, LOCATIONS, true)} — اختر الأقرب لك` : `Available at ${dealLocations.length} locations — pick one`}
                             </div>
                             {/* v13.08 — بلا موقع = بلا مسافات. نعرض دعوة لتفعيل الموقع فتظهر
                                 المسافة/الأقرب (مثل صفحة «حولي») ويعمل حدّ الـ100 كم وتنبيه «ليس الأقرب». */}
@@ -2461,9 +2461,7 @@ const DealDetails: React.FC = () => {
                         setActiveReplyId={setActiveReplyId}
                         replyDrafts={replyDrafts}
                         setReplyDrafts={setReplyDrafts}
-                        toggleRatingLike={toggleRatingLike}
-                        removeRating={removeRating}
-                        addReply={addReply}
+                        {...reviewFeed.mirror({ toggleRatingLike, removeRating, addReply })}
                         customConfirm={customConfirm}
                     />
                     {moreReviewsAvailable && (

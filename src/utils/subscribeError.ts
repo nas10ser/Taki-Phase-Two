@@ -1,33 +1,47 @@
 /**
- * «تعذّر تفعيل الاشتراك: payment_not_confirmed» — جملةٌ مفهومةٌ بدل رمز
+ * رفضُ الخادم تفعيلَ باقةٍ — جملةٌ مفهومةٌ بدل رمز
  * ═══════════════════════════════════════════════════════════════════════════
- * 🔴 بلاغُ ناصر (١٩ نوفمبر ٢٠٢٦): «عند رفع الباقة يتعذّر التفعيل».
+ * 🔴 بلاغُ ناصر (١٩ نوفمبر ٢٠٢٦): «عند رفع الباقة يتعذّر التفعيل» — وكان يقرأ «payment_not_confirmed» كما هي.
+ *    لا لغةَ قواعدِ بياناتٍ في رسالةٍ يراها المستخدم، وكلُّ رسالةٍ هنا تقول ما وقع ثمّ ماذا يفعل.
  *
- *    وقِيس السببُ كاملاً قبل أيّ تعديل:
- *    ① `paymentService.initiateMoyasarPayment` **محاكاةٌ** ترجع نجاحاً بعد
- *       ثانيةٍ ونصف بلا أيّ اتّصالٍ ببوّابة (موثّقٌ في جسمها: "Simulation").
- *    ② ثمّ `subscribe_self_to_package` تسأل `_taki_sub_payment_ok` التي
- *       تشترط صفَّ دفعٍ حقيقيّاً بمرجعِ بوّابةٍ غيرِ فارغ خلال ساعتين —
- *       وهو **حارسٌ صحيحٌ وُضع في v15.40** بعد أن كان أيُّ تاجرٍ يمنح نفسه
- *       أيَّ باقةٍ مجّاناً من الطرفيّة. فلا يُمسّ.
- *    ⇒ النتيجةُ الحتميّة: «❌ تعذّر تفعيل الاشتراك: payment_not_confirmed».
- *
- * 🪤 والرمزُ الإنجليزيُّ الخام مخالفةُ قاعدةٍ قائمة: **لا لغةَ قواعدِ بياناتٍ
- *    في رسالةٍ يراها المستخدم**. وكلُّ رسالةٍ هنا تنتهي بخطوةٍ يفعلها.
+ * والخادمُ هو من يمنع: باقةٌ لها ثمنٌ لا تُفعَّل إلّا بدفعةٍ أكّدتها بوّابة (`_taki_sub_payment_ok`، v15.40). والصفحةُ
+ * لا ترسم زرَّ تفعيلٍ إلّا لباقةٍ بلا مقابل (v17.45)، فما هنا لمن سبقه تغييرُ السعر أو الإعداد.
  */
 
 import { sendComplaintPlace } from '../data/complaints';
 
 export type SubscribeFailure =
-    | 'payment_not_confirmed' | 'not_authenticated' | 'not_a_merchant'
-    | 'unknown_package' | 'package_inactive' | string | null | undefined;
+    | 'payment_not_confirmed' | 'not_authenticated' | 'not_a_merchant' | 'verify_first' | 'free_mode' | 'exempt'
+    | 'unknown_package' | 'package_inactive' | 'package_running' | string | null | undefined;
 
 export const subscribeErrorMessage = (reason: SubscribeFailure, isRTL: boolean): string => {
     const r = String(reason || '').trim();
 
+    // نصُّ المتصفّحات الثلاثة حين لا يصل جواب. وقد يكون الطلبُ وصل، فلا يُقال «لم يتغيّر شيء».
+    if (/failed to fetch|networkerror|load failed|network request failed/i.test(r)) {
+        return isRTL
+            ? '📡 لم يصلنا جواب الخادم. تحقق من اتصالك، ثم انظر حالة اشتراكك أعلى الصفحة قبل أن تعيد المحاولة.'
+            : '📡 We did not get an answer from the server. Check your connection, then look at your subscription status at the top of the page before trying again.';
+    }
+    if (/verify_first/i.test(r)) {
+        return isRTL
+            ? '🪪 وثّق متجرك أولاً: النشر مغلق حتى يُعتمد توثيقك، فلا تبدأ باقة قبله.'
+            : '🪪 Verify your store first: publishing is closed until your verification is approved, so no package starts before that.';
+    }
+    if (/free_mode/i.test(r)) {
+        return isRTL ? '🎉 تاكي مجانية للجميع الآن، فلا تلزمك باقة.' : '🎉 TAKI is free for everyone right now, so you do not need a package.';
+    }
+    if (/exempt/i.test(r)) {
+        return isRTL ? '✅ متجرك لا يلزمه اشتراك.' : '✅ Your store does not need a subscription.';
+    }
+    if (/package_running/i.test(r)) {
+        return isRTL
+            ? `📦 باقتك الحالية ما زالت سارية، وتختار غيرها بعد انتهائها. لتغييرها قبل ذلك راسلنا من ${sendComplaintPlace(true)}.`
+            : `📦 Your current package is still running; you can choose another when it ends. To change it sooner, write to us from ${sendComplaintPlace(false)}.`;
+    }
     if (/payment_not_confirmed/i.test(r)) {
-        // 🪤 كان النصُّ يطلب من التاجر حفظَ مفاتيح بوّابته — وتلك لمال زبائنه لا لباقات تاكي، فلا يتغيّر شيء. وما دام
-        //    الدفعُ في `paymentService` محاكاةً فالحالُ واحدة: لا دفعَ ولا خصم (يحرسها `test-subscribe-error.js`).
+        // 🪤 كان النصُّ يطلب من التاجر حفظَ مفاتيح بوّابته — وتلك لمال زبائنه لا لباقات تاكي. وما دام الدفعُ على الموقع
+        //    لم يُفتح (`canPay`) فالحالُ واحدة: لا دفعَ ولا خصم (يحرسها `test-subscribe-error.js`).
         return isRTL
             ? '💳 لم تُفعَّل الباقة، ولم يُخصم منك شيء: الدفعُ لباقات تاكي غيرُ متاحٍ الآن.\n\nلرفع باقتك افتح «اتصل بنا» أسفل صفحة «حسابي» وراسلنا.'
             : '💳 The plan was not activated and nothing was charged: paying for TAKI plans is not available right now.\n\nTo upgrade, open “Contact us” at the bottom of “Profile” and write to us.';
@@ -52,9 +66,11 @@ export const subscribeErrorMessage = (reason: SubscribeFailure, isRTL: boolean):
             ? '📦 هذه الباقة موقوفةٌ حالياً. اختر باقةً أخرى من القائمة.'
             : '📦 That plan is currently disabled. Pick another one.';
     }
+    // الرمزُ المجهولُ بين قوسين لمن يراسلنا به؛ و«failed» تكتبها الشاشةُ نفسُها فلا تقول لأحدٍ شيئاً.
+    const code = r && r !== 'failed' ? `\n\n(${r})` : '';
     return isRTL
-        ? `⚠️ تعذّر تفعيل الباقة الآن. حاول بعد قليل، وإن تكرّر فراسلنا من ${sendComplaintPlace(true)}.${r ? `\n\n(${r})` : ''}`
-        : `⚠️ Could not activate the plan right now. Try again shortly, and if it keeps happening write to us from ${sendComplaintPlace(false)}.${r ? `\n\n(${r})` : ''}`;
+        ? `⚠️ تعذّر تفعيل الباقة الآن. حاول بعد قليل، وإن تكرّر فراسلنا من ${sendComplaintPlace(true)}.${code}`
+        : `⚠️ Could not activate the plan right now. Try again shortly, and if it keeps happening write to us from ${sendComplaintPlace(false)}.${code}`;
 };
 
 export default subscribeErrorMessage;

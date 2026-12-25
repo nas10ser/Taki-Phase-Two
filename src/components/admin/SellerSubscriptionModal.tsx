@@ -7,21 +7,18 @@
  *    لم يتغيّر سطرٌ من منطقه: نفس نداءات القاعدة ونفس الصلاحيات.
  */
 
-import React, { useEffect, useState, useCallback, useMemo, memo } from 'react';
-import { adminService, AdminUserRow, ApplySubscriptionParams } from '../../services/adminService';
+import React, { useEffect, useState, useCallback, memo } from 'react';
+import type { AdminUserRow } from '../../services/adminService';
 import { useApp } from '../../context/AppContext';
-import { LOCATION_PACKAGES, packageForMax, effectivePrice, branchesShort, LocationPackage } from '../../data/packages';
-import { packageRepository } from '../../repositories/packageRepository';
 import { sponsorRepository } from '../../repositories/sponsorRepository';
-import { subscriptionRepository } from '../../repositories/subscriptionRepository';
 import { useEscClose } from '../../hooks/useEscClose';
 // v15.51 — زرُّ الرجوع في الجهاز يُغلق الطبقة كما يفعل Esc على الحاسوب.
 import { useBackClose } from '../../hooks/useBackClose';
 import { CATEGORIES, REGIONS, CITIES } from '../../data/mock';
 import { CopyButton } from './CopyButton';
-import PromoteToAdminDialog from './PromoteToAdminDialog';
-import { AdmButton, AdmPill, AdmStat, AdmStatGrid, admNum, toDateInput } from './ui';
+import { AdmButton, AdmSwitch, toDateInput } from './ui';
 import { fieldCss, labelCss, pickCss } from './sellerStyles';
+import StoreSubscriptionPanel from './StoreSubscriptionPanel';
 import { Tooltip } from './Tooltip';
 
 // ============================================================
@@ -70,54 +67,10 @@ export const SubscriptionModal = memo<{
             setPromoting(false);
         }
     }, [promoting, canPromote, seller.id, seller.name, seller.shop, seller.email, customAlert, onSaved, onClose]);
-    const today = new Date();
-    // Defensive: subscription_expires_at can be a malformed string from
-    // legacy rows. Fall back to "today + 30 days" instead of letting an
-    // Invalid Date crash the modal (was a white-screen culprit).
-    const defaultExpiry = (() => {
-        if (seller.subscription_expires_at) {
-            const d = new Date(seller.subscription_expires_at);
-            if (!isNaN(d.getTime())) return d;
-        }
-        return new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-    })();
-
-    const [plan, setPlan] = useState<'free' | 'trial' | 'premium'>(
-        (seller.subscription_plan as any) ?? 'premium'
-    );
-    const [startedAt, setStartedAt] = useState(toDateInput(today));
-    const [expiresAt, setExpiresAt] = useState(toDateInput(defaultExpiry));
-    const [discount, setDiscount] = useState(Number(seller.discount_percentage) || 0);
-    const [amount, setAmount] = useState(Number(seller.subscription_amount) || 199);
-    const [notes, setNotes] = useState('');
-    const [sendNotif, setSendNotif] = useState(true);
-    const [saving, setSaving] = useState(false);
-    // Location package (1/3/6/10). max_branches isn't on AdminUserRow, so we
-    // pull the store's current value once and default the picker to it.
-    const [maxBranches, setMaxBranches] = useState<number>(3);
-    useEffect(() => {
-        let alive = true;
-        subscriptionRepository.getStoreSubscription(seller.id)
-            .then(s => { if (alive && s?.maxBranches) setMaxBranches(s.maxBranches); })
-            .catch(() => {});
-        return () => { alive = false; };
-    }, [seller.id]);
-    // v11.37 — the location-package grid reads the LIVE catalogue (the same one
-    // the owner edits in "💎 باقات المواقع والأسعار"), not the static defaults,
-    // so every package the owner adds/edits (incl. 7, 8, …) shows up here too.
-    const [pkgCatalog, setPkgCatalog] = useState<LocationPackage[]>(LOCATION_PACKAGES);
-    useEffect(() => {
-        let alive = true;
-        packageRepository.get()
-            .then(list => { if (alive && list.length) setPkgCatalog(list); })
-            .catch(() => {});
-        return () => { alive = false; };
-    }, []);
-    const activePkgs = pkgCatalog.filter(p => p.active);
-    const currentPkg = pkgCatalog.find(p => p.max === maxBranches) || packageForMax(maxBranches);
-
     // ── v11.23 Sponsor (راعٍ رسمي) state ──────────────────────────────
     const [sponsorOn, setSponsorOn] = useState(false);
+    /** راعٍ محفوظٌ الآن: بلا هذا يُعرض «إلغاء الرعاية» على متجرٍ لم يكن راعياً. */
+    const [isSponsor, setIsSponsor] = useState(false);
     const [spLabel, setSpLabel] = useState<'ad' | 'sponsor' | 'none' | 'star'>('ad'); // v11.25 badge text
     const [spCategory, setSpCategory] = useState('');   // '' = كل التصنيفات
     const [spRegion, setSpRegion] = useState('');        // '' = كل المناطق
@@ -136,6 +89,7 @@ export const SubscriptionModal = memo<{
             const mine = all.find(s => s.storeId === seller.id);
             if (mine) {
                 setSponsorOn(!!mine.isActive);
+                setIsSponsor(!!mine.isActive);
                 setSpCategory(mine.targetCategory || '');
                 setSpRegion(mine.targetRegion || '');
                 setSpCity(mine.targetCity || '');
@@ -196,6 +150,7 @@ export const SubscriptionModal = memo<{
             setSavingSponsor(false);
         }
         if (res.success) {
+            setIsSponsor(sponsorOn);
             await customAlert(sponsorOn ? '🌟 تم تفعيل الراعي الرسمي — تظهر منتجاته كإعلان ذهبي.' : '✅ تم إلغاء الرعاية.');
             onSaved();
         } else {
@@ -203,77 +158,7 @@ export const SubscriptionModal = memo<{
         }
     };
 
-    // أزرار سريعة لتغيير المدة
-    const quickDurations = [
-        { label: 'أسبوع', days: 7 },
-        { label: 'شهر', days: 30 },
-        { label: '3 أشهر', days: 90 },
-        { label: '6 أشهر', days: 180 },
-        { label: 'سنة', days: 365 },
-    ];
-
-    const setQuickDuration = (days: number) => {
-        const start = new Date(startedAt);
-        const end = new Date(start.getTime() + days * 24 * 60 * 60 * 1000);
-        setExpiresAt(toDateInput(end));
-    };
-
-    const finalAmount = useMemo(() => {
-        return Math.max(0, amount - (amount * discount) / 100);
-    }, [amount, discount]);
-
-    const handleApply = async () => {
-        if (saving) return;
-        // Validate dates up front — a bad value must show a clear error, never a
-        // silent hang on the button (v11.22).
-        const startMs = new Date(startedAt).getTime();
-        const expMs = expiresAt ? new Date(expiresAt).getTime() : null;
-        if (Number.isNaN(startMs) || (expMs !== null && Number.isNaN(expMs))) {
-            await customAlert('❌ تاريخ غير صالح. تحقّق من تاريخ البداية والنهاية.');
-            return;
-        }
-        if (expMs !== null && expMs <= startMs) {
-            await customAlert('❌ تاريخ النهاية يجب أن يكون بعد تاريخ البداية.');
-            return;
-        }
-        setSaving(true);
-        // Resolve outside the try so the alert/navigation runs AFTER the button
-        // is re-enabled in finally — no eternal spinner on any path (v11.22).
-        let res: { success: boolean; error?: string } = { success: false };
-        try {
-            const params: ApplySubscriptionParams = {
-                storeId: seller.id,
-                plan,
-                startedAt: new Date(startedAt),
-                expiresAt: expiresAt ? new Date(expiresAt) : null,
-                discount,
-                amount,
-                notes: notes || undefined,
-                sendNotification: sendNotif,
-                maxBranches,
-                // v13.16 — نربط المتجر بالباقة نفسها (لا بعدد مواقعها فقط)، فتصله
-                // تعديلات عدد المواقع لاحقاً عبر admin_sync_package_limits.
-                packageId: pkgCatalog.find(p => p.max === maxBranches)?.id,
-            };
-            res = await adminService.applySubscription(params);
-        } catch (e: any) {
-            res = { success: false, error: e?.message || 'فشل التطبيق' };
-        } finally {
-            setSaving(false);
-        }
-        if (res.success) {
-            await customAlert(`✅ تم تطبيق الاشتراك على متجر "${seller.shop ?? seller.name}"`);
-            onSaved();
-            onClose();
-        } else {
-            await customAlert('❌ ' + (res.error ?? 'فشل التطبيق'));
-        }
-    };
-
-    // Esc closes the modal. The subscription form is intentionally
-    // close-on-Esc without an unsaved-changes prompt — applying the
-    // subscription is an explicit action (the "تطبيق" button), so
-    // Esc is just "cancel" and that matches the seller's mental model.
+    // كلُّ حفظٍ في النافذة بزرّه، فالإغلاقُ لا يُضيّع إلّا ما لم يُضغط له «احفظ».
     useEscClose(true, onClose);
     useBackClose(true, onClose);
 
@@ -367,207 +252,10 @@ export const SubscriptionModal = memo<{
                         </div>
                     )}
 
-                    {/* اختيار الباقة */}
-                    <div>
-                        <label className="block text-xs font-bold mb-2" style={labelCss}>
-                            🎯 الباقة
-                        </label>
-                        <div className="grid grid-cols-3 gap-2">
-                            {([
-                                { value: 'free', label: 'مجانية', icon: '🆓' },
-                                { value: 'trial', label: 'تجريبية', icon: '🎁' },
-                                { value: 'premium', label: 'مميزة', icon: '⭐' },
-                            ] as const).map((p) => (
-                                <button
-                                    key={p.value}
-                                    onClick={() => setPlan(p.value)}
-                                    aria-pressed={plan === p.value}
-                                    className="adm-focusable text-sm"
-                                    style={pickCss(plan === p.value)}
-                                >
-                                    <div className="text-xl mb-1" aria-hidden="true">{p.icon}</div>
-                                    {p.label}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    {/* باقة المواقع — كم لوكيشن مسموح للتاجر */}
-                    <div>
-                        <label className="block text-xs font-bold mb-2" style={labelCss}>
-                            📍 باقة المواقع (عدد اللوكيشنات المسموحة)
-                        </label>
-                        <div className="grid grid-cols-2 gap-2">
-                            {activePkgs.map((pkg) => {
-                                const selected = maxBranches === pkg.max;
-                                return (
-                                    <button
-                                        key={pkg.id}
-                                        onClick={() => setMaxBranches(pkg.max)}
-                                        aria-pressed={selected}
-                                        className="adm-focusable text-sm text-right"
-                                        style={pickCss(selected)}
-                                    >
-                                        <div className="font-extrabold">{pkg.ar}</div>
-                                        <div className="text-xs mt-0.5" style={{ color: 'var(--adm-fg-3)' }}>{pkg.descAr}</div>
-                                        <div className="text-[11px] font-bold mt-1 tabular-nums">
-                                            {admNum(effectivePrice(pkg))} ر.س/شهر
-                                        </div>
-                                    </button>
-                                );
-                            })}
-                        </div>
-                        <div className="text-[11px] mt-2" style={labelCss}>
-                            الباقة الحالية: <span className="font-bold">{currentPkg.ar}</span> — {currentPkg.descAr}
-                        </div>
-                    </div>
-
-                    {/* تاريخ البداية والنهاية */}
-                    <div className="grid grid-cols-2 gap-3">
-                        <div>
-                            <label className="block text-xs font-bold mb-1.5" style={labelCss}>
-                                📅 تاريخ البداية
-                            </label>
-                            <input
-                                type="date"
-                                value={startedAt}
-                                onChange={(e) => setStartedAt(e.target.value)}
-                                className="adm-focusable"
-                                style={fieldCss}
-                            />
-                        </div>
-                        <div>
-                            <label className="block text-xs font-bold mb-1.5" style={labelCss}>
-                                📅 تاريخ الانتهاء
-                            </label>
-                            <input
-                                type="date"
-                                value={expiresAt}
-                                onChange={(e) => setExpiresAt(e.target.value)}
-                                className="adm-focusable"
-                                style={fieldCss}
-                            />
-                        </div>
-                    </div>
-
-                    {/* أزرار سريعة للمدة */}
-                    <div>
-                        <div className="text-xs font-bold mb-2" style={labelCss}>⚡ مدد سريعة:</div>
-                        <div className="flex flex-wrap gap-2">
-                            {quickDurations.map((d) => (
-                                <AdmButton key={d.days} size="sm" onClick={() => setQuickDuration(d.days)}>
-                                    {d.label}
-                                </AdmButton>
-                            ))}
-                        </div>
-                    </div>
-
-                    {/* المبلغ الشهري */}
-                    <div>
-                        <label className="block text-xs font-bold mb-1.5" style={labelCss}>
-                            💰 المبلغ الشهري (ر.س)
-                        </label>
-                        <input
-                            type="number"
-                            min={0}
-                            step={1}
-                            value={amount}
-                            onChange={(e) => setAmount(Number(e.target.value))}
-                            className="adm-focusable"
-                            style={fieldCss}
-                        />
-                    </div>
-
-                    {/* نسبة الخصم — slider */}
-                    <div>
-                        <div className="flex items-center justify-between mb-2">
-                            <label className="text-xs font-bold" style={labelCss}>
-                                🎉 نسبة الخصم
-                            </label>
-                            <span className="text-lg font-extrabold tabular-nums" style={{ color: 'var(--adm-accent)' }}>
-                                {discount}%
-                            </span>
-                        </div>
-                        <input
-                            type="range"
-                            min={0}
-                            max={100}
-                            step={5}
-                            value={discount}
-                            onChange={(e) => setDiscount(Number(e.target.value))}
-                            aria-label="نسبة الخصم"
-                            className="adm-focusable w-full"
-                            style={{ accentColor: 'var(--adm-accent)' }}
-                        />
-                        <div className="flex justify-between text-[10px] mt-1" style={{ color: 'var(--adm-fg-3)' }}>
-                            <span>0%</span>
-                            <span>50%</span>
-                            <span>100% (مجاني)</span>
-                        </div>
-                    </div>
-
-                    {/* 🪤 v14.89 — `canSeeFinance` كان مُعرَّفاً هنا ولا يحرس شيئاً:
-                        مبلغ الاشتراك وقيمته بعد الخصم يُعرضان لكل مسؤولٍ يفتح
-                        بطاقة التاجر، ولو مُنعت عنه «الأمور المالية». الإخفاء لا
-                        التعطيل — كما في بقيّة اللوحة (درس v14.38). */}
-                    {canSeeFinance && (
-                    <div className="p-3.5" style={{ background: 'var(--adm-surface-2)', border: '1px solid var(--adm-border)', borderRadius: 'var(--adm-r-sm)' }}>
-                        <div className="text-xs font-bold mb-2" style={labelCss}>💡 ملخّص الاشتراك</div>
-                        <div className="grid grid-cols-2 gap-3 text-sm">
-                            <div>
-                                <div className="text-xs" style={{ color: 'var(--adm-fg-3)' }}>السعر الأصلي</div>
-                                <div className="font-bold tabular-nums" style={{ color: 'var(--adm-fg)' }}>
-                                    {admNum(amount)} ر.س
-                                </div>
-                            </div>
-                            <div>
-                                <div className="text-xs" style={{ color: 'var(--adm-fg-3)' }}>بعد الخصم</div>
-                                <div className="text-xl font-extrabold tabular-nums" style={{ color: 'var(--adm-ok-fg)' }}>
-                                    {admNum(finalAmount)} ر.س
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    )}
-
-                    {/* ملاحظات */}
-                    <div>
-                        <label className="block text-xs font-bold mb-1.5" style={labelCss}>
-                            📝 ملاحظات (اختياري)
-                        </label>
-                        <textarea
-                            rows={2}
-                            value={notes}
-                            onChange={(e) => setNotes(e.target.value)}
-                            placeholder="مثال: عميل VIP، ممنوح من إدارة المنصة..."
-                            className="adm-focusable"
-                            style={fieldCss}
-                        />
-                    </div>
-
-                    {/* إرسال إشعار */}
-                    <div className="flex items-center justify-between gap-3 p-3" style={{ background: 'var(--adm-surface-2)', border: '1px solid var(--adm-border)', borderRadius: 'var(--adm-r-sm)' }}>
-                        <div>
-                            <div className="font-bold text-sm" style={{ color: 'var(--adm-fg)' }}>
-                                إرسال إشعار للبائع
-                            </div>
-                            <div className="text-xs mt-0.5" style={{ color: 'var(--adm-fg-2)' }}>
-                                سيتم إخباره بالاشتراك الجديد فوراً
-                            </div>
-                        </div>
-                        <button
-                            onClick={() => setSendNotif(!sendNotif)}
-                            aria-pressed={sendNotif}
-                            aria-label="إرسال إشعار للبائع"
-                            className="adm-focusable relative inline-flex h-6 w-11 items-center rounded-full flex-shrink-0"
-                            style={{ background: sendNotif ? 'var(--adm-accent)' : 'var(--adm-surface-3)', border: '1px solid var(--adm-border)', cursor: 'pointer' }}
-                        >
-                            <span
-                                className={`inline-block h-4 w-4 transform rounded-full transition-transform ${sendNotif ? 'translate-x-6' : 'translate-x-1'}`}
-                                style={{ background: 'var(--adm-surface)' }}
-                            />
-                        </button>
-                    </div>
+                    <StoreSubscriptionPanel
+                        storeId={seller.id} storeName={seller.shop ?? seller.name}
+                        canEdit={canManageUsers} showMoney={canSeeFinance} onSaved={onSaved}
+                    />
                 </div>
 
                 {/* ── v11.23 Sponsor (راعٍ رسمي) ───────────────────────────
@@ -587,19 +275,7 @@ export const SubscriptionModal = memo<{
                                     منتجاته تظهر كإعلان بإطار ذهبي بعد كل ٥ عروض، بالمداورة مع باقي الرعاة.
                                 </div>
                             </div>
-                            <button
-                                type="button"
-                                onClick={() => setSponsorOn(v => !v)}
-                                aria-pressed={sponsorOn}
-                                aria-label="تفعيل الراعي الرسمي"
-                                className="adm-focusable relative inline-flex h-7 w-12 items-center rounded-full flex-shrink-0"
-                                style={{ background: sponsorOn ? 'var(--adm-warn-fg)' : 'var(--adm-surface-3)', border: '1px solid var(--adm-border)', cursor: 'pointer' }}
-                            >
-                                <span
-                                    className={`inline-block h-5 w-5 transform rounded-full transition-transform ${sponsorOn ? 'translate-x-6' : 'translate-x-1'}`}
-                                    style={{ background: 'var(--adm-surface)' }}
-                                />
-                            </button>
+                            <AdmSwitch on={sponsorOn} onToggle={() => setSponsorOn((v) => !v)} label="تفعيل الراعي الرسمي" tone="warn" />
                         </div>
 
                         {sponsorOn && (
@@ -693,7 +369,7 @@ export const SubscriptionModal = memo<{
                             </div>
                         )}
 
-                        <div className="mt-3">
+                        {(sponsorOn || isSponsor) && <div className="mt-3">
                             <AdmButton
                                 full
                                 variant={sponsorOn ? 'primary' : 'danger'}
@@ -702,40 +378,13 @@ export const SubscriptionModal = memo<{
                             >
                                 {savingSponsor ? 'جاري الحفظ...' : (sponsorOn ? '⭐ حفظ إعدادات الراعي' : '🚫 إلغاء الرعاية')}
                             </AdmButton>
-                        </div>
+                        </div>}
                     </div>
                 </div>
                 )}
 
-                {/* Footer */}
-                <div
-                    className="sticky bottom-0 p-4 flex gap-3"
-                    style={{ background: 'var(--adm-surface-2)', borderTop: '1px solid var(--adm-border)' }}
-                >
-                    <div className="flex-1"><AdmButton full onClick={onClose}>إلغاء</AdmButton></div>
-                    {/* 🪤 v14.89 — `canManageUsers` كان مُعرَّفاً في هذا الملفّ
-                        **ولا يحرس شيئاً**: زرُّ تطبيق الاشتراك يعدّل حساب
-                        التاجر (باقة · مدّة · مبلغ · خصم) وكان ظاهراً للجميع.
-                        القاعدة ترفض الكتابة لمن لا يملك الصلاحية (v14.38)،
-                        لكن الواجهة كانت تَعِد بما سيُرفض — والوعدُ الكاذب أسوأ
-                        من المنع الصريح. */}
-                    <div className="flex-[2]">
-                        {canManageUsers ? (
-                            <AdmButton full variant="primary" onClick={handleApply} disabled={saving}>
-                                {saving ? 'جاري التطبيق...' : '⚡ تطبيق فوري'}
-                            </AdmButton>
-                        ) : (
-                            <div
-                                style={{
-                                    padding: '9px 12px', borderRadius: 'var(--adm-r-sm)', textAlign: 'center',
-                                    background: 'var(--adm-surface-3)', color: 'var(--adm-fg-3)',
-                                    fontSize: '.8rem', fontWeight: 700,
-                                }}
-                            >
-                                تعديل الاشتراكات ليس ضمن صلاحياتك
-                            </div>
-                        )}
-                    </div>
+                <div className="sticky bottom-0 p-4" style={{ background: 'var(--adm-surface-2)', borderTop: '1px solid var(--adm-border)' }}>
+                    <AdmButton full onClick={onClose}>إغلاق</AdmButton>
                 </div>
             </div>
         </div>

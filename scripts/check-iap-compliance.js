@@ -9,11 +9,9 @@
  * 🔴 وهذا من صنف العيوب التي **لا يكشفها أيّ اختبارٍ وظيفيّ**: التطبيقُ
  *    يعمل، والزرُّ يعمل، والمراجعُ وحده يرفض. فيلزم حارسٌ في سلسلة البناء.
  *
- * 🪤 ولا يُفحص بكلمةٍ مفتاحيّة: `initiateMoyasarPayment` موجودٌ في الملفّ
- *    بطبيعته (تعريفُ الدالّة لمسار الويب)، ووجودُه ليس مخالفة. والعقدُ
- *    **بنيويّ**: الخروجُ المبكّر `if (iapIsStoreFlow())` يجب أن يسبق كلَّ
- *    موضعِ تصييرٍ يستدعي مسارَ البوّابة — فلا يُصيَّر أصلاً في التطبيق.
- *    (وقياسي الأوّل قارن بموضع **تعريف** الدالّة فاتّهم كوداً سليماً.)
+ * 🪤 ولا يُفحص بكلمةٍ مفتاحيّة: الباقاتُ بأسعارها موجودةٌ في الملفّ بطبيعتها (مسارُ الموقع)، ووجودُها ليس
+ *    مخالفة. والعقدُ **بنيويٌّ يُقرأ بمحلّل TypeScript**: كلُّ ما يحمل سعرَ الموقع داخل مكوّنٍ واحد (`Packages`)،
+ *    ولا يُرسم هذا المكوّنُ إلّا في فرع «ليس تطبيقَ متجر» (v17.45).
  */
 
 const fs = require('fs');
@@ -26,37 +24,58 @@ const fail = (m) => { console.error('❌ ' + m); process.exit(1); };
 if (!fs.existsSync(F)) fail('src/pages/Subscription.tsx غير موجود.');
 const s = fs.readFileSync(F, 'utf8');
 
-// ١) الخروجُ المبكّر موجود.
-const iGate = s.indexOf('if (iapIsStoreFlow())');
-if (iGate < 0) {
-    fail('لا خروجَ مبكّراً `if (iapIsStoreFlow())` في صفحة الاشتراك —\n'
-       + '   فمسارُ البوّابة سيُصيَّر داخل التطبيق، ويُرفض بالبند ٣٫١٫١.');
-}
-
-// ٢) ويسبق **كلَّ** موضعِ تصييرٍ يستدعي الدفعَ الخارجيّ.
-//    (الأنماطُ مواضعُ تصييرٍ لا تعريفات: مُعالِجُ حدثٍ في JSX.)
-const RENDER_SITES = [
-    /onClick=\{\s*handleSubscribe\s*\}/g,
-    /onClick=\{\s*\(\s*\)\s*=>\s*handleSubscribe/g,
-    /onClick=\{\s*\(\s*\)\s*=>\s*paymentService\./g,
-];
-let found = 0;
-for (const re of RENDER_SITES) {
-    for (const m of s.matchAll(re)) {
-        found++;
-        if (m.index < iGate) {
-            fail(`موضعُ تصييرٍ للدفع الخارجيّ (${m[0].trim()}) يسبق الخروجَ المبكّر —\n`
-               + '   فسيظهر داخل التطبيق ويُرفض بالبند ٣٫١٫١.');
+// ١) و٢) سعرُ الموقع في مكوّنٍ واحد، ولا يُرسم داخل التطبيق.
+let ts;
+try { ts = require('typescript'); } catch (e) { fail('لا محلّلَ TypeScript — ' + e.message); }
+/** ما يحمل سعرَ الموقع أو طريقَ الدفع فيه. اسمٌ منها خارج `Packages` = سعرٌ قد يُرسم داخل التطبيق. */
+const WEB_ONLY = new Set(['SubscriptionPackages', 'PackageTaxLine', 'effectivePrice', 'subscriptionRepository', 'canPay']);
+/** عيوبُ البنية في نصّ الصفحة — دالّةٌ نقيّة، فتُكسر بنصٍّ معدَّل. */
+const storeFlowProblems = (code) => {
+    const sf = ts.createSourceFile('Subscription.tsx', code, ts.ScriptTarget.ESNext, true, ts.ScriptKind.TSX);
+    const problems = [];
+    let gate = 0, drawn = 0, inside = 0, panel = 0;
+    const within = (node, stop) => { for (let p = node.parent; p; p = p.parent) if (stop(p)) return p; return null; };
+    const isPackages = (p) => ts.isVariableDeclaration(p) && p.name.getText(sf) === 'Packages';
+    const visit = (n) => {
+        if (ts.isVariableDeclaration(n) && n.name.getText(sf) === 'store' && n.initializer
+            && n.initializer.getText(sf) === 'iapIsStoreFlow()') gate++;
+        if (ts.isIdentifier(n) && WEB_ONLY.has(n.text) && !within(n, ts.isImportDeclaration)) {
+            if (within(n, isPackages)) inside++;
+            else problems.push(`«${n.text}» خارج مكوّن الباقات — سعرُ الموقع قد يُرسم داخل التطبيق`);
         }
-    }
+        if ((ts.isJsxSelfClosingElement(n) || ts.isJsxOpeningElement(n)) && ['Packages', 'StoreSubscription'].includes(n.tagName.getText(sf))) {
+            const web = n.tagName.getText(sf) === 'Packages';
+            if (web) drawn++; else panel++;
+            // الفرعُ نفسُه: `store ? <StoreSubscription/> : <Packages/>` — لا شرطٌ يشبهه.
+            const c = within(n, ts.isConditionalExpression);
+            const side = c && (c.whenFalse === n || c.whenFalse === n.parent ? 'web' : c.whenTrue === n || c.whenTrue === n.parent ? 'app' : '');
+            if (!c || c.condition.getText(sf) !== 'store' || side !== (web ? 'web' : 'app')) {
+                problems.push(web ? 'الباقاتُ بأسعار الموقع تُرسم في غير فرع «ليس تطبيقَ متجر»' : 'لوحةُ المتجر ليست في فرع التطبيق');
+            }
+        }
+        ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    if (gate !== 1) problems.push(`سؤالُ «أنحن داخل تطبيق متجر؟» (\`const store = iapIsStoreFlow()\`) ورد ${gate} مرّة لا مرّةً واحدة`);
+    // 🪤 وصفرُ موضعٍ ليس نجاحاً: يعني أن الأسماء تخلّفت عن الصفحة فصار الحارسُ أخضرَ بلا أن يحرس شيئاً.
+    if (drawn !== 1 || panel !== 1) problems.push(`مواضعُ الرسم: الباقاتُ ${drawn} ولوحةُ المتجر ${panel} — والمنتظَرُ واحدٌ لكلٍّ`);
+    if (inside < 4) problems.push(`لم يُعثر على مسار الموقع داخل مكوّن الباقات (${inside}) — تخلّفت الأسماءُ عن الصفحة`);
+    return { problems, inside };
+};
+const flow = storeFlowProblems(s);
+if (flow.problems.length) {
+    fail(flow.problems[0] + '\n   والبندُ ٣٫١٫١ يمنع سعراً أو دفعاً غيرَ نظام المتجر داخل التطبيق.');
 }
-// 🪤 وصفرُ موضعٍ ليس نجاحاً: يعني أن النمطَ تخلّف عن إعادةِ كتابةٍ للصفحة،
-//    فيصير الحارسُ أخضرَ دائماً وهو لا يحرس شيئاً. (درسُ «الفحوص التي لا
-//    تستطيع الفشل» — ونفسُ منطق «غير موجود ليس نجاحاً» في الفحص الأمنيّ.)
-if (found === 0) {
-    fail('لم يُعثر على أيّ موضعِ تصييرٍ لمسار البوّابة في صفحة الاشتراك.\n'
-       + '   إن أُزيل مسارُ الويب عمداً فيُحدَّث هذا الحارس؛ وإلّا فالنمطُ تخلّف\n'
-       + '   عن تعديلٍ في الصفحة وصار الحارسُ أخضرَ بلا أن يحرس شيئاً.');
+const found = flow.inside;
+for (const [what, from, to, said] of [
+    ['الشرطُ معكوس', '{store ? <StoreSubscription', '{!store ? <StoreSubscription', 'في غير فرع'],
+    ['الباقاتُ تُرسم في الحالين', '<MySubscriptionInvoices userId', '<Packages sub={sub} /><MySubscriptionInvoices userId', 'في غير فرع'],
+    ['سطرُ السعر خرج إلى الصفحة', '<MySubscriptionInvoices userId', '<PackageTaxLine /><MySubscriptionInvoices userId', 'خارج مكوّن الباقات'],
+    ['السؤالُ صار جواباً ثابتاً', 'const store = iapIsStoreFlow();', 'const store = false;', 'ورد 0'],
+]) {
+    if (s.split(from).length !== 2) fail(`كسرةُ «${what}»: مرساتُها ليست فريدة — الفحصُ غيرُ موثوق.`);
+    const broken = storeFlowProblems(s.replace(from, () => to)).problems;
+    if (!broken.some((p) => p.includes(said))) fail(`كسرةُ «${what}» لم تُمسَك — الحارسُ لا يحرس: ${JSON.stringify(broken)}`);
 }
 
 // ٣) ولوحةُ المتجر تحمل ما يُلزم به البندُ ٣٫١٫٢: الاستعادةُ والإفصاح.
@@ -85,7 +104,7 @@ for (const bad of ['vatOnTop', 'effectivePrice', 'fmtSAR']) {
     }
 }
 
-console.log(`✅ امتثالُ الشراء داخل التطبيق: الخروجُ المبكّر يسبق ${found} موضعَ تصييرٍ للبوّابة`
+console.log(`✅ امتثالُ الشراء داخل التطبيق: مسارُ الموقع كلُّه (${found} مواضع) في فرعٍ لا يُرسم داخل التطبيق، وأربعُ كسراتٍ أُمسكت`
           + ' · والاستعادةُ والإفصاحُ والسعرُ من المتجر قائمة (٤ فحوص)');
 
 // ═══════════════════════════════════════════════════════════════════════════

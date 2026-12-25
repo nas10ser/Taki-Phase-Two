@@ -87,5 +87,34 @@ ck('و`ADM_FIELD` تحمل الخلفيّةَ **واللون** معاً',
     && /color: 'var\(--adm-fg\)'/.test(fld),
     'لونٌ بلا خلفيّةٍ يُبقي للمتصفّح نصفَ القرار — وهو أصلُ العيب');
 
+/**
+ * ④ مفتاحُ تشغيلٍ مسارُه هو الزرُّ نفسُه: `styles.css` تعطي كلَّ زرٍّ ٤٤ بكسلاً على الأقلّ (مساحةُ إصبع)، فيُمطّ المسارُ
+ *    دائرةً ويقع قرصُه خارجه (v17.45: ثلاثُ شاشات). المسارُ عنصرٌ داخل الزرّ — وهو ما تفعله `AdmSwitch`.
+ */
+const squeezed = (src) => {
+    const out = [];
+    for (let i = src.indexOf('<button'); i >= 0; i = src.indexOf('<button', i + 1)) {
+        let depth = 0, j = i;
+        for (; j < src.length; j++) { if (src[j] === '{') depth++; else if (src[j] === '}') depth--; else if (src[j] === '>' && !depth && src[j - 1] !== '=') break; }
+        const tag = src.slice(i, j);
+        const round = /rounded-full|borderRadius: 999/.test(tag);
+        const size = /width: (\d+), height: (\d+)\b/.exec(tag);
+        // أعرضُ من ارتفاعه: زرٌّ دائريٌّ (٣٦×٣٦) يكبر دائرةً ولا يتشوّه.
+        const thin = /\bh-[5-7]\b/.test(tag) && /\bw-1[0-4]\b/.test(tag) || (!!size && Number(size[2]) < 44 && Number(size[1]) - Number(size[2]) >= 10);
+        if (round && thin && !/minHeight/.test(tag)) out.push(src.slice(0, i).split('\n').length);
+    }
+    return out;
+};
+const OLD = [
+    '<button type="button" onClick={onFlip} className={`relative inline-flex h-6 w-11 items-center rounded-full ${on ? "a" : "b"}`}>',
+    '<button onClick={() => setOn(v => !v)} className="relative inline-flex h-7 w-12 items-center rounded-full" style={{ background: x }}>',
+    "<button role=\"switch\" onClick={() => go({ ...form })} style={{ position: 'relative', width: 44, height: 24, borderRadius: 999 }}>",
+];
+const bent = files.flatMap((f) => squeezed(strip(fs.readFileSync(f, 'utf8'))).map((n) => `${path.relative(root, f)}:${n}`));
+ck('والفاحصُ يمسك المفاتيحَ الثلاثة كما كانت، ولا يتّهم مفتاحَ الطقم',
+    OLD.every((t) => squeezed(t).length === 1) && squeezed("<button style={{ width: 46, minHeight: 44, borderRadius: 999 }}><span style={{ width: 46, height: 26, borderRadius: 999 }} /></button>").length === 0
+    && squeezed('<button style={{ width: 36, height: 36, borderRadius: 999 }}>').length === 0);
+ck('ولا مفتاحَ تشغيلٍ يُمطّ دائرةً: المسارُ داخل الزرّ لا هو الزرّ', bent.length === 0, `استعمل AdmSwitch: ${bent.join(' · ')}`);
+
 console.log(`\n${fail ? '❌' : '✅'} حقولُ الأرقام: ${pass} ناجحاً · ${fail} فاشلاً`);
 process.exit(fail ? 1 : 0);

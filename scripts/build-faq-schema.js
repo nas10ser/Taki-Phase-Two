@@ -29,8 +29,17 @@ const MAX = 20;
  *  · وجملةٌ فيها رقمٌ حيّ (`HoldHours` · `ChatWindowHours`) **تُسقط كاملة**:
  *    كان الوسمُ يُنزع ويبقى «وافتراض تاكي لمتجرٍ لم يحدّدها: لطلب الاستلام».
  *  · وفاصلةُ المصفوفة بعد `</p>` كانت تدخل الجواب، ومسافةٌ قبل كلّ فاصلة.
+ *
+ * v17.45 — واسمُ زرّ الشكاوى يُقرأ من مصدره (`PLACE`)، وكلُّ تعبيرٍ آخر لا يعرفه هذا الملفُّ تُسقط جملتُه: كان يُنزع
+ * وحده فتبقى «ارفع شكوى عبر .».
  */
 const LIVE = '\u0000';
+const PLACE = (() => {
+    const m = fs.readFileSync(path.join(ROOT, 'src/data/complaints.ts'), 'utf8')
+        .match(/sendComplaintPlace = \(isRTL: boolean\): string => isRTL\s+\? '([^']+)'\s+: '([^']+)'/);
+    if (!m) throw new Error('build-faq-schema: لم أجد `sendComplaintPlace` في src/data/complaints.ts');
+    return { true: m[1], false: m[2] };
+})();
 const toText = (jsx) => jsx
     .replace(/,\s*$/, '')
     .replace(/<(IfDelivery|InApp)>[\s\S]*?<\/\1>/g, '')
@@ -38,7 +47,8 @@ const toText = (jsx) => jsx
     .replace(/\{'\s*'\}/g, ' ')
     .replace(/<\/?(?:strong|em|b|a|Link|code|span)\b[^>]*>/g, '')
     .replace(/<[^>]*>/g, ' ')   // و`<>` نفسُها: كانت تصل محرّكَ البحث حرفيّاً
-    .replace(/\{[^{}]*\}/g, ' ')
+    .replace(/\{sendComplaintPlace\((true|false)\)\}/g, (_, isRTL) => PLACE[isRTL])
+    .replace(/\{[^{}]*\}/g, LIVE)
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
     .replace(/\\'/g, "'")

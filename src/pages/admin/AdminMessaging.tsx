@@ -1,128 +1,105 @@
 /**
- * AdminMessaging — تبويب «الإشعارات والرسائل» (v12.27)
+ * AdminMessaging — تبويب «الإشعارات والبريد» (v12.27)
  *
- * مركز تحكم المالك في رسائل دورة حياة الاشتراك والحجز:
- *  - اشتراك جديد (+ فاتورة بالإيميل)، تنبيه قبل الانتهاء (أيام قابلة للتعديل)،
- *    انتهاء الاشتراك، إلغاء التجديد، وتذكير الحجز (دقائق قابلة للتعديل).
- *  - لكل حدث: تفعيل/إيقاف + نص الرسالة (عربي/إنجليزي) + القنوات (إشعار/إيميل).
- *  - زر «أرسل لي تجربة» يرسل الرسالة الحقيقية للمدير نفسه للتأكد قبل التعميم.
+ * مركز تحكم المالك في رسائل دورة حياة الاشتراك والحجز: لكل حدثٍ تفعيلٌ وإيقاف، ونصٌّ بالعربية
+ * والإنجليزية، وقناةٌ (إشعار/بريد)، وتوقيتٌ حيث يلزم. و«أرسل لي تجربة» يرسل الرسالة الحقيقية
+ * للمدير نفسه للتأكد قبل التعميم.
  *
- * التخزين: platform_settings.message_settings (تجاوزات فوق الافتراضيات في
- * قاعدة البيانات taki_msg_defaults) — الكرون والتريغرات تقرأها لحظياً، لا
- * حاجة لأي نشر بعد تعديل الإعدادات.
+ * التخزين: platform_settings.message_settings — ما غيّره المدير وحده فوق الأصل
+ * (`src/data/messageTemplates.ts` ⇐ `taki_msg_defaults` في القاعدة)، وتقرؤه القاعدة لحظة الإرسال.
  *
  * الإيميل: يُصفّ في email_outbox ويرسله سيرفر البوت (Render) عبر SMTP.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { adminService } from '../../services/adminService';
+import { subscriptionAdminRepository } from '../../repositories/subscriptionAdminRepository';
 import { supabase } from '../../services/supabaseClient';
 import { useApp } from '../../context/AppContext';
-
-// ─── الأنواع ─────────────────────────────────────────────────────────────────
-type EventKey = 'sub_new' | 'sub_warning' | 'sub_renewed' | 'sub_expired' | 'sub_cancelled' | 'booking_reminder';
-
-interface EventCfg {
-    enabled: boolean;
-    channels: { inapp: boolean; email: boolean };
-    title_ar: string;
-    body_ar: string;
-    title_en: string;
-    body_en: string;
-    days_before?: number;
-    minutes_before?: number;
-    email_invoice?: boolean;
-}
-
-type MsgSettings = Record<EventKey, EventCfg>;
+import { ADM_FIELD, AdmError, AdmNumber, AdmSwitch } from '../../components/admin/ui';
+import {
+    MESSAGE_DEFAULTS, changedOnly, mergeTemplates, originalTexts, textsChanged, unknownTokens,
+    type MessageEvent, type MessageOverrides, type MessageSettings, type MessageTemplate,
+} from '../../data/messageTemplates';
 
 interface OutboxRow {
     id: string; to_email: string; subject: string; event: string | null;
     status: string; last_error: string | null; created_at: string; sent_at: string | null;
 }
 
-// ─── الافتراضيات — مرآة taki_msg_defaults() في قاعدة البيانات ───────────────
-const DEFAULTS: MsgSettings = {
-    sub_new: {
-        enabled: true, channels: { inapp: true, email: true }, email_invoice: true,
-        title_ar: '🎉 تم تفعيل اشتراكك', title_en: '🎉 Subscription activated',
-        body_ar: 'أهلاً {store}! تم تفعيل اشتراكك ({plan}) بمبلغ {price} ر.س حتى {expires}. تجد فاتورتك في صفحة الاشتراك ← «🧾 فواتيري». شكراً لثقتك في تاكي.',
-        body_en: 'Welcome {store}! Your subscription ({plan}) of SAR {price} is active until {expires}. Your invoice is on the subscription page → "My invoices". Thank you for choosing TAKI.',
-    },
-    sub_warning: {
-        enabled: true, channels: { inapp: true, email: false }, days_before: 3,
-        title_ar: '⏳ اشتراكك يقارب الانتهاء', title_en: '⏳ Your subscription is ending soon',
-        body_ar: 'يتبقّى {days} يوم على انتهاء اشتراكك (بتاريخ {expires}). جدّد الآن حتى تستمر عروضك بالظهور دون انقطاع.',
-        body_en: '{days} day(s) left until your subscription ends (on {expires}). Renew now to keep your deals live.',
-    },
-    // v12.68 — إشعار التجديد التلقائي: إطفاؤه = تجديد صامت (التجديد نفسه يستمر)
-    sub_renewed: {
-        enabled: true, channels: { inapp: true, email: false },
-        title_ar: '🔄 تم تجديد اشتراكك تلقائياً', title_en: '🔄 Your subscription auto-renewed',
-        body_ar: 'تم تجديد اشتراكك تلقائياً حتى {expires} بمبلغ {price} ر.س. عروضك تبقى ظاهرة بلا انقطاع، ويمكنك إيقاف التجديد التلقائي في أي وقت من صفحة الاشتراك.',
-        body_en: 'Your subscription auto-renewed until {expires} for SAR {price}. Your offers stay live without interruption; you can turn off auto-renewal anytime from the subscription page.',
-    },
-    sub_expired: {
-        enabled: true, channels: { inapp: true, email: false },
-        title_ar: '🔴 انتهى اشتراكك', title_en: '🔴 Your subscription expired',
-        body_ar: 'انتهى اشتراكك وتم إيقاف ظهور عروضك مؤقتاً. جدّد الآن لاستعادتها فوراً.',
-        body_en: 'Your subscription expired and your deals were paused. Renew now to restore them instantly.',
-    },
-    sub_cancelled: {
-        enabled: true, channels: { inapp: true, email: false },
-        title_ar: '👋 تم إلغاء التجديد التلقائي', title_en: '👋 Auto-renew cancelled',
-        body_ar: 'تم إلغاء التجديد التلقائي لاشتراكك بناءً على طلبك. يبقى اشتراكك فعالاً حتى {expires} ولن يُجدَّد تلقائياً.',
-        body_en: 'Auto-renew was cancelled as requested. Your subscription stays active until {expires} and will not renew automatically.',
-    },
-    booking_reminder: {
-        enabled: true, channels: { inapp: true, email: false }, minutes_before: 15,
-        title_ar: '⏰ باقٍ {minutes} دقيقة على حجزك', title_en: '⏰ {minutes} minutes left on your booking',
-        body_ar: 'باقي أقل من {minutes} دقيقة على انتهاء حجز {item}. توجّه للاستلام قبل الإلغاء التلقائي.',
-        body_en: 'Less than {minutes} minutes left on your booking for {item}. Head to the store before it auto-cancels.',
-    },
-};
-
 // ─── تعريف بطاقات الأحداث ────────────────────────────────────────────────────
 const EVENT_META: {
-    key: EventKey; icon: string; name: string; desc: string;
-    placeholders: string[]; numberField?: { field: 'days_before' | 'minutes_before'; label: string; min: number; max: number; unit: string };
+    key: MessageEvent; icon: string; name: string; desc: string;
+    placeholders: string[]; numberField?: { field: 'days_before' | 'minutes_before'; label: string; min: number; max: number };
 }[] = [
     {
-        key: 'sub_new', icon: '🎉', name: 'اشتراك جديد / تجديد',
-        desc: 'تصل للتاجر فور تفعيل أو تجديد اشتراكه. عند تفعيل قناة الإيميل تُرفق الفاتورة تلقائياً.',
-        placeholders: ['{store}', '{plan}', '{price}', '{expires}'],
+        key: 'sub_started', icon: '🎁', name: 'بداية الفترة المجانية',
+        desc: 'تصل للتاجر حين تبدأ أيامه المجانية، وحين تمنحه أياماً مجانية من شاشة التجار.',
+        placeholders: ['{store}', '{expires}', '{when}', '{days}', '{next}'],
     },
     {
-        key: 'sub_warning', icon: '⏳', name: 'تنبيه قبل انتهاء الاشتراك',
-        desc: 'تصل مرة واحدة لكل فترة اشتراك، قبل الانتهاء بعدد الأيام الذي تحدده — لكل مشترك حسب تاريخ انتهائه هو.',
-        placeholders: ['{store}', '{days}', '{expires}'],
-        numberField: { field: 'days_before', label: 'كم يوم قبل الانتهاء؟', min: 1, max: 60, unit: 'يوم' },
+        key: 'sub_warning', icon: '⏳', name: 'تنبيه قبل الانتهاء',
+        desc: 'تصل مرة واحدة قبل نهاية الفترة المجانية أو الاشتراك بالمدة التي تحددها هنا، وكل تاجر بحسب تاريخه هو. ولا تصل لمن يتجدد اشتراكه تلقائياً.',
+        placeholders: ['{what}', '{expires}', '{when}', '{days}', '{next}', '{store}'],
+        numberField: { field: 'days_before', label: 'كم يوماً قبل النهاية؟', min: 1, max: 60 },
     },
     {
-        key: 'sub_renewed', icon: '🔄', name: 'التجديد التلقائي الناجح',
-        desc: 'تصل للتاجر لحظة تجديد اشتراكه تلقائياً (المبلغ والتاريخ الجديد). أطفئها إذا أردت أن يتم التجديد بصمت دون أي إشعار — التجديد نفسه والفاتورة يستمران في الحالتين.',
-        placeholders: ['{store}', '{price}', '{expires}'],
+        key: 'sub_renewal', icon: '🔁', name: 'تذكير قبل التجديد',
+        desc: 'تصل مرة واحدة قبل كل تجديد لمن يتجدد اشتراكه من متجر التطبيقات، وبالمدة نفسها المحددة في «تنبيه قبل الانتهاء».',
+        placeholders: ['{expires}', '{when}', '{days}', '{next}', '{plan}', '{store}'],
     },
     {
-        key: 'sub_expired', icon: '🔴', name: 'انتهاء الاشتراك',
-        desc: 'تصل للتاجر لحظة انتهاء اشتراكه وإيقاف عروضه مؤقتاً.',
-        placeholders: ['{store}', '{expires}'],
+        key: 'sub_expired', icon: '🔴', name: 'انتهاء الفترة أو الاشتراك',
+        desc: 'تصل للتاجر حين تنتهي فترته المجانية أو اشتراكه وتتوقف عروضه عن الظهور.',
+        placeholders: ['{what}', '{next}', '{store}'],
+    },
+    {
+        key: 'sub_new', icon: '🎉', name: 'دفعة اشتراك ناجحة',
+        desc: 'تصل للتاجر بعد نجاح دفعته. وعند تفعيل البريد يمكن إرفاق الفاتورة فيه.',
+        placeholders: ['{store}', '{plan}', '{price}', '{expires}', '{next}'],
+    },
+    {
+        key: 'sub_granted', icon: '✅', name: 'باقة منحتها الإدارة',
+        desc: 'تصل للتاجر حين تمنحه باقة من شاشة التجار وتختار إبلاغه.',
+        placeholders: ['{store}', '{plan}', '{expires}', '{next}'],
+    },
+    {
+        key: 'sub_renewed', icon: '🔄', name: 'تجدّد الاشتراك تلقائياً',
+        desc: 'تصل للتاجر عند تجدّد اشتراكه. وإيقافها لا يوقف التجديد نفسه.',
+        placeholders: ['{store}', '{plan}', '{expires}', '{next}'],
+    },
+    {
+        key: 'sub_payment', icon: '⚠️', name: 'تعذّر تجديد الدفع',
+        desc: 'تصل للتاجر المشترك من التطبيق حين لا يستطيع متجر التطبيقات تحصيل قيمة التجديد.',
+        placeholders: ['{store}', '{plan}', '{expires}'],
     },
     {
         key: 'sub_cancelled', icon: '👋', name: 'إلغاء التجديد التلقائي',
-        desc: 'تصل للتاجر عندما يلغي التجديد التلقائي (يبقى اشتراكه فعالاً حتى نهاية الفترة).',
-        placeholders: ['{store}', '{expires}'],
+        desc: 'تصل للتاجر عند إيقاف التجديد. ويبقى اشتراكه فعالاً حتى نهايته.',
+        placeholders: ['{store}', '{plan}', '{expires}'],
+    },
+    {
+        key: 'sub_cap', icon: '📍', name: 'تغيّر سقف المواقع',
+        desc: 'تصل للتاجر حين ينقص سقف مواقعه فيتوقف شيء من عروضه، أو تنتهي باقته فينقص السقف. ولا تصل حين يزيد.',
+        placeholders: ['{next}', '{store}'],
+    },
+    {
+        key: 'sub_free', icon: '🎉', name: 'لا يلزمه اشتراك',
+        desc: 'تصل للتاجر حين تجعل تاكي مجانية للجميع.',
+        placeholders: ['{store}', '{next}'],
     },
     {
         key: 'booking_reminder', icon: '⏰', name: 'تذكير قبل انتهاء الحجز',
-        desc: 'تصل للمشتري قبل انتهاء حجزه بعدد الدقائق الذي تحدده، حتى يستلم قبل الإلغاء التلقائي.',
-        placeholders: ['{item}', '{minutes}'],
-        numberField: { field: 'minutes_before', label: 'كم دقيقة قبل الانتهاء؟', min: 5, max: 240, unit: 'دقيقة' },
+        desc: 'تصل للمشتري قبل انتهاء حجزه بالمدة التي تحددها هنا.',
+        placeholders: ['{item}', '{minutes_text}', '{minutes}', '{next}'],
+        numberField: { field: 'minutes_before', label: 'كم دقيقة قبل الانتهاء؟', min: 5, max: 240 },
     },
 ];
 
 const PLACEHOLDER_HELP: Record<string, string> = {
-    '{store}': 'اسم المتجر', '{plan}': 'اسم الباقة', '{price}': 'المبلغ',
-    '{expires}': 'تاريخ الانتهاء', '{days}': 'عدد الأيام', '{minutes}': 'عدد الدقائق', '{item}': 'اسم المنتج',
+    '{store}': 'اسم المتجر', '{plan}': 'اسم الباقة', '{price}': 'المبلغ', '{expires}': 'تاريخ النهاية',
+    '{days}': 'عدد الأيام رقماً', '{when}': 'المدة الباقية بالكلمات', '{what}': 'فترتك المجانية أو اشتراكك',
+    '{next}': 'ما يفعله التاجر أو المشتري الآن (يكتبه الموقع حسب حاله)', '{item}': 'اسم المنتج',
+    '{minutes}': 'عدد الدقائق رقماً', '{minutes_text}': 'المدة الباقية بالكلمات',
 };
 
 const STATUS_CHIP: Record<string, { label: string; cls: string }> = {
@@ -133,62 +110,52 @@ const STATUS_CHIP: Record<string, { label: string; cls: string }> = {
     expired: { label: '🕓 انتهت صلاحيته', cls: 'adm-chip-neutral' },
 };
 
-// دمج تجاوز محفوظ فوق الافتراضيات (كما تفعل قاعدة البيانات تماماً)
-function mergeSettings(saved: Partial<Record<EventKey, Partial<EventCfg>>> | null): MsgSettings {
-    const out = {} as MsgSettings;
-    (Object.keys(DEFAULTS) as EventKey[]).forEach((k) => {
-        const d = DEFAULTS[k];
-        const s = saved?.[k] ?? {};
-        out[k] = { ...d, ...s, channels: { ...d.channels, ...(s.channels ?? {}) } };
-    });
-    return out;
-}
-
-const Toggle: React.FC<{ on: boolean; onFlip: () => void }> = ({ on, onFlip }) => (
-    <button
-        type="button"
-        onClick={onFlip}
-        className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors ${on ? 'bg-emerald-500' : 'bg-[var(--gray-300)]'}`}
-    >
-        <span className={`inline-block h-4 w-4 transform rounded-full adm-knob shadow transition-transform ${on ? 'translate-x-6' : 'translate-x-1'}`} />
-    </button>
-);
-
 // ─── المكوّن ─────────────────────────────────────────────────────────────────
 const AdminMessaging: React.FC = () => {
     const { customAlert } = useApp();
-    const [settings, setSettings] = useState<MsgSettings>(DEFAULTS);
+    const [settings, setSettings] = useState<MessageSettings>(MESSAGE_DEFAULTS);
+    const [saved, setSaved] = useState<MessageOverrides | null>(null);
     const [emailStatus, setEmailStatus] = useState<{ configured: boolean; from: string } | null>(null);
-    const [outbox, setOutbox] = useState<OutboxRow[]>([]);
+    /** `null` = لم يُقرأ. */
+    const [outbox, setOutbox] = useState<OutboxRow[] | null>([]);
+    const [failed, setFailed] = useState(false);
+    /** قاعدةٌ لم تبلغها هجرةُ v17.45: لا تعرف رموزَ هذه النصوص، فما يُحفظ منها يصل الناسَ برموزه. */
+    const [locked, setLocked] = useState(false);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [dirty, setDirty] = useState(false);
-    const [testing, setTesting] = useState<EventKey | null>(null);
+    const [testing, setTesting] = useState<MessageEvent | null>(null);
 
     const load = useCallback(async () => {
         setLoading(true);
-        const [saved, status, { data: rows }] = await Promise.all([
-            adminService.getPlatformSetting<Partial<Record<EventKey, Partial<EventCfg>>>>('message_settings'),
+        const [stored, status, { data: rows, error: mailErr }, mode] = await Promise.all([
+            adminService.getPlatformSetting<MessageOverrides>('message_settings'),
             adminService.getPlatformSetting<{ configured: boolean; from: string }>('email_sender_status'),
             supabase.from('email_outbox')
                 .select('id, to_email, subject, event, status, last_error, created_at, sent_at')
                 .order('created_at', { ascending: false })
                 .limit(15),
+            subscriptionAdminRepository.mode(),
         ]);
-        setSettings(mergeSettings(saved));
-        setEmailStatus(status ?? null);
-        setOutbox((rows as OutboxRow[]) ?? []);
         setLoading(false);
+        // ما لم يُقرأ لا يُعرض أصلاً فوقه: الحفظُ يكتب ما غُيّر كلَّه، فيمحو ما لم نره.
+        if (!stored.ok) { setFailed(true); return; }
+        setFailed(false);
+        setLocked(mode.kind === 'old');
+        setSaved(stored.value);
+        setSettings(mergeTemplates(stored.value));
+        setEmailStatus(status.ok ? status.value ?? { configured: false, from: '' } : null);
+        setOutbox(mailErr ? null : (rows as OutboxRow[]) ?? []);
         setDirty(false);
     }, []);
 
     useEffect(() => { load(); }, [load]);
 
-    const patch = (key: EventKey, p: Partial<EventCfg>) => {
+    const patch = (key: MessageEvent, p: Partial<MessageTemplate>) => {
         setSettings((prev) => ({ ...prev, [key]: { ...prev[key], ...p } }));
         setDirty(true);
     };
-    const patchChannel = (key: EventKey, ch: 'inapp' | 'email', on: boolean) => {
+    const patchChannel = (key: MessageEvent, ch: 'inapp' | 'email', on: boolean) => {
         setSettings((prev) => ({
             ...prev,
             [key]: { ...prev[key], channels: { ...prev[key].channels, [ch]: on } },
@@ -197,29 +164,39 @@ const AdminMessaging: React.FC = () => {
     };
 
     const handleSave = async () => {
-        if (saving) return;
+        if (saving || locked) return;
+        const wrong = EVENT_META.map((m) => ({ m, tokens: unknownTokens(settings[m.key], m.placeholders) })).find((x) => x.tokens.length);
+        if (wrong) {
+            await customAlert(`⚠️ في رسالة «${wrong.m.name}» رمز لا يُستبدل فيها: ${wrong.tokens.join(' ')}\n\nاستعمل الرموز المكتوبة تحت النص، أو احذفه.`);
+            return;
+        }
+        const next = changedOnly(settings, saved);
         setSaving(true);
         const res = await adminService.setPlatformSetting(
-            'message_settings', settings,
-            'إعدادات رسائل الاشتراك والحجز — من تبويب «الإشعارات والرسائل» (v12.27)'
+            'message_settings', next,
+            'رسائل الاشتراك والحجز — ما غيّره المدير عن النص الأصلي (v17.45)'
         );
         setSaving(false);
         if (res.success) {
+            setSaved(next);
+            setSettings(mergeTemplates(next));
             setDirty(false);
             await customAlert('✅ تم حفظ الإعدادات — الرسائل القادمة ستستخدمها فوراً (بدون أي نشر).');
         } else {
-            await customAlert('❌ فشل الحفظ: ' + (res.error || 'حاول مجدداً'));
+            await customAlert(res.error ?? 'لم يُحفظ التغيير. أعد المحاولة بعد قليل.');
         }
     };
 
-    const handleTest = async (key: EventKey) => {
+    const handleTest = async (key: MessageEvent) => {
         if (testing) return;
         if (dirty) { await customAlert('⚠️ احفظ الإعدادات أولاً — التجربة ترسل النسخة المحفوظة.'); return; }
         setTesting(key);
         const { data, error } = await supabase.rpc('admin_test_message_event', { p_event: key });
         setTesting(null);
         if (error) {
-            await customAlert('❌ فشلت التجربة: ' + error.message);
+            await customAlert(/unknown event/i.test(error.message)
+                ? 'هذه الرسالة تبدأ بعد تحديث قاعدة البيانات، ولم يصلها التحديث بعد.'
+                : 'لم تُرسل التجربة. أعد المحاولة بعد قليل.');
             return;
         }
         const emailed = (data as any)?.queued_email;
@@ -229,6 +206,8 @@ const AdminMessaging: React.FC = () => {
         );
         load();
     };
+
+    if (failed && !loading) return <AdmError message="تعذّر تحميل نصوص الرسائل المحفوظة." onRetry={load} />;
 
     if (loading) {
         return (
@@ -252,32 +231,36 @@ const AdminMessaging: React.FC = () => {
             </p>
 
             {/* حالة مرسل الإيميل */}
-            <section className={`rounded-2xl border p-4 ${emailStatus?.configured ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'}`}>
-                <div className="flex items-start gap-3">
-                    <div className="text-3xl">{emailStatus?.configured ? '📧' : '⚙️'}</div>
-                    <div className="flex-1 min-w-0">
-                        {emailStatus?.configured ? (
-                            <>
-                                <div className="font-extrabold text-sm text-emerald-900">مرسل الإيميل مفعّل ✅</div>
+            {emailStatus && (
+                <section className={`rounded-2xl border p-4 ${emailStatus.configured ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'}`}>
+                    <div className="flex items-start gap-3">
+                        <div className="text-3xl">{emailStatus.configured ? '📧' : '⚙️'}</div>
+                        <div className="flex-1 min-w-0">
+                            <div className={`font-extrabold text-sm ${emailStatus.configured ? 'text-emerald-900' : 'text-amber-900'}`}>
+                                {emailStatus.configured ? 'مرسل الإيميل مفعّل ✅' : 'مرسل الإيميل غير مهيأ بعد'}
+                            </div>
+                            {emailStatus.configured ? (
                                 <div className="text-xs text-emerald-800 mt-1">
                                     يُرسل من: <b dir="ltr">{emailStatus.from || '—'}</b> — كل رسالة تفعّل لها قناة «إيميل» ستصل لبريد المستخدم خلال دقيقة تقريباً.
                                 </div>
-                            </>
-                        ) : (
-                            <>
-                                <div className="font-extrabold text-sm text-amber-900">مرسل الإيميل غير مهيأ بعد</div>
+                            ) : (
                                 <div className="text-xs text-amber-800 mt-1 leading-relaxed">
-                                    الرسائل الداخلية (الإشعارات) تعمل الآن. لتفعيل قناة الإيميل، أخبرني «فعّل لي إرسال الإيميل»
-                                    وسأرشدك خطوة بخطوة (كلمة مرور تطبيق من Google + إضافتها في Render). حتى ذلك الحين، أي إيميل
-                                    يُصفّ في «صندوق الصادر» أدناه بحالة «بالانتظار».
+                                    الإشعارات تعمل. وما يُرسل بالإيميل يبقى في «صندوق الإيميل الصادر» أدناه بحالة «بالانتظار» حتى يُهيّأ المرسل على خادم البوت.
                                 </div>
-                            </>
-                        )}
+                            )}
+                        </div>
                     </div>
-                </div>
-            </section>
+                </section>
+            )}
 
             {/* بطاقات الأحداث */}
+            {locked && (
+                <p role="status" className="rounded-2xl p-4 text-sm leading-relaxed" style={{ background: 'var(--adm-warn-bg)', color: 'var(--adm-warn-fg)' }}>
+                    تُعدَّل هذه الرسائل بعد تشغيل أمر تحديث خادم جدة. وحتى ذلك الوقت تصل الرسائل بنصوصها السابقة.
+                </p>
+            )}
+
+            <fieldset disabled={locked} className="space-y-5" style={{ border: 0, padding: 0, margin: 0, minWidth: 0, opacity: locked ? 0.6 : 1 }}>
             {EVENT_META.map((meta) => {
                 const cfg = settings[meta.key];
                 return (
@@ -289,7 +272,7 @@ const AdminMessaging: React.FC = () => {
                                 <div className="font-extrabold text-sm text-[var(--text-primary)]">{meta.name}</div>
                                 <div className="text-xs text-[var(--text-secondary)] mt-0.5 leading-relaxed">{meta.desc}</div>
                             </div>
-                            <Toggle on={cfg.enabled} onFlip={() => patch(meta.key, { enabled: !cfg.enabled })} />
+                            <AdmSwitch on={cfg.enabled} onToggle={() => patch(meta.key, { enabled: !cfg.enabled })} label={meta.name} />
                         </div>
 
                         {cfg.enabled && (
@@ -298,15 +281,14 @@ const AdminMessaging: React.FC = () => {
                                 {meta.numberField && (
                                     <div className="flex items-center gap-3 bg-[var(--body-bg)] rounded-xl p-3 border border-[var(--border-color)]">
                                         <div className="flex-1 text-xs font-bold text-[var(--text-primary)]">⏱ {meta.numberField.label}</div>
-                                        <input
-                                            type="number"
+                                        <AdmNumber
+                                            value={cfg[meta.numberField.field] ?? meta.numberField.min}
+                                            onChange={(n) => { if (n !== cfg[meta.numberField!.field]) patch(meta.key, { [meta.numberField!.field]: n }); }}
                                             min={meta.numberField.min}
                                             max={meta.numberField.max}
-                                            value={cfg[meta.numberField.field] ?? ''}
-                                            onChange={(e) => patch(meta.key, { [meta.numberField!.field]: Number(e.target.value) || meta.numberField!.min } as Partial<EventCfg>)}
-                                            className="w-20 px-2 py-2 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-xl text-sm font-bold text-center outline-none focus:border-indigo-500"
+                                            aria-label={meta.numberField.label}
+                                            style={{ ...ADM_FIELD, width: 88 }}
                                         />
-                                        <span className="text-xs font-bold text-[var(--text-secondary)]">{meta.numberField.unit}</span>
                                     </div>
                                 )}
 
@@ -332,7 +314,7 @@ const AdminMessaging: React.FC = () => {
                                     {meta.key === 'sub_new' && cfg.channels.email && (
                                         <div className="mt-2 flex items-center justify-between bg-teal-50 border border-teal-100 rounded-xl p-3">
                                             <div className="text-xs font-bold text-teal-800">🧾 إرفاق الفاتورة داخل الإيميل (المبلغ + الضريبة + الفترة)</div>
-                                            <Toggle on={cfg.email_invoice !== false} onFlip={() => patch(meta.key, { email_invoice: cfg.email_invoice === false })} />
+                                            <AdmSwitch label="إرفاق الفاتورة داخل الإيميل" on={cfg.email_invoice !== false} onToggle={() => patch(meta.key, { email_invoice: cfg.email_invoice === false })} />
                                         </div>
                                     )}
                                 </div>
@@ -385,6 +367,16 @@ const AdminMessaging: React.FC = () => {
                                     </div>
                                 </details>
 
+                                {textsChanged(meta.key, cfg) && (
+                                    <button
+                                        type="button"
+                                        onClick={() => patch(meta.key, originalTexts(meta.key))}
+                                        className="w-full py-2.5 rounded-xl bg-[var(--gray-100)] border border-[var(--border-color)] text-[var(--text-secondary)] text-xs font-extrabold"
+                                    >
+                                        ↩️ رجوع إلى النص الأصلي
+                                    </button>
+                                )}
+
                                 {/* تجربة */}
                                 <button
                                     type="button"
@@ -399,6 +391,7 @@ const AdminMessaging: React.FC = () => {
                     </section>
                 );
             })}
+            </fieldset>
 
             {/* صندوق الصادر */}
             <section className="bg-[var(--card-bg)] rounded-2xl border border-[var(--border-color)] p-4">
@@ -415,7 +408,9 @@ const AdminMessaging: React.FC = () => {
                         🔄 تحديث
                     </button>
                 </div>
-                {outbox.length === 0 ? (
+                {outbox === null ? (
+                    <AdmError message="تعذّر تحميل صندوق الإيميل الصادر." onRetry={load} />
+                ) : outbox.length === 0 ? (
                     <div className="text-center text-xs text-[var(--text-secondary)] py-6 border border-dashed border-[var(--border-color)] rounded-xl">
                         لا رسائل بريدٍ بعد — تظهر هنا عند أول رسالة تفعّل لها قناة «إيميل».
                     </div>

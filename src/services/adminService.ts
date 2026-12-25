@@ -9,6 +9,7 @@
  */
 
 import { supabase } from './supabaseClient';
+import { saveErrorMessage } from '../utils/publishError';
 
 // ============================================================
 // Types
@@ -78,23 +79,9 @@ export interface AdminUserRow {
     subscription_expires_at: string | null;
     subscription_amount: number | null;
     discount_percentage: number | null;
-}
-
-export interface ApplySubscriptionParams {
-    storeId: string;
-    plan: 'free' | 'trial' | 'premium';
-    startedAt?: Date | null;
-    expiresAt?: Date | null;
-    discount?: number;
-    amount?: number;
-    notes?: string;
-    sendNotification?: boolean;
-    /** Location package size (any number the admin defined). Omit = leave as-is. */
-    maxBranches?: number;
-    /** v13.16 — معرّف الباقة من الكتالوج الحيّ. يربط المتجر بباقته فتنتشر
-     *  تعديلات عدد المواقع لاحقاً (admin_sync_package_limits). تُستنتج من
-     *  maxBranches إن لم تُمرَّر. */
-    packageId?: number;
+    /** حالةُ الاشتراك وآخرُ يومٍ فيها من الخادم (v17.45). خادمٌ لم يُحدَّث لا يُرسلهما. */
+    sub_state?: string | null;
+    sub_ends_at?: string | null;
 }
 
 export interface AdminReportRow {
@@ -116,6 +103,9 @@ export interface AdminReportRow {
     reported_under_review: boolean;
     reported_received_count: number;
     reported_distinct_reporters: number;
+    /** العرضُ المبلَّغ عنه — يغيب مع قاعدةٍ لم تصلها v17.45. */
+    deal_id?: string | null;
+    deal_name?: string | null;
 }
 
 export interface AdminComplaintRow {
@@ -188,6 +178,12 @@ export function clearAdminCache() {
 // ============================================================
 // Live Stats (TTL = 3 seconds — صغير جداً للحظية)
 // ============================================================
+/**
+ * قراءةُ إعدادٍ من شاشةٍ تحفظه (v17.45). `value: null` = لم يُحفظ بعد، و`ok: false` = لم نعرف.
+ * كانت الحالان واحدة، فشاشةٌ تعذّرت قراءتُها تعرض القيمَ الأصليّة كأنها المحفوظة، والحفظُ بعدها يمحو ما ضُبط.
+ */
+export type SettingRead<T> = { ok: true; value: T | null } | { ok: false };
+
 export const adminService = {
     async getLiveStats(minutes = 5, useCache = true): Promise<LiveStats | null> {
         const key = `live_stats:${minutes}`;
@@ -356,27 +352,6 @@ export const adminService = {
         } catch { return null; }
     },
 
-    async applySubscription(p: ApplySubscriptionParams): Promise<{ success: boolean; error?: string }> {
-        const { data, error } = await supabase.rpc('admin_apply_subscription', {
-            p_store_id: p.storeId,
-            p_plan: p.plan,
-            p_started_at: (p.startedAt ?? new Date()).toISOString(),
-            p_expires_at: p.expiresAt ? p.expiresAt.toISOString() : null,
-            p_discount: p.discount ?? 0,
-            p_amount: p.amount ?? 199,
-            p_notes: p.notes ?? null,
-            p_send_notification: p.sendNotification ?? true,
-            p_max_branches: p.maxBranches ?? null,
-            p_package_id: p.packageId ?? null,
-        });
-        if (error) {
-            console.error('[adminService.applySubscription]', error);
-            return { success: false, error: error.message };
-        }
-        clearAdminCache();
-        return { success: !!data?.success };
-    },
-
     async updateUser(
         userId: string,
         updates: Partial<{
@@ -540,10 +515,10 @@ export const adminService = {
 
     // ─── Platform settings ──────────────────────────────────────────────
     /**
-     * Read a value from platform_settings. Returns null if missing.
+     * Read a value from platform_settings (see `SettingRead`).
      * Values are jsonb — could be number, boolean, string, etc.
      */
-    async getPlatformSetting<T = any>(key: string): Promise<T | null> {
+    async getPlatformSetting<T = any>(key: string): Promise<SettingRead<T>> {
         const { data, error } = await supabase
             .from('platform_settings')
             .select('value')
@@ -551,9 +526,9 @@ export const adminService = {
             .maybeSingle();
         if (error) {
             console.warn('[getPlatformSetting]', key, error);
-            return null;
+            return { ok: false };
         }
-        return (data?.value ?? null) as T | null;
+        return { ok: true, value: (data?.value ?? null) as T | null };
     },
 
     /**
@@ -568,13 +543,13 @@ export const adminService = {
             .update(updatePayload)
             .eq('key', key)
             .select('key');
-        if (error) return { success: false, error: error.message };
+        if (error) return { success: false, error: saveErrorMessage(error, true) };
         if (data && data.length > 0) return { success: true };
         // No existing row — upsert.
         const { error: insErr } = await supabase
             .from('platform_settings')
             .upsert({ key, value, description: description ?? null, updated_at: new Date().toISOString() });
-        if (insErr) return { success: false, error: insErr.message };
+        if (insErr) return { success: false, error: saveErrorMessage(insErr, true) };
         return { success: true };
     },
 
@@ -718,65 +693,6 @@ export const adminService = {
             emailed: Number(d?.emailed) || 0,
             error: d?.error,
         };
-    },
-
-    /**
-     * Convenience: bulk-apply a single uniform subscription to every active
-     * seller (used by the "Free for all" / "Paid for all" platform-mode
-     * buttons). Returns counts of OK / failed.
-     */
-    /**
-     * v16.42 — إلزامُ الاشتراك كما طلبه ناصر: يُوقف النشاط ويترك التاجر يختار.
-     * `dryRun` يُرجع الأعداد بلا كتابةٍ واحدة — فيُعرض على الأدمن قبل الضغط.
-     */
-    async enforceSubscriptionChoice(dryRun: boolean): Promise<Record<string, any> | null> {
-        const { data, error } = await supabase.rpc('admin_enforce_subscription_choice', { p_dry_run: dryRun });
-        if (error) { console.error('[adminService.enforceSubscriptionChoice]', error); return null; }
-        return data as Record<string, any>;
-    },
-
-    async bulkSetAllActiveSellers(params: {
-        plan: 'free' | 'trial' | 'premium';
-        amount: number;
-        discount: number;
-        expiresAt: Date | null;
-        notes?: string;
-        /** v12.35 — location cap from the default package (unified pricing). */
-        maxBranches?: number;
-    }): Promise<{ ok: number; failed: number; total: number }> {
-        const { data: sellersData, error } = await supabase.rpc('admin_search_users', {
-            p_query: '',
-            p_user_type: 'seller',
-            p_limit: 1000,
-            p_offset: 0,
-        });
-        if (error || !sellersData) return { ok: 0, failed: 0, total: 0 };
-        const targets = (sellersData as any[]).filter((s) => !s.is_suspended);
-        let ok = 0, failed = 0;
-        const CHUNK = 8;
-        for (let i = 0; i < targets.length; i += CHUNK) {
-            const slice = targets.slice(i, i + CHUNK);
-            const results = await Promise.allSettled(
-                slice.map((s) =>
-                    adminService.applySubscription({
-                        storeId: s.id,
-                        plan: params.plan,
-                        startedAt: new Date(),
-                        expiresAt: params.expiresAt,
-                        discount: params.discount,
-                        amount: params.amount,
-                        notes: params.notes,
-                        sendNotification: false,
-                        maxBranches: params.maxBranches,
-                    })
-                )
-            );
-            results.forEach((r) => {
-                if (r.status === 'fulfilled' && (r.value as any).success) ok++;
-                else failed++;
-            });
-        }
-        return { ok, failed, total: targets.length };
     },
 
     // ================================================================
@@ -1055,22 +971,6 @@ export const adminService = {
         return (data ?? []) as Array<{
             key: string; value: any; description: string | null; updated_at: string;
         }>;
-    },
-
-    async getPaymentGatewayStatus() {
-        const { data, error } = await supabase.rpc('admin_payment_gateway_status');
-        if (error) { console.error('[adminService.getPaymentGatewayStatus]', error); return null; }
-        return data as {
-            enabled: boolean;
-            provider: string;
-            has_publishable_key: boolean;
-            publishable_key_hint: string | null;
-            webhook_url: string;
-            has_secret_configured: boolean;
-            attempts_total: number;
-            attempts_paid: number;
-            attempts_failed: number;
-        } | null;
     },
 
     async listPaymentAttempts(days = 30, limit = 100) {

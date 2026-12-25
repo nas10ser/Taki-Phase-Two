@@ -5,13 +5,14 @@
  * النموذج المُعتمَد:
  *   • للمشتري: لا دفع للمنصّة أصلاً — سياسة استرداد ثمن المشتريات على عاتق
  *     التاجر وحده، تختلف من تاجر لآخر، وTAKI ليست طرفاً ولا تتدخّل.
- *   • للتاجر (في حال تفعيل الاشتراك المدفوع): نموذج «اشترك ويتجدد تلقائياً،
- *     أوقف التجديد متى تشاء واستفد حتى نهاية المدّة» (v12.67 — مماثل لـ
- *     Netflix / Spotify / iCloud، مع تذكير قبل كل تجديد).
+ *   • للتاجر (في حال تفعيل الاشتراك المدفوع): «أوقف التجديد متى تشاء واستفد
+ *     حتى نهاية المدّة»، مع تذكير قبل كلّ تجديد. ولا يُقال «يتجدّد» إطلاقاً:
+ *     اشتراكُ التطبيق يتجدّد، وما تفعّله الإدارةُ ينتهي في تاريخه (v17.45).
  */
 
 import React from 'react';
 import { LEGAL_VERSION } from '../../data/legalVersion';
+import { sendComplaintPlace } from '../../data/complaints';
 import { LegalLayout, Section, Paragraph, Bullets } from './LegalLayout';
 import { useApp } from '../../context/AppContext';
 import HoldHours from '../../components/HoldHours';
@@ -97,11 +98,11 @@ const Refund: React.FC = () => {
                 <Bullets items={isRTL ? [
                     <><strong>للمشتري</strong>: التسجيل والتصفّح والحجز <strong>مجانيّ بالكامل</strong>. لا توجد أيّ مدفوعات أو اشتراكات على المشتري لصالح المنصّة، ولا تستلم TAKI أيّ ثمن نيابةً عن أيّ تاجر.</>,
                     <><strong>الثمن (إن وُجد)</strong> يدفعه المشتري مباشرةً للتاجر عند الاستلام، بالطريقة التي يتّفقان عليها (نقد / بطاقة / تحويل في موقع التاجر).</>,
-                    <><strong>للتاجر</strong>: قد يدفع — في حال تفعيل بوابة الدفع للتجار — اشتراكاً شهرياً للمنصّة مقابل خدمات النشر والظهور. هذا الاشتراك هو الجزء الوحيد من سياسة الاسترداد الذي يتعلّق بـ TAKI مباشرة.</>,
+                    <><strong>للتاجر</strong>: قد يلزمه اشتراكٌ مدفوع للمنصّة مقابل خدمات النشر والظهور. هذا الاشتراك هو الجزء الوحيد من سياسة الاسترداد الذي يتعلّق بـ TAKI مباشرة.</>,
                 ] : [
                     <><strong>For buyers</strong>: registration, browsing and booking are <strong>entirely free</strong>. There are no payments or subscriptions owed by the buyer to the platform, and TAKI does not collect any price on behalf of any merchant.</>,
                     <><strong>The price (if any)</strong> is paid by the buyer directly to the merchant upon receipt, by whatever means they agree (cash / card / transfer at the merchant's location).</>,
-                    <><strong>For merchants</strong>: where the merchant payment gateway is enabled, the merchant may pay a monthly subscription to the platform in return for listing and visibility services. This subscription is the only part of the refund policy that relates directly to TAKI.</>,
+                    <><strong>For merchants</strong>: the merchant may need a paid subscription to the platform in return for listing and visibility services. This subscription is the only part of the refund policy that relates directly to TAKI.</>,
                 ]} />
             </Section>
 
@@ -179,14 +180,14 @@ const Refund: React.FC = () => {
                     <><strong>المُسائَل الأوّل والوحيد عن استرداد الثمن هو التاجر</strong> الذي تمّ الشراء منه؛ وكلّ ادعاء بشأن جودة، عيب، مطابقة وصف، أو عيب تصنيع يُرفَع للتاجر مباشرة.</>,
                     <>اطّلع — قبل الحجز — على سياسة الاسترداد المُعلَنة في صفحة المتجر أو العرض (إن أُتيحت)، وأسأل التاجر مباشرة عبر شات الحجز عن أيّ تفاصيل قبل تأكيد الاستلام.</>,
                     <>الفئات التي عادةً ما تكون <strong>غير قابلة للاسترداد</strong> بطبيعتها وفقاً للأنظمة السعودية ولسياسات معظم التجار: المواد الغذائية الطازجة بعد فتح/استهلاك، منتجات العناية الشخصية المفتوحة، الخدمات المُقدَّمة فعلاً (قصّ شعر، تدليك، إلخ.)، الخدمات الفورية المُستهلَكة.</>,
-                    <>إذا فشل التواصل مع التاجر، أو رفض التاجر تطبيق سياسته المُعلَنة، أو نشأ خلاف، يمكنك رفع شكوى للإدارة عبر «📣 الشكاوى» داخل التطبيق. تتدخّل TAKI <strong>كميسِّر للتواصل فقط</strong> دون أن تكون ملزَمة بنتيجة معيّنة.</>,
+                    <>إذا فشل التواصل مع التاجر، أو رفض التاجر تطبيق سياسته المُعلَنة، أو نشأ خلاف، يمكنك رفع شكوى للإدارة عبر {sendComplaintPlace(true)}. تتدخّل TAKI <strong>كميسِّر للتواصل فقط</strong> دون أن تكون ملزَمة بنتيجة معيّنة.</>,
                     <>للنزاعات التي لا تُحلّ ودّياً، يحقّ للمشتري التقدّم للجهات الرقابية السعودية المذكورة في القسم 7.</>,
                 ] : [
                     <><strong>TAKI is not a party to refunds between buyer and merchant</strong> — because the price of the goods never passed through TAKI in the first place.</>,
                     <><strong>The first and sole party answerable for a refund is the merchant</strong> from whom the purchase was made; any claim concerning quality, defect, fitness for description, or manufacturing fault must be raised with the merchant directly.</>,
                     <>Before booking, review the refund policy published on the store or offer page (where provided), and ask the merchant directly through the booking chat about any detail before confirming receipt.</>,
                     <>Categories typically <strong>not refundable</strong> by their nature under Saudi laws and most merchants' policies include: fresh food after opening or consumption, opened personal-care products, services already rendered (haircuts, massages, etc.), and immediately consumed services.</>,
-                    <>If you cannot reach the merchant, the merchant refuses to honour its published policy, or a dispute arises, you may raise a complaint with the administration via «📣 Complaints» inside the app. TAKI may intervene <strong>only as a facilitator of communication</strong> and is not bound to any specific outcome.</>,
+                    <>If you cannot reach the merchant, the merchant refuses to honour its published policy, or a dispute arises, you may raise a complaint with the administration through {sendComplaintPlace(false)}. TAKI may intervene <strong>only as a facilitator of communication</strong> and is not bound to any specific outcome.</>,
                     <>For disputes that cannot be resolved amicably, the buyer may approach the Saudi regulatory authorities listed in Section 7.</>,
                 ]} />
                 <div className="bg-amber-50 border-2 border-amber-200 rounded-2xl p-4 my-3">
@@ -269,7 +270,7 @@ const Refund: React.FC = () => {
                     <><strong>الطلب المدفوع إلكترونياً لا يُلغى بضغطة واحدة.</strong> المال في حساب التاجر لا عند TAKI، فالإلغاء وحده يتركك بلا بضاعة ولا مال. الزرّ في «حجوزاتي» يُرسل <strong>طلب إلغاء واسترداد</strong> يصل التاجر فوراً، ويبقى طلبك قائماً حتى يبتّ فيه.</>,
                     <>قرار الاسترداد وتنفيذه على <strong>التاجر</strong> وفق سياسته المُعلَنة في صفحة متجره وصفحة العرض. TAKI تُسجّل طلبك وتُبلّغ التاجر وتُثبت ما جرى بتاريخ ومرجع ومبلغ وتُظهره إشعاراً دائناً على فاتورتك — ولا تحتفظ بالمال ولا تردّه ولا تبتّ في الخلاف.</>,
                     'إن اضطرّ التاجر لإلغاء طلب مدفوع (نفاد البضاعة مثلاً) يُسجَّل المبلغ ديناً عليه لك ويصلك إشعار بذلك، ثم إشعارٌ ثانٍ عند تأكيده التحويل.',
-                    'إذا رفض التاجر الاسترداد خلافاً لسياسته المُعلَنة، ارفع شكوى عبر «📣 الشكاوى» داخل التطبيق. تتدخّل TAKI ميسِّرةً للتواصل دون أن تكون ملزَمة بنتيجة معيّنة.',
+                    `إذا رفض التاجر الاسترداد خلافاً لسياسته المُعلَنة، ارفع شكوى عبر ${sendComplaintPlace(true)}. تتدخّل TAKI ميسِّرةً للتواصل دون أن تكون ملزَمة بنتيجة معيّنة.`,
                     'مدّة وصول المبلغ المُعاد إلى حسابك تحدّدها جهة الدفع (بنكك أو بوابة التاجر) لا TAKI.',
                     'إذا لم تحضر خلال مدّة العرض، يحقّ للتاجر إلغاء الحجز من جانبه — وإن كان مدفوعاً سرى عليه مسار الاسترداد أعلاه.',
                     'الإكثار من الحجز دون نيّة الحضور قد يُعرّض حسابك لتقييد أو تعليق وفقاً لتقدير الإدارة (لأنّه يُضرّ بثقة التجار في المنصّة).',
@@ -281,14 +282,14 @@ const Refund: React.FC = () => {
                     <><strong>A card-paid order cannot be cancelled with one tap.</strong> The money sits in the merchant's account, not with TAKI, so a bare cancellation would leave you with neither goods nor money. The button in «My Bookings» sends a <strong>cancellation and refund request</strong> to the merchant, and your order stands until they decide.</>,
                     <>The refund decision and its execution rest with the <strong>merchant</strong>, under the policy published on their store page and deal page. TAKI records your request, notifies the merchant, documents what happened with a date, a reference and an amount, and shows it as a credit note on your invoice — it never holds the money, cannot return it and does not adjudicate.</>,
                     'If the merchant must cancel a paid order (out of stock, say), the amount is recorded as owed to you and you are notified, then notified again when they confirm the transfer.',
-                    'If a merchant refuses a refund contrary to their published policy, raise a complaint via «📣» in the app. TAKI intervenes as a facilitator without being bound to any particular outcome.',
+                    `If a merchant refuses a refund contrary to their published policy, raise a complaint through ${sendComplaintPlace(false)}. TAKI intervenes as a facilitator without being bound to any particular outcome.`,
                     'The time for a refunded amount to reach your account is set by the payment provider (your bank or the merchant\'s gateway), not TAKI.',
                     'If you do not attend within the offer window, the merchant may cancel the booking from their side — and if it was paid, the refund path above applies.',
                     'Frequent bookings without intention to attend may lead to your account being restricted or suspended at the administration\'s discretion (since this undermines merchants\' trust in the platform).',
                 ]} />
             </Section>
 
-            <Section n={4} title={isRTL ? '💳 اشتراك التاجر — نموذج «ادفع شهرياً، ألغِ متى تشاء»' : '💳 Merchant subscription — «Pay monthly, cancel anytime»'}>
+            <Section n={4} title={isRTL ? '💳 اشتراك التاجر — اشترك، وأوقف التجديد متى تشاء' : '💳 Merchant subscription — subscribe, and stop renewal anytime'}>
                 <Paragraph>
                     {isRTL ? (
                         <>
@@ -311,18 +312,20 @@ const Refund: React.FC = () => {
                     <ol className="list-decimal ps-6 space-y-2 text-sm text-emerald-900 font-medium">
                         {isRTL ? (
                             <>
-                                <li>التاجر يدفع مبلغ الباقة عبر بوّابة الدفع المُرخَّصة.</li>
-                                <li>الاشتراك يُفعَّل فوراً ويبقى نافذاً <strong>للمدّة المحدَّدة في الباقة</strong> من تاريخ الدفع.</li>
-                                <li><strong>يتجدَّد الاشتراك تلقائياً</strong> بنفس الباقة والمبلغ عند نهاية كلّ مدّة — حتى لا تنقطع عروض التاجر عن الظهور — ويصل التاجر <strong>تذكير قبل التجديد بعدّة أيام</strong>.</li>
-                                <li>في أيّ لحظة، يحقّ للتاجر <strong>إيقاف التجديد التلقائي</strong> — من صفحة الاشتراك إن كان الدفع عبر بوّابتنا، أو من حساب متجر التطبيقات إن كان الشراء من داخل التطبيق. وعند الإيقاف: <strong>يبقى الاشتراك نافذاً حتى نهاية المدّة المدفوعة</strong>، ثم يتوقّف <strong>دون أيّ سحب إضافي</strong>.</li>
+                                <li>إن مُنح التاجر مدةً مجانية <strong>فلا يُسحب منه شيء عند انتهائها</strong>: تتوقف عروضه عن الظهور حتى يختار باقة بنفسه.</li>
+                                <li>يدفع التاجر مبلغ الباقة بالطريقة التي تعرضها له صفحة الاشتراك: بوّابة دفع مُرخَّصة، أو متجر التطبيقات إن كان الشراء من داخل التطبيق.</li>
+                                <li>يُفعَّل الاشتراك عند تأكيد الدفع، ويبقى نافذاً <strong>للمدّة المحدَّدة في الباقة</strong>.</li>
+                                <li>تبيّن صفحة الاشتراك متى تنتهي الباقة وهل <strong>تتجدَّد تلقائياً</strong>: فما اشتُري من داخل التطبيق يتجدَّد بنفس الباقة عند نهاية كلّ مدّة، وما فعّلته الإدارة للتاجر ينتهي في تاريخه. ويصل التاجر <strong>تذكير</strong> قبل أن يتجدَّد ما اشتراه من التطبيق، وقبل أن تنتهي باقته إن كانت عروضه ستتوقّف عن الظهور بعدها أو ينزل سقف مواقعه.</li>
+                                <li>في أيّ لحظة، يحقّ للتاجر <strong>إيقاف التجديد التلقائي</strong> — من صفحة الاشتراك، أو من حساب متجر التطبيقات إن كان الشراء من داخل التطبيق. وعند الإيقاف: <strong>يبقى الاشتراك نافذاً حتى نهاية المدّة المدفوعة</strong>، ثم يتوقّف <strong>دون أيّ سحب إضافي</strong>.</li>
                                 <li>بعد التوقّف يتوقّف ظهور العروض تلقائياً حتى يُجدِّد التاجر بنفسه، ويُعيد تفعيل عروضه بما يوافق سقف المواقع في باقته؛ والانتقال لباقة أدنى يسري بسقفها الجديد فور انتهاء الباقة الأعلى.</li>
                             </>
                         ) : (
                             <>
-                                <li>The merchant pays the package fee through the licensed payment gateway.</li>
-                                <li>The subscription is activated immediately and remains effective for <strong>the period specified in the plan</strong> from the date of payment.</li>
-                                <li><strong>The subscription auto-renews</strong> at the same package and amount at the end of each period — so the merchant's offers never stop appearing — and the merchant receives a <strong>reminder several days before renewal</strong>.</li>
-                                <li>At any moment, the merchant may <strong>turn off auto-renewal</strong> — from the subscription page if paid through our gateway, or from their app-store account if bought inside the app. On turning it off: <strong>the subscription remains effective until the end of the paid period</strong>, then stops <strong>with no further charge</strong>.</li>
+                                <li>If the merchant was given a free period, <strong>nothing is charged when it ends</strong>: their offers stop appearing until they choose a package themselves.</li>
+                                <li>The merchant pays the package fee in the way the subscription page offers them: a licensed payment gateway, or the app store if the purchase is made inside the app.</li>
+                                <li>The subscription is activated once the payment is confirmed and remains effective for <strong>the period specified in the package</strong>.</li>
+                                <li>The subscription page shows when the package ends and whether it <strong>renews automatically</strong>: what was bought inside the app renews at the same package at the end of each period, and a package that the administration activated for the merchant ends on its date. The merchant receives a <strong>reminder</strong> before what they bought in the app renews, and before their package ends if their offers will stop appearing afterwards or their location limit will go down.</li>
+                                <li>At any moment, the merchant may <strong>turn off auto-renewal</strong> — from the subscription page, or from their app-store account if bought inside the app. On turning it off: <strong>the subscription remains effective until the end of the paid period</strong>, then stops <strong>with no further charge</strong>.</li>
                                 <li>After it stops, the offers stop appearing automatically until the merchant renews themselves, re-activating them within the location cap of their package; a downgrade takes effect at the lower cap as soon as the higher package ends.</li>
                             </>
                         )}
@@ -353,9 +356,8 @@ const Refund: React.FC = () => {
                                     <strong> لسياسة ذلك المتجر</strong> وتُقدَّم إليه مباشرةً.
                                     و<strong>TAKI لا تستطيع إصدار ردٍّ لمبلغ لم تستلمه</strong> —
                                     لكنّها تُسجّل طلبك وتُزوّدك بما يَلزم من إثباتٍ وتُعاونك عليه.</li>
-                                <li>وما تبقّى من هذه السياسة — الإيقاف من صفحتنا، والردُّ عند
-                                    خطأٍ تقنيّ منّا — يسري على الاشتراكات المدفوعة
-                                    <strong> عبر بوّابة الدفع لدينا</strong> وحدها.</li>
+                                <li>والردُّ عند خطأٍ تقنيّ منّا، كما تصفه هذه السياسة، يسري على ما
+                                    دُفع<strong> عبر بوّابة الدفع لدينا</strong> وحده.</li>
                             </>
                         ) : (
                             <>
@@ -374,10 +376,9 @@ const Refund: React.FC = () => {
                                     directly. <strong>TAKI cannot refund money it never
                                     received</strong> — but we will record your request, provide
                                     any evidence needed, and assist you with it.</li>
-                                <li>The remainder of this policy — turning renewal off from our
-                                    page, and refunds for a technical error on our side — applies
-                                    only to subscriptions paid <strong>through our own payment
-                                    gateway</strong>.</li>
+                                <li>Refunds for a technical error on our side, as described in this
+                                    policy, apply only to what was paid <strong>through our own
+                                    payment gateway</strong>.</li>
                             </>
                         )}
                     </ul>
@@ -385,18 +386,20 @@ const Refund: React.FC = () => {
                 <Paragraph>
                     {isRTL ? (
                         <>
-                            هذا النموذج — «اشترك ويتجدَّد تلقائياً، وأوقف التجديد متى تشاء
-                            واستفد حتى نهاية المدّة المدفوعة» — مماثل لنماذج Netflix و Spotify
-                            و iCloud المعتمَدة دولياً، مع تذكير مُسبق قبل كلّ تجديد. وهو متوافق
+                            هذا النموذج — «أوقف التجديد متى تشاء، واستفد حتى نهاية المدّة
+                            المدفوعة» — مماثل لنماذج Netflix و Spotify
+                            و iCloud المعتمَدة دولياً، مع تذكير مُسبق قبل كلّ تجديد
+                            يُحصَّل فيه مبلغ. وهو متوافق
                             مع مبدأ «العقد شريعة المتعاقدين» المنصوص عليه في نظام المعاملات
                             المدنية السعودي.
                         </>
                     ) : (
                         <>
-                            This model — «Subscribe and it auto-renews; turn off renewal
-                            anytime and benefit until the end of the paid period» — mirrors
+                            This model — «Turn off renewal anytime and benefit until the
+                            end of the paid period» — mirrors
                             the internationally accepted models of Netflix, Spotify and
-                            iCloud, with an advance reminder before every renewal. It is
+                            iCloud, with an advance reminder before every renewal that is
+                            charged. It is
                             consistent with the principle that «the contract is the law of
                             the parties» as set out in the Saudi Civil Transactions Law.
                         </>
@@ -452,7 +455,7 @@ const Refund: React.FC = () => {
                     <><strong>انقطاع جوهريّ ومُطوَّل في الخدمة من جانب المنصّة</strong> يَحول دون الانتفاع بها — قد تَنظر الإدارة في تعويض مناسب وفق تقديرها.</>,
                     <><strong>إنهاء حساب التاجر من قِبَل الإدارة بدون مخالفة منه</strong> — قد يُنظَر في ردّ ما تبقّى من الفترة المدفوعة وفق تقدير الإدارة.</>,
                 ] : [
-                    <><strong>A technical error of the platform</strong>: charging the amount twice for the same period, or charging without activating a subscription.</>,
+                    <><strong>A technical error of the platform</strong>: charging the amount twice for the same period, or charging without activating a subscription — <strong>for subscriptions paid through our own gateway</strong>; for anything bought inside the app, the refund is requested from the store, because the store holds the money.</>,
                     <><strong>Unauthorised charge</strong>: a third party used the merchant's card without authorisation — supported by a police report, card freeze, and bank evidence.</>,
                     <><strong>A substantial and prolonged service outage on the platform's side</strong> that prevents use — the administration may consider appropriate compensation at its discretion.</>,
                     <><strong>Termination of the merchant's account by the administration without any breach on the merchant's part</strong> — the remaining portion of the paid period may be considered for refund at the administration's discretion.</>,
@@ -461,13 +464,12 @@ const Refund: React.FC = () => {
                     {isRTL ? (
                         <>
                             تُقدَّم المطالبة بالاسترداد <strong>خلال مدّة معقولة</strong> من تاريخ الواقعة،
-                            عبر زرّ «📣 الشكاوى» داخل التطبيق، مع إرفاق ما يَلزم من إثباتات:
+                            عبر {sendComplaintPlace(true)}، مع إرفاق ما يَلزم من إثباتات:
                         </>
                     ) : (
                         <>
                             The refund claim <strong>should be submitted within a reasonable
-                            period</strong> of the incident, through the «📣 Complaints»
-                            button inside the app, attaching:
+                            period</strong> of the incident, through {sendComplaintPlace(false)}, attaching:
                         </>
                     )}
                 </Paragraph>

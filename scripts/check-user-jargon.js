@@ -103,15 +103,9 @@ if (!fs.existsSync(PE)) {
         errors.push('src/utils/publishError.ts — `saveErrorMessage` غيرُ مُصدَّرة.');
     } else {
         // تُنفَّذ فعلاً: النصُّ وحده لا يُثبت أنها لا تُرجع فارغاً.
-        const js = ts
-            .replace(/export (function|const|default)/g, '$1')
-            .replace(/: string \| null/g, '').replace(/: string/g, '')
-            .replace(/: boolean/g, '').replace(/: any/g, '')
-            .replace(/^default publishErrorMessage;$/m, '');
         let saveErrorMessage;
         try {
-            // eslint-disable-next-line no-eval
-            saveErrorMessage = eval(js + '\n;saveErrorMessage');
+            ({ saveErrorMessage } = require('./lib/realModules').makeLoader()('src/utils/publishError'));
         } catch (e) {
             errors.push(`تعذّر تشغيل publishError.ts للقياس: ${e.message}`);
         }

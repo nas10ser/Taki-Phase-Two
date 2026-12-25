@@ -32,7 +32,10 @@ import { reasonText } from '../data/refundReasons';
 import { useApp } from '../context/AppContext';
 import { useBookingBrowse } from '../hooks/useBookingBrowse';
 import { useBooking } from '../hooks/useBooking';
-import { DEFAULT_MAX_LOCATIONS, packageLabel } from '../data/packages';
+import useMySubscription from '../hooks/useMySubscription';
+import { isEnded } from '../utils/subscription';
+import { askMoreInFormText, askMoreOnSaveText, CAP_UNKNOWN, capFullText, dealOverCapText, inUseText, outOf, trimmedToCapText } from '../utils/locationCapText';
+import { chipId, withDealPlaces, type LocationChip } from '../utils/dealPlaces';
 import { dealLocationCount, refreshDealLifespan, needsLifespanRefresh, fetchStoreMaxBranches, clearSoldOut } from '../utils/dealRenewal';
 import { validationService } from '../services/validationService'; import { authService } from '../services/authService';
 import { logger } from '../utils/logger'; import { jumpToAnchor, anchorJumpLive } from '../utils/anchorJump';
@@ -409,151 +412,13 @@ const SellerDashboard: React.FC = () => {
     const [manualCodes, setManualCodes] = useState<{ [key: string]: string }>({});
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [editingDealId, setEditingDealId] = useState<string | null>(null);
-    const [isPaymentEnabled, setIsPaymentEnabled] = useState(false);
     // v16.38 — قفلُ التوثيق: مطابقٌ لما يرفضه الخادمُ حرفاً (التفصيل في `VerifyLock`).
     const { locked: verifyLocked } = useVerifyLock();
-    const [isSubscriptionValid, setIsSubscriptionValid] = useState(true);
-    // The store's location package size (store_profiles.max_branches): 1/3/6/10.
-    // Admin-controlled from Admin → Sellers. Falls back to the base 3.
-    const [maxLocations, setMaxLocations] = useState<number>(DEFAULT_MAX_LOCATIONS);
-    // v13.16 (طلب ناصر: «قد أضيف باقة تاسعة وعاشرة») — اسم الباقة يُقرأ من
-    // الكتالوج الحيّ (platform_settings.location_packages) لا من الثوابت المدمجة،
-    // وإلا ظهرت أي باقة جديدة باسم عام («٥٠ مواقع») بدل اسمها الذي كتبه ناصر.
-    const [livePackages, setLivePackages] = useState<Array<{ id: number; max: number; ar: string; en: string }>>([]);
-    useEffect(() => {
-        let alive = true;
-        import('../repositories/packageRepository')
-            .then(({ packageRepository }) => packageRepository.get())
-            .then(list => { if (alive) setLivePackages(list.map(p => ({ id: p.id, max: p.max, ar: p.ar, en: p.en }))); })
-            .catch(() => { /* الثوابت المدمجة تغطي الحالة */ });
-        return () => { alive = false; };
-    }, []);
-    /** اسم باقة عدد المواقع من الكتالوج الحيّ، وإلا صيغة عامة واضحة. */
-    const livePackageLabel = useCallback((max: number, rtl: boolean): string => {
-        const hit = livePackages.find(p => p.max === max);
-        if (hit) return rtl ? hit.ar : hit.en;
-        return packageLabel(max, rtl);
-    }, [livePackages]);
-
-    // Fetch payment settings + check subscription status.
-    //
-    // SOURCES OF TRUTH (v11.22): the admin "apply subscription" RPC
-    // (`admin_apply_subscription`) writes the merchant's plan + expiry into
-    // `store_profiles` (subscription_plan / subscription_expires_at). The newer
-    // billing lifecycle lives in `merchant_subscriptions` (status + trial/period
-    // dates). Before v11.22 this gate read ONLY `merchant_subscriptions`, so an
-    // admin activation — which lands in `store_profiles` — never unlocked the
-    // seller (they stayed on the locked "Add" screen). We now unlock if EITHER
-    // store says the seller is subscribed.
-    //
-    // It's also a reusable callback that re-runs on focus / tab visibility and a
-    // realtime change to this seller's rows, so activation needs no reinstall.
-    const checkSub = useCallback(async () => {
-        const { supabase } = await import('../services/supabaseClient');
-        const { data } = await supabase.from('platform_settings').select('value').eq('key', 'payment_gateway_enabled').maybeSingle();
-        const enabled = data?.value === true;
-        setIsPaymentEnabled(enabled);
-
-        // Read the location package (max_branches) AND the admin-written
-        // subscription mirror (plan + expiry) in a single store_profiles query.
-        // The seller can always read their own row (RLS: own store_id).
-        let mirrorOk = false;
-        if (user?.id) {
-            const { data: sp } = await supabase
-                .from('store_profiles')
-                .select('max_branches, subscription_plan, subscription_expires_at')
-                .eq('store_id', user.id)
-                .maybeSingle();
-            setMaxLocations(Number(sp?.max_branches) > 0 ? Number(sp!.max_branches) : DEFAULT_MAX_LOCATIONS);
-
-            const plan = (sp?.subscription_plan ?? 'free').toString().toLowerCase();
-            const exp = sp?.subscription_expires_at ? new Date(sp.subscription_expires_at).getTime() : null;
-            // A non-free plan with no expiry, or an expiry still in the future.
-            mirrorOk = plan !== 'free' && plan !== '' && (exp === null || exp > Date.now());
-        }
-
-        // Admins are not paying merchants — they always pass.
-        if (user?.userType === 'admin') {
-            setIsSubscriptionValid(true);
-            return;
-        }
-
-        if (!enabled || !user?.id) {
-            setIsSubscriptionValid(true);
-            return;
-        }
-
-        const { data: sub } = await supabase
-            .from('merchant_subscriptions')
-            .select('status, trial_ends_at, current_period_end')
-            .eq('merchant_id', user.id)
-            .maybeSingle();
-
-        const now = Date.now();
-        const trialOk = !!sub && sub.status === 'trial'
-            && !!sub.trial_ends_at
-            && new Date(sub.trial_ends_at).getTime() > now;
-        const activeOk = !!sub && (sub.status === 'active' || sub.status === 'gifted')
-            && (!sub.current_period_end || new Date(sub.current_period_end).getTime() > now);
-
-        // 🔴 v16.42 (أمرُ ناصر ١٩ نوفمبر): «لا تُلزم الدفع إلا بعد توثيق
-        //    التسجيل، حتى يتسنّى منه الاستفادة الكاملة من مدّة الشهر».
-        //    ومتجرٌ غيرُ موثّقٍ **لا يستطيع النشر أصلاً** (مشغّلُ `deals` يرفضه)،
-        //    فمطالبتُه بالدفع تبيعه شهراً يبدأ عدُّه وهو لا يملك أن ينتفع به.
-        //    ⇒ ما دام القفلُ قائماً فلا مطالبةَ باشتراك؛ ويبدأ الطلبُ فور
-        //      اعتماد التوثيق، فتبدأ مدّتُه كاملةً من يومها.
-        //    🪤 ولا يفتح هذا باباً للنشر مجّاناً: النموذجُ نفسُه مرمَّدٌ ومعطَّل
-        //       بـ`VerifyLock`، والقاعدةُ ترفض من ورائه.
-        if (verifyLocked) { setIsSubscriptionValid(true); return; }
-
-        // Unlock on ANY positive signal (billing row OR admin-written mirror).
-        setIsSubscriptionValid(Boolean(trialOk || activeOk || mirrorOk));
-    }, [user, verifyLocked]);
-
-    React.useEffect(() => {
-        checkSub();
-    }, [checkSub]);
-
-    // Re-check when the seller returns to the app — this is what makes an admin
-    // activation appear without a reinstall.
-    React.useEffect(() => {
-        const onFocus = () => { checkSub(); };
-        const onVisible = () => { if (document.visibilityState === 'visible') checkSub(); };
-        window.addEventListener('focus', onFocus);
-        document.addEventListener('visibilitychange', onVisible);
-        return () => {
-            window.removeEventListener('focus', onFocus);
-            document.removeEventListener('visibilitychange', onVisible);
-        };
-    }, [checkSub]);
-
-    // Realtime: live-unlock the instant an admin activates this seller's
-    // subscription. Watches BOTH the billing row and the store_profiles mirror,
-    // scoped to this merchant, and cleans up on unmount.
-    React.useEffect(() => {
-        if (!user?.id) return;
-        let channel: any;
-        let active = true;
-        (async () => {
-            const { supabase } = await import('../services/supabaseClient');
-            if (!active) return;
-            channel = supabase
-                .channel(`seller-sub-${user.id}`)
-                .on('postgres_changes',
-                    { event: '*', schema: 'public', table: 'merchant_subscriptions', filter: `merchant_id=eq.${user.id}` },
-                    () => { checkSub(); })
-                .on('postgres_changes',
-                    { event: '*', schema: 'public', table: 'store_profiles', filter: `store_id=eq.${user.id}` },
-                    () => { checkSub(); })
-                .subscribe();
-        })();
-        return () => {
-            active = false;
-            if (channel) {
-                import('../services/supabaseClient').then(({ supabase }) => supabase.removeChannel(channel));
-            }
-        };
-    }, [user?.id, checkSub]);
+    // حالةُ الاشتراك وسقفُ المواقع من الخادم وحده (v17.45): الخطّافُ يُعيد القراءة عند العودة إلى الصفحة وعند تغيّر صفّ المتجر.
+    const { sub, maxLocations: serverCap, reload: reloadSubscription } = useMySubscription(user?.id);
+    const maxLocations = serverCap ?? CAP_UNKNOWN;
+    // 🔴 غيرُ الموثَّق لا يُطالَب بباقة (قرارُ ناصر ١٩ نوفمبر): يُقال له «وثّق متجرك»، والنموذجُ مقفلٌ بـ`VerifyLock` أصلاً.
+    const subscriptionEnded = isEnded(sub) && !verifyLocked;
 
     // Sync view with URL tab parameter. An `edit=` param always means form
     // view, even if deals haven't loaded yet — guarantees the form tab is
@@ -618,10 +483,10 @@ const SellerDashboard: React.FC = () => {
         if (!dealToEdit) return;
         const origin = params.get('origin') as 'active' | 'expired';
         const source = params.get('source');
-        // v13.19 — القادم من «صفحتي» رأى رسالة عدد المواقع هناك للتوّ، فلا
-        // نُكرّرها عبر إشعار القصّ التلقائي (رسالة واحدة فقط — طلب ناصر).
-        if (source === 'store') _skipTrimNoticeRef.current = true;
         handleEdit(dealToEdit, origin || undefined);
+        // v13.19 — من قيل له السببُ في «صفحتي» لا يُعاد عليه (رسالة واحدة فقط — طلب ناصر). و`told` لا `source`:
+        // «تعديل» من الصفحة نفسِها لم يقل شيئاً، فكان النموذجُ ينزع مواقعَ العرض صامتاً.
+        if (params.get('told')) _skipTrimNoticeRef.current = editId;
         setView('form');
         if (source) (window as any).editSource = source;
         // v12.72 — استهلاك الرابط مرة واحدة (نفس فخ ?barcode في v12.69):
@@ -653,13 +518,11 @@ const SellerDashboard: React.FC = () => {
         // v13.19 — السقف يُقرأ من القاعدة لحظة الضغط (لا من الحالة) فلا يسقط
         // الاعتراض أبداً وتُعرض رسالة واحدة فقط بدل رفض القاعدة وتوالي الرسائل.
         const liveMax = (user?.id ? await fetchStoreMaxBranches(user.id) : null) ?? MAX_LOCATIONS;
-        if (liveMax !== maxLocations) setMaxLocations(liveMax);
+        if (liveMax !== maxLocations) void reloadSubscription();
         if (count > liveMax) {
-            await customAlert(isRTL
-                ? `⚠️ هذا العرض منشور في ${count} مواقع، وباقتك الحالية تسمح بـ${liveMax === 1 ? 'موقع واحد فقط' : `${liveMax} مواقع`}.\n\nسنفتح لك صفحة التعديل — أزل المواقع الزائدة من قسم «انشر نفس العرض في عدة مواقع» ثم احفظ. ولترقية باقتك اضغط على أي فرع إضافي هناك.`
-                : `⚠️ This deal spans ${count} locations; your plan allows ${liveMax}.\n\nOpening the edit form — remove the extra branches and save. To upgrade, tap any extra branch there.`);
-            _skipTrimNoticeRef.current = true;   // الرسالة عُرضت للتوّ — لا تُكرَّر
+            await customAlert(dealOverCapText(count, liveMax, 'opening', isRTL));
             handleEdit(deal);
+            _skipTrimNoticeRef.current = deal.id;   // الرسالة عُرضت للتوّ — لا تُكرَّر
             setView('form');
             return null;
         }
@@ -721,10 +584,10 @@ const SellerDashboard: React.FC = () => {
         // v12.32 — أساس طلب ناصر ١٥: الاستئناف باشتراك منتهٍ كان يعرض
         // «تم الاستئناف بنجاح» بينما القاعدة ترفضه بصمت. الفحص المبكر هنا
         // يعطي السبب الصريح قبل أي محاولة (والقاعدة تظل الحكم النهائي).
-        if (isCurrentlyPaused && isPaymentEnabled && !isSubscriptionValid) {
+        if (isCurrentlyPaused && subscriptionEnded) {
             customAlert(isRTL
-                ? '🔒 اشتراكك منتهي — لا يمكن استئناف العرض قبل تجديد الاشتراك.\nافتح «الاشتراك» وجدّد باقتك، ثم فعّل عروضك واحداً واحداً.'
-                : '🔒 Your subscription has expired — renew it before resuming any deal.');
+                ? '🔒 انتهت مدة متجرك، فلا يعود عرض قبل أن تختار باقة.\n\nاخترها من بطاقة الاشتراك أعلى «لوحتي».'
+                : '🔒 Your store period has ended, so a deal cannot be resumed until you choose a package.\n\nChoose one from the subscription card at the top of your “Dashboard”.');
             return;
         }
 
@@ -805,6 +668,7 @@ const SellerDashboard: React.FC = () => {
     //    كانت **تُكتب في ستّة مواضع ولا تُقرأ في واحد** (سمّاها ESLint بالاسم)،
     //    وخاصّيةُ الحفظ `locQtyMode` تُحسب من `matrixActive` لا منها.
     const [extraLocKeys, setExtraLocKeys] = useState<string[]>([]);
+    const [dealPlaces, setDealPlaces] = useState<DealLocation[]>([]);   // مواقعُ العرض المحرَّر كما حُفظت (utils/dealPlaces.ts)
     // v13.03 — «مجموعات الكمية» لكل نوع (طلب ناصر): variantId → قائمة مجموعات، كل
     // مجموعة = كمية + مجموعة مفاتيح مواقع تشترك فيها. تُسطَّح عند الحفظ إلى
     // locations[branch].variantQtys[variant] (نفس نموذج v12.97). المواقع غير المُغطّاة
@@ -1228,9 +1092,7 @@ const SellerDashboard: React.FC = () => {
                 }
 
                 if (branchOutcome === 'cap') {
-                    const goUpgrade = await customConfirm(isRTL
-                        ? `📍 لم يُحفظ الموقع — باقتك تسمح بـ${maxLocations === 1 ? 'موقع واحد' : `${maxLocations} مواقع`} وقد اكتملت.\n\nودبّوس متجرك على الخريطة لم يتحرّك أيضاً: لا نُحرّك النقطة التي تُنشر للعالم إلى مكانٍ لا يقابله موقعٌ محفوظ.\n\n• «موافق» = ترقية الباقة الآن.\n• «إلغاء» = أحذف موقعاً من القائمة أعلاه ثم أعيد الحفظ.`
-                        : `📍 Location not saved — your plan allows ${maxLocations} location(s) and they are all used.\n\nYour map pin did NOT move either: we never move the pin we publish to a place with no saved location behind it.\n\n• OK = upgrade now.\n• Cancel = delete one of the saved locations above and save again.`);
+                    const goUpgrade = await customConfirm(askMoreOnSaveText(maxLocations, isRTL));
                     if (goUpgrade) history.push('/subscription');
                 } else if (branchOutcome === 'dup') {
                     await customAlert(isRTL
@@ -1282,8 +1144,8 @@ const SellerDashboard: React.FC = () => {
     })();
 
     // === Location-limit accounting (package-driven, admin-controlled) ===
-    // MAX_LOCATIONS is the store's package size (1/3/6/10) from
-    // store_profiles.max_branches. The hard block is enforced server-side by
+    // MAX_LOCATIONS is the store's live cap (CAP_UNKNOWN until it arrives, so
+    // nothing is blocked or trimmed on a guess). The hard block is enforced server-side by
     // enforce_seller_location_cap; this just powers the hint + chip colors.
     const MAX_LOCATIONS = maxLocations;
     const locKeyOf = (d: { locationId?: string | null; mapLocation?: { lat?: number; lng?: number } }): string => {
@@ -1349,17 +1211,7 @@ const SellerDashboard: React.FC = () => {
     //      or expiring the underlying deal.
     // Branch entries shadow deal entries at the same location key, so a deal
     // location that's also been saved as a branch appears once (with X).
-    type LocationChip = {
-        key: string;
-        label: string;
-        branchId?: string;
-        locationId?: string | null;
-        regionId?: string | null;
-        cityId?: string | null;
-        lat?: number;
-        lng?: number;
-    };
-    const mergedLocationChips: LocationChip[] = React.useMemo(() => {
+    const storeLocationChips: LocationChip[] = React.useMemo(() => {
         const out: LocationChip[] = [];
         const seen = new Set<string>();
         // Branches first so their X delete button takes precedence on dupes.
@@ -1397,6 +1249,7 @@ const SellerDashboard: React.FC = () => {
         }
         return out;
     }, [branches, activeLocationsList, user?.id, isRTL]);
+    const mergedLocationChips = React.useMemo(() => withDealPlaces(storeLocationChips, dealPlaces), [storeLocationChips, dealPlaces]);
     const currentCandidateKey = locKeyOf({
         locationId: locationId === 'other' ? null : locationId,
         mapLocation: { lat: mapPos[0], lng: mapPos[1] }
@@ -1406,32 +1259,30 @@ const SellerDashboard: React.FC = () => {
     const _primaryLabelTop = (locationId && locationId !== 'other' ? LOCATIONS.find(l => l.id === locationId)?.name : '')
         || (selectedCity ? (CITIES.find(c => c.id === selectedCity)?.name || '') : '')
         || (isRTL ? 'الموقع الأساسي' : 'Primary location');
-    const _selectedExtraChips = mergedLocationChips.filter(c => c.key !== currentCandidateKey && extraLocKeys.includes(c.branchId || c.key));
+    const _selectedExtraChips = mergedLocationChips.filter(c => c.key !== currentCandidateKey && extraLocKeys.includes(chipId(c)));
     // v13.16 (طلب ناصر): بعد تخفيض الباقة، فتح عرض قديم منشور على فروع أكثر مما
     // تسمح به الباقة كان يبقيها كلها مختارة (والقاعدة سترفض الحفظ). الآن نقصّها
     // تلقائياً لسقف الباقة ونخبر التاجر مرة واحدة — فيحفظ مباشرة بلا رفض.
     const _trimNoticeRef = useRef<string | null>(null);
-    // v13.18 — عند القدوم من «تجديد/تفعيل» تكون الرسالة قد عُرضت للتوّ، فلا نكرّرها.
-    const _skipTrimNoticeRef = useRef(false);
+    // v13.18 — العرضُ الذي فُتح بعد أن قيلت الرسالةُ لصاحبه («تجديد/تفعيل»)، فلا تُكرَّر في فتحه هذا وحده.
+    const _skipTrimNoticeRef = useRef<string | null>(null);
     useEffect(() => {
         if (view !== 'form') return;
         const allowedExtras = Math.max(0, MAX_LOCATIONS - 1);   // الأساسي يحتسب
-        const validKeys = extraLocKeys.filter(k => mergedLocationChips.some(c => (c.branchId || c.key) === k && c.key !== currentCandidateKey));
+        const validKeys = extraLocKeys.filter(k => mergedLocationChips.some(c => chipId(c) === k && c.key !== currentCandidateKey));
         if (validKeys.length <= allowedExtras) return;
         const trimmed = validKeys.slice(0, allowedExtras);
         const dropped = validKeys.length - trimmed.length;
         setExtraLocKeys(trimmed);
-        if (_skipTrimNoticeRef.current) { _skipTrimNoticeRef.current = false; return; }
+        if (editingDealId && _skipTrimNoticeRef.current === editingDealId) return;
         const noticeId = `${editingDealId || 'new'}:${MAX_LOCATIONS}:${dropped}`;
         if (_trimNoticeRef.current === noticeId) return;
         _trimNoticeRef.current = noticeId;
-        customAlert(isRTL
-            ? `⚠️ باقتك الحالية تسمح بـ${MAX_LOCATIONS === 1 ? 'موقع واحد فقط' : `${MAX_LOCATIONS} مواقع`}، وهذا العرض كان منشوراً في مواقع أكثر.\n\nأزلنا ${dropped} ${dropped === 1 ? 'فرعاً' : 'فروع'} من قسم «انشر نفس العرض في عدة مواقع» ليتوافق مع باقتك — راجع الاختيار ثم احفظ. وللمزيد من المواقع رقِّ باقتك من «الاشتراك».`
-            : `⚠️ Your plan allows ${MAX_LOCATIONS} location(s); this deal had more.\n\nWe removed ${dropped} branch(es) from the multi-location section — review and save. Upgrade your plan for more.`);
+        customAlert(trimmedToCapText(MAX_LOCATIONS, isRTL));
     }, [view, MAX_LOCATIONS, extraLocKeys, mergedLocationChips, currentCandidateKey, editingDealId, isRTL, customAlert]);
     const selectedBranches: Array<{ key: string; label: string }> = [
         { key: 'primary', label: _primaryLabelTop },
-        ..._selectedExtraChips.map(c => ({ key: c.branchId || c.key, label: c.label })),
+        ..._selectedExtraChips.map(c => ({ key: chipId(c), label: c.label })),
     ];
     const isMultiLocSel = _selectedExtraChips.length > 0;
     // v13.03/06 — «كمية لكل موقع» = وجود نوع (ولو لم يكتمل سعره بعد) + عدة مواقع، فتظهر
@@ -1836,7 +1687,7 @@ const SellerDashboard: React.FC = () => {
         setOptionGroups([]);
         setVariants([]);
         setPosSku('');
-        setExtraLocKeys([]);
+        setExtraLocKeys([]); setDealPlaces([]);
         setVariantLocGroups({});
         setVariantsOpen(false);
         setOptionsOpen(false);
@@ -1871,6 +1722,7 @@ const SellerDashboard: React.FC = () => {
     };
 
     const handleEdit = (deal: Deal, forceOrigin?: 'active' | 'expired') => {
+        _skipTrimNoticeRef.current = _trimNoticeRef.current = null; // كلُّ فتحٍ يقول ما نُزع فيه
         setOriginTab(forceOrigin || productsTab);
         setEditingDealId(deal.id);
         setItemName(deal.itemName);
@@ -1890,7 +1742,8 @@ const SellerDashboard: React.FC = () => {
         setPosSku(deal.posSku || ''); // v12.88 — رمز الكاشير للمنتج الأساسي
         // v12.91/13.03 — استعادة مواقع العرض المتعددة (المفاتيح = معرّفات المواقع نفسها)
         if (deal.locations && deal.locations.length > 1) {
-            setExtraLocKeys(deal.locations.filter(l => l.id !== 'primary').map(l => l.id));
+            const extras = deal.locations.filter(l => l.id !== 'primary');
+            setExtraLocKeys(extras.map(l => l.id)); setDealPlaces(extras);
             // v13.03 — إعادة بناء «مجموعات الكمية» من خلايا variantQtys: لكل نوع، تُجمَّع
             // الفروع ذات الكمية المتساوية في مجموعة واحدة (فرع بلا خلية = مفتوح، لا يدخل).
             const groups: Record<string, Array<{ qty?: number; locs: string[] }>> = {};
@@ -1921,7 +1774,7 @@ const SellerDashboard: React.FC = () => {
             }
             setVariantLocGroups(groups);
         } else {
-            setExtraLocKeys([]); setVariantLocGroups({});
+            setExtraLocKeys([]); setDealPlaces([]); setVariantLocGroups({});
         }
 
         // Prefer the seller's original choice (stored on the row) so the
@@ -2073,7 +1926,7 @@ const SellerDashboard: React.FC = () => {
         // «مفتوح» (فارغ = بلا حد). لو كل الفروع مسقوفة فمجموعها مخزون العرض
         // (إشارة انتهاء صالحة)؛ لو فيها فرع مفتوح فالعرض ينتهي بالوقت وكل فرع
         // مسقوف يفرض سقفه وحده. الكميات اختيارية ما لم يكن الانتهاء «بالكمية».
-        const _multiOthersRaw = mergedLocationChips.filter(c => c.key !== currentCandidateKey && extraLocKeys.includes(c.branchId || c.key));
+        const _multiOthersRaw = mergedLocationChips.filter(c => c.key !== currentCandidateKey && extraLocKeys.includes(chipId(c)));
 
         // v15.33 · قاعدة ناصر (ج) — المنطق في `utils/locationQty.ts` (مع شرحه).
         // هنا السؤالُ وتحديثُ الحالة وحدهما.
@@ -2081,7 +1934,7 @@ const SellerDashboard: React.FC = () => {
         let _qtyOverride: number | undefined;
         const _varQtyOverride: Record<string, number> = {};
         const _plan = expiryType === 'stock'
-            ? planLocationDrop({ extras: _multiOthersRaw.map(c => ({ key: c.branchId || c.key, label: c.label })), variantIds: completeVariants.map(v => v.id), cell: cellFromGroups })
+            ? planLocationDrop({ extras: _multiOthersRaw.map(c => ({ key: chipId(c), label: c.label })), variantIds: completeVariants.map(v => v.id), cell: cellFromGroups })
             : null;
         if (_plan) {
             if (!(await customConfirm(dropAskText(_plan.names, isRTL)))) { await customAlert(dropKeepText(isRTL)); return; }
@@ -2092,9 +1945,9 @@ const SellerDashboard: React.FC = () => {
             setExtraLocKeys(prev => prev.filter(k => !_droppedLocKeys.has(k)));
         }
 
-        const _multiOthersEarly = _multiOthersRaw.filter(c => !_droppedLocKeys.has(c.branchId || c.key));
+        const _multiOthersEarly = _multiOthersRaw.filter(c => !_droppedLocKeys.has(chipId(c)));
         const _isMultiLocEarly = _multiOthersEarly.length > 0;
-        const _multiKeysEarly = ['primary', ..._multiOthersEarly.map(c => c.branchId || c.key)];
+        const _multiKeysEarly = ['primary', ..._multiOthersEarly.map(chipId)];
         // الكمّيةُ العامّة بعد الإسقاط: ما نُقل من المجموعة إن نُقل، وإلا الحقل كما هو.
         const _effBaseQty: number | 'unlimited' = _qtyOverride !== undefined ? _qtyOverride : finalQuantity;
         const _varQty = (v: { id: string; qty?: number }): number | undefined =>
@@ -2127,9 +1980,7 @@ const SellerDashboard: React.FC = () => {
         {
             const _dealLocCount = 1 + _multiOthersEarly.length;
             if (_dealLocCount > MAX_LOCATIONS) {
-                await customAlert(isRTL
-                    ? `⚠️ هذا العرض منشور في ${_dealLocCount} مواقع، وباقتك تسمح بـ${MAX_LOCATIONS === 1 ? 'موقع واحد فقط' : `${MAX_LOCATIONS} مواقع`}.\n\nأزل ${_dealLocCount - MAX_LOCATIONS} من فروع قسم «انشر نفس العرض في عدة مواقع» ثم احفظ، أو رقِّ باقتك من «الاشتراك».`
-                    : `⚠️ This deal spans ${_dealLocCount} locations but your plan allows ${MAX_LOCATIONS}.\n\nRemove ${_dealLocCount - MAX_LOCATIONS} branch(es) from the multi-location section, or upgrade your plan.`);
+                await customAlert(dealOverCapText(_dealLocCount, MAX_LOCATIONS, 'form', isRTL));
                 return;
             }
         }
@@ -2364,9 +2215,7 @@ const SellerDashboard: React.FC = () => {
                 });
 
                 if (!activeKeys.has(candidateKey) && activeKeys.size >= MAX_LOCATIONS) {
-                    await customAlert(isRTL
-                        ? `⚠️ ${livePackageLabel(MAX_LOCATIONS, true)}: تسمح بـ${MAX_LOCATIONS} ${MAX_LOCATIONS === 1 ? 'موقع' : 'مواقع'} فقط (${activeKeys.size}/${MAX_LOCATIONS}).\n\nاختر موقعاً من مواقعك الحالية، أو احذف كل منتجات أحد المواقع الشاغرة لتفريغ خانة قبل إضافة موقع جديد. للترقية لباقة أكبر تواصل مع إدارة تاكي.`
-                        : `⚠️ ${livePackageLabel(MAX_LOCATIONS, false)}: allows ${MAX_LOCATIONS} location${MAX_LOCATIONS === 1 ? '' : 's'} only (${activeKeys.size}/${MAX_LOCATIONS}).\n\nPick one of your existing locations, or free a vacant slot first. Contact TAKI admin to upgrade.`);
+                    await customAlert(capFullText(MAX_LOCATIONS, isRTL));
                     return;
                 }
             }
@@ -2461,9 +2310,9 @@ const SellerDashboard: React.FC = () => {
         // v15.33 — `setExtraLocKeys` لا تُحدّث المُغلِقَ داخل نفس النداء، فالإسقاط
         // يُطبَّق هنا صراحةً وإلا حُفظ الموقعُ الذي وافق التاجر على حذفه.
         const multiOthers = mergedLocationChips.filter(c => c.key !== currentCandidateKey
-            && extraLocKeys.includes(c.branchId || c.key) && !_droppedLocKeys.has(c.branchId || c.key));
+            && extraLocKeys.includes(chipId(c)) && !_droppedLocKeys.has(chipId(c)));
         const isMultiLoc = multiOthers.length > 0;
-        const allBranchKeys = ['primary', ...multiOthers.map(c => c.branchId || c.key)];
+        const allBranchKeys = ['primary', ...multiOthers.map(chipId)];
         // v13.03 — «مجموعات الكمية»: مصفوفة نوع×فرع مصدرها variantLocGroups (لا الشبكة).
         //  • تُفعّل مع أنواع + عدة مواقع. خلية = كمية النوع في الفرع (>0) أو مفتوح.
         //  • كمية الفرع (quantity) تُكتب فقط إن كانت كل خلاياه مسقوفة (لا انحراف بالقاعدة).
@@ -2521,7 +2370,7 @@ const SellerDashboard: React.FC = () => {
                 ...capFields('primary'),
             };
             const rest: DealLocation[] = multiOthers.map(c => {
-                const cid = c.branchId || c.key;
+                const cid = chipId(c);
                 return {
                     id: cid,
                     locationId: c.locationId || null,
@@ -3020,7 +2869,7 @@ const SellerDashboard: React.FC = () => {
             {/* Subscription status strip (v11.38) — always visible: plan, days
                 left, and a tap-through to the manage page. Hidden in free mode
                 (the card returns null when there's no paid subscription). */}
-            {isPaymentEnabled && showsTopCards(view) && <SubscriptionStatusCard compact />}
+            {sub?.required && showsTopCards(view) && <SubscriptionStatusCard sub={sub} compact />}
 
             {loading && (
                 <div
@@ -3061,7 +2910,7 @@ const SellerDashboard: React.FC = () => {
                         onSaveHours={handleSaveHours} locked={verifyLocked}
                     />
                 )}
-                {view === 'form' && (!isPaymentEnabled || isSubscriptionValid) ? (
+                {view === 'form' && !subscriptionEnded ? (
                     <VerifyLock locked={verifyLocked} note={isRTL ? 'لا يُنشر عرضٌ جديد إلا من متجرٍ موثّق — يُفتح النموذجُ فور اعتماد التوثيق.' : 'New deals can only be published by a verified store — this form unlocks as soon as your store is verified.'}>
                     <form id="setup-dealform" onSubmit={(e) => { e.preventDefault(); submitAction(false); }} style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 24, padding: '24px 20px', boxShadow: 'var(--shadow-lg)' }}>
                         {submitted && <div style={{ background: 'var(--gray-100)', color: 'var(--primary)', padding: '12px', borderRadius: 16, marginBottom: 20, textAlign: 'center', fontWeight: 700 }}>✅ {isRTL ? 'تم الحفظ بنجاح' : 'Saved Successfully'}</div>}
@@ -3102,9 +2951,7 @@ const SellerDashboard: React.FC = () => {
                                 >
                                     <span style={{ fontSize: '1rem' }}>📍</span>
                                     <span style={{ flex: 1 }}>
-                                        {isRTL
-                                            ? `${livePackageLabel(MAX_LOCATIONS, true)} — ${MAX_LOCATIONS === 1 ? 'موقع واحد فقط' : `حتى ${MAX_LOCATIONS} مواقع`} • المستخدم حالياً ${activeLocationKeys.size} / ${MAX_LOCATIONS}`
-                                            : `${livePackageLabel(MAX_LOCATIONS, false)} — ${MAX_LOCATIONS === 1 ? '1 location only' : `up to ${MAX_LOCATIONS} locations`} • using ${activeLocationKeys.size} / ${MAX_LOCATIONS}`}
+                                        {inUseText(activeLocationKeys.size, MAX_LOCATIONS, isRTL)}
                                         {wouldExceedLimit && (
                                             <span style={{ display: 'block', fontWeight: 700, fontSize: '0.75rem', marginTop: 3 }}>
                                                 {isRTL
@@ -3141,13 +2988,13 @@ const SellerDashboard: React.FC = () => {
                                 >
                                     <div style={{ fontSize: '0.85rem', fontWeight: 900, color: 'var(--secondary)', marginBottom: 4 }}>
                                         {isRTL
-                                            ? '⚠️ موقع العرض السابق لم يعد ضمن باقتك'
-                                            : '⚠️ This deal\'s previous location is no longer on your package'}
+                                            ? '⚠️ موقع هذا العرض لم يعد من مواقعك النشطة، وسقف متجرك مكتمل'
+                                            : '⚠️ This deal\'s previous location is no longer one of your active locations, and your store limit is reached'}
                                     </div>
                                     <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.5 }}>
                                         {isRTL
-                                            ? `لتجديد هذا العرض اختر موقعاً نشطاً (🔒) من قائمة «مواقعك» بالأسفل (${activeLocationKeys.size}/${MAX_LOCATIONS} مستخدمة)، ثم احفظ.`
-                                            : `To renew this deal, pick an active (🔒) location from the "Your locations" list below (${activeLocationKeys.size}/${MAX_LOCATIONS} used), then save.`}
+                                            ? `لتجديد هذا العرض اختر موقعاً نشطاً (🔒) من قائمة «مواقعك» بالأسفل (المستعمل ${outOf(activeLocationKeys.size, MAX_LOCATIONS, true)})، ثم احفظ.`
+                                            : `To renew this deal, pick an active (🔒) location from the "Your locations" list below (${outOf(activeLocationKeys.size, MAX_LOCATIONS, false)} in use), then save.`}
                                     </div>
                                 </div>
                             )}
@@ -3246,7 +3093,7 @@ const SellerDashboard: React.FC = () => {
                                 One tap adopts region+city+type+pin so the map and
                                 filters update together. v12.74: ثابت دائماً حتى مع
                                 بانر الموقع المحذوف — إخفاؤه كان سبب «يختفي ويظهر». */}
-                            {mergedLocationChips.length > 0 && (
+                            {storeLocationChips.length > 0 && (
                                 <div style={{
                                     background: 'var(--card-bg)',
                                     border: '1.5px solid var(--gray-200)',
@@ -3268,7 +3115,7 @@ const SellerDashboard: React.FC = () => {
                                             التاجر لا يعرف أنه بلغ الحدّ إلا بعد ضغط «حفظ
                                             الموقع» ورفض القاعدة الصامت (بلاغ ناصر). */}
                                         {(() => {
-                                            const used = mergedLocationChips.length;
+                                            const used = storeLocationChips.length;
                                             const full = used >= MAX_LOCATIONS;
                                             return (
                                                 <span style={{
@@ -3278,7 +3125,7 @@ const SellerDashboard: React.FC = () => {
                                                     color: full ? '#b45309' : 'var(--text-secondary)',
                                                     borderRadius: 999, padding: '3px 9px', fontSize: '0.75rem', fontWeight: 800
                                                 }}>
-                                                    {isRTL ? `${used} / ${MAX_LOCATIONS} من باقتك` : `${used} / ${MAX_LOCATIONS} of your plan`}
+                                                    {isRTL ? `المستعمل ${outOf(used, MAX_LOCATIONS, true)}` : `${outOf(used, MAX_LOCATIONS, false)} in use`}
                                                 </span>
                                             );
                                         })()}
@@ -3286,8 +3133,8 @@ const SellerDashboard: React.FC = () => {
                                     {/* v13.16 — تلميح التسمية (طلب ناصر) */}
                                     <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 8, lineHeight: 1.6 }}>
                                         ✏️ {isRTL
-                                            ? 'اضغط قلم التسمية على أي موقع لتسميه باسمك (مثال: «فرع حي الريان») — يظهر لك وللمشترين، ولا يستهلك خانة من باقتك.'
-                                            : 'Tap the pencil on any location to name it (e.g. “Al-Rayyan branch”) — shown to you and buyers, and it never uses a package slot.'}
+                                            ? 'اضغط قلم التسمية على أي موقع لتسميه باسمك (مثال: «فرع حي الريان») — يظهر لك وللمشترين، ولا يُحسب من سقف مواقعك.'
+                                            : 'Tap the pencil on any location to name it (e.g. “Al-Rayyan branch”) — shown to you and buyers, and it does not count toward your location limit.'}
                                     </div>
                                     {/* Legend: green = tied to live deals (counts toward the
                                         package, locked from deletion). amber = a free saved
@@ -3311,7 +3158,7 @@ const SellerDashboard: React.FC = () => {
                                         </span>
                                     </div>
                                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                                        {mergedLocationChips.map(chip => {
+                                        {storeLocationChips.map(chip => {
                                             const isSelected = chip.key === currentCandidateKey;
                                             // Locked = this location currently powers ≥1 active
                                             // deal → it consumes a package slot and MUST NOT be
@@ -3347,7 +3194,7 @@ const SellerDashboard: React.FC = () => {
                                                         type="button"
                                                         onClick={() => adoptLocationChip(chip)}
                                                         title={isLocked
-                                                            ? (isRTL ? 'مرتبط بعروض نشطة — يُحتسب ضمن باقتك' : 'Tied to active deals — counts toward your package')
+                                                            ? (isRTL ? 'مرتبط بعروض نشطة — يُحسب من سقف مواقعك' : 'Tied to active deals — counts toward your location limit')
                                                             : (isRTL ? 'موقع شاغر محفوظ' : 'Vacant saved location')}
                                                         style={{
                                                             background: 'transparent',
@@ -3536,7 +3383,6 @@ const SellerDashboard: React.FC = () => {
                             if (others.length === 0) return null;
                             // v13.03 — قسم المواقع صار لاختيار الفروع فقط (بلا كميات).
                             // الكميات تُدار بالأسفل: كمية عامة للمنتج، أو لكل نوع/موقع من «أنواع المنتج».
-                            const cid = (c: typeof others[number]) => c.branchId || c.key;
                             const primaryLabel = (locationId && locationId !== 'other' ? LOCATIONS.find(l => l.id === locationId)?.name : '')
                                 || (selectedCity ? (CITIES.find(c => c.id === selectedCity)?.name || '') : '')
                                 || (isRTL ? 'الموقع الأساسي' : 'Primary location');
@@ -3545,8 +3391,8 @@ const SellerDashboard: React.FC = () => {
                                     <label style={labelStyle}>{isRTL ? '📍 انشر نفس العرض في عدة مواقع (اختياري)' : '📍 Publish this deal at multiple locations (optional)'}</label>
                                     <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, marginBottom: 10, lineHeight: 1.6 }}>
                                         {isRTL
-                                            ? 'اختر فقط المواقع التي تريد نشر العرض فيها (بحدود باقتك). الكميات تُحدَّد بالأسفل: كمية واحدة للمنتج، أو كمية لكل نوع وموقع من قسم «أنواع المنتج». يظهر العرض مرة في الرئيسية، وفي «حولي» عند كل فرع اخترته.'
-                                            : 'Pick only the branches to publish at (within your plan). Quantities are set below — one product quantity, or per variant & branch under “Product variants”. One card on Home; per-branch pins on Nearby.'}
+                                            ? 'اختر فقط المواقع التي تريد نشر العرض فيها (ضمن سقف متجرك). الكميات تُحدَّد بالأسفل: كمية واحدة للمنتج، أو كمية لكل نوع وموقع من قسم «أنواع المنتج». يظهر العرض مرة في الرئيسية، وفي «حولي» عند كل فرع اخترته.'
+                                            : 'Pick only the branches to publish at (within your store limit). Quantities are set below — one product quantity, or per variant & branch under “Product variants”. One card on Home; per-branch pins on Nearby.'}
                                     </div>
                                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'var(--notif-unread-bg)', border: '1.5px solid var(--primary)', color: 'var(--text-primary)', borderRadius: 999, padding: '7px 13px', fontSize: '0.8rem', fontWeight: 800, marginBottom: 6 }}>
                                         ✅ {primaryLabel} <span style={{ opacity: 0.7, fontSize: '0.75rem' }}>{isRTL ? '• الأساسي' : '• primary'}</span>
@@ -3562,21 +3408,21 @@ const SellerDashboard: React.FC = () => {
                                         يظل ينشر على فروعه القديمة. العدّ = الأساسي + الفروع
                                         المختارة (نفس منطق حارس القاعدة enforce_seller_location_cap). */}
                                     {(() => {
-                                        const usedNow = 1 + extraLocKeys.filter(k => others.some(c => cid(c) === k)).length;
+                                        const usedNow = 1 + extraLocKeys.filter(k => others.some(c => chipId(c) === k)).length;
                                         const full = usedNow >= MAX_LOCATIONS;
                                         return (
                                             <>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: '0.75rem', fontWeight: 800, marginBottom: 8, color: full ? '#b45309' : 'var(--text-secondary)' }}>
                                                     <span style={{ background: full ? 'rgba(245,158,11,0.15)' : 'var(--body-bg)', border: `1px solid ${full ? '#f59e0b' : 'var(--border-color)'}`, borderRadius: 999, padding: '4px 10px' }}>
-                                                        {isRTL ? `مواقع هذا العرض: ${usedNow} / ${MAX_LOCATIONS}` : `Deal locations: ${usedNow} / ${MAX_LOCATIONS}`}
+                                                        {isRTL ? `مواقع هذا العرض: ${outOf(usedNow, MAX_LOCATIONS, true)}` : `Deal locations: ${outOf(usedNow, MAX_LOCATIONS, false)}`}
                                                     </span>
                                                     {full && (
-                                                        <span>{isRTL ? '⚠️ وصلت حد باقتك — ألغِ اختيار فرع لإضافة آخر' : '⚠️ Plan limit reached — unselect a branch first'}</span>
+                                                        <span>{isRTL ? '⚠️ اكتمل سقف متجرك — ألغِ اختيار موقع لإضافة آخر' : '⚠️ Location limit reached — unselect one first'}</span>
                                                     )}
                                                 </div>
                                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                                                     {others.map(c => {
-                                                        const on = extraLocKeys.includes(cid(c));
+                                                        const on = extraLocKeys.includes(chipId(c));
                                                         const locked = !on && full;   // لا يمكن إضافة فرع جديد بعد امتلاء الباقة
                                                         return (
                                                             <button key={c.key} type="button"
@@ -3584,13 +3430,11 @@ const SellerDashboard: React.FC = () => {
                                                                     if (locked) {
                                                                         // v13.18 (طلب ناصر): هنا بالضبط مكان خيار الترقية —
                                                                         // عند محاولة إضافة فرع فوق حد الباقة، لا عند التجديد.
-                                                                        const goUpgrade = await customConfirm(isRTL
-                                                                            ? `⚠️ باقتك تسمح بـ${MAX_LOCATIONS === 1 ? 'موقع واحد فقط' : `${MAX_LOCATIONS} مواقع`} لكل عرض (الموقع الأساسي محسوب ضمنها).\n\n• «موافق» = ترقية الباقة الآن (ننقلك لصفحة الاشتراك).\n• «إلغاء» = أبقى على باقتي وألغي اختيار فرع آخر.`
-                                                                            : `⚠️ Your plan allows ${MAX_LOCATIONS} location${MAX_LOCATIONS === 1 ? '' : 's'} per deal (the primary counts).\n\n• OK = upgrade now.\n• Cancel = keep my plan and unselect another branch.`);
+                                                                        const goUpgrade = await customConfirm(askMoreInFormText(MAX_LOCATIONS, isRTL));
                                                                         if (goUpgrade) history.push('/subscription');
                                                                         return;
                                                                     }
-                                                                    setExtraLocKeys(prev => on ? prev.filter(k => k !== cid(c)) : [...prev, cid(c)]);
+                                                                    setExtraLocKeys(prev => on ? prev.filter(k => k !== chipId(c)) : [...prev, chipId(c)]);
                                                                 }}
                                                                 style={{ background: on ? 'var(--primary)' : 'var(--body-bg)', color: on ? '#fff' : 'var(--text-primary)', border: `1.5px solid ${on ? 'var(--primary)' : 'var(--gray-200)'}`, borderRadius: 999, padding: '7px 13px', fontSize: '0.8rem', fontWeight: 800, cursor: locked ? 'not-allowed' : 'pointer', opacity: locked ? 0.45 : 1, WebkitTapHighlightColor: 'transparent' }}>
                                                                 {on ? '✅' : locked ? '🔒' : '➕'} {c.label}
@@ -4644,7 +4488,7 @@ const SellerDashboard: React.FC = () => {
                                         <div style={{ fontSize: '0.95rem', fontWeight: 900, color: 'var(--text-primary)', marginBottom: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                                             <span>{deal.itemName}</span>
                                             {isOutOfStock && <span style={{ fontSize: '0.75rem', background: 'rgba(239, 68, 68, 0.15)', color: '#ef4444', padding: '2px 6px', borderRadius: 8, fontWeight: 900, whiteSpace: 'nowrap' }}>{isRTL ? 'نفدت الكمية 🚫' : 'Out of stock 🚫'}</span>}
-                                            {!isOutOfStock && !isActiveDeal && <span style={{ fontSize: '0.75rem', background: 'var(--body-bg)', color: 'var(--text-secondary)', padding: '2px 6px', borderRadius: 8, fontWeight: 900, whiteSpace: 'nowrap' }}>{isRTL ? 'منتهي ⏳' : 'Expired ⏳'}</span>}
+                                            {!isOutOfStock && !isActiveDeal && <span style={{ fontSize: '0.75rem', background: 'var(--body-bg)', color: 'var(--text-secondary)', padding: '2px 6px', borderRadius: 8, fontWeight: 900, whiteSpace: 'nowrap' }}>{deal.status === 'paused' ? (isRTL ? 'متوقف ⏸️' : 'Paused ⏸️') : (isRTL ? 'منتهي ⏳' : 'Expired ⏳')}</span>}
                                         </div>
                                         <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>{isRTL ? 'الكمية:' : 'Qty:'} <span style={{ color: 'var(--text-primary)', fontWeight: 800 }}>{deal.quantity}</span></div>
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 12 }}>
@@ -5177,7 +5021,7 @@ const SellerDashboard: React.FC = () => {
                                                     onClick={async () => {
                                                         const text = (replyDrafts[r.id] || '').trim();
                                                         if (!text) return;
-                                                        await addReply(r.dealId, r.id, text);
+                                                        if (!(await addReply(r.dealId, r.id, text))) return;
                                                         setReplyDrafts(prev => { const n = { ...prev }; delete n[r.id]; return n; });
                                                         setActiveReplyId(null);
                                                     }}
@@ -5222,12 +5066,12 @@ const SellerDashboard: React.FC = () => {
                         <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 24, padding: 30, boxShadow: 'var(--shadow)' }}>
                             <div style={{ fontSize: '4rem', marginBottom: 16 }}>🔒</div>
                             <h3 style={{ fontSize: '1.2rem', fontWeight: 900, color: 'var(--text-primary)', marginBottom: 8 }}>
-                                {isRTL ? 'الاشتراك مطلوب لإضافة عروض' : 'Subscription Required'}
+                                {isRTL ? 'النشر متوقف حتى تختار باقة' : 'Publishing is paused until you choose a package'}
                             </h3>
                             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 600, marginBottom: 24, lineHeight: 1.6 }}>
                                 {isRTL
-                                    ? 'لم نجد اشتراكاً نشطاً لمتجرك. فعّل اشتراكك أو تواصل مع الإدارة لتفعيل تجربتك المجانية.'
-                                    : 'No active subscription found for your store. Activate your plan or contact admin to enable a free trial.'}
+                                    ? 'انتهت مدة متجرك. عروضك وطلباتك محفوظة كما هي، ويعود النشر بعد اختيار باقة.'
+                                    : 'Your store period has ended. Your deals and orders are kept as they are, and publishing returns after you choose a package.'}
                             </p>
                             <button
                                 onClick={() => history.push('/subscription')}
@@ -5238,7 +5082,7 @@ const SellerDashboard: React.FC = () => {
                                     display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10
                                 }}
                             >
-                                <span>💳</span> {isRTL ? 'إدارة الاشتراك' : 'Manage Subscription'}
+                                {isRTL ? 'اشتراك متجرك' : 'Your store subscription'}
                             </button>
                         </div>
                     </div>

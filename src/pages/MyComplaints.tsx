@@ -17,7 +17,7 @@ import {
 } from '../repositories/complaintRepository';
 import SearchField from '../components/SearchField';
 import useListSearch from '../hooks/useListSearch';
-import { complaintCategory, complaintSendError } from '../data/complaints';
+import { complaintCategory, complaintSendError, sendComplaintPlace } from '../data/complaints';
 
 const STATUS: Record<ComplaintStatus, { ar: string; en: string; bg: string; fg: string }> = {
     open:      { ar: 'مفتوحة',        en: 'Open',      bg: 'var(--adm-warn-bg, #fdf3dd)', fg: 'var(--adm-warn-fg, #92600a)' },
@@ -259,8 +259,8 @@ const MyComplaints: React.FC = () => {
                     </p>
                     <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary, #666)', marginTop: 8, lineHeight: 1.8, fontWeight: 600 }}>
                         {isRTL
-                            ? 'إن واجهتك مشكلة — في التطبيق أو مع متجر أو في الدفع — أرسلها من زرّ «الشكاوى / تواصل الإدارة» في القائمة، وتابعها هنا.'
-                            : 'If something goes wrong, send it from the “Complaints” button in the menu and follow it here.'}
+                            ? `إن واجهتك مشكلة في التطبيق أو مع متجر أو في الدفع، فأرسلها من ${sendComplaintPlace(true)}، وتابعها هنا.`
+                            : `If something goes wrong, use ${sendComplaintPlace(false)}, then follow it here.`}
                     </p>
                 </div>
             ) : (

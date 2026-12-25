@@ -527,7 +527,7 @@ const inOverlay = (el) => [el, ...ancestors(el)].some((a) => {
         'src/pages/Notifications.tsx': 2,    // التحميل · الزائر
         'src/pages/MyComplaints.tsx': 1,     // الزائر (والصفحةُ بـ`page-safe-top` أعلاه)
         'src/pages/Bookings.tsx': 1,         // الزائر (والرأسُ اللاصق في ④)
-        'src/pages/Subscription.tsx': 4,     // غيرُ المخوَّل · الدفعُ مطفأ · باقاتُ المتجر · الصفحة
+        'src/pages/Subscription.tsx': 2,     // ليس متجراً · الصفحة (v17.45: صفحةٌ واحدةٌ لكلّ حالٍ ولكلّ بابِ شراء)
     };
     for (const [f, n] of Object.entries(VIEWS)) {
         if (!fs.existsSync(path.join(root, f))) {

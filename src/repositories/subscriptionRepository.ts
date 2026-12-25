@@ -1,56 +1,50 @@
 import { supabase } from '../services/supabaseClient';
+import { parseSubscription, type MySubscription } from '../utils/subscription';
 
-export interface SubscriptionStatus {
-    plan: string;
-    expiresAt: string | null;
-    startedAt: string | null;
-    amount: number;
-    isPinned: boolean;
-    maxBranches: number;
-    /** v11.38 — auto-renew flag (default true) + cancellation timestamp. */
-    autoRenew: boolean;
-    canceledAt: string | null;
-}
+/** لماذا لم يتغيّر التجديد؟ `store` = يُدار من متجر التطبيقات · `none` = لا باقةَ تتجدّد وحدها · `failed` = تعذّر. */
+export type RenewRefusal = 'store' | 'none' | 'failed';
+
+/** مفتاحُ الاشتراك كما حُفظ: `null` = لم يُقرأ أو لم يُحفظ. */
+const gate = async (): Promise<boolean | null> => {
+    const { data, error } = await supabase.from('platform_settings').select('value').eq('key', 'payment_gateway_enabled').maybeSingle();
+    return !error && typeof data?.value === 'boolean' ? data.value : null;
+};
 
 export const subscriptionRepository = {
-    async getStoreSubscription(storeId: string): Promise<SubscriptionStatus | null> {
-        const { data, error } = await supabase
-            .from('store_profiles')
-            .select('subscription_plan, subscription_expires_at, subscription_started_at, subscription_amount, is_pinned, max_branches, auto_renew, subscription_canceled_at')
-            .eq('store_id', storeId)
-            .single();
-
-        if (error) {
-            console.error('Error fetching subscription:', error);
-            return null;
-        }
-
-        return {
-            plan: data.subscription_plan || 'free',
-            expiresAt: data.subscription_expires_at,
-            startedAt: data.subscription_started_at,
-            amount: Number(data.subscription_amount) || 0,
-            isPinned: data.is_pinned || false,
-            maxBranches: data.max_branches || 3,
-            // Columns added in v11.38 — default safely for older cached rows.
-            autoRenew: data.auto_renew !== false,
-            canceledAt: data.subscription_canceled_at ?? null,
-        };
+    /** حالةُ اشتراك صاحب الجلسة. `null` = لم تُعرف: تعذّرت القراءة، أو خادمٌ لم تبلغه هجرةُ v17.45. */
+    async mine(): Promise<MySubscription | null> {
+        const { data, error } = await supabase.rpc('my_subscription');
+        return error ? null : parseSubscription(data);
     },
+
+    /** سقفُ مواقع المتجر من صفّه — حين لا تُعرف حالةُ اشتراكه. */
+    async myLocationCap(uid: string): Promise<number | null> {
+        const { data, error } = await supabase.from('store_profiles').select('max_branches').eq('store_id', uid).maybeSingle();
+        const n = Number(data?.max_branches);
+        return error || !(n > 0) ? null : n;
+    },
+
+    /** هل مفتاحُ المنصّة يقول «مجّانيّةٌ للجميع»؟ يُسأل حين لا تُعرف حالةُ المتجر (خادمٌ قبل v17.45)، وما لم يُقرأ ليس «نعم». */
+    async freeForEveryone(): Promise<boolean> { return (await gate()) === false; },
+
+    /** يلزم الاشتراكُ لنشر العروض؟ وما لم يُقرأ ليس «نعم». */
+    async required(): Promise<boolean> { return (await gate()) === true; },
 
     // 🔴 v17.32 — حُذف `updateSubscription` و`grantCustomSubscription`: بلا منادٍ، وكلاهما `upsert` على صفّ
     //    المتجر — إدراجٌ يرفضه حارسُ الاشتراك (`tr_guard_store_billing_ins`) لكلّ تاجر. الاشتراكُ يُكتب في
     //    القاعدة وحدها (`admin_apply_subscription` · مسارُ الدفع)، و`test-profile-writes.js` يمنع عودةَ الإدراج.
 
-    /**
-     * Cancel (keep the paid period) or resume auto-renew (v11.38).
-     * p_on=false → auto-renew off + canceled stamp, access stays until expiry.
-     * p_on=true  → auto-renew on, cancellation cleared, frozen deals restored.
-     */
-    async setAutoRenew(on: boolean): Promise<{ success: boolean; expiresAt?: string | null; error?: string }> {
-        const { data, error } = await supabase.rpc('merchant_set_subscription_renew', { p_on: on });
-        if (error) return { success: false, error: error.message };
-        return { success: true, expiresAt: (data as any)?.expires_at ?? null };
+    /** تفعيلُ باقةٍ بلا مقابل. يُعيد `null` إن فُعّلت، أو رمزَ الرفض (يصوغه `subscribeErrorMessage`). */
+    async subscribeFree(packageId: number): Promise<string | null> {
+        const { data, error } = await supabase.rpc('subscribe_self_to_package', { p_package_id: packageId });
+        if (error) return error.message || 'failed';
+        return data?.success ? null : data?.error || 'failed';
     },
 
+    /** إيقافُ تجديد باقةٍ بلا مقابلٍ أو إعادتُه. الباقةُ تبقى ساريةً إلى موعدها في الحالين. */
+    async setAutoRenew(on: boolean): Promise<{ ok: true } | { ok: false; why: RenewRefusal }> {
+        const { error } = await supabase.rpc('merchant_set_subscription_renew', { p_on: on });
+        if (!error) return { ok: true };
+        return { ok: false, why: error.hint === 'managed_by_store' ? 'store' : error.hint === 'nothing_to_renew' ? 'none' : 'failed' };
+    },
 };

@@ -259,7 +259,12 @@ const loadPhone = (muts = []) => {
 const P = loadPhone();
 /** (د): كلُّ رقمٍ «له واتساب» — فيُحيَّد الشرطُ الثاني ويبقى الأوّلُ وحده. */
 const ALL_WA = { ...P, waNumber: () => '966500000000' };
-const PE_MOD = evalModule(tsc(read(PE)), (id) => { throw new Error(`استيرادٌ لا يعرفه الاختبار في ${PE}: ${id}`); });
+/** ما تستورده `publishError.ts` من جوارها: صيغُ العدد وجملُ سقف المواقع — كما تُشحن. */
+const nearPE = (id) => {
+    if (id !== './locationCapText' && id !== './arPlural') throw new Error(`استيرادٌ لا يعرفه الاختبار في ${PE}: ${id}`);
+    return evalModule(tsc(read(`src/utils/${id.slice(2)}.ts`)), nearPE);
+};
+const PE_MOD = evalModule(tsc(read(PE)), nearPE);
 /** `waNumber` كما شُحن في v17.31: نصُّ اليوم بلا سطر 800 (SEG32-5) — الفرقُ السلوكيُّ الوحيدُ بين النسختين (قِيس على 6622f33). */
 const P1731 = loadPhone([{ anchor: "    if (/^800\\d{7}$/.test(d)) return '';\n", to: '' }]);
 /** قاعدةُ v17.31 كما شُحنت في `setCard` (على النصّ بعد `toLatinDigits` و`trim`، قبل القصّ). */
@@ -283,6 +288,7 @@ const loadRepo = (env, muts = [], phone = P) => {
     return evalModule(tsc(code), (id) => {
         if (id === '../services/supabaseClient') return { supabase: { from: (t) => env.db.from(t) } };
         if (id === '../utils/publishError') return PE_MOD;
+        if (id === '../utils/locationCapText') return nearPE('./locationCapText');
         if (id === '../../shared/phone') return phone;
         throw new Error(`استيرادٌ لا يعرفه الاختبار في ${REPO}: ${id}`);
     }).branchRepository;
@@ -667,11 +673,11 @@ const main = async () => {
     const arabicIn = (seen) => Object.keys(seen).filter((k) => seen[k].ok !== false || !seen[k].error || AR.test(seen[k].error));
     const en = await english();
     check(`③ وبالإنجليزيّة: ${Object.keys(en).length} حالاتِ رفضٍ كلُّها جملةٌ إنجليزيّة — «${en['رقمٌ لا يصحّ'].error}»`,
-        Object.keys(en).length === 5 && !arabicIn(en).length && /: 2\./.test(en['سقفُ العرض'].error), JSON.stringify(arabicIn(en)));
+        Object.keys(en).length === 5 && !arabicIn(en).length && /\b2 locations\b/.test(en['سقفُ العرض'].error), JSON.stringify(arabicIn(en)));
     for (const [label, mutation, expect] of [
         ['رسالةُ الرقم بالعربيّة دائماً', M(["error: isRTL ? 'رقم الفرع غير صالح", "error: true ? 'رقم الفرع غير صالح"]), ['رقمٌ لا يصحّ']],
         ['رسالةُ الصلاحية بالعربيّة دائماً', M(['const notSaved = (isRTL: boolean): string => isRTL\n', 'const notSaved = (isRTL: boolean): string => (isRTL || true)\n']), ['موقعُ متجرٍ آخر']],
-        ['سقفُ العرض بالعربيّة دائماً', M(['cap: Number(m[1]), error: isRTL\n', 'cap: Number(m[1]), error: (isRTL || true)\n']), ['سقفُ العرض']],
+        ['سقفُ العرض بالعربيّة دائماً', M(['displayCapText(Number(m[1]), isRTL)', 'displayCapText(Number(m[1]), true)']), ['سقفُ العرض']],
     ]) {
         const fell = arabicIn(await english(mutation));
         check(`كسرة: ${label} ⇒ يسقط ${expect.join(' ، ')} وحده`, same(fell, expect), JSON.stringify(fell));

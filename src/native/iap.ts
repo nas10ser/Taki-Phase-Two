@@ -38,7 +38,7 @@ export type IapResult =
     | { ok: true; expiresAt: string | null; maxBranches: number | null }
     | { ok: false; code: 'cancelled' | 'unavailable' | 'pending' | 'not_mapped'
                        | 'not_configured' | 'verify_failed' | 'nothing_to_restore'
-                       | 'owned_elsewhere' | 'products_failed';
+                       | 'owned_elsewhere' | 'refunded';
         detail?: string };
 
 interface TakiIapPlugin {
@@ -69,8 +69,10 @@ export const iapIsStoreFlow = (): boolean => isNative();
  *    `SELECT` بصفر صفوفٍ **بلا خطأ** فظهرت الشاشةُ «لا باقات».
  */
 export async function iapProductMap(): Promise<Record<string, number>> {
-    const { data } = await supabase.from('platform_settings')
+    const { data, error } = await supabase.from('platform_settings')
         .select('value').eq('key', 'iap_products').maybeSingle();
+    // المكتبةُ تُرجع الخطأ ولا ترميه: بلا هذا السطر يُقرأ انقطاعُ الشبكة «لم تُربط الباقاتُ بعد» (v17.45).
+    if (error) throw new Error(error.message);
     const out: Record<string, number> = {};
     const v = (data?.value ?? {}) as Record<string, { package_id?: number }>;
     for (const [pid, meta] of Object.entries(v)) {
@@ -158,6 +160,8 @@ async function verifyWithServer(
     if (code === 'owned_by_another_account') {
         return { ok: false, code: 'owned_elsewhere' };
     }
+    if (code === 'revoked') return { ok: false, code: 'refunded' };
+    if (code === 'expiry_in_past') return { ok: false, code: 'nothing_to_restore' };
     if (!payload?.success) {
         return { ok: false, code: 'verify_failed', detail: code };
     }
@@ -196,11 +200,8 @@ export async function iapPurchase(productId: string): Promise<IapResult> {
     //    محلياً فلا تُسجَّل هويّةٌ، فيأتي إشعارُ الاكتمال بعد أيّامٍ بلا هويّة
     //    ولا يجد مالكاً — فتدفع ولا تنال شيئاً، والشاشةُ وعدتك بالعكس.
     if (ref.state === 'pending') {
-        if (ref.transactionId || ref.purchaseToken) {
-            const r = await verifyWithServer(platform, ref);
-            // الخادمُ يردّ `pending` بعد الربط؛ وأيُّ ردٍّ آخرَ يُنقل كما هو.
-            return r.ok ? r : (r.code === 'pending' ? r : r);
-        }
+        // الخادمُ يردّ `pending` بعد الربط؛ وأيُّ ردٍّ آخرَ يُنقل كما هو.
+        if (ref.transactionId || ref.purchaseToken) return verifyWithServer(platform, ref);
         return { ok: false, code: 'pending' };
     }
     if (!ref.transactionId && !ref.purchaseToken) {

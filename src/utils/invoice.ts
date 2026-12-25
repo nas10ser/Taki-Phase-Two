@@ -49,6 +49,7 @@ export const invoiceIsPaid = (p: InvoicePayment): boolean =>
 // (`taki_zatca_tlv`) والطرفان يقرآن `zatca_tlv` جاهزاً. يبقى هذا المسار
 // لفاتورة **اشتراك تاكي** وحدها.
 import { zatcaTlvBase64 } from '../../shared/zatcaTlv';
+import { arCount, LOCATIONS } from './arPlural';
 
 /**
  * 🔴 v15.79 — التهريبُ عند المَصرف لا عند المنادي.
@@ -157,7 +158,7 @@ export function buildInvoiceHtml(p: InvoicePayment, s: InvoiceTaxSettings, merch
  <h1>🧾 ${invTitle} <span class="badge">${invoiceIsPaid(p) ? 'مدفوعة' : esc(p.status || '')}</span></h1>
  <div class="sub"><b>البائع:</b> ${esc(s.entity_name)}${s.cr_number ? ' — سجل/وثيقة: ' + esc(s.cr_number) : ''}${isTax ? ' — الرقم الضريبي: ' + esc(s.vat_number) : ''}${s.entity_address ? '<br>العنوان: ' + esc(s.entity_address) : ''}</div>
  <div class="meta">رقم الفاتورة: <b>${esc(invoiceDisplayNo(p))}</b><br>تاريخ الإصدار: <b>${esc(dt.toLocaleDateString('ar-SA-u-ca-gregory'))} ${esc(dt.toLocaleTimeString('ar-SA'))}</b><br>
-  تاريخ التوريد: <b>${esc(period)}</b><br>${isTax ? '' : `العميل: <b>${esc(custName)}</b><br>`}البيان: اشتراك باقة مواقع${p.branches_count ? ` (${Number(p.branches_count)} مواقع)` : ''}</div>
+  تاريخ التوريد: <b>${esc(period)}</b><br>${isTax ? '' : `العميل: <b>${esc(custName)}</b><br>`}البيان: اشتراك باقة مواقع${p.branches_count ? ` (${arCount(Number(p.branches_count), LOCATIONS)})` : ''}</div>
  ${custRows}
  <table><tr><th>البند</th><th>المبلغ (ر.س)</th></tr>
   <tr><td>قيمة الاشتراك${includeVat && isTax ? ' (قبل الضريبة)' : ''}</td><td>${net.toFixed(2)}</td></tr>

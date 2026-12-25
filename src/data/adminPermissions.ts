@@ -68,8 +68,8 @@ export const ADMIN_PERMS: PermDef[] = [
      */
     { key: 'action_grant_credit',      label: '🎁 تعويض الأعطال',          description: 'منح أيام اشتراك أو تسجيل مبلغ مستحقّ لتاجر أو لكل التجّار', group: 'actions',
       enforcedAt: 'AdminOutageCredits + admin_grant_outage_credit/admin_settle_outage_cash + RLS outage_credits' },
-    { key: 'action_manage_users',      label: '✏️ تعديل حسابات المستخدمين', description: 'تعديل بيانات حساب أو إيقافه أو حذفه', group: 'actions',
-      enforcedAt: 'AdminBuyers/AdminSellers + RLS users(UPDATE) + admin_update_user' },
+    { key: 'action_manage_users',      label: '✏️ تعديل حسابات المستخدمين', description: 'تعديل بيانات حساب أو إيقافه أو حذفه، ومعها صلاحية «التجّار»: منح الباقات والأيام المجانية وسقف المواقع', group: 'actions',
+      enforcedAt: 'AdminBuyers/AdminSellers + RLS users(UPDATE) + admin_update_user + admin_apply_subscription' },
     { key: 'action_delete_deals',      label: '🗑️ إخفاء/حذف العروض',        description: 'إخفاء منشور تاجر أو حذفه', group: 'actions',
       enforcedAt: 'AdminModeration (canAct) + admin_hide_deal / admin_delete_rating' },
     { key: 'action_manage_seasonal',   label: '🌟 عروض الموسم',             description: 'تثبيت متجر أو عرض في الموسم', group: 'actions',

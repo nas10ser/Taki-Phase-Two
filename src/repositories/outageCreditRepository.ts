@@ -5,9 +5,9 @@
  * معيّنين، أو تحديد الكل، في حال وجود أعطال».
  *
  * 🔴 **ولماذا نوعان لا نوعٌ واحد** — والسببُ قياسٌ لا تفضيل: `subscription_payments`
- *    فيه صفّان كلاهما `gifted`، ومسارُ دفع الاشتراك في `paymentService.ts`
- *    **محاكاةٌ** (`setTimeout` ثمّ `success:true`). أي أن تاكي **لم تستقبل
- *    ريالاً من تاجرٍ قطّ**، فلا مالَ في حوزتها تردُّه برمجياً:
+ *    كان فيه صفّان كلاهما `gifted`، والدفعُ لباقات تاكي على الموقع لم
+ *    يُفتح بعد. أي أن تاكي **لم تستقبل ريالاً من تاجرٍ على الموقع**، فلا
+ *    مالَ في حوزتها تردُّه برمجياً (ومن اشترك من المتجرين يردّه المتجرُ):
  *      · `days` ⇒ أيّامُ اشتراكٍ تُضاف **فوراً ويقيناً** (تاكي تملكها كاملةً).
  *      · `cash` ⇒ يُسجَّل **التزاماً مستحقّاً** ويُشعَر به التاجر، ثمّ يُحوّله
  *        ناصر بنكياً ويختمه بمرجع. ولا يُقال «رُدّ» قبل المرجع — نفسُ منطق
@@ -91,7 +91,7 @@ const ERRORS: Record<string, string> = {
     REASON_REQUIRED:    'اكتب سبب التعويض — يُحفظ في السجلّ ويصل التاجر مع الإشعار.',
     BATCH_KEY_REQUIRED: 'تعذّر تأمين الطلب ضد التكرار. حدّث الصفحة وأعد المحاولة.',
     EMPTY_SCOPE:        'لا يوجد تاجرٌ ضمن هذا النطاق.',
-    SCOPE_TOO_LARGE:    'النطاق أكبر من ٥٠٠ تاجراً في الدفعة الواحدة. قسّمه.',
+    SCOPE_TOO_LARGE:    'النطاق أكبر من ٥٠٠ تاجر في الدفعة الواحدة. قسّمه.',
     TOO_MANY:           'نفّذت دفعاتٍ كثيرة في الساعة الأخيرة. انتظر قليلاً.',
     NOT_FOUND:          'لم أجد هذا التعويض — حدّث القائمة.',
     NOT_CASH:           'هذا تعويضُ أيامٍ لا مبلغ — لا تحويل له.',
@@ -125,7 +125,7 @@ export const outageCreditRepository = {
     grant: async (p: {
         batchKey: string; scope: CreditScope; ids: string[] | null;
         kind: CreditKind; days: number | null; amount: number | null; reason: string;
-    }): Promise<{ ok: boolean; granted?: number; skipped?: number; error?: string; msg?: string }> => {
+    }): Promise<{ ok: true; granted: number; skipped: number; noEnd: number } | { ok: false; error?: string; msg?: string }> => {
         const { data, error } = await supabase.rpc('admin_grant_outage_credit', {
             p_batch_key: p.batchKey, p_scope: p.scope, p_ids: p.ids,
             p_kind: p.kind, p_days: p.days, p_amount: p.amount, p_reason: p.reason,
@@ -133,7 +133,7 @@ export const outageCreditRepository = {
         if (error) { logger.error('credit grant', error); return { ok: false, msg: error.message }; }
         // 🪤 `ok:false` يصل بـ`error=null` — فمن يفحص الخطأ وحده يقول «تمّ» عن لا شيء.
         if (data?.ok !== true) return { ok: false, error: String(data?.error || '') };
-        return { ok: true, granted: Number(data.granted) || 0, skipped: Number(data.skipped) || 0 };
+        return { ok: true, granted: Number(data.granted) || 0, skipped: Number(data.skipped) || 0, noEnd: Number(data.no_end) || 0 };
     },
 
     settle: async (id: string, ok: boolean, ref?: string, note?: string):

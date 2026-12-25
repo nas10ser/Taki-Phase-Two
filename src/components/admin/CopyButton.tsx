@@ -48,7 +48,9 @@ export const CopyButton: React.FC<CopyButtonProps> = ({
         }
     };
 
-    const sizes = size === 'md' ? 'w-8 h-8 text-base' : size === 'sm' ? 'w-7 h-7 text-sm' : 'w-6 h-6 text-xs';
+    // 🪤 `styles.css` يعطي كلَّ زرٍّ ٤٤ بكسلاً على الأقلّ (مساحةُ إصبع)، فكانت الأيقونةُ الصغيرة تُرسم مربّعاً كبيراً وسط السطر.
+    //    المساحةُ تبقى بهامشٍ سالبٍ لا يزيح ما حولها، والمربّعُ بمقاسه داخلها.
+    const [box, text] = size === 'md' ? [32, 'text-base'] : size === 'sm' ? [28, 'text-sm'] : [24, 'text-xs'];
 
     return (
         <button
@@ -56,14 +58,21 @@ export const CopyButton: React.FC<CopyButtonProps> = ({
             onClick={handleClick}
             aria-label={label ? `نسخ ${label}` : 'نسخ'}
             title={copied ? '✓ تم النسخ' : `نسخ${label ? ' ' + label : ''}`}
-            className={`${sizes} flex-shrink-0 inline-flex items-center justify-center rounded-lg transition-all ${
-                copied
-                    ? 'bg-emerald-100 text-emerald-700 scale-110'
-                    : 'bg-[var(--gray-100)] hover:bg-[var(--gray-200)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95'
-            } ${className}`}
+            className={`flex-shrink-0 inline-flex items-center justify-center ${className}`}
+            style={{ width: 44, height: 44, margin: (box - 44) / 2, padding: 0, border: 0, background: 'transparent' }}
             disabled={!value}
         >
-            {copied ? '✓' : '⧉'}
+            <span
+                aria-hidden="true"
+                className={`${text} inline-flex items-center justify-center rounded-lg transition-all ${
+                    copied
+                        ? 'bg-emerald-100 text-emerald-700 scale-110'
+                        : 'bg-[var(--gray-100)] hover:bg-[var(--gray-200)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95'
+                }`}
+                style={{ width: box, height: box }}
+            >
+                {copied ? '✓' : '⧉'}
+            </span>
         </button>
     );
 };

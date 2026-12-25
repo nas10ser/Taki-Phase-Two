@@ -16,6 +16,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { refundRepository, mapRefundRow, BookingRefund } from '../repositories/refundRepository';
+import { sendComplaintPlace } from '../data/complaints';
 import { cancelOrderLabels, refundRequestLabels } from '../utils/confirmLabels';
 
 const money = (n: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(n);
@@ -98,8 +99,8 @@ export const RefundAction: React.FC<{
                         {refund?.merchantNote && <div style={{ marginTop: 4 }}>{isRTL ? 'السبب: ' : 'Reason: '}{refund.merchantNote}</div>}
                         <div style={{ marginTop: 6 }}>
                             {isRTL
-                                ? 'طلبك ما زال قائماً. وإن رأيت في ذلك مخالفة لسياسته المعلنة فارفع شكوى من «📣 الشكاوى» — تاكي تُيسّر التواصل ولا تبتّ في سياسات المتاجر.'
-                                : 'Your order still stands. If this contradicts the store\'s published policy, raise a complaint from «📣» — TAKI facilitates but does not adjudicate store policies.'}
+                                ? `طلبك ما زال قائماً. وإن رأيت في ذلك مخالفة لسياسته المعلنة فارفع شكوى من ${sendComplaintPlace(true)} — تاكي تُيسّر التواصل ولا تبتّ في سياسات المتاجر.`
+                                : `Your order still stands. If this contradicts the store's published policy, raise a complaint through ${sendComplaintPlace(false)} — TAKI facilitates but does not adjudicate store policies.`}
                         </div>
                     </div>
                 )}

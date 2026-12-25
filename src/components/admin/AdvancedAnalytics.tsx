@@ -41,10 +41,11 @@ import {
     AdmCard, AdmSection, AdmStat, AdmStatGrid, AdmPill,
     AdmEmpty, AdmSkeleton, AdmButton, AdmTable,
     admNum, admMoney,
-    admCount, DAYS, PAYMENTS, SUBSCRIPTIONS, NEW_SUBSCRIPTIONS, CANCELLATIONS,
+    admCount, DAYS, PAYMENTS, STORES,
     UNIQUE_USERS, COMPLETED, CANCELLED, MERCHANTS,
 } from './ui';
 import type { AdmColumn, Tone } from './ui';
+import { SUB_STATE_AR } from '../../utils/subscriptionGrant';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // الفترة — تحكم أقسام «آخر N يوم» وحدها. الأقسام الشهرية لها مداها المكتوب.
@@ -127,13 +128,21 @@ interface ForecastData {
 interface MrrPoint { month_key: string; month_label: string; paid_amount: number; paid_count: number; refunded_amount: number; }
 interface GrowthPoint { month_key: string; month_label: string; new_subs: number; churned_subs: number; net_change: number; }
 
+// حالةُ المتجر كما تحكم عليها القاعدة (`SUB_STATE_AR`). والسبعةُ الأخيرة كلماتُ خادمٍ لم يُحدَّث بعد.
 const LIFECYCLE_META: Record<string, { label: string; color: string }> = {
-    trial: { label: 'تجريبي', color: '#d97706' },
-    active: { label: 'نشط', color: '#059669' },
-    past_due: { label: 'متأخر', color: '#dc2626' },
-    cancelled: { label: 'ملغي', color: '#64748b' },
-    gifted: { label: 'هدية', color: '#8b5cf6' },
-    frozen: { label: 'مجمّد', color: '#2563eb' },
+    paid: { label: SUB_STATE_AR.paid.label, color: '#059669' },
+    free_period: { label: SUB_STATE_AR.free_period.label, color: '#2563eb' },
+    waiting: { label: SUB_STATE_AR.waiting.label, color: '#94a3b8' },
+    ended: { label: SUB_STATE_AR.ended.label, color: '#dc2626' },
+    exempt: { label: SUB_STATE_AR.exempt.label, color: '#8b5cf6' },
+    free_all: { label: SUB_STATE_AR.free_all.label, color: '#0d9488' },
+    trial: { label: SUB_STATE_AR.free_period.label, color: '#2563eb' },
+    premium: { label: SUB_STATE_AR.paid.label, color: '#059669' },
+    active: { label: SUB_STATE_AR.paid.label, color: '#059669' },
+    past_due: { label: 'تعذّر دفعه', color: '#d97706' },
+    cancelled: { label: 'أوقف التجديد', color: '#64748b' },
+    gifted: { label: SUB_STATE_AR.exempt.label, color: '#8b5cf6' },
+    frozen: { label: 'مجمّد', color: '#0891b2' },
 };
 
 const SubscriptionsSection = memo<{
@@ -180,37 +189,37 @@ const SubscriptionsSection = memo<{
                     label="متوسط اشتراك التاجر (ARPU)"
                     value={forecast ? fmtMoney(forecast.avg_arpu) : '—'}
                     scope="لكل تاجرٍ مشترك"
-                    title="المتوقّع شهرياً ÷ عدد التجّار المشتركين. لا يشمل التجّار المجانيين ولا التجريبيين."
+                    title="المتوقّع شهرياً ÷ عدد التجّار المشتركين. لا يشمل من هم في أيامهم المجانية ولا المعفيين."
                 />
                 <AdmStat
                     icon="✅"
                     label="تجّار مشتركون"
                     value={forecast ? fmtNum(forecast.paying_sellers) : '—'}
                     scope="كل المنصّة"
-                    title="تجّار على باقةٍ مدفوعة نشطة، غير موقوفين."
+                    title="تجّار لهم باقةٌ مدفوعة سارية، غير موقوفين."
                 />
                 <AdmStat
-                    icon="🧪"
-                    label="تجّار على تجربة"
+                    icon="🎁"
+                    label="في أيامهم المجانية"
                     value={forecast ? fmtNum(forecast.trial_sellers) : '—'}
                     scope="كل المنصّة"
                     tone="info"
-                    title="تجّار في فترة التجربة — لم يدفعوا بعد."
+                    title="تجّار تجري أيامهم المجانية الآن، ولم يدفعوا بعد."
                 />
                 <AdmStat
                     icon="🆓"
-                    label="تجّار على الباقة المجانية"
+                    label="بلا اشتراك مدفوع"
                     value={forecast ? fmtNum(forecast.free_sellers) : '—'}
                     scope="كل المنصّة"
-                    title="تجّار يعملون بلا اشتراك مدفوع — لا يدخلون في أي رقمٍ مالي هنا."
+                    title="المعفيون، ومن لم تبدأ أيامهم، والجميع حين تكون تاكي مجانية للجميع. لا يدخلون في أي رقمٍ مالي هنا."
                 />
                 <AdmStat
                     icon="⏳"
-                    label="اشتراكٌ ينتهي قريباً"
+                    label="تنتهي مدتهم خلال أسبوع"
                     value={forecast ? fmtNum(forecast.expires_7d) : '—'}
                     scope={forecast ? `و${fmtNum(forecast.expires_30d)} خلال ٣٠ يوماً` : undefined}
                     tone={forecast && forecast.expires_7d > 0 ? 'bad' : 'neutral'}
-                    title="عدد التجّار الذين ينتهي اشتراكهم خلال سبعة أيام. تفاصيلهم في «جدول الاشتراكات» أدناه."
+                    title="تجّار تنتهي باقتهم أو أيامهم المجانية خلال سبعة أيام. تفاصيلهم في «جدول الاشتراكات» أدناه."
                 />
             </AdmStatGrid>
 
@@ -278,17 +287,17 @@ const SubscriptionsSection = memo<{
             {/* ── جديد مقابل إلغاء ──────────────────────────────────────── */}
             {growth.length > 0 && (
                 <Block
-                    title="اشتراكاتٌ جديدة مقابل إلغاءات — آخر ١٢ شهراً"
-                    hint="الأخضر انضمام، والأحمر إلغاء"
+                    title="من اشترك أول مرة ومن انتهى اشتراكه — آخر ١٢ شهراً"
+                    hint="الأخضر أول دفعةٍ للتاجر، والأحمر اشتراكٌ انتهى ولم يُجدَّد"
                 >
                     <div style={{ marginBottom: 12 }}>
                         <AdmStatGrid cols={3}>
-                            <AdmStat label="اشتراكات جديدة" value={fmtNum(totalNew)} scope="آخر ١٢ شهراً" tone="ok" />
-                            <AdmStat label="إلغاءات" value={fmtNum(totalChurn)} scope="آخر ١٢ شهراً" tone={totalChurn > 0 ? 'bad' : 'neutral'} />
+                            <AdmStat label="اشتركوا أول مرة" value={fmtNum(totalNew)} scope="آخر ١٢ شهراً" tone="ok" />
+                            <AdmStat label="انتهى اشتراكهم" value={fmtNum(totalChurn)} scope="آخر ١٢ شهراً" tone={totalChurn > 0 ? 'bad' : 'neutral'} />
                             <AdmStat
                                 label="الصافي"
                                 value={`${net >= 0 ? '+' : '−'}${fmtNum(Math.abs(net))}`}
-                                scope="جديد ناقص إلغاء"
+                                scope="من اشترك ناقص من انتهى"
                                 tone={net > 0 ? 'ok' : net < 0 ? 'bad' : 'neutral'}
                             />
                         </AdmStatGrid>
@@ -297,7 +306,7 @@ const SubscriptionsSection = memo<{
                         {growth.map((d) => (
                             <div
                                 key={d.month_key}
-                                title={`${d.month_label}: +${admCount(d.new_subs, NEW_SUBSCRIPTIONS)} · −${admCount(d.churned_subs, CANCELLATIONS)}`}
+                                title={`${d.month_label}: اشترك ${admCount(d.new_subs, MERCHANTS)} · انتهى اشتراك ${admCount(d.churned_subs, MERCHANTS, true)}`}
                                 style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, height: '100%', justifyContent: 'flex-end' }}
                             >
                                 <div style={{ width: '100%', display: 'flex', gap: 2, alignItems: 'flex-end', height: '100%' }}>
@@ -314,9 +323,9 @@ const SubscriptionsSection = memo<{
             )}
 
             {/* ── توزيع الحالات ─────────────────────────────────────────── */}
-            <Block title="حالات الاشتراكات الآن" hint={lcTotal > 0 ? admCount(lcTotal, SUBSCRIPTIONS) : undefined}>
+            <Block title="حالات المتاجر الآن" hint={lcTotal > 0 ? admCount(lcTotal, STORES) : undefined}>
                 {lcTotal === 0 ? (
-                    <AdmEmpty icon="🍩" title="لا اشتراكات بعد" hint="يظهر التوزيع عند أوّل اشتراكٍ يُسجَّل على المنصّة." />
+                    <AdmEmpty icon="🍩" title="لا متاجر بعد" hint="يظهر التوزيع عند أوّل متجرٍ يُسجَّل على المنصّة." />
                 ) : (
                     <LifecycleDonut data={lifecycle} total={lcTotal} />
                 )}
@@ -346,7 +355,7 @@ const LifecycleDonut = memo<{ data: Array<{ status: string; cnt: number }>; tota
     };
     return (
         <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
-            <svg viewBox="0 0 100 100" style={{ width: 124, height: 124, flexShrink: 0 }} role="img" aria-label={`توزيع ${admCount(total, SUBSCRIPTIONS, true)} على الحالات`}>
+            <svg viewBox="0 0 100 100" style={{ width: 124, height: 124, flexShrink: 0 }} role="img" aria-label={`توزيع ${admCount(total, STORES, true)} على الحالات`}>
                 {arcs.map((a) => (
                     <path key={a.status} d={arcPath(a.start, a.end)} fill="none" stroke={a.meta.color} strokeWidth="12" />
                 ))}
@@ -656,29 +665,33 @@ interface SubTimelineRow {
     amount: number; discount: number; net_amount: number;
 }
 
+const stateName = (plan: string): string => LIFECYCLE_META[plan]?.label ?? 'بلا اشتراك';
+
 const TIMELINE_CSV_COLUMNS: CsvColumn<SubTimelineRow>[] = [
     { header: 'المتجر', accessor: (r) => r.shop ?? r.name },
     { header: 'الجوال', accessor: (r) => r.phone ?? '' },
-    { header: 'الباقة', accessor: (r) => r.plan },
+    { header: 'الحالة', accessor: (r) => stateName(r.plan) },
     { header: 'بداية الاشتراك', accessor: (r) => r.started_at ?? '' },
-    { header: 'انتهاء الاشتراك', accessor: (r) => r.expires_at ?? '' },
+    { header: 'تنتهي مدته في', accessor: (r) => r.expires_at ?? '' },
     { header: 'أيام متبقية', accessor: (r) => r.days_remaining ?? '' },
     { header: 'المبلغ', accessor: (r) => r.amount },
     { header: 'الخصم %', accessor: (r) => r.discount },
     { header: 'الصافي', accessor: (r) => r.net_amount },
 ];
 
+const timelineEnded = (r: SubTimelineRow): boolean => r.plan === 'ended' || (r.days_remaining !== null && r.days_remaining < 0);
+
 const SubscriptionTimelineSection = memo<{ data: SubTimelineRow[]; onOpenSeller: (id: string) => void }>(({ data, onOpenSeller }) => {
     const expiringSoon = data.filter((r) => r.days_remaining !== null && r.days_remaining >= 0 && r.days_remaining <= 7);
     const expiringMonth = data.filter((r) => r.days_remaining !== null && r.days_remaining > 7 && r.days_remaining <= 30);
-    const expired = data.filter((r) => r.days_remaining !== null && r.days_remaining < 0);
+    const expired = data.filter(timelineEnded);
     const sum = (rows: SubTimelineRow[]) => rows.reduce((s, r) => s + r.net_amount, 0);
 
     return (
         <AdmSection
             icon="📅"
             title="جدول الاشتراكات"
-            desc="كل تاجرٍ مشترك ومتى ينتهي اشتراكه. المبالغ هنا اشتراكاتٌ لتاكي، لا مبيعات متجره."
+            desc="كل متجرٍ وحالته ومتى تنتهي مدته. المبالغ هنا اشتراكاتٌ لتاكي، لا مبيعات المتجر."
             collapsible
             defaultOpen={false}
             badge={{ text: admCount(data.length, MERCHANTS), tone: 'neutral' }}
@@ -696,27 +709,27 @@ const SubscriptionTimelineSection = memo<{ data: SubTimelineRow[]; onOpenSeller:
                 <AdmStat
                     label="ينتهي خلال ٧ أيام"
                     value={fmtNum(expiringSoon.length)}
-                    scope={`${fmtMoney(sum(expiringSoon))} شهرياً`}
+                    scope={`قيمتها ${fmtMoney(sum(expiringSoon))}`}
                     tone={expiringSoon.length ? 'bad' : 'neutral'}
-                    title="اشتراكاتٌ على وشك الانتهاء — تواصلٌ الآن يمنع الفقد."
+                    title="باقاتٌ وأيامٌ مجانية على وشك الانتهاء — تواصلٌ الآن يمنع الفقد."
                 />
                 <AdmStat
                     label="ينتهي خلال ٣٠ يوماً"
                     value={fmtNum(expiringMonth.length)}
-                    scope={`${fmtMoney(sum(expiringMonth))} شهرياً`}
+                    scope={`قيمتها ${fmtMoney(sum(expiringMonth))}`}
                     tone={expiringMonth.length ? 'warn' : 'neutral'}
                 />
                 <AdmStat
-                    label="منتهٍ بالفعل"
+                    label="انتهت مدته"
                     value={fmtNum(expired.length)}
-                    scope={`${fmtMoney(sum(expired))} شهرياً`}
-                    title="اشتراكاتٌ انقضت ولم تُجدَّد بعد."
+                    scope="كل المنصّة"
+                    title="متاجر انتهت باقتها أو أيامها المجانية ولم تشترك بعدها."
                 />
             </AdmStatGrid>
 
             <div style={{ marginTop: 14, maxHeight: 340, overflowY: 'auto' }}>
                 {data.length === 0 ? (
-                    <AdmEmpty icon="📅" title="لا اشتراكات مسجّلة" hint="تظهر هنا كل باقةٍ تُطبَّق على تاجر من شاشة «التجّار»." />
+                    <AdmEmpty icon="📅" title="لا متاجر بعد" hint="يظهر هنا كل متجرٍ وحالته متى سُجّل أوّل تاجر." />
                 ) : (
                     data.slice(0, 25).map((row) => (
                         <TimelineRow key={row.store_id} row={row} onOpen={() => onOpenSeller(row.store_id)} />
@@ -753,7 +766,10 @@ const RowButton: React.FC<{ onClick?: () => void; children: React.ReactNode }> =
 
 const TimelineRow = memo<{ row: SubTimelineRow; onOpen: () => void }>(({ row, onOpen }) => {
     const dr = row.days_remaining;
-    const tone: Tone = dr === null ? 'neutral' : dr < 0 ? 'bad' : dr <= 7 ? 'bad' : dr <= 30 ? 'warn' : 'neutral';
+    const ended = timelineEnded(row);
+    const tone: Tone = ended ? 'bad' : dr === null ? 'neutral' : dr <= 7 ? 'bad' : dr <= 30 ? 'warn' : 'neutral';
+    const state = stateName(row.plan);
+    const left = dr === null ? '' : dr < 0 ? `منتهٍ منذ ${admCount(-dr, DAYS, true)}` : dr === 0 ? 'ينتهي اليوم' : `يتبقّى ${admCount(dr, DAYS)}`;
     return (
         <RowButton onClick={onOpen}>
             <span style={{ flex: 1, minWidth: 0 }}>
@@ -766,14 +782,10 @@ const TimelineRow = memo<{ row: SubTimelineRow; onOpen: () => void }>(({ row, on
             </span>
             <span style={{ flexShrink: 0, textAlign: 'left' }}>
                 <span style={{ display: 'block', fontSize: '.84rem', fontWeight: 900, color: 'var(--adm-ok-fg)', fontVariantNumeric: 'tabular-nums' }}>
-                    {fmtMoney(row.net_amount)}
+                    {row.net_amount > 0 ? fmtMoney(row.net_amount) : state}
                 </span>
                 <span style={{ display: 'block', fontSize: '.7rem', fontWeight: 800, color: `var(--adm-${tone}-fg)`, fontVariantNumeric: 'tabular-nums' }}>
-                    {dr === null
-                        ? 'بلا تاريخ انتهاء'
-                        : dr < 0
-                            ? `منتهٍ منذ ${admCount(Math.abs(dr), DAYS, true)}`
-                            : `يتبقّى ${admCount(dr, DAYS)}`}
+                    {left || (row.net_amount > 0 ? state : '')}
                 </span>
             </span>
         </RowButton>
@@ -794,8 +806,9 @@ const CHURNED_CSV_COLUMNS: CsvColumn<ChurnedRow>[] = [
     { header: 'المتجر', accessor: (r) => r.shop ?? r.name },
     { header: 'الجوال', accessor: (r) => r.phone ?? '' },
     { header: 'انتهى في', accessor: (r) => r.ended_at },
-    { header: 'أيام منذ الإلغاء', accessor: (r) => r.days_since_churn },
-    { header: 'قيمة الاشتراك المفقود', accessor: (r) => r.last_amount },
+    { header: 'أيام منذ الانتهاء', accessor: (r) => r.days_since_churn },
+    { header: 'ما انتهى', accessor: (r) => (r.plan === 'free_period' || r.plan === 'trial' ? 'أيامه المجانية' : 'باقته') },
+    { header: 'آخر مبلغ دفعه', accessor: (r) => r.last_amount },
 ];
 
 const ChurnedSection = memo<{ data: ChurnedRow[]; onOpenSeller: (id: string) => void }>(({ data, onOpenSeller }) => {
@@ -803,31 +816,31 @@ const ChurnedSection = memo<{ data: ChurnedRow[]; onOpenSeller: (id: string) => 
     return (
         <AdmSection
             icon="🪦"
-            title="اشتراكاتٌ فُقدت — فرصة استرجاع"
-            desc="تجّار اشتركوا في تاكي ثم تركوا خلال آخر ٩٠ يوماً."
+            title="متاجر انتهت مدتها — فرصة استرجاع"
+            desc="تجّار انتهت باقتهم أو أيامهم المجانية خلال آخر ٩٠ يوماً ولم يشتركوا بعدها."
             collapsible
             defaultOpen={false}
-            badge={data.length ? { text: admCount(data.length, MERCHANTS), tone: 'warn' } : { text: 'لا فقد', tone: 'ok' }}
+            badge={data.length ? { text: admCount(data.length, MERCHANTS), tone: 'warn' } : { text: 'لا أحد', tone: 'ok' }}
             action={
                 <ExportButton
                     rows={data}
                     columns={CHURNED_CSV_COLUMNS}
                     filenameStem="taki-win-back-list"
                     accent="purple"
-                    tooltip="تنزيل قائمة التجّار الذين تركوا — للتواصل معهم"
+                    tooltip="تنزيل قائمة هؤلاء التجّار — للتواصل معهم"
                 />
             }
         >
             {data.length === 0 ? (
-                <AdmEmpty icon="🎉" title="لم يترك أي تاجرٍ اشتراكه" hint="لا إلغاءات في آخر ٩٠ يوماً." />
+                <AdmEmpty icon="🎉" title="لم تنتهِ مدة أي تاجر" hint="لا أحد في آخر ٩٠ يوماً." />
             ) : (
                 <>
                     <AdmStat
-                        label="اشتراكاتٌ فُقدت شهرياً"
+                        label="آخر ما دفعوه لتاكي"
                         value={fmtMoney(totalLost)}
                         scope={`${admCount(data.length, MERCHANTS)} · آخر ٩٠ يوماً`}
                         tone="bad"
-                        title="مجموع ما كان هؤلاء التجّار يدفعونه لتاكي شهرياً قبل تركهم. مالُ اشتراكاتٍ لا مبيعات."
+                        title="مجموع آخر مبلغ اشتراكٍ دفعه كلٌّ منهم. ومن انتهت أيامه المجانية ولم يدفع يُحسب صفراً."
                     />
                     <div style={{ marginTop: 14, maxHeight: 340, overflowY: 'auto' }}>
                         {data.map((row) => (
@@ -853,7 +866,7 @@ const ChurnedSection = memo<{ data: ChurnedRow[]; onOpenSeller: (id: string) => 
                                 </span>
                                 <span style={{ flexShrink: 0, textAlign: 'left' }}>
                                     <span style={{ display: 'block', fontSize: '.73rem', fontWeight: 800, color: 'var(--adm-bad-fg)' }}>
-                                        منذ {fmtNum(row.days_since_churn)} يوماً
+                                        {row.days_since_churn > 0 ? `منذ ${admCount(row.days_since_churn, DAYS, true)}` : 'اليوم'}
                                     </span>
                                     <span style={{ display: 'block', fontSize: '.68rem', color: 'var(--adm-fg-3)', fontWeight: 600 }}>
                                         {fmtDate(row.ended_at)}

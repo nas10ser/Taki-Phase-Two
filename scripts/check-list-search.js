@@ -42,7 +42,7 @@ check('وكلُّ كلمةٍ يجب أن تُطابق (`every` لا `some`)',
 const SCREENS = [
     ['src/pages/MyComplaints.tsx', 'شكاواي', 'search.rows.map(', '{rows.map('],
     ['src/pages/Contests.tsx', 'المسابقات', 'search.rows.map(', '{shown.map('],
-    ['src/pages/Subscription.tsx', 'فواتيري', 'search.rows.map(', '{rows.map('],
+    ['src/components/MySubscriptionInvoices.tsx', 'فواتيري', 'search.rows.map(', '{rows.map('],
     ['src/pages/Profile.tsx', 'المتاجر المتابَعة', 'followedSearch.rows.map(', 'followedMerchantsList.map(m => ('],
     ['src/pages/admin/AdminAdmins.tsx', 'فريق الإدارة', 'search.rows.map(', '{staff.map('],
     ['src/pages/admin/AdminModeration.tsx', 'الإنذارات', 'search.rows.map(', '{flags.map('],

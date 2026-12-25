@@ -251,11 +251,14 @@ const TELEGRAM_CHECKS = [
  * يُحمّل وحدةَ TypeScript ويُعيد صادراتها. بلا `inert` يرمي عند أيّ استيراد (وحدةٌ صافية)؛ ومعه يُعطى كلُّ
  * استيرادٍ كائناً خاملاً — لوحدةٍ نقرأ منها دالّةَ نصٍّ لا تمسّ ما استوردته.
  */
+/** ما تستورده `publishError.ts` من جوارها (صيغُ العدد وجملُ سقف المواقع) — صافيةٌ كذلك. */
+const PURE_NEAR = new Set(['./locationCapText', './arPlural']);
 function loadPure(source, { inert = false } = {}) {
     const out = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
     const mod = { exports: {} };
     const req = (id) => {
         if (inert) return new Proxy({}, { get: () => () => undefined });
+        if (PURE_NEAR.has(id)) return loadPure(read(`src/utils/${id.slice(2)}.ts`));
         throw new Error('استيرادٌ غيرُ متوقَّع: ' + id);
     };
     new Function('require', 'module', 'exports', out.outputText)(req, mod, mod.exports);

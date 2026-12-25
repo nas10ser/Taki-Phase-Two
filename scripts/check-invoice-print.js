@@ -146,7 +146,7 @@ check('Ⓑ٣ ولا ورقةَ ولا إطارَ خاصّاً بها — الط�
 
 // ═══ Ⓒ كلُّ مستندٍ آخر ════════════════════════════════════════════════════════
 const SCREENS = [
-    { file: 'src/pages/Subscription.tsx', fns: ['const openInvoice = async (p: InvoicePayment) => {'] },
+    { file: 'src/components/MySubscriptionInvoices.tsx', fns: ['const openInvoice = async (p: InvoicePayment) => {'] },
     {
         file: 'src/pages/admin/AdminTax.tsx',
         fns: ['const openInvoice = async (p: PaymentRow) => {', 'const printAllInvoices = async () => {', 'const printVatReturn = () => {'],

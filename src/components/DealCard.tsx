@@ -13,7 +13,7 @@ import { dealService } from '../services/dealService';
 import { captureError } from '../services/sentry';
 import { isDealComingSoon, sponsorLabelText, SponsorLabel, getLovedBadge } from '../utils/helpers';
 // v16.93 — «حُجز N مرّة»: الصياغةُ من المحرّك الواحد، فـ«٢ مرّات» خطأٌ يمسكه `check-ar-plural`.
-import { arCount, enCount, TIMES } from '../utils/arPlural';
+import { arCount, enCount, LOCATIONS, TIMES } from '../utils/arPlural';
 import { getShopStatus } from '../utils/workingHours';
 import { thumbUrl, thumbSrcSet, CARD_SIZES, imgFallback } from '../utils/thumb';
 import DealCountdown from './DealCountdown';
@@ -444,7 +444,7 @@ const DealCard: React.FC<Props> = ({ deal, onClick, isSponsored, sponsorLabel, p
                                     fontSize: '0.75rem', fontWeight: 900, color: 'var(--secondary)',
                                     background: 'var(--secondary-light)', borderRadius: 999, padding: '3px 8px',
                                 }}>
-                                    📍 {isRTL ? `${deal.locations.length} مواقع` : `${deal.locations.length} locations`}
+                                    📍 {isRTL ? arCount(deal.locations.length, LOCATIONS) : `${deal.locations.length} locations`}
                                 </span>
                             )}
                         </div>

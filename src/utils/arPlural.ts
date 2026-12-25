@@ -23,9 +23,14 @@ export interface ArForms {
     twoGen?: string;
     /** ٣‑١٠ — جمع القلّة: «ساعات» / «رسائل» (بلا العدد؛ يُضاف تلقائياً) */
     few: string;
-    /** ١١ فما فوق — مفردٌ: «ساعة» / «رسالة» (بلا العدد؛ يُضاف تلقائياً) */
+    /** ١١ إلى ٩٩ — مفردٌ منصوب: «ساعة» / «يوماً» (بلا العدد؛ يُضاف تلقائياً) */
     many: string;
+    /** المئاتُ وما يلحق بها (١٠٠ · ١٠١ · ٢٠٠) والصفر — مفردٌ بلا تنوين: «١٠٠ يوم». يُشتقّ من `many`، ولا يُكتب إلّا لما يشذّ («مشترٍ»). */
+    hundred?: string;
 }
+
+/** «١١ يوماً» لكن «١٠٠ يوم»: بعد المئات يزول التنوين. */
+const bare = (w: string): string => w.replace(/اً(?=\s|$)/g, '');
 
 /**
  * صياغةُ الرقم نفسه. الافتراضُ `String` — أي الشكلُ الذي كانت عليه الدالّة
@@ -53,8 +58,10 @@ export const arCount = (
     if (!Number.isInteger(n)) return `${fmt(n)} ${f.many}`;
     if (n === 1) return f.one;
     if (n === 2) return genitive ? (f.twoGen || f.two) : f.two;
-    if (n >= 3 && n <= 10) return `${fmt(n)} ${f.few}`;
-    return `${fmt(n)} ${f.many}`;
+    const r = Math.abs(n) % 100;
+    if (r >= 3 && r <= 10) return `${fmt(n)} ${f.few}`;
+    if (r >= 11) return `${fmt(n)} ${f.many}`;
+    return `${fmt(n)} ${f.hundred || bare(f.many)}`;
 };
 
 export const HOURS: ArForms = {
@@ -111,6 +118,10 @@ export const DEALS: ArForms = {
 export const EXCLUSIVE_DEALS: ArForms = {
     one: 'عرض حصري واحد', two: 'عرضان حصريّان', twoGen: 'عرضين حصريّين',
     few: 'عروض حصريّة', many: 'عرضاً حصرياً',
+};
+
+export const LOCATIONS: ArForms = {
+    one: 'موقع واحد', two: 'موقعان', twoGen: 'موقعين', few: 'مواقع', many: 'موقعاً',
 };
 
 export const PHOTOS: ArForms = {

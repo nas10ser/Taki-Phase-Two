@@ -12,6 +12,7 @@ import { Link } from 'react-router-dom';
 import AnalyticsToggleRow from '../../components/AnalyticsToggleRow';
 import PromoPushToggleRow from '../../components/PromoPushToggleRow';
 import { LEGAL_VERSION } from '../../data/legalVersion';
+import { sendComplaintPlace } from '../../data/complaints';
 import { LegalLayout, Section, Paragraph, Bullets } from './LegalLayout';
 import { useApp } from '../../context/AppContext';
 import { PRIVACY_PAYMENT_CLAUSE } from '../../data/legalTexts';
@@ -301,8 +302,8 @@ const Privacy: React.FC = () => {
                 <Paragraph>
                     {isRTL ? (
                         <>
-                            لممارسة أيّ من هذه الحقوق، يُرجى التواصل معنا عبر زرّ
-                            «📣 الشكاوى / تواصل الإدارة» داخل التطبيق أو من{' '}
+                            لممارسة أيّ من هذه الحقوق، راسلنا من{' '}
+                            {sendComplaintPlace(true)} أو من{' '}
                             <a href="/contact" className="text-emerald-600 font-bold underline">صفحة اتصل بنا</a>،
                             مع تقديم ما يُثبت هويّتك. سنَسعى للاستجابة <strong>ضمن المدد المنصوص عليها نظاماً</strong>،
                             وقد يَتعذّر الاستجابة في حالات يُحدّدها النظام (كالطلبات
@@ -311,9 +312,8 @@ const Privacy: React.FC = () => {
                         </>
                     ) : (
                         <>
-                            To exercise any of these rights, please contact us via the
-                            «📣 Complaints / Contact the Admin» button inside the app or
-                            through the{' '}
+                            To exercise any of these rights, write to us from{' '}
+                            {sendComplaintPlace(false)}, or through the{' '}
                             <a href="/contact" className="text-emerald-600 font-bold underline">Contact Us</a>{' '}
                             page, providing proof of identity. We will endeavour to respond{' '}
                             <strong>within the periods prescribed by law</strong>. A
@@ -566,15 +566,15 @@ const Privacy: React.FC = () => {
                     {isRTL ? (
                         <>
                             لأيّ شأن يَتعلّق بهذه السياسة أو بمعالجة بياناتك الشخصية، يُمكنك
-                            التواصل معنا عبر زرّ «📣 الشكاوى / تواصل الإدارة» داخل التطبيق
+                            التواصل معنا من {sendComplaintPlace(true)}
                             أو عبر <a href="/contact" className="text-emerald-600 font-bold underline">صفحة اتصل بنا</a>.
                             ولأكثر الاستفسارات شيوعاً، يُرجى مراجعة <a href="/faq" className="text-emerald-600 font-bold underline">صفحة الأسئلة الشائعة</a>.
                         </>
                     ) : (
                         <>
                             For any matter relating to this policy or to the processing of
-                            your personal data, you can contact us via the «📣 Complaints /
-                            Contact the Admin» button inside the app or through the{' '}
+                            your personal data, you can write to us from{' '}
+                            {sendComplaintPlace(false)}, or through the{' '}
                             <a href="/contact" className="text-emerald-600 font-bold underline">Contact Us</a>{' '}
                             page. For the most common questions, please consult the{' '}
                             <a href="/faq" className="text-emerald-600 font-bold underline">Frequently Asked Questions</a>.

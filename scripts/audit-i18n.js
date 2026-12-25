@@ -126,16 +126,20 @@ const audit = (read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8')) => wal
  * وينقص ⇒ يقف أيضاً حتى يُخفض هنا، فلا يبقى مكانٌ يختبئ فيه النصُّ التالي.
  */
 const ON_PURPOSE = {
-    'src/utils/arPlural.ts': [85, 'جداولُ الجمع العربيّ — والإنجليزيُّ له `enCount`'],
+    'src/utils/arPlural.ts': [90, 'جداولُ الجمع العربيّ — والإنجليزيُّ له `enCount`'],
     'src/repositories/operationsRepository.ts': [28, 'شاشاتُ الإدارة وحدها'],
     'src/repositories/outageCreditRepository.ts': [16, 'شاشاتُ الإدارة وحدها'],
-    'src/utils/invoice.ts': [17, 'الفاتورةُ الضريبيّة لاشتراك تاكي — مستندٌ عربيٌّ بنظامه'],
+    'src/utils/invoice.ts': [16, 'الفاتورةُ الضريبيّة لاشتراك تاكي — مستندٌ عربيٌّ بنظامه'],
     'src/context/AppContext.tsx': [14, 'تصفّحُ المدير بحساب غيره (١٣) · والاسمُ المحفوظ «مستخدم» يُترجَم عند العرض بـ`shownName`'],
     'src/repositories/contestRepository.ts': [11, 'أخطاءُ شاشة المسابقات في الإدارة'],
     'src/pages/AdminDashboard.tsx': [9, 'لوحةُ الإدارة'],
     'src/services/platformSettingWrite.ts': [6, 'حفظُ إعدادات المنصّة — للإدارة'],
     'src/boot-watchdog.ts': [3, 'شاشةُ تعذّر الفتح: باللغتين معاً، قبل أن تُعرف اللغة'],
-    'src/pages/Subscription.tsx': [2, 'عنوانُ الفاتورة الضريبيّة · وسببٌ يُكتب في سجلّ الإدارة'],
+    'src/components/MySubscriptionInvoices.tsx': [1, 'عنوانُ الفاتورة الضريبيّة لاشتراك تاكي — مستندٌ عربيٌّ بنظامه'],
+    'src/utils/subscriptionGrant.ts': [18, 'منحُ باقةٍ أو أيّامٍ من لوحة المدير — وحدها'],
+    'src/repositories/subscriptionAdminRepository.ts': [6, 'رسائلُ لوحة المدير وحدها'],
+    'src/repositories/packageRepository.ts': [2, 'رفضُ حفظ الباقات — لوحةُ المدير وحدها'],
+    'src/repositories/hiddenDealsRepository.ts': [7, 'إخفاءُ العروض ورفعُه — لوحةُ المدير وحدها'],
     'src/context/authListener.ts': [1, 'الاسمُ المحفوظ «مستخدم» — يُترجَم عند العرض بـ`shownName`'],
     'src/context/stopImpersonating.ts': [1, 'رجوعُ المدير إلى حسابه'],
     'src/repositories/userRepository.ts': [1, 'الاسمُ المحفوظ «مستخدم» — يُترجَم عند العرض بـ`shownName`'],

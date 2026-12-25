@@ -228,7 +228,7 @@ const BREAKS = [
     { name: 'إسقاطُ تحديث السقف المحلّيّ', expect: '②',
         mutations: [{ anchor: 'if (liveMax !== ownerMaxLocations) setOwnerMaxLocations(liveMax);', to: '' }] },
     { name: 'رفضُ القاعدة لا ينقل إلى التعديل', expect: '③',
-        mutations: [{ anchor: "                history.push(`/seller?tab=form&edit=${deal.id}&origin=expired&source=store`);\n                return;\n            }\n            setViewTab('active');",
+        mutations: [{ anchor: "                history.push(`/seller?tab=form&edit=${deal.id}&origin=expired&source=store&told=1`);\n                return;\n            }\n            setViewTab('active');",
             to: "                return;\n            }\n            setViewTab('active');" }] },
     { name: 'التفعيلُ بلا مواءمةٍ مع الباقة', expect: '⑤',
         mutations: [{ anchor: 'const prepared = await prepareDealForActivation(deal, { restoreQuantity: false });', to: 'const prepared = deal;' }] },

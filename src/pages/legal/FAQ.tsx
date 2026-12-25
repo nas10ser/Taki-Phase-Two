@@ -9,6 +9,7 @@ import ChatWindowHours from '../../components/ChatWindowHours';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { LEGAL_VERSION } from '../../data/legalVersion';
+import { sendComplaintPlace } from '../../data/complaints';
 import { LegalLayout, Section } from './LegalLayout';
 import { useApp } from '../../context/AppContext';
 import HoldHours from '../../components/HoldHours';
@@ -89,7 +90,7 @@ const howItWorksAR: QA[] = [
     },
     {
         q: 'ما الذي يحدث عند نشوء خلاف بين المشتري والتاجر؟',
-        a: <p>الخلاف يُحَلّ بين الطرفين مباشرة وفقاً لسياسة التاجر المُعلَنة والأنظمة السعودية لحماية المستهلك. تتدخّل TAKI كميسِّر للتواصل فقط عبر زر «📣 الشكاوى» داخل التطبيق. للنزاعات التي لا تُحلّ ودّياً، يحقّ للطرف غير الراضي اللجوء إلى وزارة التجارة، منصّة معروف، أو المحاكم السعودية المختصّة.</p>,
+        a: <p>الخلاف يُحَلّ بين الطرفين مباشرة وفقاً لسياسة التاجر المُعلَنة والأنظمة السعودية لحماية المستهلك. تتدخّل TAKI كميسِّر للتواصل فقط عبر {sendComplaintPlace(true)}. للنزاعات التي لا تُحلّ ودّياً، يحقّ للطرف غير الراضي اللجوء إلى وزارة التجارة، منصّة معروف، أو المحاكم السعودية المختصّة.</p>,
     },
 ];
 
@@ -124,7 +125,7 @@ const howItWorksEN: QA[] = [
     },
     {
         q: 'What happens if a dispute arises between buyer and merchant?',
-        a: <p>The dispute is resolved between the two parties directly under the merchant's published policy and Saudi consumer-protection laws. TAKI intervenes only as a facilitator of communication, through the «📣 Complaints» button inside the app. For disputes that cannot be settled amicably, the dissatisfied party may approach the Ministry of Commerce, the Maroof Platform, or the competent Saudi courts.</p>,
+        a: <p>The dispute is resolved between the two parties directly under the merchant's published policy and Saudi consumer-protection laws. TAKI intervenes only as a facilitator of communication, through {sendComplaintPlace(false)}. For disputes that cannot be settled amicably, the dissatisfied party may approach the Ministry of Commerce, the Maroof Platform, or the competent Saudi courts.</p>,
     },
 ];
 
@@ -173,7 +174,7 @@ const buyerFAQ_AR: QA[] = [
     },
     {
         q: 'دفعت إلكترونياً — ممن أطلب الاسترداد؟',
-        a: <p><strong>من التاجر مباشرة</strong> عبر بوابة الدفع الخاصّة به ووفق سياسته المُعلَنة — المنصّة لا تملك الوصول للأموال ولا صلاحية ردّها. وتواصُلك معه يكون من <strong>محادثة الطلب نفسها</strong>، وهي تبقى مفتوحةً للكتابة <ChatWindowHours /> <strong>بعد إغلاق الطلب</strong> حتى تستطيع طلبَ الاسترداد بعد الاستلام. وبعد انتهاء المهلة تبقى المحادثة محفوظةً للقراءة، ويكون طريقُك <strong>«📣 الشكاوى»</strong> داخل التطبيق.</p>,
+        a: <p><strong>من التاجر مباشرة</strong> عبر بوابة الدفع الخاصّة به ووفق سياسته المُعلَنة — المنصّة لا تملك الوصول للأموال ولا صلاحية ردّها. وتواصُلك معه يكون من <strong>محادثة الطلب نفسها</strong>، وهي تبقى مفتوحةً للكتابة <ChatWindowHours /> <strong>بعد إغلاق الطلب</strong> حتى تستطيع طلبَ الاسترداد بعد الاستلام. وبعد انتهاء المهلة تبقى المحادثة محفوظةً للقراءة، ويكون طريقُك <strong>{sendComplaintPlace(true)}</strong>.</p>,
     },
     {
         q: 'كم مدّة صلاحية الحجز؟',
@@ -206,7 +207,7 @@ const buyerFAQ_AR: QA[] = [
     },
     {
         q: 'كيف أحصل على استرداد إذا كان المنتج تالفاً أو لم يطابق الوصف؟',
-        a: <p>الاسترداد يتمّ <strong>عبر التاجر مباشرةً</strong> وفق سياسته المُعلَنة (كل تاجر له سياسته). تواصَل معه أوّلاً من <strong>محادثة الطلب</strong> — وهي تبقى مفتوحةً للكتابة <ChatWindowHours /> بعد إغلاق الطلب، فلا تُقفل في وجهك لحظةَ الاستلام. إن لم يستجب أو رفض الالتزام بسياسته، ارفع شكوى عبر «📣 الشكاوى» داخل التطبيق. للنزاعات التي لا تُحلّ، يحقّ لك التقدّم إلى <a href="https://mc.gov.sa" target="_blank" rel="noopener noreferrer" className="text-emerald-600 font-bold underline">وزارة التجارة</a> أو <a href="https://maroof.sa" target="_blank" rel="noopener noreferrer" className="text-emerald-600 font-bold underline">منصّة معروف</a>.</p>,
+        a: <p>الاسترداد يتمّ <strong>عبر التاجر مباشرةً</strong> وفق سياسته المُعلَنة (كل تاجر له سياسته). تواصَل معه أوّلاً من <strong>محادثة الطلب</strong> — وهي تبقى مفتوحةً للكتابة <ChatWindowHours /> بعد إغلاق الطلب، فلا تُقفل في وجهك لحظةَ الاستلام. إن لم يستجب أو رفض الالتزام بسياسته، ارفع شكوى عبر {sendComplaintPlace(true)}. للنزاعات التي لا تُحلّ، يحقّ لك التقدّم إلى <a href="https://mc.gov.sa" target="_blank" rel="noopener noreferrer" className="text-emerald-600 font-bold underline">وزارة التجارة</a> أو <a href="https://maroof.sa" target="_blank" rel="noopener noreferrer" className="text-emerald-600 font-bold underline">منصّة معروف</a>.</p>,
     },
     {
         q: 'كيف أقيّم تجربتي مع متجر؟',
@@ -243,7 +244,7 @@ const buyerFAQ_AR: QA[] = [
         q: 'تَعرّضت لاحتيال أو إساءة من تاجر، ماذا أفعل؟',
         a: <ol className="list-decimal ps-5 space-y-1">
             <li>ارفع بَلاغاً فوريّاً عبر زرّ «🚩 إبلاغ» على المتجر أو العرض.</li>
-            <li>راسل الإدارة عبر «📣 الشكاوى» مع كلّ التفاصيل والأدلّة.</li>
+            <li>راسل الإدارة عبر {sendComplaintPlace(true)} مع كلّ التفاصيل والأدلّة.</li>
             <li>تَوجّه إلى أقرب مَركز شرطة وارفع شكوى رسمية ضدّ المُحتال.</li>
             <li>TAKI ليست طرفاً في النزاع، لكنّها تَتعاون مع الجهات الأمنية وتُقدّم البيانات المُتاحة عند ورود طلب رسميّ. وتُوقف الحسابات المُتورّطة لحماية المستخدمين الآخرين.</li>
         </ol>,
@@ -255,7 +256,7 @@ const buyerFAQ_AR: QA[] = [
             <ul className="list-disc ps-5 space-y-1 mt-2">
                 <li>احظر المُستخدم فوراً من خلال أدوات الحظر في الشات.</li>
                 <li>ارفع بلاغاً عَلى الحساب المُسيء.</li>
-                <li>راسل الإدارة عبر «📣 الشكاوى».</li>
+                <li>راسل الإدارة عبر {sendComplaintPlace(true)}.</li>
                 <li>عند وقوع ضرر، ارفع شكوى لدى الجهات الأمنية، أو هيئة حقوق الإنسان (<a href="https://www.hrc.gov.sa" target="_blank" rel="noopener noreferrer" className="text-emerald-600 font-bold underline">hrc.gov.sa</a>) عند الحاجة.</li>
             </ul>
         </>,
@@ -352,7 +353,7 @@ const buyerFAQ_EN: QA[] = [
     },
     {
         q: 'How do I obtain a refund if a product is faulty or does not match the description?',
-        a: <p>The refund is processed <strong>directly through the merchant</strong> under their published policy (every merchant has its own). Contact them first via the booking chat. If they do not respond or refuse to honour their policy, raise a complaint via «📣 Complaints» inside the app. For unresolved disputes you may approach the <a href="https://mc.gov.sa" target="_blank" rel="noopener noreferrer" className="text-emerald-600 font-bold underline">Ministry of Commerce</a> or the <a href="https://maroof.sa" target="_blank" rel="noopener noreferrer" className="text-emerald-600 font-bold underline">Maroof Platform</a>.</p>,
+        a: <p>The refund is processed <strong>directly through the merchant</strong> under their published policy (every merchant has its own). Contact them first via the booking chat. If they do not respond or refuse to honour their policy, raise a complaint through {sendComplaintPlace(false)}. For unresolved disputes you may approach the <a href="https://mc.gov.sa" target="_blank" rel="noopener noreferrer" className="text-emerald-600 font-bold underline">Ministry of Commerce</a> or the <a href="https://maroof.sa" target="_blank" rel="noopener noreferrer" className="text-emerald-600 font-bold underline">Maroof Platform</a>.</p>,
     },
     {
         q: 'How do I rate my experience with a store?',
@@ -389,7 +390,7 @@ const buyerFAQ_EN: QA[] = [
         q: 'I have been defrauded or mistreated by a merchant — what do I do?',
         a: <ol className="list-decimal ps-5 space-y-1">
             <li>Raise an immediate report via the «🚩 Report» button on the store or offer.</li>
-            <li>Message the administration via «📣 Complaints» with all the details and evidence.</li>
+            <li>Message the administration through {sendComplaintPlace(false)} with all the details and evidence.</li>
             <li>Visit the nearest police station and lodge a formal complaint against the offender.</li>
             <li>TAKI is not a party to the dispute, but it cooperates with the security authorities and provides available data on receipt of an official request. It also suspends the accounts involved to protect other users.</li>
         </ol>,
@@ -401,7 +402,7 @@ const buyerFAQ_EN: QA[] = [
             <ul className="list-disc ps-5 space-y-1 mt-2">
                 <li>Block the user immediately using the blocking tools in the chat.</li>
                 <li>Report the offending account.</li>
-                <li>Message the administration via «📣 Complaints».</li>
+                <li>Message the administration through {sendComplaintPlace(false)}.</li>
                 <li>If harm has been done, lodge a complaint with the security authorities, or with the Human Rights Commission (<a href="https://www.hrc.gov.sa" target="_blank" rel="noopener noreferrer" className="text-emerald-600 font-bold underline">hrc.gov.sa</a>) where needed.</li>
             </ul>
         </>,
@@ -447,7 +448,7 @@ const merchantFAQ_AR: QA[] = [
     },
     {
         q: 'هل التسجيل كتاجر مدفوع؟',
-        a: <p><strong>نعم</strong> — يَلزم اشتراك مدفوع لمتابعة النشر واستقبال الحجوزات. تتعدّد الباقات <strong>بحسب عدد المواقع (اللوكيشنات)</strong> التي يحتاجها متجرك، وتُعرض أسعارها وتفاصيلها <strong>داخل التطبيق وقت الاشتراك وقد تتغيّر</strong> (لا سعر ثابت مُعلَن مسبقاً). وإن أتاحت المنصّة عرضاً تعريفياً أو مدّةَ تجربة فتُعلَن داخل التطبيق وقتها، ولا تلتزم بها المنصّة دائماً. النموذج العامّ: «اشترك ويتجدّد تلقائياً، وأوقف التجديد متى تشاء واستفد حتى نهاية المدّة المدفوعة» (راجع <a href="/refund" className="text-emerald-600 font-bold underline">سياسة الاسترداد</a>).</p>,
+        a: <p><strong>التسجيل مجاني.</strong> وحين يلزم الاشتراك لنشر العروض ترى في لوحتك حالة اشتراكك: متى تنتهي مدتك المجانية إن كانت لك، وزرّ «الباقات» الذي يعرض الباقات وأسعارها. وتختلف الباقات <strong>بعدد مواقع متجرك</strong>، ولا حدّ لعدد منتجاتك في أيّ باقة. وحين تنتهي مدتك تتوقف عروضك عن الظهور حتى تختار باقة، ثم تعيد تفعيلها من «عروضي». وتقول لك صفحة الاشتراك متى تنتهي باقتك وهل تتجدّد وحدها، وإن أوقفت التجديد بقيت سارية حتى نهاية مدّتها (راجع <a href="/refund" className="text-emerald-600 font-bold underline">سياسة الاسترداد</a>).</p>,
     },
     {
         q: 'كم سعر الاشتراك؟ وهل هو ثابت؟',
@@ -485,7 +486,7 @@ const merchantFAQ_AR: QA[] = [
     },
     {
         q: 'هل يتجدّد اشتراكي تلقائياً؟',
-        a: <p>نعم. الاشتراك المدفوع <strong>يتجدّد تلقائياً بنفس الباقة والمبلغ</strong> عند نهاية كلّ مدّة حتى لا تنقطع عروضك عن الظهور، ويصلك <strong>تذكير قبل التجديد بعدّة أيام</strong>. ويمكنك <strong>إيقاف التجديد التلقائي في أيّ لحظة</strong> — من صفحة الاشتراك إن كان الدفع عبر بوّابة المنصّة، أو من حساب متجر التطبيقات (App Store / Google Play) إن كان شراؤك من داخل التطبيق، فالمبلغ يُحصَّل لدى المتجر لا لدى المنصّة والإلغاءُ بيده — عندها يبقى اشتراكك نافذاً حتى نهاية المدّة المدفوعة ثم يتوقّف دون أيّ سحب إضافي، وتتوقّف عروضك عن الظهور حتى تجدّد بنفسك (وتُعيد تفعيلها بما يوافق سقف مواقع باقتك).</p>,
+        a: <p>ما تشتريه من داخل التطبيق (App Store أو Google Play) <strong>يتجدّد تلقائياً بنفس الباقة</strong> عند نهاية كلّ مدّة، فالمبلغ يُحصَّل لدى المتجر لا لدى المنصّة، وتوقف تجديده من حسابك هناك. والباقة التي تفعّلها لك إدارة المنصّة <strong>تنتهي في تاريخها</strong> ولا تتجدّد وحدها. وتقول لك <strong>صفحة الاشتراك</strong> متى تنتهي باقتك وهل تتجدّد، ومنها توقف تجديد ما لم تشتره من التطبيق. ويصلك <strong>تذكير</strong> قبل أن يتجدّد ما اشتريته من التطبيق، وقبل أن تنتهي باقتك إن كانت عروضك ستتوقّف عن الظهور بعدها أو ينزل سقف مواقعك. وحين توقف التجديد يبقى اشتراكك نافذاً حتى نهاية مدّته ثم يتوقّف دون أيّ سحب إضافي، وتتوقّف عروضك عن الظهور حتى تختار باقة بنفسك (وتُعيد تفعيلها بما يوافق سقف مواقعها).</p>,
     },
     {
         q: 'كيف أستقبل الحجوزات؟',
@@ -504,7 +505,7 @@ const merchantFAQ_AR: QA[] = [
     },
     {
         q: 'هل يمكنني إدارة فروع متعدّدة؟',
-        a: <p>نعم. من إعدادات المتجر تَستطيع إضافة مواقع متعدّدة وربط كلّ عرض بالموقع/المواقع التي يَسري عليها. <strong>عدد المواقع المسموح يعتمد على باقتك</strong>: هناك عدّة باقات تزيد فيها المواقع المسموحة تدريجياً (باقة أساسية بعددٍ محدود، وباقات أعلى بمواقع أكثر) — وتُعرض تفاصيلها وأسعارها داخل التطبيق.</p>,
+        a: <p>نعم. من إعدادات المتجر تَستطيع إضافة مواقع متعدّدة وربط كلّ عرض بالموقع/المواقع التي يَسري عليها. <strong>عدد المواقع المسموح يعتمد على باقتك</strong>، والباقات الأعلى فيها مواقع أكثر. أما عدد المنتجات فلا حدّ له.</p>,
     },
     {
         q: 'هل يمكنني الردّ على تقييمات المشترين؟',
@@ -518,7 +519,7 @@ const merchantFAQ_AR: QA[] = [
         q: 'تَعرّضت لمُشتري احتياليّ، ماذا أفعل؟',
         a: <ol className="list-decimal ps-5 space-y-1">
             <li>ارفع بَلاغاً على المشتري عبر «🚩 إبلاغ» في صفحة الحجز مع وصف الواقعة.</li>
-            <li>راسل الإدارة عبر «📣 الشكاوى» مع الأدلّة المتوفّرة.</li>
+            <li>راسل الإدارة عبر {sendComplaintPlace(true)} مع الأدلّة المتوفّرة.</li>
             <li>تَوجّه للجهات الأمنية لرفع شكوى رسمية إن وَقع ضرر فعليّ.</li>
             <li>TAKI تَتعاون مع الجهات الأمنية وتَستجيب لطلباتها الرسمية، وتُوقف الحسابات المُتورّطة لحماية باقي التجار.</li>
         </ol>,
@@ -545,7 +546,7 @@ const merchantFAQ_AR: QA[] = [
     },
     {
         q: 'كيف أقفل حسابي كتاجر؟',
-        a: <p>من «إعدادات الحساب» ← «حذف الحساب». الحجوزات الجارية يجب تنفيذها أو إلغاؤها أوّلاً. وعند تفعيل الاشتراك المدفوع، أوقف <strong>التجديد التلقائي</strong> أوّلاً — من صفحة الاشتراك، أو من حساب متجر التطبيقات إن كان شراؤك من داخل التطبيق؛ يبقى الاشتراك نافذاً حتى نهاية المدّة المدفوعة دون استرداد جزئي (راجع <a href="/refund" className="text-emerald-600 font-bold underline">سياسة الاسترداد</a>).</p>,
+        a: <p>من «حذف الحساب» أسفل صفحة «حسابي». الحجوزات الجارية يجب تنفيذها أو إلغاؤها أوّلاً. وعند تفعيل الاشتراك المدفوع، أوقف <strong>التجديد التلقائي</strong> أوّلاً — من صفحة الاشتراك، أو من حساب متجر التطبيقات إن كان شراؤك من داخل التطبيق؛ يبقى الاشتراك نافذاً حتى نهاية المدّة المدفوعة دون استرداد جزئي (راجع <a href="/refund" className="text-emerald-600 font-bold underline">سياسة الاسترداد</a>).</p>,
     },
 ];
 
@@ -569,7 +570,7 @@ const merchantFAQ_EN: QA[] = [
     },
     {
         q: 'Is merchant registration paid?',
-        a: <p><strong>Yes</strong> — a paid subscription is required to continue publishing and receiving bookings. There are <strong>several packages that differ by the number of locations</strong> your store needs, and their prices and details are shown <strong>inside the app at the time of subscription and may change</strong> (no fixed price announced in advance). If the platform offers an introductory deal or a trial period it is announced inside the app at that time; the platform does not commit to one permanently. The general model is: «Subscribe and it auto-renews; turn off renewal anytime and benefit until the end of the paid period» (see the <a href="/refund" className="text-emerald-600 font-bold underline">Refund Policy</a>).</p>,
+        a: <p><strong>Registration is free.</strong> When a subscription is required to publish offers, your dashboard shows your subscription: when your free period ends, if you have one, and a “Packages” button that shows the packages and their prices. Packages differ by <strong>the number of locations of your store</strong>, and no package limits how many products you add. When your period ends, your offers stop appearing until you choose a package; then you re-activate them from “Deals”. The subscription page tells you when your package ends and whether it renews by itself, and if you stop renewal it stays active until the end of its period (see the <a href="/refund" className="text-emerald-600 font-bold underline">Refund Policy</a>).</p>,
     },
     {
         q: 'How much is the subscription? Is it fixed?',
@@ -608,7 +609,7 @@ const merchantFAQ_EN: QA[] = [
     },
     {
         q: 'Does my subscription auto-renew?',
-        a: <p>Yes. The paid subscription <strong>auto-renews at the same package and amount</strong> at the end of each period so your offers never stop appearing, and you receive a <strong>reminder several days before renewal</strong>. You can <strong>turn off auto-renewal at any moment</strong> — from the subscription page if you paid through the platform's gateway, or from your app-store account (App Store / Google Play) if you bought inside the app, in which case the store collects the money, not the platform, and cancellation is handled by the store — your subscription then remains effective until the end of the paid period and stops with no further charge, and your offers stop appearing until you renew yourself (re-activating them within the location cap of your package).</p>,
+        a: <p>What you buy inside the app (App Store or Google Play) <strong>auto-renews at the same package</strong> at the end of each period: the store collects the money, not the platform, and you turn its renewal off from your account there. A package that the platform's administration activates for you <strong>ends on its date</strong> and does not renew by itself. The <strong>subscription page</strong> tells you when your package ends and whether it renews, and that is where you stop the renewal of anything you did not buy in the app. You receive a <strong>reminder</strong> before what you bought in the app renews, and before your package ends if your offers will stop appearing afterwards or your location limit will go down. When you stop renewal, your subscription stays effective until the end of its period and stops with no further charge, and your offers stop appearing until you choose a package yourself (re-activating them within its location limit).</p>,
     },
     {
         q: 'How do I receive bookings?',
@@ -627,7 +628,7 @@ const merchantFAQ_EN: QA[] = [
     },
     {
         q: 'Can I manage multiple branches?',
-        a: <p>Yes. From the store settings you can add multiple locations and link each offer to the location(s) on which it applies. <strong>The number of locations allowed depends on your package</strong>: there are several packages that progressively increase the allowed locations (a basic package with a limited number, and higher packages with more) — their details and prices are shown inside the app.</p>,
+        a: <p>Yes. From the store settings you can add multiple locations and link each offer to the location(s) on which it applies. <strong>The number of locations allowed depends on your package</strong>, and higher packages allow more. There is no limit on the number of products.</p>,
     },
     {
         q: 'Can I reply to buyers\' ratings?',
@@ -641,7 +642,7 @@ const merchantFAQ_EN: QA[] = [
         q: 'I have been targeted by a fraudulent buyer — what do I do?',
         a: <ol className="list-decimal ps-5 space-y-1">
             <li>Report the buyer via «🚩 Report» on the booking page with a description of the incident.</li>
-            <li>Message the administration via «📣 Complaints» with whatever evidence you have.</li>
+            <li>Message the administration through {sendComplaintPlace(false)} with whatever evidence you have.</li>
             <li>Approach the security authorities to lodge a formal complaint if actual harm has occurred.</li>
             <li>TAKI cooperates with the security authorities and responds to their official requests, and suspends accounts involved to protect other merchants.</li>
         </ol>,
@@ -668,7 +669,7 @@ const merchantFAQ_EN: QA[] = [
     },
     {
         q: 'How do I close my merchant account?',
-        a: <p>From «Account settings» → «Delete account». Ongoing bookings must be fulfilled or cancelled first. Where a paid subscription is enabled, turn off <strong>auto-renewal</strong> first — from the subscription page, or from your app-store account if you bought inside the app; the subscription remains effective until the end of the paid period with no partial refund (see the <a href="/refund" className="text-emerald-600 font-bold underline">Refund Policy</a>).</p>,
+        a: <p>Use “Delete Account” at the bottom of “Profile”. Ongoing bookings must be fulfilled or cancelled first. Where a paid subscription is enabled, turn off <strong>auto-renewal</strong> first — from the subscription page, or from your app-store account if you bought inside the app; the subscription remains effective until the end of the paid period with no partial refund (see the <a href="/refund" className="text-emerald-600 font-bold underline">Refund Policy</a>).</p>,
     },
 ];
 
@@ -712,15 +713,14 @@ const FAQ: React.FC = () => {
                     <>
                         في هذه الصفحة تجد أكثر الاستفسارات شيوعاً عن طريقة عمل المنصّة،
                         وما يَخصّ المشتري، وما يَخصّ التاجر. للاستفسارات التي لا تجد جوابها هنا،
-                        استخدم زرّ <strong>«📣 الشكاوى / تواصل الإدارة»</strong> داخل التطبيق.
+                        استخدم <strong>{sendComplaintPlace(true)}</strong>.
                     </>
                 ) : (
                     <>
                         On this page you will find the most common queries about how the
                         platform works, what concerns buyers, and what concerns merchants.
                         For queries whose answers you cannot find here, use the{' '}
-                        <strong>«📣 Complaints / Contact the Admin»</strong> button inside
-                        the app.
+                        <strong>{sendComplaintPlace(false)}</strong>.
                     </>
                 )}
             </p>
@@ -749,13 +749,12 @@ const FAQ: React.FC = () => {
                 <p className="text-xs text-emerald-800 mt-1 font-medium">
                     {isRTL ? (
                         <>
-                            راسلنا عبر زرّ «📣 الشكاوى / تواصل الإدارة» داخل التطبيق، أو زُر{' '}
+                            راسلنا من {sendComplaintPlace(true)}، أو زُر{' '}
                             <a href="/contact" className="font-bold underline">صفحة اتصل بنا</a>.
                         </>
                     ) : (
                         <>
-                            Message us via the «📣 Complaints / Contact the Admin» button
-                            inside the app, or visit the{' '}
+                            Message us through {sendComplaintPlace(false)}, or visit the{' '}
                             <a href="/contact" className="font-bold underline">Contact Us</a> page.
                         </>
                     )}

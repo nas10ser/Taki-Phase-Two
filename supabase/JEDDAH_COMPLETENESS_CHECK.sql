@@ -6,7 +6,8 @@
 -- النسخة الأولى فحصت 136 دالة فقط لأنها التقطت نمط `.rpc('اسم')` وحده،
 -- ففاتها: (أ) كل دوال البوت — يناديها عبر غلاف `rpc(fn, args)` بلا نقطة،
 -- (ب) الأسماء المُسندة لمتغيّر ثم تُمرَّر (acknowledge/cancel/complete_booking).
--- هذه النسخة تلتقط الأنماط الثلاثة: **216 دالة** و28 جدولاً.
+-- هذه النسخة تلتقط الأنماط الثلاثة: 216 دالة و28 جدولاً يومَ كُتبت (22 أغسطس 2026).
+-- وفي v17.45 خرجت منها دالّتان لم يعد يناديهما أحد: `record_subscription_payment` (حُذفت) و`admin_payment_gateway_status`.
 -- ═══════════════════════════════════════════════════════════════════════════
 
 \echo '════ ١ · دوال يناديها التطبيق أو البوت وغير موجودة على الخادم ════'
@@ -61,7 +62,6 @@ WITH called(name) AS (VALUES
         ('admin_moderation_overview'),
         ('admin_mrr_monthly'),
         ('admin_notify_user'),
-        ('admin_payment_gateway_status'),
         ('admin_payment_log'),
         ('admin_payment_log_export'),
         ('admin_payment_log_stats'),
@@ -211,7 +211,6 @@ WITH called(name) AS (VALUES
         ('my_contest_entry'),
         ('my_referral_stats'),
         ('record_analytics_events'),
-        ('record_subscription_payment'),
         ('record_user_consent'),
         ('restore_my_account'),
         ('seller_order_stats'),
@@ -323,7 +322,6 @@ WITH called(name) AS (VALUES
         ('admin_moderation_overview'),
         ('admin_mrr_monthly'),
         ('admin_notify_user'),
-        ('admin_payment_gateway_status'),
         ('admin_payment_log'),
         ('admin_payment_log_export'),
         ('admin_payment_log_stats'),
@@ -473,7 +471,6 @@ WITH called(name) AS (VALUES
         ('my_contest_entry'),
         ('my_referral_stats'),
         ('record_analytics_events'),
-        ('record_subscription_payment'),
         ('record_user_consent'),
         ('restore_my_account'),
         ('seller_order_stats'),

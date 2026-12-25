@@ -13,6 +13,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { LEGAL_VERSION } from '../../data/legalVersion';
+import { sendComplaintPlace } from '../../data/complaints';
 import { LegalLayout, Section, Paragraph, Bullets } from './LegalLayout';
 import { useApp } from '../../context/AppContext';
 import HoldHours from '../../components/HoldHours';
@@ -316,7 +317,7 @@ const Terms: React.FC = () => {
                     'يُطلب عنوان التوصيل (وصفه ومدينته وجوّال التواصل وإحداثياته) لتنفيذ الطلب، ويُحفظ داخل الطلب نفسه لأنّه جزءٌ من مستنده — الفاتورة تحمله، والتاجر يحتاجه عند أيّ خلاف.',
                     <><strong>تتبّع الموقع اللحظي</strong> لا يعمل إلا بعد أن يُعلن التاجر انطلاق المندوب، ولمشتري ذلك الطلب وحده، ويُمحى مع سجلّه بعد <strong>ساعة</strong> من إغلاق الطلب.</>,
                     <><strong>تلف البضاعة أو فقدها أثناء النقل على التاجر</strong>، فهو من اختار وسيلة التوصيل ومن تعاقد مع المندوب. وعلى المشتري أن يتفقّد البضاعة عند الاستلام وأن يُبلّغ التاجر فوراً بأيّ تلف.</>,
-                    <><strong>إذا لم يصل الطلب</strong>، أو تعذّر التسليم لسببٍ يعود للتاجر أو مندوبه، <strong>يستحقّ المشتري ردّ رسوم التوصيل كاملةً</strong> مع ثمن البضاعة إن كان مدفوعاً. يُرفع الطلب عبر مسار «طلب إلغاء واسترداد» في صفحة «حجوزاتي»، فتُسجّله TAKI وتُبلّغ التاجر وتُثبت ما جرى بتاريخ ومرجع ومبلغ — <strong>والتنفيذ على التاجر</strong> لأن المال في حسابه لا عند المنصّة. وعند الامتناع تُرفع شكوى عبر «📣 الشكاوى»، وتتدخّل TAKI ميسِّرةً دون أن تكون ملزَمة بنتيجة.</>,
+                    <><strong>إذا لم يصل الطلب</strong>، أو تعذّر التسليم لسببٍ يعود للتاجر أو مندوبه، <strong>يستحقّ المشتري ردّ رسوم التوصيل كاملةً</strong> مع ثمن البضاعة إن كان مدفوعاً. يُرفع الطلب عبر مسار «طلب إلغاء واسترداد» في صفحة «حجوزاتي»، فتُسجّله TAKI وتُبلّغ التاجر وتُثبت ما جرى بتاريخ ومرجع ومبلغ — <strong>والتنفيذ على التاجر</strong> لأن المال في حسابه لا عند المنصّة. وعند الامتناع تُرفع شكوى عبر {sendComplaintPlace(true)}، وتتدخّل TAKI ميسِّرةً دون أن تكون ملزَمة بنتيجة.</>,
                     'إذا تعذّر التسليم لسببٍ يعود للمشتري (عنوان خاطئ، أو عدم الردّ، أو الغياب عن الموقع المتّفق عليه)، فالتصرّف في الطلب ورسومه يخضع لسياسة التاجر المُعلَنة.',
                     'مدد التوصيل المعروضة تقديرية يحدّدها التاجر، ولا تُعدّ التزاماً من المنصّة.',
                 ] : [
@@ -336,12 +337,12 @@ const Terms: React.FC = () => {
                     'الأسعار المعروضة بالريال السعودي وتُعرَض كما يُحدّدها التاجر. التاجر مسؤول وحده عن دقّة السعر؛ وأيّ خطأ تَسعيريّ يَقع على عاتقه.',
                     'إصدار الفواتير الضريبية يَقع على التاجر (إن انطبق عليه) وفقاً لأنظمة هيئة الزكاة والضريبة والجمارك.',
                     'يُمنع التلاعب بالأسعار بأيّ شكل، أو رفعها صورياً لخصمها لاحقاً، أو الإعلان عن سعر ثمّ المطالبة بسعر أعلى عند الاستلام («طُعم وتَبديل»).',
-                    'عند تَفعيل اشتراك مدفوع للتجار، تُعلَن الأسعار مسبقاً، ويتجدّد الاشتراك تلقائياً ما لم يوقف التاجر التجديد — من إعدادات حسابه إن كان الدفع عبر بوّابتنا، أو من حساب متجر التطبيقات إن كان الشراء من داخل التطبيق (فالمبلغ يُحصَّل لدى المتجر لا لدى المنصّة) — وفق سياسة الاسترداد المنشورة على /refund.',
+                    'حين يلزم التاجرَ اشتراكٌ مدفوع تُعرض الباقات وأسعارها قبل الدفع، وتبيّن صفحة الاشتراك متى تنتهي الباقة وهل تتجدّد تلقائياً: فما اشتُري من داخل التطبيق يتجدّد ما لم يوقف التاجر التجديد من حساب متجر التطبيقات (فالمبلغ يُحصَّل لدى المتجر لا لدى المنصّة)، وما فعّلته الإدارة للتاجر ينتهي في تاريخه، وما سوى ذلك يوقف التاجر تجديده من صفحة الاشتراك — وفق سياسة الاسترداد المنشورة على /refund. وقد تمنح المنصّة التاجر قبل ذلك مدةً مجانية تظهر نهايتها في لوحته.',
                 ] : [
                     'Prices are displayed in Saudi Riyal as set by the merchant. The merchant is solely responsible for the accuracy of the price; any pricing error is borne by the merchant.',
                     'Issuing tax invoices is the merchant\'s responsibility (where applicable) in accordance with the rules of the Zakat, Tax and Customs Authority.',
                     'Manipulating prices in any form, inflating them artificially to discount them later, or advertising a price and then demanding a higher one at receipt («bait-and-switch»), is prohibited.',
-                    'Where a paid merchant subscription is enabled, prices are disclosed in advance, and the subscription auto-renews unless the merchant turns off renewal — from their account settings if paid through our gateway, or from their app-store account if bought inside the app (in which case the money is collected by the store, not by the platform) — under the Refund Policy published at /refund.',
+                    'Where a merchant must have a paid subscription, the packages and their prices are shown before payment, and the subscription page shows when the package ends and whether it renews automatically: what was bought inside the app renews unless the merchant turns off renewal from their app-store account (the money is collected by the store, not by the platform), a package that the administration activated for the merchant ends on its date, and the renewal of anything else is turned off from the subscription page — under the Refund Policy published at /refund. The platform may first grant the merchant a free period, whose end is shown in the merchant dashboard.',
                 ]} />
 
                 {/* v12.81 — بندا «الدفع المباشر لحساب التاجر» المعتمدان (الدرع
@@ -555,7 +556,7 @@ const Terms: React.FC = () => {
                     <><strong>جَمع بيانات المستخدمين الآخرين دون موافقتهم</strong> أو الإفصاح عنها لأيّ طرف بمقابل أو دونه — بما يُخالف نظام حماية البيانات الشخصية.</>,
                     <><strong>الاتجار بالبشر واستغلالهم</strong>: تَحظر المنصّة كلّ أشكال الاتجار بالأشخاص والأعضاء، استناداً إلى المعايير المحلّية والدولية بما فيها بروتوكول باليرمو. ويُحال المحتوى المخالف إلى هيئة حقوق الإنسان السعودية (<a href="https://www.hrc.gov.sa" target="_blank" rel="noopener noreferrer" className="text-emerald-600 font-bold underline">hrc.gov.sa</a>) فوراً مع إيقاف حساب المُخالف.</>,
                     <><strong>أيّ محتوى يَتضمّن تَحرّشاً بالقاصرين أو استغلالاً لهم أو تَنمّراً عليهم</strong>، أو ألفاظاً مُهينة لكرامتهم، أو محتوى مُوجَّه للأطفال يُخالف الشريعة الإسلامية أو النظام العامّ أو الآداب. ويُبلَّغ عن المخالفات لوزارة الموارد البشرية والتنمية الاجتماعية وهيئة حقوق الإنسان.</>,
-                    <><strong>التَحرّش بالنساء والفتيات أو ابتزازهنّ أو التَنمّر عليهنّ</strong>: تَلتزم المنصّة بتَوفير بيئة آمنة وتُتاح أدوات الحظر الفوريّ والإبلاغ، وعلى المُتضرّرة الإبلاغ عبر «📣 الشكاوى» ورفع شكوى لدى الجهات الأمنية لحماية حقوقها.</>,
+                    <><strong>التَحرّش بالنساء والفتيات أو ابتزازهنّ أو التَنمّر عليهنّ</strong>: تَلتزم المنصّة بتَوفير بيئة آمنة وتُتاح أدوات الحظر الفوريّ والإبلاغ، وعلى المُتضرّرة الإبلاغ عبر {sendComplaintPlace(true)} ورفع شكوى لدى الجهات الأمنية لحماية حقوقها.</>,
                     <><strong>التَمييز أو التَهديد أو الإساءة أو التَنمّر بسبب الدين أو العرق أو الجنس أو الجنسية</strong> — سواء في المحتوى المنشور أو عبر الشات — تُحال المخالفات لذوي الاختصاص ويُعلَّق الحساب فوراً.</>,
                 ] : [
                     <><strong>Anything prohibited by the laws of the Kingdom of Saudi Arabia</strong> — even if not expressly listed below.</>,
@@ -588,7 +589,7 @@ const Terms: React.FC = () => {
                     <><strong>Collecting data on other users without their consent</strong>, or disclosing it to any party for or without consideration — in breach of the Personal Data Protection Law.</>,
                     <><strong>Human trafficking and exploitation</strong>: the platform prohibits all forms of trafficking in persons and organs, based on domestic and international standards including the Palermo Protocol. Non-compliant content is referred to the Saudi Human Rights Commission (<a href="https://www.hrc.gov.sa" target="_blank" rel="noopener noreferrer" className="text-emerald-600 font-bold underline">hrc.gov.sa</a>) immediately and the offender's account is suspended.</>,
                     <><strong>Any content involving harassment, exploitation or bullying of minors</strong>, language insulting to their dignity, or content directed at children that breaches Islamic Sharia, public order or morality. Breaches are reported to the Ministry of Human Resources &amp; Social Development and the Human Rights Commission.</>,
-                    <><strong>Harassment, extortion or bullying of women and girls</strong>: the platform is committed to providing a safe environment with immediate blocking and reporting tools. Affected parties should report via «📣 Complaints» and file a complaint with the security authorities to protect their rights.</>,
+                    <><strong>Harassment, extortion or bullying of women and girls</strong>: the platform is committed to providing a safe environment with immediate blocking and reporting tools. Affected parties should report through {sendComplaintPlace(false)} and file a complaint with the security authorities to protect their rights.</>,
                     <><strong>Discrimination, threats, abuse or bullying on grounds of religion, race, gender or nationality</strong> — whether in published content or via chat — are referred to the competent authorities and the account is suspended immediately.</>,
                 ]} />
                 <Paragraph>
@@ -707,12 +708,12 @@ const Terms: React.FC = () => {
                 ]} />
                 <Paragraph><strong>{isRTL ? 'عند الاشتباه بالتعرّض للاحتيال:' : 'If you suspect you have been defrauded:'}</strong></Paragraph>
                 <Bullets items={isRTL ? [
-                    'بلّغ فوراً عبر «📣 الشكاوى / تواصل الإدارة» داخل التطبيق وارفع بلاغاً على المُستخدم المخالف عبر «🚩 إبلاغ».',
+                    `بلّغ فوراً عبر ${sendComplaintPlace(true)} وارفع بلاغاً على المُستخدم المخالف عبر «🚩 إبلاغ».`,
                     'تَوجّه إلى أقرب مَركز شرطة وارفع شكوى رسمية ضدّ الطرف المُحتال.',
                     'TAKI ليست طرفاً في النزاع، ولا تَتحمّل تَبعاته، لكنّها تَتعاون مع الجهات الأمنية وتُقدّم البيانات المُتاحة لديها عند ورود طلب رَسميّ. كما تَلتزم بإيقاف الحسابات المُتورّطة وإدراجها في قائمة الحسابات المحظورة لحماية المستخدمين الآخرين.',
                     'تَتعهّد بعدم نَشر تَفاصيل الواقعة على وسائل التواصل الاجتماعي قبل صدور قرار رسميّ من الجهة المختصّة — احتراماً لقَرينة البَراءة وحَقّ الردّ.',
                 ] : [
-                    'Report immediately via «📣 Complaints / Contact the Admin» inside the app and raise a report against the offending user via «🚩 Report».',
+                    `Report immediately through ${sendComplaintPlace(false)} and raise a report against the offending user via «🚩 Report».`,
                     'Visit the nearest police station and lodge a formal complaint against the fraudster.',
                     'TAKI is not a party to the dispute and bears no consequences for it, but it cooperates with the security authorities and provides the available data on receipt of an official request. It also undertakes to suspend the accounts involved and place them on the list of banned accounts to protect other users.',
                     'You undertake not to publish details of the incident on social media before an official decision is issued by the competent authority — out of respect for the presumption of innocence and the right of reply.',
@@ -1101,8 +1102,7 @@ const Terms: React.FC = () => {
                 <Paragraph>
                     {isRTL ? (
                         <>
-                            لأيّ استفسار، شكوى، أو طلب قانونيّ، استخدم زرّ «📣 الشكاوى /
-                            تواصل الإدارة» داخل التطبيق، أو زُر صفحة{' '}
+                            لأيّ استفسار، شكوى، أو طلب قانونيّ، استخدم {sendComplaintPlace(true)}، أو زُر صفحة{' '}
                             <a href="/contact" className="text-emerald-600 font-bold underline">اتصل بنا</a>،
                             أو تَصفّح <a href="/faq" className="text-emerald-600 font-bold underline">الأسئلة الشائعة</a>{' '}
                             لأكثر الاستفسارات شيوعاً.
@@ -1110,7 +1110,7 @@ const Terms: React.FC = () => {
                     ) : (
                         <>
                             For any enquiry, complaint or legal request, use the
-                            «📣 Complaints / Contact the Admin» button inside the app,
+                            {sendComplaintPlace(false)},
                             visit the <a href="/contact" className="text-emerald-600 font-bold underline">Contact Us</a>{' '}
                             page, or browse the{' '}
                             <a href="/faq" className="text-emerald-600 font-bold underline">Frequently Asked Questions</a>{' '}

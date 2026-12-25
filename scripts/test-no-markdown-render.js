@@ -52,7 +52,7 @@ const emit = (rel, js) => {
     fs.writeFileSync(p, js);
 };
 for (const rel of [
-    'components/seller/RefundButton.tsx', 'data/refundReasons.ts', 'utils/publishError.ts',
+    'components/seller/RefundButton.tsx', 'data/refundReasons.ts', 'data/complaints.ts', 'utils/publishError.ts', 'utils/locationCapText.ts',
     'components/admin/verification/VerificationPolicyCard.tsx', 'components/admin/verification/verificationStatus.ts',
     'repositories/verificationRepository.ts', 'utils/memoAsync.ts', 'utils/bookingHold.ts', 'utils/arPlural.ts',
     'components/admin/ui/adminForms.ts',

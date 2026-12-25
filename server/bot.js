@@ -94,7 +94,7 @@ const APP_URL                  = (() => {
 })();
 const BOT_MODE                 = (process.env.BOT_MODE || 'webhook').toLowerCase();
 const PORT                     = process.env.PORT || 3000;
-const BOT_VERSION              = '17.44.0';
+const BOT_VERSION              = '17.45.0';
 
 // ── Clients ───────────────────────────────────────────────────────────────────
 // Attach the shared bot gateway secret to EVERY PostgREST/RPC request. The DB
@@ -196,29 +196,10 @@ async function rpc(fn, args) {
     } catch(e) { console.error(`RPC ${fn} ex:`, e.message); return null; }
 }
 
-// ── v13.36 (قرار ناصر: «الاشتراكات الشهرية ضيف عليها الضريبة») ────────────────
-// ضريبة القيمة المضافة تُضاف فوق سعر الباقة عندما تكون مفعّلة ووضعها «غير شامل».
-// يُقرأ الوضع من القاعدة (bot_vat_mode) ويُخزَّن مؤقتاً ٥ دقائق — فتغييرك من مركز
-// التحكم ينعكس على البوتين تلقائياً بلا نشر. صفر ضريبة = لا سطر إطلاقاً.
-let _vatModeCache = { at: 0, val: null };
-async function vatMode() {
-    if (Date.now() - _vatModeCache.at < 300000 && _vatModeCache.val) return _vatModeCache.val;
-    const m = await rpc('bot_vat_mode', {}).catch(() => null);
-    const val = (m && typeof m === 'object') ? m : { enabled: false, add_on_top: false, rate: 15 };
-    _vatModeCache = { at: Date.now(), val };
-    return val;
-}
-async function vatOnPlan(netPrice) {
-    const m = await vatMode();
-    if (!m.enabled || !m.add_on_top) return { vat: 0, total: netPrice, rate: Number(m.rate) || 15 };
-    const rate = Number(m.rate) || 15;
-    const vat = Math.round(netPrice * rate / 100 * 100) / 100;
-    return { vat, total: Math.round((netPrice + vat) * 100) / 100, rate };
-}
-
 // ── «هوية المواسم» (v12.45) — سطر الموسم المفعّل من لوحة المدير يتصدّر القوائم ──
 // كاش ٦٠ث عبر bot_active_season (نمط bot_is_enabled). مشترك بين البوتين.
 const SEASON = require('./lib/season').create({ rpc });
+const SUBS = require('./lib/subscriptionScreen');
 
 // ── WhatsApp channel (flows/whatsapp.js) — مستقلّ، يعيد استخدام نفس RPCs/i18n ──
 // خامل تماماً حتى تُضبط WHATSAPP_* في البيئة (sendWA يصبح no-op قبلها). v11.91
@@ -597,7 +578,7 @@ bot.use(async (ctx, next) => {
 
 // ── Seller-deal flow (إضافة/تعديل العرض + المواقع) — وحدة مستقلة تسجّل أزرارها،
 //    وbot.js يفوّض إليها النص/الصورة/الموقع. v11.73
-const sellerH = sellerDeals.register(bot, { rpc, uploadPhoto, W, refreshSession, sendMain, KB_BACK, SEASON });
+const sellerH = sellerDeals.register(bot, { rpc, uploadPhoto, W, refreshSession, sendMain, KB_BACK, SEASON, subRefused });
 
 // ── /start (handles deep-link token: /start link_<token>) ─────────────────────
 bot.start(async ctx => {
@@ -3138,10 +3119,9 @@ async function showSellerStats(ctx) {
     if (!s.userId || s.userType!=='seller') return ctx.reply(tr('cm_sellers_only'), { parse_mode:'MarkdownV2' });
     const st = await rpc('bot_get_seller_stats', { p_telegram_id: tgId(ctx) });
     if (!st) return ctx.reply(tr('b1899_stats_load_failed'), { parse_mode:'MarkdownV2' });
-    const plan = st.subscription_plan || tr('q1903_free_plan');
-    const expiry = st.subscription_expires_at ? fmtDay(st.subscription_expires_at) : '—';
+    const subLine = SUB.line(st);
     await ctx.reply(
-        tr('b1903_seller_stats', md(st.shop||s.name), DIV, st.today_bookings, st.total_bookings, st.pending_bookings, st.active_deals, money(st.total_revenue), md(plan), md(expiry)),
+        tr('b1903_seller_stats', md(st.shop||s.name), DIV, st.today_bookings, st.total_bookings, st.pending_bookings, st.active_deals, money(st.total_revenue)) + (subLine ? `\n\n${DIV}\n${md(subLine)}` : ''),
         { parse_mode:'MarkdownV2', reply_markup: KB_BACK().reply_markup });
 }
 
@@ -3297,96 +3277,35 @@ async function doVerify(ctx, barcode) {
 }
 
 // ── Seller: subscription / packages (subscribe from Telegram, simulated payment) ─
-bot.action('seller:sub', async ctx => {
+// ── الاشتراك والباقات (v17.45): الشاشةُ واحدةٌ للبوتين في `server/lib/subscriptionScreen.js`.
+const SUB = SUBS.create({ rpc, tr, lang: I18N.lang });
+const subShow = (ctx, v, back = true) => {
+    const rows = SUBS.telegramRows(v, Markup.button, W);
+    if (back) rows.push([Markup.button.callback(tr('b2048_back'), 'menu:back')]);
+    return safeReplyMd(ctx, SUBS.telegram(v), rows.length ? { reply_markup: Markup.inlineKeyboard(rows).reply_markup } : {});
+};
+/** يعرض سببَ رفض القاعدة إن قالته، ويقول أعُرض. */
+async function subRefused(ctx, r) {
+    const v = SUB.refusal(r);
+    if (v) await subShow(ctx, v);
+    return !!v;
+}
+/** زرٌّ من شاشة الاشتراك: لصاحب المتجر وحده (وللأدمن متجرُه). */
+const subAction = (trigger, run) => bot.action(trigger, async ctx => {
     await ctx.answerCbQuery();
     const s = getSession(tgId(ctx));
-    // الأدمن-المالك للمتجر «تاكي» يُعدّ بائعاً لأغراض إدارة المتجر (ownsStore). v11.91
-    if (!s.userId || !ownsStore(s)) return ctx.reply(tr('b2040_option_sellers_only'), { parse_mode:'MarkdownV2' });
-    // v12.50 — الوضع المجاني للجميع: نخفي الاشتراك والباقات كلياً حتى يراجع
-    // المالك سلوك الموقع ويقرر التسعير. false صراحةً فقط (خطأ شبكة = نُظهر).
-    if ((await rpc('bot_payments_enabled', {})) === false) {
-        return safeReplyMd(ctx, tr('pkg_free_mode', DIV), { reply_markup: Markup.inlineKeyboard([[Markup.button.callback(tr('b2048_back'),'menu:back')]]).reply_markup });
-    }
-    const sub = await rpc('bot_get_subscription', { p_telegram_id: tgId(ctx) });
-    if (!sub?.success) return ctx.reply(tr('b2042_subscription_load_failed'), { parse_mode:'MarkdownV2', reply_markup: KB_BACK().reply_markup });
-    const planAr = sub.plan==='premium' ? tr('q2046_plan_premium') : sub.plan==='trial' ? tr('q2046_plan_trial') : tr('q2046_plan_free');
-    const exp = sub.expires_at ? fmtDay(sub.expires_at) : '—';
-    const statusLine = sub.active ? tr('q2048_active') : tr('q2048_inactive');
-    await ctx.reply(
-        tr('b2047_current_subscription', DIV, md(planAr), statusLine, sub.max_branches, md(exp)),
-        { parse_mode:'MarkdownV2', reply_markup: Markup.inlineKeyboard([[Markup.button.callback(tr('b2048_packages_and_sub'),'seller:packages')],[Markup.button.callback(tr('b2048_back'),'menu:back')]]).reply_markup });
+    if (!s.userId || !ownsStore(s)) return ctx.reply(tr('b2040_option_sellers_only'), { parse_mode: 'MarkdownV2' });
+    return run(ctx, { p_telegram_id: tgId(ctx) });
 });
-// كل باقة في صندوق مستقل (طلب ناصر) — الاسم/السعر/الخصم/عدد المواقع كلها تُقرأ مباشرةً
-// من `platform_settings.location_packages` عبر RPC، أي تعديل من لوحة الأدمن ينعكس فوراً. v11.91
-bot.action('seller:packages', async ctx => {
-    await ctx.answerCbQuery();
-    const s = getSession(tgId(ctx));
-    if (!s.userId || !ownsStore(s)) return;
-    // v12.50 — الوضع المجاني يخفي قائمة الباقات نفسها.
-    if ((await rpc('bot_payments_enabled', {})) === false) {
-        return safeReplyMd(ctx, tr('pkg_free_mode', DIV), { reply_markup: Markup.inlineKeyboard([[Markup.button.callback(tr('b2048_back'),'menu:back')]]).reply_markup });
-    }
-    const pkgs = await rpc('bot_list_packages', {});
-    const list = Array.isArray(pkgs) ? pkgs.filter(p => p.active!==false) : [];
-    if (!list.length) return ctx.reply(tr('b2056_no_packages'), { parse_mode:'MarkdownV2', reply_markup: KB_BACK().reply_markup });
-    // باقة المتجر الحالية → نُعلّم الباقة المطابقة بشارة «باقتك الحالية».
-    const sub = await rpc('bot_get_subscription', { p_telegram_id: tgId(ctx) });
-    const curMax = (sub && sub.success) ? Number(sub.max_branches)||0 : 0;
-    const en = I18N.lang()==='en';
-    // رأس الصفحة (صندوق منفصل).
-    const curLine = curMax>0 ? tr('pkg_hub_current', numEsc(curMax)) : tr('pkg_hub_none');
-    await safeReplyMd(ctx, tr('pkg_hub_header', DIV, curLine));
-    // صندوق لكل باقة، بزر اشتراك ملتصق به.
-    for (const p of list) {
-        const name  = (en ? (p.en||p.ar) : (p.ar||p.en)) || tr('q2060_package_fallback', p.id);
-        const max   = Math.max(1, Number(p.max)||1);
-        const disc  = Math.min(100, Math.max(0, Number(p.discount)||0));
-        const price = Math.round((Number(p.price)||0) * (1 - disc/100) * 100) / 100;   // خانتان عشريتان (299.99). v12.15
-        const isCur = curMax>0 && max===curMax;
-        let m = `💎 *${md(name)}*${isCur?tr('pkg_c_current_badge'):''}`;
-        m += `\n${max<=1 ? tr('pkg_c_loc_one') : tr('pkg_c_loc_many', numEsc(max))}`;
-        m += `\n${tr('pkg_c_price', money(price))}`;
-        if (disc>0) m += `\n${tr('pkg_c_discount', money(Number(p.price)||0), numEsc(disc))}`;
-        m += `\n${tr('pkg_c_duration', numEsc(Number(p.durationDays)||30))}`;
-        m += `\n${tr('pkg_c_feat')}`;
-        await safeReplyMd(ctx, m, { reply_markup: Markup.inlineKeyboard([
-            [Markup.button.callback(tr('pkg_c_subscribe_btn', price), `subpkg:${p.id}`)]
-        ]).reply_markup });
-    }
-    // فوتر (صندوق منفصل) يحمل زر الرجوع — دائماً يصل عبر safeReplyMd.
-    await safeReplyMd(ctx, tr('pkg_hub_footer', DIV), { reply_markup: Markup.inlineKeyboard([[Markup.button.callback(tr('b2064_back'),'seller:sub')]]).reply_markup });
+subAction('seller:sub', async (ctx, ids) => subShow(ctx, await SUB.main(ids)));
+// كلُّ باقةٍ في صندوقٍ وزرُّها تحته (طلبُ ناصر)، والرجوعُ تحت آخرها.
+subAction('seller:packages', async (ctx, ids) => {
+    const { intro, cards } = await SUB.packages(ids);
+    const all = [intro, ...cards];
+    for (const [i, v] of all.entries()) await subShow(ctx, v, i === all.length - 1);
 });
-bot.action(/^subpkg:(\d+)$/, async ctx => {
-    await ctx.answerCbQuery();
-    const pkgs = await rpc('bot_list_packages', {});
-    const p = (Array.isArray(pkgs)?pkgs:[]).find(x => String(x.id)===ctx.match[1]);
-    if (!p) return ctx.reply(tr('cm_plan_unavailable'), { parse_mode:'MarkdownV2', reply_markup: KB_BACK().reply_markup });
-    const en = I18N.lang()==='en';
-    const name = (en ? (p.en||p.ar) : (p.ar||p.en)) || tr('q2073_package_fallback', p.id);
-    const price = Math.round((Number(p.price)||0) * (1 - (Number(p.discount)||0)/100) * 100) / 100;   // خانتان عشريتان. v12.15
-    const vq = await vatOnPlan(price);
-    const vatLine = vq.vat > 0 ? tr('sub_vat_line', numEsc(vq.rate), money(vq.vat), money(vq.total)) : '';
-    await ctx.reply(
-        tr('b2074_confirm_subscription', DIV, md(name), numEsc(Math.max(1,Number(p.max)||1)), money(price), numEsc(Number(p.durationDays)||30)) + vatLine,
-        { parse_mode:'MarkdownV2', reply_markup: Markup.inlineKeyboard([[Markup.button.callback(tr('b2075_confirm_and_subscribe'),`subgo:${p.id}`)],[Markup.button.callback(tr('b2075_cancel'),'seller:packages')]]).reply_markup });
-});
-bot.action(/^subgo:(\d+)$/, async ctx => {
-    await ctx.answerCbQuery(tr('b2078_activating'));
-    const r = await rpc('bot_subscribe_plan', { p_telegram_id: tgId(ctx), p_package_id: +ctx.match[1] });
-    if (!r?.success) {
-        const e=r?.error;
-        // v12.50 — القاعدة ترفض الاشتراك في الوضع المجاني (حزام أمان خلف إخفاء الشاشات).
-        if (e==='free_mode') return safeReplyMd(ctx, tr('pkg_free_mode', DIV), { reply_markup: KB_BACK().reply_markup });
-        const msg = e=='not_seller' ? tr('b2081_sellers_only') : e==='bad_package' ? tr('b2081_package_unavailable') : e==='payment_not_confirmed' ? tr('b2081_subscribe_unpaid') : tr('b2081_subscribe_failed'); // v15.40 — رمزٌ يجهله البوت يسقط إلى «تعذّر» العامّ (درس v14.96)
-        return ctx.reply(msg, { parse_mode:'MarkdownV2', reply_markup: KB_BACK().reply_markup });
-    }
-    const doneVat = Number(r.vat) > 0
-        ? tr('sub_vat_line', numEsc(Number(r.rate) || 15), money(Number(r.vat)), money(Number(r.total)))
-        : '';
-    await ctx.reply(
-        tr('b2085_subscription_activated', DIV, md(r.plan_ar), r.max_branches, money(r.price), md(fmtDay(r.expires_at))) + doneVat,
-        { parse_mode:'MarkdownV2', reply_markup: Markup.inlineKeyboard([[Markup.button.callback(tr('b2086_my_deals'),'seller:deals'), Markup.button.callback(tr('b2086_add_deal'),'seller:addDeal')],[Markup.button.callback(tr('b2086_menu'),'menu:back')]]).reply_markup });
-});
+subAction(/^subpkg:(\d+)$/, async (ctx, ids) => subShow(ctx, await SUB.one(ids, ctx.match[1])));
+subAction(/^subgo:(\d+)$/, async (ctx, ids) => subShow(ctx, await SUB.activate(ids, ctx.match[1])));
 
 // ── Seller: store profile (bio view + edit) — Task 5 ──────────────────────────
 bot.action('seller:profile', async ctx => {
@@ -3395,11 +3314,10 @@ bot.action('seller:profile', async ctx => {
     if (!s.userId || s.userType!=='seller') return ctx.reply(tr('b2093_sellers_only'), { parse_mode:'MarkdownV2' });
     const st = await rpc('bot_get_store', { p_telegram_id: tgId(ctx), p_store_id: s.userId });
     const stats = await rpc('bot_get_seller_stats', { p_telegram_id: tgId(ctx) });
-    const plan = stats?.subscription_plan || tr('q2095_plan_free');
-    const expiry = stats?.subscription_expires_at ? fmtDay(stats.subscription_expires_at) : '—';
+    const subLine = SUB.line(stats);
     const stars = (st && st.rating_count>0) ? tr('q2097_rating_line', md(String(st.rating_avg)), numEsc(st.rating_count)) : tr('q2097_no_ratings');
     const bio = (st && st.bio) ? tr('q2098_bio_line', md(String(st.bio).slice(0,400))) : tr('q2098_no_bio');
-    const m = tr('q2099_store_account', md(s.shop||s.name), DIV, md(s.name), stars, numEsc(st?.active_deals||0), md(plan), md(expiry), bio);
+    const m = tr('q2099_store_account', md(s.shop||s.name), DIV, md(s.name), stars, numEsc(st?.active_deals||0), subLine ? `\n${md(subLine)}` : '', bio);
     const rows = [
         [Markup.button.callback(tr('b2102_edit_store_bio'),'seller:bio')],
         [Markup.button.callback(tr('b2103_preview_as_buyer'),`store:${s.userId}`)],
@@ -3948,7 +3866,7 @@ if (supabase && bot) {
 }
 
 // ── Email dispatcher (v12.27) ─────────────────────────────────────────────────
-// The admin «الإشعارات والرسائل» tab can route lifecycle messages (subscription
+// The admin «الإشعارات والبريد» tab can route lifecycle messages (subscription
 // warning/expired/cancelled, new-subscription invoice, booking reminder) to
 // email. DB functions render + queue the HTML into email_outbox; this 24/7
 // process is the ONLY sender. Configure SMTP on Render (a Gmail app-password

@@ -41,8 +41,6 @@ export const admCount = (n: number, f: ArForms, genitive = false): string =>
 // ═══════════════════════════════════════════════════════════════════════════
 export { HOURS, MINUTES, DAYS, SECONDS, PIECES, DEALS };
 
-
-
 // ═══════════════════════════════════════════════════════════════════════════
 // الناس والمتاجر
 // ═══════════════════════════════════════════════════════════════════════════
@@ -57,17 +55,17 @@ export const UNIQUE_USERS: ArForms = {
 };
 
 export const BUYERS: ArForms = {
-    one: 'مشترٍ واحد', two: 'مشتريان', twoGen: 'مشتريين', few: 'مشترين', many: 'مشترياً',
+    one: 'مشترٍ واحد', two: 'مشتريان', twoGen: 'مشتريين', few: 'مشترين', many: 'مشترياً', hundred: 'مشترٍ',
 };
 
 export const ACTIVE_BUYERS: ArForms = {
     one: 'مشترٍ واحد نشط', two: 'مشتريان نشطان', twoGen: 'مشتريين نشطين',
-    few: 'مشترين نشطين', many: 'مشترياً نشطاً',
+    few: 'مشترين نشطين', many: 'مشترياً نشطاً', hundred: 'مشترٍ نشط',
 };
 
 export const NEW_BUYERS: ArForms = {
     one: 'مشترٍ واحد جديد', two: 'مشتريان جديدان', twoGen: 'مشتريين جديدين',
-    few: 'مشترين جُدد', many: 'مشترياً جديداً',
+    few: 'مشترين جُدد', many: 'مشترياً جديداً', hundred: 'مشترٍ جديد',
 };
 
 export const SELLERS: ArForms = {
@@ -157,7 +155,6 @@ export const CANCELLED: ArForms = {
     one: 'ملغى واحد', two: 'ملغيان', twoGen: 'ملغيين', few: 'ملغاة', many: 'ملغى',
 };
 
-
 export const VIEWS: ArForms = {
     one: 'مشاهدة واحدة', two: 'مشاهدتان', twoGen: 'مشاهدتين', few: 'مشاهدات', many: 'مشاهدة',
 };
@@ -168,15 +165,6 @@ export const INVOICES: ArForms = {
 
 export const PAYMENTS: ArForms = {
     one: 'دفعة واحدة', two: 'دفعتان', twoGen: 'دفعتين', few: 'دفعات', many: 'دفعة',
-};
-
-export const SUBSCRIPTIONS: ArForms = {
-    one: 'اشتراك واحد', two: 'اشتراكان', twoGen: 'اشتراكين', few: 'اشتراكات', many: 'اشتراكاً',
-};
-
-export const NEW_SUBSCRIPTIONS: ArForms = {
-    one: 'اشتراك جديد واحد', two: 'اشتراكان جديدان', twoGen: 'اشتراكين جديدين',
-    few: 'اشتراكات جديدة', many: 'اشتراكاً جديداً',
 };
 
 export const GATEWAYS: ArForms = {

@@ -33,6 +33,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useHistory } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
+import useHideDeal from '../../components/admin/useHideDeal';
 import {
     adminService,
     AdminReportRow,
@@ -57,6 +58,8 @@ import ComplaintSlaCard from '../../components/admin/ComplaintSlaCard';
 // ═══════════════════════════════════════════════════════════════════════════
 // ثوابت العرض
 // ═══════════════════════════════════════════════════════════════════════════
+
+const roleName = (role: string | null | undefined): string => (role === 'seller' ? 'تاجر' : role === 'buyer' ? 'مشترٍ' : role === 'admin' ? 'إدارة' : role || '—');
 
 const REPORT_TYPES = [
     { value: 'scam', label: 'احتيال', icon: '⚠️' },
@@ -221,7 +224,9 @@ const FilterRow: React.FC<{ label: string; children: React.ReactNode }> = ({ lab
 // ═══════════════════════════════════════════════════════════════════════════
 
 const AdminReports: React.FC = () => {
-    const { customConfirm, customAlert, customPrompt } = useApp();
+    const { customConfirm, customAlert, customPrompt, hasPermission } = useApp();
+    const hideDeal = useHideDeal();
+    const mayHide = hasPermission('action_delete_deals');
     const history = useHistory();
 
     const [view, setView] = useState<ViewId>('reports');
@@ -422,7 +427,7 @@ const AdminReports: React.FC = () => {
      *    الصفوف المعروضة، والتسمية تقول ذلك بدل أن تدّعي الشمول.
      */
     const warnScope = warnFiltered ? 'من الحسابات المعروضة بالمرشِّحات' : 'من الحسابات المعروضة';
-    const warnScopeHint = 'العدّ من الصفوف المعروضة أمامك. الخادم يردّ حتى ١٠٠ صفّاً في النداء الواحد — فإن زاد العدد ضيّق البحث أو نوع الحساب.';
+    const warnScopeHint = 'العدّ من الصفوف المعروضة أمامك. الخادم يردّ حتى ١٠٠ صفّ في النداء الواحد — فإن زاد العدد ضيّق البحث أو نوع الحساب.';
 
     const cur = VIEWS.find((v) => v.id === view) ?? VIEWS[0];
     const showListFilters = view !== 'suspended';
@@ -493,7 +498,8 @@ const AdminReports: React.FC = () => {
         ) : (
             <div style={{ display: 'grid', gap: 10 }}>
                 {reports.map((r) => (
-                    <ReportCard key={r.id} report={r} onOpenAccount={openAccount} onStatusChange={changeReportStatus} />
+                    <ReportCard key={r.id} report={r} onOpenAccount={openAccount} onStatusChange={changeReportStatus}
+                        onHideDeal={mayHide ? (id, name) => void hideDeal(id, name) : undefined} />
                 ))}
                 {hasMore && (
                     <AdmButton full onClick={() => setShown((n) => n + PAGE)} disabled={loading}>
@@ -750,9 +756,11 @@ interface ReportCardProps {
     report: AdminReportRow;
     onOpenAccount: (id: string, role: string, name?: string) => void;
     onStatusChange: (id: string, status: string) => void;
+    /** غائبٌ = لا صلاحيّةَ لإخفاء العروض. */
+    onHideDeal?: (dealId: string, name: string) => void;
 }
 
-const ReportCard: React.FC<ReportCardProps> = ({ report: r, onOpenAccount, onStatusChange }) => {
+const ReportCard: React.FC<ReportCardProps> = ({ report: r, onOpenAccount, onStatusChange, onHideDeal }) => {
     const typeLabel = REPORT_TYPES.find((t) => t.value === r.report_type);
     const tone = STATUS_META[r.status]?.tone ?? 'neutral';
 
@@ -795,6 +803,15 @@ const ReportCard: React.FC<ReportCardProps> = ({ report: r, onOpenAccount, onSta
                     danger
                 />
             </div>
+
+            {r.deal_id && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 11, fontSize: '.8rem' }}>
+                    <span style={{ color: 'var(--adm-fg-2)' }}>العرض:</span>
+                    <a href={`/deal/${encodeURIComponent(r.deal_id)}`} target="_blank" rel="noopener noreferrer" className="adm-focusable"
+                        style={{ fontWeight: 800, color: 'var(--adm-accent)', overflowWrap: 'anywhere' }}>{r.deal_name?.trim() || 'عرض بلا اسم'} ↗</a>
+                    {onHideDeal && <AdmButton size="sm" variant="ghost" onClick={() => onHideDeal(r.deal_id!, r.deal_name?.trim() || 'عرض بلا اسم')}>🚫 أخفِ العرض</AdmButton>}
+                </div>
+            )}
 
             {r.reporter_phone && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 9, fontSize: '.78rem' }}>
@@ -1076,7 +1093,7 @@ const PartyButton: React.FC<{
                 <span aria-hidden="true">{icon}</span>
                 <span style={{ fontSize: '.68rem', opacity: .8 }}>{label}:</span>
                 <span>{name}</span>
-                <span style={{ fontSize: '.68rem', opacity: .75 }}>({role})</span>
+                <span style={{ fontSize: '.68rem', opacity: .75 }}>({roleName(role)})</span>
                 <span aria-hidden="true" style={{ opacity: .55 }}>→</span>
             </button>
             {extra && (
@@ -1182,7 +1199,7 @@ const WarnedUserCard: React.FC<{
     const [warnings, setWarnings] = useState<UserWarning[] | null>(null);
     const danger = w.warn_count >= 3;
     const tone: Tone = danger ? 'bad' : w.warn_count === 2 ? 'warn' : 'neutral';
-    const roleLabel = w.user_type === 'seller' ? 'تاجر' : w.user_type === 'buyer' ? 'مشتري' : (w.user_type || '—');
+    const roleLabel = roleName(w.user_type);
 
     const toggle = async () => {
         const next = !open;

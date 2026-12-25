@@ -15,6 +15,8 @@
  *    مطابقةٍ حرفيّةٍ تنكسر بحركةٍ واحدة تُضاف أو تُحذف في هجرةٍ لاحقة.
  */
 
+import { capFullText, dealOverCapText } from './locationCapText';
+
 /**
  * أهي جملةٌ كتبها حرّاسُنا للناس؟
  * 🔴 و«فيها حرفٌ عربيّ» **ليست** القاعدة (صُحّح في نفس اليوم بعد قياس): رسالةُ بوستجرس الإنجليزيّة قد
@@ -59,41 +61,27 @@ export const crByVerificationText = (isRTL: boolean): string => isRTL
     : '🪪 The registration number cannot be typed in by hand — it is set only by an approved verification request, because it is printed on your customers’ invoices.\n\nSend it from the verification card at the top of your “Dashboard”.';
 
 /**
- * رفضُ تعديل عرضٍ أو تفعيله لحدّ المواقع في الباقة (v12.32 · v13.16).
- * القاعدةُ تقول العددين: `Plan allows N distinct locations; this deal needs M.` — وعرضٌ منشورٌ
- * في مواقعَ أكثرَ من الباقة (خُفّضت باقتُه) يُصلَح من العرض نفسِه، لا باختيار موقعٍ آخر.
- * 🔴 كانت العربيّةُ ثلاثَ رسائلَ دقيقة والإنجليزيّةُ جملةً عامّة لا تقول العدد ولا الخطوة (v17.41).
+ * رفضُ عرضٍ لسقف المواقع: `Plan allows N distinct locations; this deal needs M.` — و`M` قد يكون مواقعَ العرض وحده أو
+ * مواقعَ عروض المتجر كلِّها، بالجملة نفسِها. فيُحكم بمواقع العرض نفسِه (`own`، من `dealLocationCount`): ما زاد وحده على
+ * السقف يُصلَح منه، وإلّا فالمواقعُ مكتملة. والجملُ من `locationCapText.ts`.
  */
-export function locationLimitText(raw: string, isRTL: boolean): string {
+export function locationLimitText(raw: string, isRTL: boolean, own = 0): string {
     const cap = Number(raw.match(/allows\s+(\d+)\s+distinct/i)?.[1] ?? 0);
-    const need = Number(raw.match(/needs\s+(\d+)/i)?.[1] ?? 0);
-    const one = cap === 1;
-
-    if (need > 1 && cap > 0 && need > cap) {
-        return isRTL
-            ? `⚠️ هذا العرض منشور في ${need} مواقع، وباقتك الحالية تسمح بـ${one ? 'موقع واحد فقط' : `${cap} مواقع`}.\n\nافتح «تعديل» على العرض وأزل المواقع الزائدة من قسم «انشر نفس العرض في عدة مواقع» حتى يصبح العدد ${one ? 'موقعاً واحداً' : `${cap} أو أقل`}، ثم احفظ. وللمزيد من المواقع رقِّ باقتك من «الاشتراك».`
-            : `⚠️ This deal is published at ${need} locations, and your current plan allows ${one ? 'one location only' : `${cap} locations`}.\n\nOpen “Edit” on the deal and remove the extra locations from “Publish this deal at multiple locations” until ${one ? 'only one is left' : `${cap} or fewer are left`}, then save. For more locations, upgrade your plan from “Subscription”.`;
-    }
-    if (one) {
-        return isRTL
-            ? '⚠️ اشتراكك بموقع واحد فقط.\n\nهذا العرض في موقع مختلف عن منتجاتك النشطة — استخدم نفس موقع المنتج الأول، أو أوقف/احذف منتجات الموقع الحالي أولاً لتتمكن من اختيار موقع آخر. وللمزيد من المواقع رقِّ باقتك من «الاشتراك».'
-            : '⚠️ Your plan covers one location only.\n\nThis deal is at a different location from your active products — use the same location as your first product, or pause or delete the products at the current location before choosing another. For more locations, upgrade your plan from “Subscription”.';
-    }
-    return isRTL
-        ? `⚠️ وصلت لحد المواقع المسموح في باقتك${cap > 1 ? ` (${cap} مواقع)` : ''}.\n\nاختر موقعاً من مواقعك الحالية، أو أوقف/احذف كل منتجات أحد المواقع لتفريغ خانة قبل تفعيل عرض في موقع جديد. وللمزيد من المواقع رقِّ باقتك من «الاشتراك».`
-        : `⚠️ You have reached your plan’s location limit${cap > 1 ? ` (${cap} locations)` : ''}.\n\nPick one of your current locations, or pause or delete all products at one of them to free a slot before activating a deal at a new location. For more locations, upgrade your plan from “Subscription”.`;
+    return cap > 0 && own > cap ? dealOverCapText(own, cap, 'elsewhere', isRTL) : capFullText(cap, isRTL);
 }
 
-export function publishErrorMessage(msg: string, isRTL: boolean): string | null {
+export function publishErrorMessage(msg: string, isRTL: boolean, ownLocations = 0): string | null {
     const raw = String(msg || '');
     if (!raw) return null;
     const n = norm(raw);
 
-    // ── حدّ المواقع (قائم منذ v12.32) — نفسُ نصّ AppContext حرفاً بحرف ──────
-    if (/LOCATION_LIMIT_EXCEEDED/i.test(raw)) {
+    if (/LOCATION_LIMIT_EXCEEDED/i.test(raw)) return locationLimitText(raw, isRTL, ownLocations);
+
+    // ── P0042 — عرضٌ أخفته الإدارة: لا يُعيده إلّا هي (`tr_a_guard_admin_hidden`) ─
+    if (/\bP0042\b/.test(raw)) {
         return isRTL
-            ? '⚠️ وصلت لحد المواقع المسموح في باقتك.\n\nاختر موقعاً من مواقعك الحالية، أو احذف كل منتجات أحد المواقع الشاغرة لتفريغ خانة قبل إضافة موقع جديد. للترقية لباقة أكبر تواصل مع إدارة تاكي.'
-            : '⚠️ You\'ve reached your package\'s location limit.\n\nPick one of your existing locations, or free a vacant slot first. Contact TAKI admin to upgrade.';
+            ? '🚫 أخفت إدارة تاكي هذا العرض، والسبب في إشعاراتك. عدّله واضغط «حفظ التعديل فقط»، ثم راسل الإدارة لإعادته.'
+            : '🚫 TAKI hid this deal; the reason is in your alerts. Edit it, tap “Save Only”, then contact TAKI to bring it back.';
     }
 
     // ── P0022 — الحساب ليس حساب تاجر أصلاً ────────────────────────────────
@@ -124,8 +112,8 @@ export function publishErrorMessage(msg: string, isRTL: boolean): string | null 
     // ── SUBSCRIPTION_REQUIRED — دائمٌ لا عابر، و«حاول بعد قليل» نصيحةٌ لا تنجح ─
     if (/SUBSCRIPTION_REQUIRED/i.test(raw)) {
         return isRTL
-            ? '🔒 اشتراكك منتهي — لا يمكن نشر عرضٍ أو تعديله قبل تجديده.\n\nجدّده من بطاقة الاشتراك أعلى «لوحتي»، ثم احفظ مرّةً أخرى.'
-            : '🔒 Your subscription has expired — deals cannot be published or edited until it is renewed.\n\nRenew it from the subscription card at the top of your “Dashboard”, then save again.';
+            ? '🔒 انتهت مدة متجرك، فلا يُنشر عرض قبل أن تختار باقة.\n\nاخترها من بطاقة الاشتراك أعلى «لوحتي»، ثم احفظ مرة أخرى.'
+            : '🔒 Your store period has ended, so deals cannot be published until you choose a package.\n\nChoose one from the subscription card at the top of your “Dashboard”, then save again.';
     }
 
     // ── P0018 — حسابٌ موقوف. ⛔ لا ⚠️: وقفٌ تامٌّ لا عطلٌ يُعاد معه ───────────

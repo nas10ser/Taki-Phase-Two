@@ -40,8 +40,6 @@ const SKIP = [
     path.join('src', 'utils', 'priceClaim.ts'),
     path.join('src', 'data', 'packages.ts'),
     path.join('src', 'data', 'legalVersion.ts'),
-    path.join('src', 'pages', 'Subscription.tsx'),
-    path.join('src', 'components', 'seller', 'StoreSubscription.tsx'),
     path.join('src', 'components', 'seller', 'VatStatusCard.tsx'),
 ];
 /**
@@ -162,10 +160,13 @@ for (const name of ['TEMPLATE_AR', 'TEMPLATE_EN']) {
     }
     ck('لا سعرَ مشطوبٍ في أيّ شاشة', offenders.length === 0, `في: ${offenders.join(' · ')}`);
 
-    const sub = strip(fs.readFileSync(path.join(root, 'src/pages/Subscription.tsx'), 'utf8'), 'x.tsx');
-    ck('ولا شارةَ «وفّر N٪» في صفحة الاشتراك',
-        !/وفّر \$\{|Save \$\{/.test(sub),
-        'كانت على الصفحة التي يراها كلُّ تاجرٍ قبل الاشتراك');
+    // v17.45: الباقاتُ ترسمها `SubscriptionPackages` للموقع و`StoreSubscription` للتطبيق — وكلاهما يقرأ السعرَ النهائيَّ وحده.
+    const PLANS = ['src/pages/Subscription.tsx', 'src/components/SubscriptionPackages.tsx', 'src/components/seller/StoreSubscription.tsx'];
+    const badge = (src) => /وفّر \$\{|Save \$\{|\.discount\b/.test(src);
+    const loud = PLANS.filter((rel) => badge(strip(fs.readFileSync(path.join(root, rel), 'utf8'), 'x.tsx')));
+    ck('ولا شارةَ «وفّر N٪» ولا نسبةَ حسمٍ على شاشات الباقات', loud.length === 0,
+        `كانت على الصفحة التي يراها كلُّ تاجرٍ قبل الاشتراك — في: ${loud.join(' · ')}`);
+    ck('🔨 وشارةٌ تعود ⇒ تُمسك', badge('<span>{t(`وفّر ${p.discount}٪`)}</span>') && badge('p.discount > 0 && x') && !badge('effectivePrice(p)'));
 }
 
 console.log(`\n${fail ? '❌' : '✅'} نصُّنا: ${pass} ناجحاً · ${fail} فاشلاً`);

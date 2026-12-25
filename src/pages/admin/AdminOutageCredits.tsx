@@ -23,6 +23,7 @@ import {
     AdmPageHeader, AdmSection, AdmButton, AdmPill, AdmEmpty, AdmError, AdmSkeleton, AdmStat, AdmStatGrid,
 } from '../../components/admin/ui';
 import { admCount, MERCHANTS } from '../../components/admin/ui/adminForms';
+import { outageOutcome } from '../../components/admin/outageOutcome';
 import { DAYS } from '../../utils/arPlural';
 import { normalizeArabicNumerals } from '../../utils/helpers';
 import {
@@ -31,7 +32,7 @@ import {
 } from '../../repositories/outageCreditRepository';
 
 const SCOPES: { id: CreditScope; label: string; hint: string }[] = [
-    { id: 'subscribed', label: 'المشتركون', hint: 'من له اشتراكٌ سارٍ الآن — وهم من تضرّروا بالعطل فعلاً' },
+    { id: 'subscribed', label: 'المشتركون', hint: 'من له باقة سارية أو أيام مجانية جارية الآن — وهم من تضرّروا بالعطل فعلاً' },
     { id: 'all',        label: 'كل التجّار', hint: 'كل حسابات المتاجر، بما فيها من لا اشتراكَ له' },
     { id: 'selected',   label: 'تجّارٌ أحدّدهم', hint: 'تختارهم من القائمة أدناه' },
 ];
@@ -118,7 +119,7 @@ export const AdminOutageCredits: React.FC = () => {
         if (!ready || !preview) return;
         const who = admCount(scope === 'selected' ? picked.length : preview.count, MERCHANTS);
         const what = kind === 'days'
-            ? `إضافة ${admCount(nDays, DAYS)} إلى اشتراك كلٍّ منهم`
+            ? `إضافة ${admCount(nDays, DAYS)} إلى موعد نهاية كلٍّ منهم، ومن لا موعد نهاية له لا يُضاف له شيء`
             : `تسجيل ${fmtSar(nAmount)} مستحقّاً لكلٍّ منهم (المجموع ${fmtSar(preview.totalAmount || 0)})`;
         const tail = kind === 'days'
             ? 'تُضاف فوق رصيدهم الباقي ولا تستبدله. ولا تراجع بعد التنفيذ.'
@@ -146,10 +147,7 @@ export const AdminOutageCredits: React.FC = () => {
         // مفتاحٌ جديد للدفعة التالية — والقديمُ يبقى محروقاً فلا يُعاد المنح به.
         setBatchKey(`${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
         setReason('');
-        await customAlert(
-            `✅ نُفِّذ التعويض لـ${admCount(r.granted || 0, MERCHANTS)}.` +
-            (r.skipped ? `\n\nوتجاوزنا ${admCount(r.skipped, MERCHANTS)}: سبق أن شملتهم هذه الدفعة.` : '') +
-            (kind === 'cash' ? '\n\nالمبالغ مسجّلةٌ «مستحقّة» — حوّلها ثم اختمها من السجلّ أدناه.' : ''));
+        await customAlert(outageOutcome(kind, r));
         await Promise.all([loadList(), loadPreview()]);
     };
 
@@ -296,7 +294,7 @@ export const AdminOutageCredits: React.FC = () => {
                         <div style={{ fontSize: '.82rem', fontWeight: 800, color: 'var(--adm-fg)', lineHeight: 1.9 }}>
                             👁 المعاينة: <strong>{admCount(scope === 'selected' ? picked.length : preview.count, MERCHANTS)}</strong>
                             {kind === 'days'
-                                ? <> — لكلٍّ منهم <strong>{admCount(nDays, DAYS)}</strong></>
+                                ? <> — <strong>{admCount(nDays, DAYS)}</strong> لكل من له منهم موعد نهاية</>
                                 : <> — لكلٍّ منهم <strong>{fmtSar(nAmount)}</strong>، والمجموع{' '}
                                     <strong>{fmtSar(scope === 'selected' ? nAmount * picked.length : (preview.totalAmount || 0))}</strong></>}
                         </div>

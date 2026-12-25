@@ -33,6 +33,7 @@ const INV = require('../lib/invoicePdf');
 // v14.12 — مهلة الحجز من لوحة المدير: نفس الوحدة التي يستعملها تيليجرام
 // (نفس العملية ⇒ نفس التخزين المؤقت)، فلا تفترق قناةٌ عن أختها في الوعد.
 const HOLDS = require('../lib/holds');
+const SUBS = require('../lib/subscriptionScreen');
 
 const { catLabel, CAT, genderLabel, GENDER } = C;
 const { dirLink, fmtKm, remainingText, resolveGoogleLocation } = G;
@@ -1612,7 +1613,8 @@ function create(deps) {
     }
     async function toggleDeal(from, s, id, status) { if (status === 'active' && await pubBlocked(from)) return sellerDealDetail(from, s, id);   // v14.94 — الإظهار وحده يمرّ بالبوّابة، لا الإيقاف
         const r = await rpc('bot_toggle_deal', aid(from, { p_deal_id: id, p_status: status }));
-        if (r && r.error === 'no_subscription') return sendButtons(from, { body: tr('wa_publish_no_sub'), buttons: [{ id: 'wa:s:sub', title: tr('menu_subscription') }, { id: 'wa:s:deals', title: tr('wa_back') }] });
+        const why = r && !r.success && SUB.refusal(r);
+        if (why) return subShow(from, why);
         await sendText(from, (r && r.success) ? (status === 'active' ? tr('wa_s_deal_activated') : tr('wa_s_deal_paused')) : tr('wa_edit_fail'));
         s.temp.sdCache = {};
         return sellerDealDetail(from, s, id);
@@ -2058,11 +2060,9 @@ function create(deps) {
         }));
         s.step = 'idle'; const ok = r && r.success; s.temp = {};
         if (!ok) {
-            const overCap = (r && r.error === 'location_limit') || (r && r.error === 'blocked' && /LOCATION_LIMIT/i.test(String(r.detail || '')));
-            const m = r && r.error === 'invalid_price' ? tr('wa_publish_invalid_price')
-                : r && r.error === 'no_subscription' ? tr('wa_publish_no_sub')
-                : overCap ? tr('wa_publish_overcap') : tr('wa_publish_fail');
-            return sendButtons(from, { body: m, buttons: [{ id: 'wa:s:sub', title: tr('menu_subscription') }, { id: 'wa:s:branches', title: tr('menu_my_locations') }, menuBtn()] });
+            const why = SUB.refusal(r);
+            if (why) return subShow(from, why);
+            return sendButtons(from, { body: tr(r && r.error === 'invalid_price' ? 'wa_publish_invalid_price' : 'wa_publish_fail'), buttons: [{ id: 'wa:s:add', title: tr('wa_add_another') }, { id: 'wa:s:deals', title: tr('menu_seller_deals') }, menuBtn()] });
         }
         await sendButtons(from, { body: tr('wa_publish_ok', r.discount), buttons: [{ id: 'wa:s:deals', title: tr('menu_seller_deals') }, { id: 'wa:s:add', title: tr('wa_add_another') }, menuBtn()] });
         // v12.51 — «حملة الموسم»: داخل نافذة التجار، دعوة ضم العرض الجديد للموسم
@@ -2147,47 +2147,22 @@ function create(deps) {
     const disableHours = (from, s) => changeHours(from, s, HRS.hoursOff, 'wa_hours_disabled');
     const saveHoursAll = (from, s, text) => changeHours(from, s, wh => HRS.setHours(wh, text), 'wa_hours_saved');
     async function promptHoursAll(from, s) { s.step = 'await_hours_all'; await sendText(from, tr('wa_hours_all_prompt')); }
-    async function showSubscription(from, s) {
-        if (!sellerGate(from, s)) return;
-        // v12.50 — الوضع المجاني للجميع: لا اشتراك ولا باقات حتى يقرر المالك التسعير.
-        if ((await rpc('bot_payments_enabled', {})) === false) {
-            return sendButtons(from, { body: tr('wa_sub_free_mode'), buttons: [menuBtn()] });
-        }
-        const sub = await rpc('bot_get_subscription', aid(from));
-        if (!sub || !sub.success) return sendButtons(from, { body: tr('wa_err'), buttons: [menuBtn()] });
-        const exp = sub.expires_at ? tr('wa_sub_expires', fmtDay(sub.expires_at)) : '';
-        await sendButtons(from, { body: tr('wa_sub_title', sub.plan || 'free', sub.max_branches || 1, sub.active ? tr('wa_sub_active') : tr('wa_sub_inactive'), exp), buttons: [{ id: 'wa:subpk', title: tr('wa_sub_packages') }, menuBtn()] });
-    }
+    // ── الاشتراك والباقات (v17.45): الشاشةُ واحدةٌ للبوتين في `server/lib/subscriptionScreen.js`.
+    const SUB = SUBS.create({ rpc, tr, lang: I18N.lang });
+    const subShow = (from, v) => {
+        const m = SUBS.whatsapp(v, W);
+        return sendButtons(from, { body: m.body, buttons: [...m.buttons.slice(0, 2), menuBtn()] });
+    };
+    const showSubscription = async (from, s) => sellerGate(from, s) && subShow(from, await SUB.main(aid(from)));
+    const showPackage = async (from, s, id) => sellerGate(from, s) && subShow(from, await SUB.one(aid(from), id));
+    const activatePackage = async (from, s, id) => sellerGate(from, s) && subShow(from, await SUB.activate(aid(from), id));
     async function showPackages(from, s) {
-        // v12.50 — الوضع المجاني يخفي الباقات (القاعدة تعيد [] أيضاً كحزام أمان).
-        if ((await rpc('bot_payments_enabled', {})) === false) {
-            return sendButtons(from, { body: tr('wa_sub_free_mode'), buttons: [menuBtn()] });
-        }
-        const list0 = await rpc('bot_list_packages', {}) || [];
-        if (!list0.length) return sendButtons(from, { body: tr('wa_sub_no_packages'), buttons: [{ id: 'wa:s:sub', title: tr('menu_subscription') }, menuBtn()] });
-        s.temp.pkgs = list0;
-        const en = I18N.lang() === 'en';
-        const rows = list0.slice(0, 9).map(p => {
-            const price = Math.round((p.price || 0) * (1 - (p.discount || 0) / 100) * 100) / 100;   // خانتان عشريتان. v12.15
-            return row(`wa:subgo:${p.id}`, (en ? (p.en || p.ar) : p.ar) || `#${p.id}`, tr('wa_sub_pkg_row', p.max, price, cur()));
-        });
+        if (!sellerGate(from, s)) return;
+        const { intro, cards } = await SUB.packages(aid(from));
+        if (!cards.length) return subShow(from, intro);
+        const rows = cards.slice(0, 8).map(c => row(`wa:subgo:${c.id}`, c.name, SUBS.brief(c)));
         rows.push(row('wa:s:sub', tr('wa_back'), ''), menuRow());
-        await sendList(from, { header: tr('wa_sub_packages'), body: tr('wa_sub_pick'), button: tr('wa_menu_btn'), sections: [{ rows }] });
-    }
-    async function subscribe(from, s, pkgId) {
-        const r = await rpc('bot_subscribe_plan', aid(from, { p_package_id: +pkgId }));
-        // v13.36 — الضريبة تُضاف فوق سعر الباقة عند تفعيلها (قرار ناصر):
-        // الـRPC يعيد vat/total، ونعرض الإجمالي المدفوع بشفافية.
-        if (r && r.success) {
-            const body = Number(r.vat) > 0
-                ? tr('wa_sub_ok_vat', r.max_branches, Number(r.total).toFixed(2), Number(r.vat).toFixed(2))
-                : tr('wa_sub_ok', r.max_branches);
-            return sendButtons(from, { body, buttons: [{ id: 'wa:s:sub', title: tr('menu_subscription') }, menuBtn()] });
-        }
-        // v12.50 — رفض القاعدة في الوضع المجاني.
-        if (r && r.error === 'free_mode') return sendButtons(from, { body: tr('wa_sub_free_mode'), buttons: [menuBtn()] });
-        if (r && r.error === 'payment_not_confirmed') return sendButtons(from, { body: tr('wa_sub_unpaid'), buttons: [menuBtn()] }); // v15.40
-        await sendButtons(from, { body: tr('wa_sub_fail'), buttons: [{ id: 'wa:s:sub', title: tr('menu_subscription') }] });
+        await sendList(from, { header: intro.title, body: SUBS.whatsapp({ ...intro, title: '' }, W).body, button: tr('wa_menu_btn'), sections: [{ rows }] });
     }
     async function showStoreProfile(from, s) {
         if (!sellerGate(from, s)) return;
@@ -2558,7 +2533,8 @@ function create(deps) {
         if (id === 'wa:hrestore') return restoreHours(from, s);
         if (id === 'wa:s:sub') return showSubscription(from, s);
         if (id === 'wa:subpk') return showPackages(from, s);
-        if (k === 'subgo') return subscribe(from, s, p[2]);
+        if (k === 'subgo') return showPackage(from, s, p[2]);
+        if (k === 'subok') return activatePackage(from, s, p[2]);
         if (id === 'wa:s:profile') return showStoreProfile(from, s);
         if (id === 'wa:bio') return promptBio(from, s);
         return mainMenu(from, s);

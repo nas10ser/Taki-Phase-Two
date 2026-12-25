@@ -33,23 +33,33 @@ import { normalizeArabicNumerals } from '../../../utils/helpers';
  *    وإلّا مُسح ما يكتبه المستخدم تحت يده عند كلّ إعادة تصيير.
  */
 /**
- * تنقيةُ ما يُكتب **أثناء** الكتابة: تعريبُ الأرقام ثمّ الأرقامُ وحدها.
- * 🔴 والفراغُ يعود فراغاً — وهذا هو العيبُ الذي شكا منه ناصر: النمطُ القديم
- *    كان يحوّل الفراغ إلى «١» فيستحيل مسحُ الخانة.
+ * ما يبقى في الحقل **أثناء** الكتابة: الأرقامُ بعد تعريبها، وفواصلُها كما كُتبت. والفراغُ يعود فراغاً — كان يرتدّ
+ * إلى «١» فيستحيل مسحُ الخانة (بلاغُ ناصر).
+ * 🔴 ولا تُحذف الفاصلةُ ولو كان الحقلُ أعداداً: حذفُها يُلصق ما يُكتب بعدها بما قبلها («12.» ثمّ «5» ⇒ 125)، ونسبةٌ
+ *    تُقصّ إلى 100 باقةٌ بلا مقابل. وحقلٌ يُلصَق فيه النصُّ دفعةً لا يُظهر ذلك — يُكتب خانةً خانة.
  */
-export const admNumSanitize = (raw: string): string =>
-    normalizeArabicNumerals(raw ?? '').replace(/[^\d]/g, '');
+export const admNumSanitize = (raw: string): string => normalizeArabicNumerals(raw ?? '').replace(/[^\d.,٫،٬]/g, '');
+
+/**
+ * الرقمُ المقروءُ ممّا كُتب: «1,250» و«١،٢٥٠» آلاف، و«12.5» و«12,5» و«١٢٫٥» كسر. والكسرُ خانتان في حقل مبلغ، ويُترك في حقل
+ * أعداد. والفراغُ وفاصلةٌ وحدها: لا رقم.
+ */
+export const admNumRead = (text: string, decimals = false): number | null => {
+    const v = admNumSanitize(text).replace(/٬/g, '').replace(/،/g, ',');
+    const plain = /^\d{1,3}(,\d{3})+(\.\d*)?$/.test(v) ? v.replace(/,/g, '') : v.replace(/[,٫]/g, '.');
+    const [whole, part = ''] = plain.split('.');
+    if (!whole && !part) return null;
+    return Number(`${whole || '0'}${decimals ? `.${part.slice(0, 2)}` : ''}`);
+};
 
 /** القصُّ **عند الخروج** من الحقل: الفراغُ يعود إلى `fallback` (أو `min`). */
 export const admNumCommit = (
-    buf: string, o: { min?: number; max?: number; fallback?: number } = {},
+    buf: string, o: { min?: number; max?: number; fallback?: number; decimals?: boolean } = {},
 ): number => {
     const min = o.min ?? 0;
     const floor = o.fallback ?? min;
-    const raw = (buf ?? '').trim();
-    if (raw === '') return floor;
-    let n = Number(raw);
-    if (!Number.isFinite(n)) return floor;
+    let n = admNumRead(buf ?? '', o.decimals);
+    if (n === null) return floor;
     if (n < min) n = min;
     if (o.max !== undefined && n > o.max) n = o.max;
     return n;
@@ -93,12 +103,14 @@ export const AdmNumber: React.FC<{
      *    لم يقصده أحد.
      */
     commitOnly?: boolean;
+    /** مبلغٌ بالهللات: خانتان بعد الفاصلة. بدونها الحقلُ أعدادٌ صحيحة، فـ«199.99» تُقرأ 19999. */
+    decimals?: boolean;
     disabled?: boolean;
     className?: string;
     style?: React.CSSProperties;
     'aria-label'?: string;
     title?: string;
-}> = ({ value, onChange, min = 0, max, fallback, commitOnly, disabled, className, style, title, ...aria }) => {
+}> = ({ value, onChange, min = 0, max, fallback, commitOnly, decimals, disabled, className, style, title, ...aria }) => {
     const [buf, setBuf] = useState<string>(String(value ?? ''));
     // المرجعُ يمنع المزامنةَ من دهس ما يُكتب: تُقارَن القيمةُ الرقميّة لا النصّ.
     const lastEmitted = useRef<number>(value);
@@ -111,7 +123,7 @@ export const AdmNumber: React.FC<{
     }, [value]);
 
     const commit = () => {
-        const n = admNumCommit(buf, { min, max, fallback });
+        const n = admNumCommit(buf, { min, max, fallback, decimals });
         lastEmitted.current = n;
         setBuf(String(n));
         onChange(n);
@@ -120,7 +132,7 @@ export const AdmNumber: React.FC<{
     return (
         <input
             type="text"
-            inputMode="numeric"
+            inputMode={decimals ? 'decimal' : 'numeric'}
             dir="ltr"
             value={buf}
             disabled={disabled}
@@ -129,13 +141,11 @@ export const AdmNumber: React.FC<{
             title={title}
             {...aria}
             onChange={(e) => {
-                // تعريبٌ ثمّ أرقامٌ فقط — والفراغُ **مسموح** أثناء الكتابة.
-                const cleaned = admNumSanitize(e.target.value);
+                const cleaned = admNumSanitize(e.target.value);   // والفراغُ **مسموح** أثناء الكتابة
                 setBuf(cleaned);
                 if (commitOnly) return;               // الإبلاغُ عند الخروج وحده
-                if (cleaned === '') return;          // لا نُبلّغ الأبَ بفراغ
-                const n = Number(cleaned);
-                if (!Number.isFinite(n)) return;
+                const n = admNumRead(cleaned, decimals);
+                if (n === null) return;              // لا نُبلّغ الأبَ بفراغ
                 lastEmitted.current = n;
                 onChange(n);                          // بلا قصّ — القصُّ عند الخروج
             }}

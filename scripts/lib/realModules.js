@@ -14,6 +14,7 @@
  *   ui.text()                     ما يقرؤه الإنسان
  *   await ui.press('تفعيل')       ضغطةٌ على الزرّ الذي يحمل هذا النصّ — `false` إن كان معطَّلاً
  *   ui.all((el) => …)             عناصرُ الشاشة، ومعها ما ترسمه المكوّناتُ الصغيرة التي بلا خطّافات
+ *   ui.child('Packages')          شاشةٌ داخل الشاشة: مكوّنٌ بخطّافاته كما ناداه أبوه، يُشغَّل وحده حيّاً
  */
 'use strict';
 const fs = require('fs');
@@ -51,8 +52,8 @@ const makeLoader = ({ stubs = {}, globals = {}, patched = {} } = {}) => {
         return k ? stubs[k] : null;
     };
     const load = (rel) => {
-        const file = ['', '.tsx', '.ts', '.js'].map((e) => rel + e)
-            .find((f) => fs.existsSync(path.join(ROOT, f)) && fs.statSync(path.join(ROOT, f)).isFile());
+        const file = ['', '.tsx', '.ts', '.js', '/index.ts', '/index.tsx'].map((e) => rel + e)
+            .find((f) => f in patched || (fs.existsSync(path.join(ROOT, f)) && fs.statSync(path.join(ROOT, f)).isFile()));
         if (!file) throw new Error(`ملفٌّ غيرُ موجود: ${rel}`);
         if (file.endsWith('.js')) return require(path.join(ROOT, file));   // `shared/` كما يقرؤها البوت
         if (cache.has(file)) return cache.get(file).exports;
@@ -76,22 +77,35 @@ const textOf = (el) => {
         .split('\n').map((x) => x.trim()).filter(Boolean);
 };
 
-const HOOKS = ['useState', 'useRef', 'useCallback', 'useEffect', 'useLayoutEffect', 'useMemo'];
+const HOOKS = ['useState', 'useRef', 'useCallback', 'useEffect', 'useLayoutEffect', 'useMemo', 'useDeferredValue'];
 /** ينفّذ `fn` وخطّافاتُ React مستبدَلةٌ بهذه — وتُعاد مهما وقع. */
 const withHooks = (hooks, fn) => {
     const real = Object.fromEntries(HOOKS.map((k) => [k, React[k]]));
-    Object.assign(React, hooks);
+    // القيمةُ المؤجَّلةُ هنا قيمتُها: لا رسمَ متزامناً يُؤجَّل عنه شيء.
+    Object.assign(React, { useDeferredValue: (v) => v }, hooks);
     try { return fn(); } finally { Object.assign(React, real); }
 };
 const noHooks = Object.fromEntries(HOOKS.map((k) => [k, () => { throw new Error(`مكوّنٌ ابنٌ بخطّاف (${k}): ضع له بديلاً أو اختبره وحده`); }]));
+
+/** ما وراء `memo`: بلا هذا يُتخطّى المكوّنُ كلُّه بصمت، فيُقال «لا زرَّ» وزرُّه مرسوم. */
+const bareType = (type) => (type && type.$$typeof === Symbol.for('react.memo') ? bareType(type.type) : type);
 
 /** عناصرُ الشجرة كما تصل المتصفّح: مكوّنٌ صغيرٌ بلا خطّافات يُنادى، وغيرُه يُرفض. */
 const hostNodes = (el, out = []) => {
     if (Array.isArray(el)) { el.forEach((x) => hostNodes(x, out)); return out; }
     if (!React.isValidElement(el)) return out;
-    if (typeof el.type === 'function') return hostNodes(withHooks(noHooks, () => el.type(el.props)), out);
-    if (typeof el.type === 'string') out.push(el);
+    const type = bareType(el.type);
+    if (typeof type === 'function') return hostNodes(withHooks(noHooks, () => type(el.props)), out);
+    if (typeof type === 'string') out.push(el);
     return hostNodes(el.props.children, out);
+};
+
+/** المكوّناتُ المناداةُ بهذا الاسم في شجرة الأب — بلا مناداتها. */
+const calledAs = (el, name, out = []) => {
+    if (Array.isArray(el)) { el.forEach((x) => calledAs(x, name, out)); return out; }
+    if (!React.isValidElement(el)) return out;
+    if (typeof el.type === 'function' && el.type.name === name) out.push(el);
+    return calledAs(el.props.children, name, out);
 };
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -120,6 +134,14 @@ const live = (C, props = {}) => {
             const b = ui.button(label);
             if (b.props.disabled) return false;
             return b.props.onClick({ preventDefault() {}, stopPropagation() {} });
+        },
+        /** كم مرّةً يُنادى مكوّنٌ بهذا الاسم في الشاشة الآن؟ */
+        count: (name) => calledAs(tree, name).length,
+        /** الابنُ الوحيدُ بهذا الاسم، حيّاً بما مرّره له أبوه — وغيابُه أو تكرارُه خطأٌ في الاختبار. */
+        child(name) {
+            const hits = calledAs(tree, name);
+            if (hits.length !== 1) throw new Error(`‹${name}›: وُجد ${hits.length}`);
+            return live(hits[0].type, hits[0].props);
         },
         async press(label) { const done = ui.tap(label); if (done === false) return false; await done; await ui.settle(); return true; },
         close: mini.unmount,

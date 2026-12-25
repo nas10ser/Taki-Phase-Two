@@ -36,6 +36,7 @@
  */
 
 import React, { useEffect, useState, useCallback, useRef, useMemo, memo } from 'react';
+import { useHistory } from 'react-router-dom';
 import { supabase } from '../../services/supabaseClient';
 import { writePlatformSetting } from '../../services/platformSettingWrite';
 import { promoRepository } from '../../repositories/promoRepository';
@@ -208,7 +209,7 @@ const AdminTools: React.FC = () => {
     const canCampaigns = hasPerm('action_manage_campaigns');
     const canBanners = hasPerm('action_manage_banners');
 
-    const [paymentEnabled, setPaymentEnabled] = useState(false);
+    const history = useHistory();
     const [telegramBotEnabled, setTelegramBotEnabled] = useState(true);
     const [whatsappBotEnabled, setWhatsappBotEnabled] = useState(false);
     const [whatsappBotNumber, setWhatsappBotNumber] = useState('');
@@ -239,10 +240,7 @@ const AdminTools: React.FC = () => {
     const fetchAll = useCallback(async () => {
         setLoading(true);
         setLoadErr('');
-        // 🪤 الجدول `platform_settings` والمفتاح `payment_gateway_enabled`
-        // والقيمة jsonb منطقية (لا نصّ) — وكان الكود يسأل جدولاً غير موجود.
-        const [paymentRes, botRes, waBotRes, waNumRes, seasonThemeRes, seasonCampRes, eventDatesRes, bannerRes, campaignRes, bannerSecRes] = await Promise.all([
-            supabase.from('platform_settings').select('value').eq('key', 'payment_gateway_enabled').maybeSingle(),
+        const [botRes, waBotRes, waNumRes, seasonThemeRes, seasonCampRes, eventDatesRes, bannerRes, campaignRes, bannerSecRes] = await Promise.all([
             supabase.from('platform_settings').select('value').eq('key', 'telegram_bot_enabled').maybeSingle(),
             supabase.from('platform_settings').select('value').eq('key', 'whatsapp_bot_enabled').maybeSingle(),
             supabase.from('platform_settings').select('value').eq('key', 'whatsapp_bot_number').maybeSingle(),
@@ -254,10 +252,9 @@ const AdminTools: React.FC = () => {
             supabase.from('platform_settings').select('value').eq('key', 'banner_autoplay_seconds').maybeSingle(),
         ]);
 
-        const firstErr = [paymentRes, botRes, waBotRes, waNumRes, seasonThemeRes, seasonCampRes, eventDatesRes, bannerRes, campaignRes, bannerSecRes]
+        const firstErr = [botRes, waBotRes, waNumRes, seasonThemeRes, seasonCampRes, eventDatesRes, bannerRes, campaignRes, bannerSecRes]
             .map((r: any) => r?.error?.message).find(Boolean);
 
-        setPaymentEnabled(paymentRes.data?.value === true);
         // البوت الافتراضي يعمل: مُفعّل ما لم يُطفأ صراحةً (fail-open).
         setTelegramBotEnabled(botRes.data?.value !== false);
         // واتساب الافتراضي مطفأ (نائم حتى التفعيل + رقم).
@@ -310,21 +307,8 @@ const AdminTools: React.FC = () => {
 
     // ── مفاتيح التشغيل ──────────────────────────────────────────────────────
 
-    /**
-     * 🔴 كان هذا المفتاح يكتب بـ`update … eq('key')`: صفٌّ غير موجود = صفر
-     * صفوف بلا خطأ، فيقول «✅ تم التفعيل» ولا شيء يتغيّر. الآن `writeSetting`
-     * (upsert + إثبات بالقراءة)، وأي فشل يُعيد المفتاح لمكانه.
-     */
-    const togglePayment = async () => {
-        const newValue = !paymentEnabled;
-        setPaymentEnabled(newValue);
-        const err = await writeSetting('payment_gateway_enabled', newValue, 'Enable/disable the SaaS payment gateway platform-wide');
-        if (err) { setPaymentEnabled(!newValue); await customAlert('❌ ' + err); return; }
-        await customAlert(newValue
-            ? '✅ تم تفعيل بوابة الدفع. التجار سيحتاجون اشتراكاً لإضافة عروض.'
-            : '✅ تم تعطيل البوابة. التطبيق الآن مجاني بالكامل.');
-    };
-
+    // 🔴 كلُّ مفتاحٍ هنا يُكتب بـ`writeSetting` (upsert + إثباتٌ بالقراءة): `update` على صفٍّ غير
+    // موجود = صفرُ صفوفٍ بلا خطأ، فيقول «تم التفعيل» ولا شيء يتغيّر. وأيُّ فشلٍ يُعيد المفتاحَ لمكانه.
     // مفتاح إيقافٍ واحد لبوت تيليجرام: البوت يسأل `telegram_bot_enabled`
     // (≤٤٥ ثانية) والموقع يخفي زرّ الربط عبر realtime — كلاهما من هنا.
     const toggleBot = async () => {
@@ -915,14 +899,9 @@ const AdminTools: React.FC = () => {
                     <div style={{ display: 'grid', gap: 10 }}>
                         <SettingRow
                             icon="💳"
-                            title="بوابة الدفع (SaaS)"
-                            desc={paymentEnabled ? 'مُفعّلة — التجار يجب أن يشتركوا لإضافة عروض.' : 'مُعطّلة — التطبيق مجاني بالكامل.'}
-                            note={
-                                <div style={{ fontSize: '.71rem', fontWeight: 700, color: 'var(--adm-fg-3)', marginTop: 5, lineHeight: 1.7 }}>
-                                    ℹ️ هذه الشاشة هي <b>المكان الوحيد</b> لضبط بوابة الدفع — لا يوجد مفتاحٌ ثانٍ لها في شاشة التجّار ولا في أي شاشةٍ أخرى.
-                                </div>
-                            }
-                            right={<Sw on={paymentEnabled} onToggle={togglePayment} label="بوابة الدفع" />}
+                            title="نظام الاشتراك"
+                            desc="تشغيله وإيقافه وعدد الأيام المجانية في شاشة «التجّار»."
+                            right={<AdmButton size="sm" variant="secondary" onClick={() => history.push('/admin?tab=sellers')}>افتح</AdmButton>}
                         />
                         <SettingRow
                             icon="🤖"

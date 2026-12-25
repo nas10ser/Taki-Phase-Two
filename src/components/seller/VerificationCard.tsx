@@ -526,7 +526,7 @@ const VerificationCard: React.FC = () => {
             <section style={box('#dc2626')}>
                 <div style={H}>❌ {t('لم نستطع توثيق متجرك', 'We could not verify your store')}</div>
                 <div style={P}>
-                    {r ? t(r.merchantAr, r.en) : t('لم تُذكر لنا تفاصيل أكثر من ذلك.', 'No further detail was recorded.')}
+                    {r ? t(r.merchantAr, r.merchantEn) : t('لم تُذكر لنا تفاصيل أكثر من ذلك.', 'No further detail was recorded.')}
                 </div>
                 {s.adminNote && <div style={QUOTE}>{t('ملاحظة المراجع:', 'Reviewer’s note:')} {s.adminNote}</div>}
                 <div style={{ ...P, marginTop: 8 }}>
@@ -565,7 +565,7 @@ const VerificationCard: React.FC = () => {
             <section style={box('#dc2626')}>
                 <div style={H}>🚫 {t('سُحب توثيق متجرك', 'Your store’s verification was revoked')}</div>
                 <div style={P}>
-                    {s.adminNote || (r ? t(r.merchantAr, r.en) : t('لم تُذكر لنا تفاصيل أكثر من ذلك.', 'No further detail was recorded.'))}
+                    {s.adminNote || (r ? t(r.merchantAr, r.merchantEn) : t('لم تُذكر لنا تفاصيل أكثر من ذلك.', 'No further detail was recorded.'))}
                 </div>
                 <div style={{ ...P, marginTop: 6 }}>
                     {t('إن كان في الأمر لبس فراسل الإدارة وسنراجعه معك. ولك أن ترسل طلب توثيقٍ جديداً بوثيقتك الصحيحة فنراجعه.',

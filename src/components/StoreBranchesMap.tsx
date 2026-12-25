@@ -7,6 +7,7 @@ import { TAKI_TILE_URL, TAKI_TILE_ATTRIBUTION, TAKI_TILE_MAX_ZOOM } from '../uti
 import MapAutoResize from './MapAutoResize';   // v14.63 — إعادة قياس الخريطة عند تغيّر حجم حاويتها
 import { useEscClose } from '../hooks/useEscClose';
 import { ovPad } from '../utils/overlay';
+import { arCount, enCount, LOCATIONS } from '../utils/arPlural';
 // v15.51 — زرُّ الرجوع في الجهاز يُغلق الطبقة كما يفعل Esc على الحاسوب.
 import { useBackClose } from '../hooks/useBackClose';
 
@@ -155,7 +156,7 @@ const StoreBranchesMap: React.FC<Props> = ({ branches, storeName, isRTL, onClose
                         <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginTop: 2 }}>
                             {focus
                                 ? (isRTL ? `${nameOf(pins[focus.index].b)} — اضغط الدبّوس للخيارات` : `${nameOf(pins[focus.index].b)} — tap the pin for options`)
-                                : (isRTL ? `${pins.length} موقع — اضغط أي اسم للانتقال إليه` : `${pins.length} locations — tap a name to fly there`)}
+                                : (isRTL ? `${arCount(pins.length, LOCATIONS)} — اضغط أي اسم للانتقال إليه` : `${enCount(pins.length, 'location', 'locations')} — tap a name to fly there`)}
                         </div>
                     </div>
                     <button onClick={onClose} aria-label={isRTL ? 'إغلاق' : 'Close'}

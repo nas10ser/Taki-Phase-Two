@@ -7,6 +7,7 @@
  *    والتغييرُ الوحيد المقصود: فراغُ الترشيح صار نصّاً مختلفاً عن فراغ المتجر.
  */
 import React from 'react';
+import type { ReviewActs } from '../hooks/useStoreReviews';
 import { shownName } from '../utils/pageLang';
 
 export interface ReviewListProps {
@@ -20,9 +21,9 @@ export interface ReviewListProps {
     setActiveReplyId: (id: string | null) => void;
     replyDrafts: Record<string, string>;
     setReplyDrafts: React.Dispatch<React.SetStateAction<Record<string, string>>>;
-    toggleRatingLike: (dealId: string, ratingId: string) => void | Promise<any>;
-    removeRating: (dealId: string, ratingId: string) => Promise<any>;
-    addReply: (dealId: string, ratingId: string, text: string) => Promise<any>;
+    toggleRatingLike: ReviewActs['toggleRatingLike'];
+    removeRating: ReviewActs['removeRating'];
+    addReply: ReviewActs['addReply'];
     customConfirm: (msg: string) => Promise<boolean>;
 }
 
@@ -149,7 +150,7 @@ export const ReviewList: React.FC<ReviewListProps> = ({
                                     <button onClick={async () => {
                                         const text = (replyDrafts[r.id!] || '').trim();
                                         if (!text || !r.id) return;
-                                        await addReply(r.dealId, r.id, text);
+                                        if (!(await addReply(r.dealId, r.id, text))) return;
                                         setReplyDrafts(prev => { const n = { ...prev }; delete n[r.id!]; return n; });
                                         setActiveReplyId(null);
                                     }}

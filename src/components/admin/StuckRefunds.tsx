@@ -121,7 +121,7 @@ export const StuckRefunds: React.FC = () => {
             {rows !== null && rows.length > 0 && (
                 <div style={{ display: 'grid', gap: 10 }}>
                     <p style={{ fontSize: '.76rem', lineHeight: 1.9, color: 'var(--adm-fg-2)', margin: 0 }}>
-                        🪤 <strong style={{ color: 'var(--adm-fg)' }}>لا تخمّن.</strong> أربعٌ من ستّ بوّابات لا تمنع
+                        ℹ️ <strong style={{ color: 'var(--adm-fg)' }}>لا تخمّن.</strong> أربعٌ من ستّ بوّابات لا تمنع
                         الردّ مرّتين، فإجابةُ «لم يخرج» وهو قد خرج تُخرجه ثانيةً من حساب التاجر.
                     </p>
                     {rows.map(r => (

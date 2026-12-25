@@ -108,7 +108,7 @@ export const RegistryPanel: React.FC<{ verId: string; docKind: string }> = ({ ve
             {r && !found && (
                 <div style={note}>
                     سألنا السجلَّ عن <span dir="ltr">{r.asked || '—'}</span> فلم يجده.
-                    🪤 والإنتاجُ في واثق يطلب <strong>الرقم الوطنيّ الموحّد</strong> (يبدأ
+                    والإنتاجُ في واثق يطلب <strong>الرقم الوطنيّ الموحّد</strong> (يبدأ
                     بـ٧)؛ وقد حاولنا تحويلَ رقم السجل العشَريّ تلقائياً. فإن كان الرقمُ
                     صحيحاً في نظر التاجر فالأرجحُ أنه كتبه خطأً — أو أن السجلَّ مشطوب.
                 </div>
@@ -141,7 +141,7 @@ export const RegistryPanel: React.FC<{ verId: string; docKind: string }> = ({ ve
                     )}
 
                     <div style={note}>
-                        🪤 هذا يُثبت <strong>السجلَّ</strong> لا <strong>الشخص</strong>: لا تملك
+                        ℹ️ هذا يُثبت <strong>السجلَّ</strong> لا <strong>الشخص</strong>: لا تملك
                         المنصّةُ دخولَ نفاذ، فمن كتب الرقمَ قد لا يكون صاحبَه. ولإثبات
                         الشخص يلزم نفاذ.
                     </div>

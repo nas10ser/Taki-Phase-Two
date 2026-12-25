@@ -19,7 +19,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { AdmSection, AdmSearch, INVOICES } from '../../components/admin/ui';
+import { AdmError, AdmSection, AdmSearch, INVOICES } from '../../components/admin/ui';
 import useListSearch from '../../hooks/useListSearch';
 import { arCount } from '../../utils/arPlural';
 import { supabase } from '../../services/supabaseClient';
@@ -33,6 +33,7 @@ import { invalidateVatMode } from '../../hooks/useVatMode';
 import { invalidatePlatformSettings } from '../../context/platformSettings';
 import { invalidateOperatorIdentity } from '../../data/operatorIdentity';
 import { normalizeArabicNumerals } from '../../utils/helpers';
+import { saveErrorMessage } from '../../utils/publishError';
 
 // ─── أنواع ───────────────────────────────────────────────────────────────────
 interface TaxSettings {
@@ -129,19 +130,23 @@ const MerchantVatCard: React.FC = () => {
     const [busy, setBusy] = useState(false);
     const [stats, setStats] = useState<{ invoices: number; taxed: number } | null>(null);
 
-    useEffect(() => {
-        (async () => {
-            const { data } = await supabase.from('platform_settings').select('value').eq('key', 'merchant_vat').maybeSingle();
-            const r = Number((data?.value as any)?.rate);
+    // «محفوظة» تُقال عن نسبةٍ قُرئت وحدها، وعددُ الفواتير لا يُعرض صفراً إن تعذّر عدُّه.
+    const [failed, setFailed] = useState(false);
+    const load = useCallback(async () => {
+        const [read, all, taxed] = await Promise.all([
+            adminService.getPlatformSetting<{ rate?: number | string | null }>('merchant_vat'),
+            supabase.from('order_invoices').select('barcode', { count: 'exact', head: true }),
+            supabase.from('order_invoices').select('barcode', { count: 'exact', head: true }).not('vat_amount', 'is', null),
+        ]);
+        setFailed(!read.ok);
+        if (read.ok) {
+            const r = read.value?.rate == null ? NaN : Number(read.value.rate);
             const v = Number.isFinite(r) && r >= 0 && r <= 100 ? String(r) : '15';
             setRate(v); setSaved(v);
-            const [{ count: all }, { count: taxed }] = await Promise.all([
-                supabase.from('order_invoices').select('barcode', { count: 'exact', head: true }),
-                supabase.from('order_invoices').select('barcode', { count: 'exact', head: true }).not('vat_amount', 'is', null),
-            ]);
-            setStats({ invoices: all || 0, taxed: taxed || 0 });
-        })().catch(() => { /* البطاقة تبقى على الافتراضي */ });
+        }
+        if (!all.error && !taxed.error) setStats({ invoices: all.count || 0, taxed: taxed.count || 0 });
     }, []);
+    useEffect(() => { load(); }, [load]);
 
     const card = 'bg-[var(--card-bg)] rounded-2xl p-5 border border-[var(--border-color)] shadow-sm';
     const dirty = rate !== saved;
@@ -157,7 +162,7 @@ const MerchantVatCard: React.FC = () => {
             updated_at: new Date().toISOString(),
         });
         setBusy(false);
-        if (error) { await customAlert('❌ ' + error.message); return; }
+        if (error) { await customAlert(saveErrorMessage(error, true)); return; }
         setSaved(String(n));
         await customAlert(`✅ حُفظت النسبة (${n}٪).\nتسري على الطلبات الجديدة فقط — والفواتير الصادرة تحتفظ بنسبتها كما جُمِّدت.`);
     };
@@ -170,7 +175,7 @@ const MerchantVatCard: React.FC = () => {
                 لأن البائع في ذلك الطلب هو التاجر. وأسعار التجزئة في السعودية <b>شاملة</b> الضريبة، فتُستخرج من
                 السعر المعلن ولا تُضاف فوقه.
             </p>
-            <div className="flex flex-wrap items-end gap-3">
+            {failed ? <AdmError message="تعذّر تحميل النسبة المحفوظة." onRetry={load} /> : (<div className="flex flex-wrap items-end gap-3">
                 <label className="block">
                     <span className="text-[10px] font-bold text-[var(--text-secondary)] block mb-1">نسبة الضريبة ٪</span>
                     <input
@@ -191,7 +196,7 @@ const MerchantVatCard: React.FC = () => {
                         {' · '}عليها ضريبة: <b className="text-[var(--text-primary)]">{stats.taxed.toLocaleString('en-US')}</b>
                     </div>
                 )}
-            </div>
+            </div>)}
             <div className="text-[11px] font-bold text-amber-600 mt-3 leading-relaxed">
                 ⚠️ تغيير النسبة يسري على الطلبات الجديدة وحدها. كل فاتورة صادرة تحتفظ بنسبتها ومبلغها كما جُمِّدا
                 لحظة البيع — فلا تتغيّر ورقةٌ سُلِّمت لمشترٍ.
@@ -270,14 +275,18 @@ const AdminTax: React.FC = () => {
     const [exp, setExp] = useState({ date: new Date().toISOString().slice(0, 10), supplier: '', vatNo: '', ref: '', desc: '', cat: 'hosting', gross: '', vat: '' });
     const [addingExp, setAddingExp] = useState(false);
 
+    // الإقرارُ يُحسب من الثلاثة معاً: ما لم يُقرأ منها لا يُعرض صفراً، ولا يُحفظ فوقه.
+    const [failed, setFailed] = useState(false);
     const load = useCallback(async () => {
         setLoading(true);
-        const [s, { data: pays }, { data: exps }] = await Promise.all([
+        const [s, { data: pays, error: payErr }, { data: exps, error: expErr }] = await Promise.all([
             adminService.getPlatformSetting<Partial<TaxSettings>>('tax_settings'),
             supabase.from('subscription_payments').select('*').order('created_at', { ascending: false }).limit(2000),
             supabase.from('expense_invoices').select('*').order('invoice_date', { ascending: false }).limit(1000),
         ]);
-        if (s) setSettings({ ...DEFAULT_SETTINGS, ...s });
+        if (!s.ok || payErr || expErr) { setFailed(true); setLoading(false); return; }
+        setFailed(false);
+        if (s.value) setSettings({ ...DEFAULT_SETTINGS, ...s.value });
         const rows = (pays || []) as PaymentRow[];
         setPayments(rows);
         setExpenses((exps || []) as ExpenseRow[]);
@@ -300,7 +309,7 @@ const AdminTax: React.FC = () => {
         setSaving(true);
         const res = await adminService.setPlatformSetting('tax_settings', settings, 'إعدادات الزكاة والضريبة والفواتير (v12.16)');
         setSaving(false);
-        if (!res.success) { await customAlert('❌ تعذّر الحفظ: ' + (res.error || '')); return; }
+        if (!res.success) { await customAlert(res.error ?? 'لم يُحفظ التغيير. أعد المحاولة بعد قليل.'); return; }
         setDirty(false);
         // v13.38 — كل واجهات الضريبة تقرأ من useVatMode المخزّن؛ نُبطله هنا
         // فتظهر آثار التفعيل فوراً في كل الصفحات بلا إعادة تحميل.
@@ -410,7 +419,7 @@ const AdminTax: React.FC = () => {
             created_by: (user as any)?.id || null,
         });
         setAddingExp(false);
-        if (error) { await customAlert('❌ ' + error.message); return; }
+        if (error) { await customAlert(saveErrorMessage(error, true)); return; }
         setExp({ date: new Date().toISOString().slice(0, 10), supplier: '', vatNo: '', ref: '', desc: '', cat: exp.cat, gross: '', vat: '' });
         load();
     };
@@ -421,7 +430,7 @@ const AdminTax: React.FC = () => {
         // أعادت الصفحة التحميل والصفّ مكانه، بلا كلمة واحدة للمدير. و`select`
         // إلزامي هنا لأن حذفاً ترفضه RLS يعود بـ`error=null` وصفر صفوف.
         const { data, error } = await supabase.from('expense_invoices').delete().eq('id', id).select('id');
-        if (error) { await customAlert('❌ تعذّر الحذف: ' + error.message); return; }
+        if (error) { await customAlert('لم تُحذف الفاتورة. أعد المحاولة بعد قليل.'); return; }
         if (!data || data.length === 0) {
             await customAlert('❌ لم تُحذف الفاتورة (لا صلاحية على هذا الصف). حدّث الصفحة وحاول مجدداً.');
             return;
@@ -517,6 +526,7 @@ const AdminTax: React.FC = () => {
     const inputCls = 'w-full px-3 py-2 bg-[var(--body-bg)] border border-[var(--border-color)] rounded-xl text-sm font-bold text-[var(--text-primary)] outline-none focus:border-teal-500';
     const lbl = 'text-[10px] font-bold text-[var(--text-secondary)] block mb-1';
 
+    if (failed && !loading) return <AdmError message="تعذّر تحميل إعدادات الضريبة والفواتير." onRetry={load} />;
     if (loading) {
         return <div className="space-y-3 animate-pulse">{[0, 1, 2].map(i => <div key={i} className="h-36 bg-[var(--gray-100)] rounded-2xl" />)}</div>;
     }

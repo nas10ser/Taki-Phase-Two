@@ -33,7 +33,7 @@ import { crByVerificationText } from '../utils/publishError';
 import StoreBranchRow from '../components/store/StoreBranchRow';
 import { useStoreDealActions } from '../hooks/useStoreDealActions';
 import { lazyBoundary } from '../utils/lazyBoundary';
-import { DEFAULT_MAX_LOCATIONS } from '../data/packages';
+import { CAP_UNKNOWN, outOf } from '../utils/locationCapText';
 import { AVATAR } from '../utils/imageCompression';
 import { placeLink, directionsLink, coordsOf } from '../utils/mapLinks';
 import { applyPageSeo, applyJsonLd, storeJsonLd, storePageSeo, breadcrumbJsonLd } from '../utils/seo';
@@ -502,7 +502,7 @@ const StoreDetails: React.FC = () => {
     // 🪤 ويبقى حالةً لا قيمةً مشتقّة: `prepareDealForActivation` يُعيد قراءتَه
     //    **من القاعدة لحظة الضغط** ويُحدّثه (درس v13.19) — وقيمةٌ مشتقّةٌ
     //    لا تقبل ذلك التحديث.
-    const [ownerMaxLocations, setOwnerMaxLocations] = useState<number>(DEFAULT_MAX_LOCATIONS);
+    const [ownerMaxLocations, setOwnerMaxLocations] = useState<number>(CAP_UNKNOWN);
     useEffect(() => {
         if (page.maxBranches && page.maxBranches > 0) setOwnerMaxLocations(page.maxBranches);
     }, [page.maxBranches]);
@@ -1112,7 +1112,7 @@ const StoreDetails: React.FC = () => {
                             </h3>
                             {isOwner && (
                                 <span style={{ fontSize: '0.75rem', fontWeight: 800, color: displayedBranches.length >= ownerMaxLocations ? '#f59e0b' : 'var(--text-secondary)' }}>
-                                    {isRTL ? `المعروضة: ${displayedBranches.length} من ${ownerMaxLocations}` : `Shown: ${displayedBranches.length} of ${ownerMaxLocations}`}
+                                    {isRTL ? 'المعروضة' : 'Shown'}: {outOf(displayedBranches.length, ownerMaxLocations, isRTL)}
                                 </span>
                             )}
                         </div>
@@ -1120,8 +1120,8 @@ const StoreDetails: React.FC = () => {
                         {isOwner && managingBranches && (
                             <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: 10, lineHeight: 1.7 }}>
                                 {isRTL
-                                    ? 'اختر المواقع التي تريد أن يراها الزبائن على صفحتك (عددها محدود بباقتك)، واضغط «✏️ الاسم والعنوان» لتسمية كل موقع وكتابة عنوانه — فالمشتري يفرّق بين فرعين في نفس المدينة بالعنوان لا بالاسم وحده.'
-                                    : 'Pick which locations customers see on your page (limited by your package), and tap “✏️ Name & address” to name each one and write its address — two branches in the same city are told apart by the address, not the name alone.'}
+                                    ? 'اختر المواقع التي تريد أن يراها الزبائن على صفحتك (إلى سقف متجرك)، واضغط «✏️ الاسم والعنوان» لتسمية كل موقع وكتابة عنوانه — فالمشتري يفرّق بين فرعين في نفس المدينة بالعنوان لا بالاسم وحده.'
+                                    : 'Pick which locations customers see on your page (up to your store limit), and tap “✏️ Name & address” to name each one and write its address — two branches in the same city are told apart by the address, not the name alone.'}
                             </div>
                         )}
                         {branchMsg && (
@@ -1375,7 +1375,7 @@ const StoreDetails: React.FC = () => {
                                                     onClick={async () => {
                                                         const text = (replyDrafts[r.id] || '').trim();
                                                         if (!text) return;
-                                                        await addReply(r.dealId, r.id, text);
+                                                        if (!(await addReply(r.dealId, r.id, text))) return;
                                                         setReplyDrafts(prev => { const n = { ...prev }; delete n[r.id]; return n; });
                                                         setActiveReplyId(null);
                                                     }}

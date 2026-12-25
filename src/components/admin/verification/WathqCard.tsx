@@ -123,7 +123,7 @@ export const WathqCard: React.FC = () => {
                         </AdmButton>
                     </div>
                     <div style={note}>
-                        🪤 بيئةُ الاختبار <strong>لا تحوي</strong> نداءَ تحويل رقم السجل إلى
+                        ℹ️ بيئةُ الاختبار <strong>لا تحوي</strong> نداءَ تحويل رقم السجل إلى
                         الرقم الوطنيّ، فهي ليست تمريناً كاملاً على مسار الإنتاج.
                     </div>
                 </div>

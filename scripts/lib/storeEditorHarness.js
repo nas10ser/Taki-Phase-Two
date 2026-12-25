@@ -20,7 +20,7 @@ const SP = 'src/hooks/useStorePage.ts';
 const HK = 'src/hooks/useStoreCardFields.ts';
 const ROW = 'src/components/store/StoreBranchRow.tsx';
 const REAL = new Set([SD, PW, PWS, ACC, HELPERS, PC, 'src/data/mock.ts', 'src/utils/tgLocation.ts', 'src/utils/geoLabel.ts',
-    'src/utils/arPlural.ts', 'src/utils/pageLang.ts', 'src/utils/telHref.ts', 'src/utils/saudiVat.ts', 'src/hooks/useStoreTaxFields.ts', 'src/hooks/useStoreDealActions.ts', SP, HK, ROW]);
+    'src/utils/arPlural.ts', 'src/utils/locationCapText.ts', 'src/utils/pageLang.ts', 'src/utils/telHref.ts', 'src/utils/saudiVat.ts', 'src/hooks/useStoreTaxFields.ts', 'src/hooks/useStoreDealActions.ts', SP, HK, ROW]);
 
 const OLD_BIO = 'متجرٌ للقهوة المختصّة في الخبر.';
 const OLD_ADDRESS = 'الخبر — حي العليا';
@@ -253,7 +253,6 @@ const makeWorld = (mutations = {}, opts = {}) => {
         'src/utils/dealRenewal': { __esModule: true, dealLocationCount: () => 0, refreshDealLifespan: (d) => d,
             needsLifespanRefresh: () => false, fetchStoreMaxBranches: async () => null, clearSoldOut: (d) => d },
         'src/utils/lazyBoundary': { __esModule: true, lazyBoundary: () => Comp('Lazy') },
-        'src/data/packages': { __esModule: true, DEFAULT_MAX_LOCATIONS: 3 },
         'src/utils/imageCompression': { __esModule: true, AVATAR: { maxWidth: 400 } },
         'src/utils/mapLinks': { __esModule: true, placeLink: () => '', directionsLink: () => '', coordsOf: () => null },
         'src/utils/seo': { __esModule: true, applyPageSeo: () => () => {}, storePageSeo: () => ({}), applyJsonLd: () => () => {}, storeJsonLd: () => ({}), breadcrumbJsonLd: () => ({}) },

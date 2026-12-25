@@ -22,7 +22,7 @@ import { Deal } from '../data/mock';
 import { isDealExpiredByTime } from './helpers';
 
 /** مفتاح الموقع — نفس صيغة الويب وحارس القاعدة `_taki_deal_loc_keys`. */
-const locKey = (locationId?: string | null, lat?: number | null, lng?: number | null): string => {
+export const locKey = (locationId?: string | null, lat?: number | null, lng?: number | null): string => {
     if (locationId && typeof locationId === 'string'
         && !locationId.startsWith('custom_') && locationId !== 'other') {
         return `loc:${locationId}`;

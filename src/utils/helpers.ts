@@ -610,7 +610,8 @@ export const withTimeout = <T>(promise: PromiseLike<T>, ms: number): Promise<T> 
 // price is stored in DB as NUMERIC which preserves whatever precision
 // was entered.
 export const sanitizeDecimalInput = (raw: string): string => {
-    let v = raw.replace(/[^\d.]/g, '');
+    // «٫» فاصلةٌ عشريّة لا معنى آخر لها، وهي زرُّ الكسر في لوحة أرقام الجوّال العربيّة: كانت تُمحى، فـ«١٩٩٫٩٩» تصير 19999.
+    let v = raw.replace(/\u066B/g, '.').replace(/[^\d.]/g, '');
     // Collapse multiple dots to one (keep the first).
     const firstDot = v.indexOf('.');
     if (firstDot !== -1) {

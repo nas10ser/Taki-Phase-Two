@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useHistory } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { dealLocationCount, refreshDealLifespan, needsLifespanRefresh, fetchStoreMaxBranches, clearSoldOut } from '../utils/dealRenewal';
+import { dealOverCapText } from '../utils/locationCapText';
 
 /**
  * أزرارُ عروض المتجر في «صفحتي» (تجديد · إيقاف/تفعيل · حذف) لصاحب المتجر.
@@ -32,10 +33,8 @@ export const useStoreDealActions = ({ ownerMaxLocations, setOwnerMaxLocations, s
         const liveMax = (user?.id ? await fetchStoreMaxBranches(user.id) : null) ?? ownerMaxLocations;
         if (liveMax !== ownerMaxLocations) setOwnerMaxLocations(liveMax);
         if (count > liveMax) {
-            await customAlert(isRTL
-                ? `⚠️ هذا العرض منشور في ${count} مواقع، وباقتك الحالية تسمح بـ${liveMax === 1 ? 'موقع واحد فقط' : `${liveMax} مواقع`}.\n\nسنفتح لك صفحة التعديل — أزل المواقع الزائدة من قسم «انشر نفس العرض في عدة مواقع» ثم احفظ. ولترقية باقتك اضغط على أي فرع إضافي هناك.`
-                : `⚠️ This deal spans ${count} locations; your plan allows ${liveMax}.\n\nOpening the edit form — remove the extra branches and save. To upgrade, tap any extra branch there.`);
-            history.push(`/seller?tab=form&edit=${deal.id}&origin=expired&source=store`);
+            await customAlert(dealOverCapText(count, liveMax, 'opening', isRTL));
+            history.push(`/seller?tab=form&edit=${deal.id}&origin=expired&source=store&told=1`);
             return null;
         }
         let out = deal;
@@ -72,7 +71,7 @@ export const useStoreDealActions = ({ ownerMaxLocations, setOwnerMaxLocations, s
                 // read as «حذفت كل بيانات العرض».
                 // v13.19 — `updateDeal` عرض السبب بالفعل، فلا نضيف رسالة ثانية:
                 // ننقله مباشرة لنموذج التعديل (رسالة واحدة فقط — طلب ناصر).
-                history.push(`/seller?tab=form&edit=${deal.id}&origin=expired&source=store`);
+                history.push(`/seller?tab=form&edit=${deal.id}&origin=expired&source=store&told=1`);
                 return;
             }
             setViewTab('active');
@@ -108,7 +107,7 @@ export const useStoreDealActions = ({ ownerMaxLocations, setOwnerMaxLocations, s
                 // (مثل «تجديد») ليختار موقعاً متاحاً ويحفظ.
                 // v13.19 — رسالة واحدة فقط: `updateDeal` شرح السبب، وننقله للتعديل.
                 if (isCurrentlyPaused) {
-                    history.push(`/seller?tab=form&edit=${deal.id}&origin=expired&source=store`);
+                    history.push(`/seller?tab=form&edit=${deal.id}&origin=expired&source=store&told=1`);
                 }
                 return;
             }

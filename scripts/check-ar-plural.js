@@ -62,6 +62,8 @@ const tsMinutes = formsFromTs('MINUTES');
 // v16.33 — «أيام»: أضافها وعدُ مراجعة التوثيق حين صار يُصاغ أياماً
 // (الموقع `hoursOrDaysGen` · البوت `publishGate.hoursLabel`).
 const tsDays = formsFromTs('DAYS');
+// v17.45 — «مواقع»: جملُ الاشتراك في `shared/subscriptionText.js` يقرؤها الموقعُ والبوتان.
+const tsLocations = formsFromTs('LOCATIONS');
 
 // ── ٣) الصيغ يجب أن تتطابق حرفاً بحرف ─────────────────────────────────────
 const cmp = (label, a, b) => {
@@ -76,6 +78,7 @@ cmp('messages', tsMessages, shared.FORMS.messages);
 cmp('hours', tsHours, shared.FORMS.hours);
 cmp('minutes', tsMinutes, shared.FORMS.minutes);
 cmp('days', tsDays, shared.FORMS.days);
+cmp('locations', tsLocations, shared.FORMS.locations);
 
 // ── ٣٫٥) 🔴 v15.81 — وخوارزميّةُ الموقع نفسُها تُقرأ، لا صيغُه وحدها ────────
 // 🔴 ثقبٌ قِيس بالتنفيذ قبل سدّه: كان القسمُ ٤ يقارن **إعادةَ تنفيذٍ مكتوبةً
@@ -129,12 +132,14 @@ const tsArCount = (n, f, genitive = false) => {
     if (!Number.isInteger(n)) return `${n} ${f.many}`;
     if (n === 1) return f.one;
     if (n === 2) return genitive ? (f.twoGen || f.two) : f.two;
-    if (n >= 3 && n <= 10) return `${n} ${f.few}`;
-    return `${n} ${f.many}`;
+    const r = Math.abs(n) % 100;
+    if (r >= 3 && r <= 10) return `${n} ${f.few}`;
+    if (r >= 11) return `${n} ${f.many}`;
+    return `${n} ${f.hundred || f.many.replace(/اً(?=\s|$)/g, '')}`;
 };
 
 const NUMS = [];
-for (let i = 0; i <= 100; i++) NUMS.push(i);
+for (let i = 0; i <= 400; i++) NUMS.push(i);
 NUMS.push(0.25, 0.5, 1.5, 2.5, 8760, NaN, Infinity);
 
 let checked = 0;

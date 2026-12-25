@@ -85,6 +85,13 @@ export const DEFAULT_REVIEW_FILTER: ReviewFilter = {
 export const reviewFilterActive = (f: ReviewFilter): boolean =>
     f.sort !== 'new' || f.minScore !== null || f.maxScore !== null || f.query.trim() !== '';
 
+/** ما يفعله القارئُ بتعليقٍ من القائمة — كما يقدّمه `AppContext`. */
+export interface ReviewActs {
+    toggleRatingLike: (dealId: string, ratingId: string) => Promise<{ liked: boolean; likeCount: number } | null>;
+    removeRating: (dealId: string, ratingId: string) => Promise<boolean>;
+    addReply: (dealId: string, ratingId: string, text: string) => Promise<boolean>;
+}
+
 export function useStoreReviews(
     storeId: string | undefined,
     enabled = true,
@@ -147,5 +154,34 @@ export function useStoreReviews(
 
     useEffect(() => { cursor.current = null; setRows([]); setReady(false); fetchPage(true); }, [fetchPage]);
 
-    return { rows, hasMore, total, totalAll, busy, ready, loadMore: () => fetchPage(false), reload: () => fetchPage(true) };
+    /**
+     * v17.45 — الأفعالُ نفسُها، ونتيجتُها على صفوف هذه القائمة أيضاً. `AppContext` لا يعرف إلّا التعليقاتِ المحمَّلةَ مع
+     * العروض؛ فتعليقٌ من صفحةٍ تالية (أو أيُّ تعليقٍ أثناء الترشيح) كان يبقى كما هو بعد ردٍّ أو إعجابٍ نجح، والمحذوفُ يبقى ظاهراً.
+     */
+    const mirror = (acts: ReviewActs): ReviewActs => {
+        const patch = (id: string, change: Partial<StoreReview>) => setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...change } : r)));
+        return {
+            addReply: async (dealId, id, text) => {
+                const saved = await acts.addReply(dealId, id, text);
+                if (saved) patch(id, { reply: text.trim() || undefined });
+                return saved;
+            },
+            toggleRatingLike: async (dealId, id) => {
+                const now = await acts.toggleRatingLike(dealId, id);
+                if (now) patch(id, { likedByMe: now.liked, likedBy: [], likeCount: now.likeCount });
+                return now;
+            },
+            removeRating: async (dealId, id) => {
+                const gone = await acts.removeRating(dealId, id);
+                if (gone) {
+                    setRows((prev) => prev.filter((r) => r.id !== id));
+                    setTotal((n) => Math.max(0, n - 1));
+                    setTotalAll((n) => Math.max(0, n - 1));
+                }
+                return gone;
+            },
+        };
+    };
+
+    return { rows, hasMore, total, totalAll, busy, ready, mirror, loadMore: () => fetchPage(false), reload: () => fetchPage(true) };
 }

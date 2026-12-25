@@ -110,10 +110,11 @@ export const AdmSection: React.FC<{
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    {icon && <span style={{ fontSize: '1.05rem', lineHeight: 1 }} aria-hidden="true">{icon}</span>}
-                    <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: 'var(--adm-fg)', letterSpacing: '-.01em' }}>
-                        {title}
-                    </h3>
+                    {/* الرمزُ مع أوّل سطرٍ من العنوان: عنوانٌ طويلٌ كان ينزل وحده ويترك رمزَه فوقه. */}
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
+                        {icon && <span style={{ fontSize: '1.05rem', lineHeight: 1, flexShrink: 0 }} aria-hidden="true">{icon}</span>}
+                        <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: 'var(--adm-fg)' }}>{title}</h3>
+                    </div>
                     {badge && <AdmPill tone={badge.tone ?? 'neutral'}>{badge.text}</AdmPill>}
                 </div>
                 {desc && (
@@ -408,7 +409,9 @@ export const AdmSwitch: React.FC<{
     onToggle: () => void | Promise<void>;
     label: string;
     disabled?: boolean;
-}> = ({ on, onToggle, label, disabled }) => {
+    /** لونُ «مشغَّل»: `bad` لما يضرّ تشغيلُه (إيقافُ حساب). */
+    tone?: 'ok' | 'warn' | 'bad';
+}> = ({ on, onToggle, label, disabled, tone = 'ok' }) => {
     const [busy, setBusy] = useState(false);
     const click = async () => {
         if (busy || disabled) return;
@@ -421,14 +424,22 @@ export const AdmSwitch: React.FC<{
             type="button" onClick={click} disabled={locked}
             aria-pressed={on} aria-busy={busy} aria-label={label} title={label}
             className="adm-focusable"
+            // 🪤 المسارُ داخل الزرّ لا هو الزرّ: `styles.css` يعطي كلَّ زرٍّ ٤٤ بكسلاً على الأقلّ (مساحةُ إصبع)،
+            //    فكان المفتاحُ يُمطّ دائرةً وقرصُه في أعلاها. المساحةُ تبقى، والمسارُ بمقاسه في وسطها.
             style={{
-                position: 'relative', flexShrink: 0, width: 46, height: 26, borderRadius: 999,
-                border: '1px solid var(--adm-border)',
-                background: on ? 'var(--adm-ok-fg)' : 'var(--adm-surface-3)',
+                flexShrink: 0, width: 46, minHeight: 44, padding: 0, border: 0, background: 'transparent',
+                display: 'inline-flex', alignItems: 'center', borderRadius: 'var(--adm-r-sm)',
                 cursor: locked ? 'not-allowed' : 'pointer', opacity: locked ? .55 : 1,
-                transition: 'background .2s',
             }}
         >
+            <span
+                aria-hidden="true"
+                style={{
+                    position: 'relative', display: 'block', width: 46, height: 26, borderRadius: 999,
+                    border: '1px solid var(--adm-border)',
+                    background: on ? `var(--adm-${tone}-fg)` : 'var(--adm-surface-3)', transition: 'background .2s',
+                }}
+            >
             {/* 🪤 قرصٌ أبيض ثابت يختفي ليلاً: `--adm-ok-fg` أخضرُ فاتح في الوضع
                 الداكن، فالأبيض عليه بالكاد يُرى. القرص يتبع الثيم عكسَ مساره. */}
             <span
@@ -439,6 +450,7 @@ export const AdmSwitch: React.FC<{
                     boxShadow: '0 1px 3px rgba(0,0,0,.28)', transition: 'inset-inline-start .2s',
                 }}
             />
+            </span>
         </button>
     );
 };

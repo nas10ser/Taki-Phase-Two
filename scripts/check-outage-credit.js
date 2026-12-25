@@ -19,6 +19,7 @@
  * 🪤 ويُجرَّد التعليقُ قبل أيّ فحصِ نصّ: هذا الملفُّ وما يفحصه يذكران نفسَ
  *    الأسماء (وقع الفخُّ تسعَ مرّاتٍ في هذا المشروع).
  */
+process.exitCode = 1; // ينقلب صفراً في السطر الأخير وحده
 const fs = require('fs');
 const path = require('path');
 
@@ -52,6 +53,30 @@ check('وتُكتب في المصدر الحاكم `store_profiles`',
 check('ولا يُنشأ صفٌّ في المرآة لمن لا صفَّ له',
     !/INSERT INTO public\.merchant_subscriptions/.test(MIG),
     'إنشاءُ صفٍّ هناك يخترع اشتراكاً لم يوجد (متجرُ ناصر بلا صفّ — قِيس)');
+
+// 🔴 والدالّةُ أُعيد تعريفُها في v17.45 (المدّةُ صارت للمجّانيّ والمدفوع)، فما سبق يقرأ تاريخَها وهذه تقرأ نصَّها القائم:
+//    آخرَ هجرةٍ تُعرّفها، أيّاً كان رقمُها.
+const DIR = path.join(__dirname, '..', 'supabase', 'migrations');
+const rank = (f) => { const m = f.match(/^v(\d+)_(\d+)([a-z]?)/); return m ? Number(m[1]) * 1e6 + Number(m[2]) * 100 + (m[3] ? m[3].charCodeAt(0) - 96 : 0) : -1; };
+const DEFINES = /CREATE OR REPLACE FUNCTION public\.admin_grant_outage_credit\([\s\S]*?AS (\$\w*\$)([\s\S]*?)\1/;
+const last = fs.readdirSync(DIR).filter((f) => f.endsWith('.sql')).sort((a, b) => rank(b) - rank(a)).find((f) => DEFINES.test(fs.readFileSync(path.join(DIR, f), 'utf8')));
+const NOW = last ? stripSql(fs.readFileSync(path.join(DIR, last), 'utf8').match(DEFINES)[2]) : '';
+const holds = (body) => ({
+    added: /GREATEST\(v_before,\s*now\(\)\)\s*\+\s*make_interval\(days => p_days\)/.test(body),
+    perm: /taki_admin_perm\('action_grant_credit'\)/.test(body) && !/is_admin\(\)/.test(body),
+    once: /BATCH_KEY_REQUIRED/.test(body) && (body.match(/INSERT INTO public\.outage_credits/g) || []).length === (body.match(/ON CONFLICT \(batch_id, merchant_id\) DO NOTHING/g) || []).length,
+    store: /UPDATE public\.store_profiles/.test(body) && !/INSERT INTO public\.merchant_subscriptions/.test(body),
+});
+const nowHolds = holds(NOW);
+check(`ونصُّها القائم (${last || 'لا هجرةَ تُعرّفها'}): الأيّامُ فوق الباقي · بصلاحيّتها · مرّةً لكلّ دفعة · في صفّ المتجر`,
+    Object.values(nowHolds).every(Boolean), `سقط: ${Object.keys(nowHolds).filter((k) => !nowHolds[k]).join(' · ')}`);
+for (const [name, from, to, key] of [
+    ['الأيّامُ من الآن لا فوق الباقي', 'GREATEST(v_before, now())', 'now()', 'added'], ['بصلاحيّةٍ أخرى', "taki_admin_perm('action_grant_credit')", "taki_admin_perm('tab_overview')", 'perm'],
+    ['والدفعةُ تُكرَّر', 'ON CONFLICT (batch_id, merchant_id) DO NOTHING', '', 'once'], ['ولا يُكتب في صفّ المتجر', 'UPDATE public.store_profiles', 'UPDATE public.stores_x', 'store'],
+]) {
+    const broken = holds(NOW.replace(from, to));
+    check(`🔨 ${name} — يُمسك`, NOW.includes(from) && Object.keys(broken).filter((k) => !broken[k]).join() === key, Object.keys(broken).filter((k) => !broken[k]).join());
+}
 
 // ── ② مفتاحُ التكرار ─────────────────────────────────────────────────────
 check('مفتاحُ التكرار إلزاميّ',
@@ -121,5 +146,35 @@ check('والتاجرُ يرى تعويضاتِه هو',
     /CREATE POLICY oc_select_own[\s\S]{0,200}?merchant_id = \(SELECT auth\.uid\(\)\)::text/.test(MIG),
     'بلا ذلك لا يعرف التاجرُ لماذا امتدّ اشتراكُه');
 
-console.log(`\n${fail === 0 ? '✅' : '❌'} ${pass} ناجح · ${fail} فاشل\n`);
-process.exit(fail === 0 ? 0 : 1);
+// ── ⑦ ما يُقال بعد التنفيذ (v17.45): القاعدةُ تترك من لا موعدَ نهايةٍ له، والشاشةُ تقول كم ولماذا ──────
+const { makeLoader } = require('./lib/realModules');
+const SAY_FILE = 'src/components/admin/outageOutcome.ts', REPO_FILE = 'src/repositories/outageCreditRepository.ts', PAGE_FILE = 'src/pages/admin/AdminOutageCredits.tsx';
+const said = async (patched = {}) => {
+    const reply = { data: { ok: true, granted: 7, skipped: 0, no_end: 4 }, error: null };
+    const load = makeLoader({ patched, stubs: { 'services/supabaseClient': { supabase: { rpc: async () => reply } }, 'utils/logger': { logger: { error() {} } } } });
+    const { outageOutcome } = load('src/components/admin/outageOutcome');
+    const { outageCreditRepository } = load('src/repositories/outageCreditRepository');
+    const some = outageOutcome('days', await outageCreditRepository.grant({ batchKey: 'k', scope: 'all', ids: null, kind: 'days', days: 7, amount: null, reason: 'x' }));
+    const none = outageOutcome('days', { granted: 0, skipped: 0, noEnd: 2 }), cash = outageOutcome('cash', { granted: 2, skipped: 1, noEnd: 0 });
+    return {
+        left: some.includes('✅ نُفِّذ التعويض لـ7 تجّار.') && some.includes('لم تُضف الأيام إلى 4 تجّار') && some.includes('اختر «مبلغ»'),
+        none: none.startsWith('⚠️ لم يُضف شيء لأحد.') && !none.includes('✅') && none.includes('إلى تاجرين'),
+        cash: cash.includes('لـتاجرين') && cash.includes('ولم يتكرّر التعويض لـتاجر واحد') && cash.includes('«مستحقة»') && !cash.includes('لم تُضف الأيام'),
+        wired: (patched[PAGE_FILE] || R(PAGE_FILE)).includes('await customAlert(outageOutcome(kind, r));'),
+    };
+};
+const SAID = {
+    left: 'من لا موعدَ نهايةٍ له يُقال كم هم ولماذا وما البديل', none: 'ولا «✅» حين لم يصل أحداً شيء',
+    cash: 'والمبلغُ يُقال مستحقّاً، والمكرّرُ يُسمّى', wired: 'والشاشةُ تعرض هذه الجملةَ بعينها',
+};
+(async () => {
+    const got = await said();
+    for (const [k, name] of Object.entries(SAID)) check(name, got[k], JSON.stringify(got));
+    const breakOf = require('./lib/breakOf').makeBreakOf(check);
+    const on = (name, file, from, to, fell) => breakOf(name, R(file), from, to, (s) => said({ [file]: s }), fell, Object.keys(SAID).filter((k) => !fell.includes(k)))();
+    await on('المتروكون لا يُذكرون (كما كان)', REPO_FILE, 'noEnd: Number(data.no_end) || 0', 'noEnd: 0', ['left']);
+    await on('«✅» والمضافُ صفر', SAY_FILE, "r.granted > 0 ? `✅", "r.granted >= 0 ? `✅", ['none']);
+    await on('الشاشةُ تقول «نُفِّذ» وحدها', PAGE_FILE, 'await customAlert(outageOutcome(kind, r));', "await customAlert('✅');", ['wired']);
+    console.log(`\n${fail === 0 ? '✅' : '❌'} ${pass} ناجح · ${fail} فاشل\n`);
+    process.exitCode = fail === 0 ? 0 : 1;
+})().catch((e) => { console.error('❌ تعذّر التشغيل:', e); process.exitCode = 1; });

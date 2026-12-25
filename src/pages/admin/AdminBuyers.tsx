@@ -32,7 +32,7 @@ import { ExportButton } from '../../components/admin/ExportButton';
 import { SmartChip } from '../../components/admin/SmartChip';
 import {
     AdmCard, AdmSection, AdmStat, AdmStatGrid,
-    AdmPill, AdmEmpty, AdmSkeleton, AdmButton, AdmSearch, AdmToolbar,
+    AdmPill, AdmEmpty, AdmSkeleton, AdmButton, AdmSearch, AdmSwitch, AdmToolbar,
     admCount, ROWS, ACCOUNTS,
 } from '../../components/admin/ui';
 import { CsvColumn } from '../../utils/csvExport';
@@ -382,28 +382,7 @@ const UserEditModal = memo<{
                                 تاجراً تختفي عروضه ولا ينشر غيرها
                             </div>
                         </div>
-                        <button
-                            type="button"
-                            role="switch"
-                            aria-checked={form.is_suspended}
-                            aria-label="تعليق الحساب"
-                            onClick={() => setForm({ ...form, is_suspended: !form.is_suspended })}
-                            className="adm-focusable"
-                            style={{
-                                flexShrink: 0, position: 'relative', width: 44, height: 24,
-                                borderRadius: 999, border: 'none', cursor: 'pointer',
-                                background: form.is_suspended ? 'var(--adm-bad-fg)' : 'var(--adm-border-strong)',
-                                transition: 'background-color .15s',
-                            }}
-                        >
-                            <span
-                                style={{
-                                    position: 'absolute', top: 4, insetInlineStart: form.is_suspended ? 24 : 4,
-                                    width: 16, height: 16, borderRadius: 999,
-                                    background: 'var(--adm-surface)', transition: 'inset-inline-start .15s',
-                                }}
-                            />
-                        </button>
+                        <AdmSwitch on={form.is_suspended} onToggle={() => setForm({ ...form, is_suspended: !form.is_suspended })} label="تعليق الحساب" tone="bad" />
                     </div>
                 </div>
 

@@ -184,7 +184,7 @@ const sdPieces = (L) => {
             return myWorkingHours;
         };`),
         pin: L.piece(`module.exports = async function (__s) {
-            const { branchOutcome, updateProfile, user, lat, lng, googleMapsLink, customAlert, customConfirm, isRTL, maxLocations, history, authService } = __s;
+            const { branchOutcome, updateProfile, user, lat, lng, googleMapsLink, customAlert, customConfirm, isRTL, maxLocations, history, authService, askMoreOnSaveText } = __s;
             ${cut('pin')}
         };`),
         cards: L.piece(`module.exports = function (__s) {
@@ -347,7 +347,7 @@ const pinFlow = async (m) => {
         if (before) before();
         let threw = null;
         try {
-            await P.pin({ branchOutcome, updateProfile: W.updateProfile, user: app.user, authService: auth, ...PIN, isRTL: true, maxLocations: 3,
+            await P.pin({ branchOutcome, updateProfile: W.updateProfile, user: app.user, authService: auth, ...PIN, isRTL: true, maxLocations: 3, askMoreOnSaveText: L.load('src/utils/locationCapText.ts').askMoreOnSaveText,
                 customAlert: async (msg) => { rec.alerts.push(msg); },
                 customConfirm: async () => { rec.confirms++; return false; },
                 history: { push: () => {} } });
@@ -647,7 +647,7 @@ const pinSwitchFlow = async (m) => {
         const branch = deferred();
         const run = (async () => {
             const branchOutcome = await branch.promise;
-            await P.pin({ branchOutcome, updateProfile: w.W.updateProfile, user, authService: w.auth, ...pin, isRTL: true, maxLocations: 3,
+            await P.pin({ branchOutcome, updateProfile: w.W.updateProfile, user, authService: w.auth, ...pin, isRTL: true, maxLocations: 3, askMoreOnSaveText: w.L.load('src/utils/locationCapText.ts').askMoreOnSaveText,
                 customAlert: async (msg) => { rec.alerts.push(msg); },
                 customConfirm: async () => { rec.confirms++; return false; },
                 history: { push: () => {} } });

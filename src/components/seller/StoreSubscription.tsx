@@ -1,65 +1,64 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { iapProducts, iapPurchase, iapRestore, IapProduct, IapResult } from '../../native/iap';
-import { branchesShort } from '../../data/packages';
+import { Link, useHistory } from 'react-router-dom';
+import { useApp } from '../../context/AppContext';
+import { iapProducts, iapPurchase, iapRestore, type IapProduct, type IapResult } from '../../native/iap';
 import { nativePlatform } from '../../native/capacitor';
+import { storeName, subDay, type MySubscription } from '../../utils/subscription';
 
 /**
- * StoreSubscription — لوحةُ الاشتراك **داخل التطبيق** (v15.67)
- * ═══════════════════════════════════════════════════════════════════════════
- * تُعرض بدل مسار البوّابة حين يكون التطبيقُ من المتجرين. وخرجت إلى ملفّها
- * لأن `Subscription.tsx` عند سقف السقّافة — **والسقّافة تُجبر على التصميم
- * الصحيح لا تعيقه**: فصلُ المسارين يجعل كلَّ واحدٍ مقروءاً، ويمنع أن يسرب
- * زرُّ بوّابةٍ إلى فرع التطبيق سهواً.
+ * شراءُ الباقات داخل تطبيقَي المتجرين (v15.67) — بنظام دفعهما وحده: البندُ ٣٫١٫١ عند أبل، وقوقل بالمِثل.
+ * السعرُ والمدّةُ من المتجر حرفياً (`priceLabel`)، ولا رابطَ ولا إحالةَ إلى شراءٍ خارج التطبيق.
  *
- * 🔴 ولا يُعرض هنا سعرٌ نحسبه نحن ولا ضريبةٌ نضيفها: السعرُ **ما يعرضه
- *    المتجر** (`priceLabel`) بعملة المستخدم. أبل وقوقل يقبضان بدرجات أسعارهما
- *    ويتولّيان الضريبةَ المحليّة، فعرضُ «١٥٠ ر.س + ١٥٪» بجوار سعرٍ يقول
- *    المتجرُ غيرَه = شكوى «خُدعت» ومخالفةُ البند ٣٫١٫٢ (وجوبُ عرض السعر
- *    والمدّة بوضوح وصدق).
- *
- * 🔴 و«استعادةُ المشتريات» **إلزاميّة** لأي اشتراكٍ متجدّد (٣٫١٫١)، ورفضُ
- *    التطبيقات بسببها شائع. وهي الطريقُ الوحيد لتاجرٍ بدّل جهازه.
- *
- * 🪤 وإلغاءُ الاشتراك لا يُنفَّذ من عندنا ولا يُوعَد به: المتجرُ يملكه وحده،
- *    وزرٌّ يقول «إلغاء» ولا يُلغي أسوأُ من لا زرّ. يُقال للمستخدم **أين**
- *    يُلغي بنصٍّ يطابق واقعَ المنصّة.
+ * 🔴 v17.45 — كانت تعرض «اشترك الآن» لمتجرٍ غير موثَّق (يدفع ولا يستطيع النشر) ولمن له اشتراكٌ جارٍ: وشراءٌ ثانٍ
+ *    على أندرويد أو من متجرٍ آخر اشتراكان يُخصمان معاً. ⇒ الشراءُ لمن يحتاجه ويصحّ له وحده (`blockOf`).
  */
 
 const t = (isRTL: boolean, ar: string, en: string) => (isRTL ? ar : en);
 
-const MSG: Record<string, [string, string]> = {
-    cancelled: ['أُلغيت العملية — لم يُخصم شيء.', 'Cancelled — nothing was charged.'],
-    unavailable: ['متجرُ التطبيقات غيرُ متاحٍ الآن. أعِد المحاولة بعد قليل.',
-                  'The app store is unavailable right now. Please try again shortly.'],
-    pending: ['الشراءُ قيد المعالجة عند المتجر. سيُفعَّل اشتراكُك تلقائياً بمجرّد اكتماله.',
-              'Your purchase is pending with the store. Your plan activates automatically once it completes.'],
-    not_mapped: ['هذه الباقةُ غيرُ مربوطةٍ بعد. راسِلنا ولا تُعِد المحاولة.',
-                 'This plan is not linked yet. Please contact us instead of retrying.'],
-    // 🔴 ولا إحالةَ شراءٍ خارجَ التطبيق في أيّ نصّ — البندُ ٣٫١٫١ يمنع
-    //    **الإحالة** نفسَها لا المعاملةَ وحدها، ورفضُه فوريّ. والرسالةُ
-    //    الصحيحةُ تقول ما جرى (لم يُخصم شيء) وتُعطي مخرجاً داخل التطبيق.
-    not_configured: ['الشراءُ داخل التطبيق غيرُ متاحٍ الآن — ولم يُخصم شيء. راسِلنا من «حسابي ← اتصل بنا».',
-                     'In-app purchase is unavailable right now — nothing was charged. Please contact us from Profile → Contact us.'],
-    verify_failed: ['تعذّر التحقّقُ من الشراء. لم يُفعَّل شيء — ولم يُفقَد شيء: اضغط «استعادة المشتريات».',
-                    'We could not verify the purchase. Nothing was activated and nothing is lost — tap “Restore purchases”.'],
-    nothing_to_restore: ['لا يوجد اشتراكٌ سابقٌ على هذا الحساب في المتجر.',
-                         'No previous subscription was found on this store account.'],
-    owned_elsewhere: ['هذا الاشتراكُ مسجَّلٌ لحسابٍ آخرَ في تاكي. سجّل الدخول بذلك الحساب، أو راسِلنا.',
-                      'This subscription belongs to a different TAKI account. Sign in with that account, or contact us.'],
-    products_failed: ['تعذّر جلبُ الباقات من المتجر — تحقّق من الاتّصال وأعِد المحاولة.',
-                      'Could not load plans from the store — check your connection and try again.'],
+/** رسالةٌ لكلّ نتيجة — لا رمزَ خامّاً على شاشة دفع. */
+const MSG: Record<Exclude<IapResult, { ok: true }>['code'], [string, string]> = {
+    cancelled: ['أُلغيت العملية، ولم يُخصم شيء.', 'Cancelled — nothing was charged.'],
+    unavailable: ['متجر التطبيقات غير متاح الآن. أعد المحاولة بعد قليل.', 'The app store is unavailable right now. Please try again shortly.'],
+    pending: ['الشراء قيد المعالجة عند المتجر، وتُفعَّل باقتك وحدها حين يكتمل.', 'Your purchase is pending with the store. Your package activates by itself once it completes.'],
+    not_mapped: ['هذه الباقة غير مربوطة بعد. راسلنا ولا تُعد المحاولة.', 'This package is not linked yet. Please contact us instead of retrying.'],
+    not_configured: ['الشراء داخل التطبيق غير متاح الآن، ولم يُخصم شيء. راسلنا من «حسابي ← اتصل بنا».', 'In-app purchase is unavailable right now — nothing was charged. Please contact us from Profile → Contact us.'],
+    verify_failed: ['تعذّر التحقق من الشراء، فلم تُفعَّل الباقة بعد. اضغط «استعادة المشتريات» ولا تشترِ مرة ثانية.', 'We could not verify the purchase, so the package is not active yet. Tap “Restore purchases” — do not buy it again.'],
+    nothing_to_restore: ['لا اشتراك سارياً على حسابك في المتجر.', 'There is no active subscription on your store account.'],
+    refunded: ['أعاد إليك المتجر مبلغ هذا الشراء، فانتهت باقته.', 'The store refunded this purchase, so its package has ended.'],
+    owned_elsewhere: ['هذا الاشتراك مسجّل لحساب آخر في تاكي. سجّل الدخول بذلك الحساب، أو راسلنا.', 'This subscription belongs to a different TAKI account. Sign in with that account, or contact us.'],
 };
 
-const StoreSubscription: React.FC<{ isRTL: boolean; onActivated: () => void }> = ({ isRTL, onActivated }) => {
+/** لماذا لا يُشترى الآن؟ `null` = يُشترى. */
+type Block = 'verify' | 'other_store' | 'google_running' | null;
+const blockOf = (sub: MySubscription, ios: boolean): Block =>
+    sub.needsVerification ? 'verify'
+    : sub.appStore && sub.appStore !== (ios ? 'apple' : 'google') ? 'other_store'
+    // أبل تُبدّل الباقةَ داخل مجموعة الاشتراك نفسِها، وإضافتُنا على أندرويد لا تستبدل اشتراكاً قائماً.
+    : sub.appStore === 'google' ? 'google_running'
+    : null;
+
+const Info: React.FC<{ icon: string; title: string; children: React.ReactNode }> = ({ icon, title, children }) => (
+    <div className="rounded-2xl border border-[var(--border-color)] bg-[var(--card-bg)] p-4">
+        <div className="font-extrabold text-[15px] text-[var(--text-primary)]">{icon} {title}</div>
+        <div className="mt-1 text-[13px] font-semibold leading-relaxed text-[var(--text-secondary)]">{children}</div>
+    </div>
+);
+
+interface Props {
+    sub: MySubscription;
+    isRTL: boolean;
+    onActivated: () => void | Promise<void>;
+}
+
+const StoreSubscription: React.FC<Props> = ({ sub, isRTL, onActivated }) => {
+    const history = useHistory();
+    const { customConfirm } = useApp();
     const [products, setProducts] = useState<IapProduct[] | null>(null);
-    // 🪤 ويُفصل «لم يُجلب بعد» عن «فشل الجلب» عن «لا منتجاتَ مربوطة»:
-    //    ثلاثُ حالاتٍ تُعطي نفسَ الشاشة الفارغة لو جُمعت، ونصيحةُ كلٍّ
-    //    منها مختلفة — فمن مشكلتُه شبكةٌ منقطعة يُقال له «أعِد المحاولة».
     const [loadErr, setLoadErr] = useState<'unavailable' | 'not_mapped' | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
     const [note, setNote] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
     const ios = nativePlatform() === 'ios';
+    const block = blockOf(sub, ios);
 
     const load = useCallback(() => {
         setLoadErr(null); setProducts(null);
@@ -68,151 +67,152 @@ const StoreSubscription: React.FC<{ isRTL: boolean; onActivated: () => void }> =
             setProducts([]); setLoadErr(r.code);
         });
     }, []);
-    useEffect(() => { load(); }, [load]);
+    useEffect(() => { if (!block) load(); }, [load, block]);
 
-    const handle = useCallback((r: IapResult) => {
-        if (r.ok) {
-            setNote({ kind: 'ok', text: t(isRTL, '✅ تم تفعيل اشتراكك.', '✅ Your plan is active.') });
-            onActivated();
-            return;
+    const run = async (key: string, work: () => Promise<IapResult>) => {
+        setNote(null); setBusy(key);
+        try {
+            const r = await work();
+            if (r.ok) await onActivated();
+            const text = r.ok ? ['✅ باقتك فعّالة.', '✅ Your package is active.'] : MSG[r.code];
+            setNote({ kind: r.ok || r.code === 'pending' ? 'ok' : 'err', text: isRTL ? text[0] : text[1] });
+        } finally { setBusy(null); }
+    };
+    const buy = async (p: IapProduct) => {
+        // باقةٌ منّا سارية: الشراءُ يُحصَّل اليومَ ويسري معها لا بعدها.
+        if (sub.state === 'paid' && !sub.appStore && sub.endsAt) {
+            const day = subDay(sub.endsAt, isRTL);
+            if (!await customConfirm(t(isRTL, `باقتك الحالية سارية حتى ${day}. الشراء الآن يُحصَّل اليوم ويسري معها لا بعدها. نُكمل؟`,
+                `Your current package is active until ${day}. Buying now is charged today and runs alongside it, not after it. Continue?`))) return;
         }
-        const m = MSG[r.code] || MSG.verify_failed;
-        setNote({ kind: r.code === 'pending' ? 'ok' : 'err', text: isRTL ? m[0] : m[1] });
-    }, [isRTL, onActivated]);
-
-    const buy = async (id: string) => {
-        setNote(null); setBusy(id);
-        try { handle(await iapPurchase(id)); } finally { setBusy(null); }
-    };
-    const restore = async () => {
-        setNote(null); setBusy('restore');
-        try { handle(await iapRestore()); } finally { setBusy(null); }
+        await run(p.productId, () => iapPurchase(p.productId));
     };
 
-    if (products === null) {
-        return <div className="py-10 text-center text-[var(--text-secondary)]">
-            {t(isRTL, 'جاري جلب الباقات من المتجر…', 'Loading plans from the store…')}
-        </div>;
+    const noteLine = note && (
+        <div role="status" className={`rounded-2xl px-4 py-3 text-sm font-bold text-[var(--text-primary)] ${note.kind === 'ok' ? 'bg-emerald-500/15' : 'bg-red-500/15'}`}>{note.text}</div>
+    );
+    /** «استعادة المشتريات» — يُلزم بها البند ٣٫١٫١، وتُنقذ من تبديل الجهاز. حاضرةٌ في كلّ حال. */
+    const restoreButton = (
+        <button type="button" onClick={() => { void run('restore', () => iapRestore()); }} disabled={busy !== null}
+            className="w-full min-h-[46px] rounded-full font-bold border-2 border-[var(--border-color)] text-[var(--text-primary)] disabled:opacity-60">
+            {busy === 'restore' ? t(isRTL, 'جاري الاستعادة…', 'Restoring…') : t(isRTL, '↻ استعادة المشتريات', '↻ Restore purchases')}
+        </button>
+    );
+    /** أين يُدار الاشتراك في كلّ متجر — مكانُه مختلفٌ فيهما. */
+    const manageAt = (store: 'apple' | 'google') => store === 'apple'
+        ? t(isRTL, 'الإعدادات ← اسمك ← الاشتراكات', 'Settings → your name → Subscriptions')
+        : t(isRTL, 'تطبيق Google Play ← صورة حسابك ← المدفوعات والاشتراكات', 'Google Play app → your profile picture → Payments & subscriptions');
+
+    if (block) {
+        const store = sub.appStore || (ios ? 'apple' : 'google');
+        return (
+            <div className="space-y-4">
+                {noteLine}
+                {block === 'verify' ? (
+                    <Info icon="🪪" title={t(isRTL, 'وثّق متجرك أولاً', 'Verify your store first')}>
+                        {t(isRTL, 'النشر مغلق حتى يُعتمد توثيقك، فلا نطلب منك باقة قبله. تختار باقتك هنا بعد التوثيق.',
+                            'Publishing is closed until your verification is approved, so we do not ask you for a package before that. You choose your package here after verification.')}
+                        <button type="button" onClick={() => history.push('/seller?tab=form')}
+                            className="mt-3 w-full min-h-[46px] rounded-xl bg-emerald-700 text-white font-extrabold text-sm">{t(isRTL, 'وثّق متجرك', 'Verify your store')}</button>
+                    </Info>
+                ) : block === 'other_store' ? (
+                    <Info icon="📱" title={t(isRTL, `باقتك من ${storeName(store, true)}`, `Your package is from ${storeName(store, false)}`)}>
+                        {t(isRTL, `غيّرها أو أوقفها من هناك: ${manageAt(store)}. شراء ثانٍ من هذا الجهاز يعني خصمين.`,
+                            `Change it or stop it there: ${manageAt(store)}. A second purchase from this device would charge you twice.`)}
+                    </Info>
+                ) : (
+                    <Info icon="📱" title={t(isRTL, 'لتغيير باقتك', 'To change your package')}>
+                        {t(isRTL, `أوقف تجديد الحالية من ${manageAt('google')}، ثم اختر غيرها من هنا حين تنتهي. شراء ثانٍ قبل ذلك يعني خصمين.`,
+                            `Stop the renewal of the current one from ${manageAt('google')}, then choose another here when it ends. A second purchase before that would charge you twice.`)}
+                    </Info>
+                )}
+                {restoreButton}
+            </div>
+        );
     }
 
-    // 🔴 وثلاثُ حالاتٍ لا واحدة، لأن نصيحةَ كلٍّ منها مختلفة:
-    //    • فشلُ الجلب (شبكةٌ · متجرُ Play يُحدَّث) ⇒ «أعِد المحاولة». وإرسالُ
-    //      تاجرٍ مشكلتُه دقيقةٌ إلى مسارٍ آخرَ بناءً على خطأٍ كُتم عيبٌ بذاته.
-    //    • لا منتجاتَ مربوطة ⇒ «غيرُ متاحةٍ للشراء الآن»، وهي حالتُنا نحن
-    //      لا حالتُه — ولا يُقال له «اشترِ من مكانٍ آخر».
-    //    • مربوطةٌ وصفرُ نتيجة ⇒ المتجرُ لم يعتمدها بعد.
-    // 🔴 ولا تذكر أيُّ حالةٍ منها موقعاً ولا متصفّحاً ولا رابطاً: البندُ ٣٫١٫١
-    //    يمنع **الإحالةَ** إلى شراءٍ خارج التطبيق، ويحرسه
-    //    `scripts/check-iap-compliance.js` بنيوياً ونصّياً معاً.
+    if (products === null) {
+        return (
+            <div className="space-y-3" role="status" aria-label={t(isRTL, 'جاري جلب الباقات من المتجر…', 'Loading packages from the store…')}>
+                {[0, 1].map((i) => <div key={i} className="h-36 bg-[var(--gray-100)] rounded-3xl animate-pulse" />)}
+            </div>
+        );
+    }
+
     if (!products.length) {
+        // ثلاثُ حالاتٍ تُنتج «لا باقات»، ولكلٍّ نصيحتُها: الشبكة · لم تُربط بعد · لم يعتمدها المتجر.
         const [title, hint] = loadErr === 'unavailable'
-            ? [t(isRTL, 'تعذّر جلبُ الباقات من المتجر.', 'Could not load plans from the store.'),
-               t(isRTL, 'تحقّق من الاتّصال وأعِد المحاولة — لا شيءَ خطأٌ في حسابك.',
-                        'Check your connection and try again — nothing is wrong with your account.')]
+            ? [t(isRTL, 'تعذّر جلب الباقات من المتجر.', 'Could not load packages from the store.'),
+               t(isRTL, 'تحقق من الاتصال وأعد المحاولة. لا خطأ في حسابك.', 'Check your connection and try again — nothing is wrong with your account.')]
             : loadErr === 'not_mapped'
-            ? [t(isRTL, 'الباقاتُ غيرُ متاحةٍ للشراء الآن.', 'Plans are not available for purchase right now.'),
-               t(isRTL, 'نُجهّزها الآن — أعِد المحاولة لاحقاً، ولا شيءَ خطأٌ في حسابك.',
-                        'We are still setting them up — please try again later; nothing is wrong with your account.')]
-            : [t(isRTL, 'لا توجد باقاتٌ متاحةٌ في المتجر الآن.',
-                        'No plans are available from the store right now.'),
-               t(isRTL, 'قد تكون قيد الاعتماد — أعِد المحاولة لاحقاً.',
-                        'They may still be under review — try again later.')];
-        return <div className="py-10 px-4 text-center space-y-3">
-            <p className="font-bold text-[var(--text-primary)]">{title}</p>
-            <p className="text-sm text-[var(--text-secondary)]">{hint}</p>
-            <div className="flex flex-wrap gap-2 justify-center pt-1">
-                <button onClick={load} disabled={busy !== null}
-                    className="px-5 py-2.5 rounded-full font-bold bg-[var(--card-bg)] border-2 border-[var(--border-color)] text-[var(--text-primary)]">
+            ? [t(isRTL, 'الباقات غير متاحة للشراء الآن.', 'Packages are not available for purchase right now.'),
+               t(isRTL, 'نجهّزها، فأعد المحاولة لاحقاً. لا خطأ في حسابك.', 'We are still setting them up — please try again later; nothing is wrong with your account.')]
+            : [t(isRTL, 'لا باقات متاحة في المتجر الآن.', 'No packages are available from the store right now.'),
+               t(isRTL, 'قد تكون قيد الاعتماد، فأعد المحاولة لاحقاً.', 'They may still be under review — try again later.')];
+        return (
+            <div className="py-6 space-y-3 text-center">
+                {noteLine}
+                <p className="font-bold text-[var(--text-primary)]">{title}</p>
+                <p className="text-sm text-[var(--text-secondary)]">{hint}</p>
+                <button type="button" onClick={load} disabled={busy !== null}
+                    className="w-full min-h-[46px] rounded-full font-bold bg-[var(--card-bg)] border-2 border-[var(--border-color)] text-[var(--text-primary)] disabled:opacity-60">
                     {t(isRTL, '↻ إعادة المحاولة', '↻ Try again')}
                 </button>
-                <button onClick={restore} disabled={busy !== null}
-                    className="px-5 py-2.5 rounded-full font-bold border-2 border-[var(--border-color)] text-[var(--text-primary)]">
-                    {t(isRTL, '↻ استعادة المشتريات', '↻ Restore purchases')}
-                </button>
+                {restoreButton}
             </div>
-        </div>;
+        );
     }
 
     return (
         <div className="space-y-4">
-            {note && (
-                <div role="status" className={`rounded-2xl px-4 py-3 text-sm font-bold ${
-                    note.kind === 'ok' ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                                       : 'bg-red-500/12 text-red-700 dark:text-red-300'}`}>
-                    {note.text}
-                </div>
-            )}
-
-            {products.map((p) => (
-                <div key={p.productId} className="rounded-3xl p-5 bg-[var(--card-bg)] border-2 border-[var(--border-color)]">
-                    <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                            <h3 className="font-extrabold text-lg text-[var(--text-primary)] truncate">{p.title}</h3>
-                            {p.description && (
-                                <p className="text-sm text-[var(--text-secondary)] mt-0.5">{p.description}</p>
-                            )}
-                        </div>
-                        {/* السعرُ من المتجر حرفياً — لا يُصاغ ولا تُضاف عليه ضريبة. */}
-                        <div className="shrink-0 text-end">
-                            <div className="font-extrabold text-xl text-[var(--text-primary)]">{p.priceLabel}</div>
-                            <div className="text-[11px] text-[var(--text-secondary)]">
-                                {t(isRTL, 'شهرياً · يُجدَّد تلقائياً', 'per month · auto-renews')}
+            {noteLine}
+            {products.map((p) => {
+                const current = !!sub.appStore && sub.pkg?.id === p.packageId;
+                return (
+                    <div key={p.productId} className="rounded-3xl p-5 bg-[var(--card-bg)] border-2 border-[var(--border-color)]">
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                                <h3 className="font-extrabold text-lg text-[var(--text-primary)]">{p.title}</h3>
+                                {p.description && <p className="text-sm text-[var(--text-secondary)] mt-0.5">{p.description}</p>}
+                            </div>
+                            {/* السعرُ من المتجر حرفياً — لا يُصاغ ولا تُضاف عليه ضريبة. */}
+                            <div className="shrink-0 text-end">
+                                <div className="font-extrabold text-xl text-[var(--text-primary)]">{p.priceLabel}</div>
+                                <div className="text-xs text-[var(--text-secondary)]">{t(isRTL, 'شهرياً · يتجدد وحده', 'per month · auto-renews')}</div>
                             </div>
                         </div>
+                        {current ? (
+                            <div className="mt-4 min-h-[46px] rounded-full font-extrabold text-sm flex items-center justify-center bg-emerald-500/15 text-[var(--text-primary)]">
+                                {t(isRTL, '✓ باقتك الحالية', '✓ Your current package')}
+                            </div>
+                        ) : (
+                            <button type="button" onClick={() => { void buy(p); }} disabled={busy !== null}
+                                className="mt-4 w-full min-h-[48px] rounded-full font-extrabold text-white bg-emerald-700 disabled:opacity-60">
+                                {busy === p.productId ? t(isRTL, 'جاري الشراء…', 'Purchasing…')
+                                    : sub.appStore ? t(isRTL, 'غيّر إلى هذه الباقة', 'Change to this package') : t(isRTL, 'اشترك الآن', 'Subscribe')}
+                            </button>
+                        )}
                     </div>
-                    <button onClick={() => buy(p.productId)} disabled={busy !== null}
-                        className="mt-4 w-full py-3 rounded-full font-extrabold text-white
-                                   bg-gradient-to-r from-emerald-500 to-teal-600 disabled:opacity-60">
-                        {busy === p.productId
-                            ? t(isRTL, 'جاري الشراء…', 'Purchasing…')
-                            : t(isRTL, 'اشترك الآن', 'Subscribe')}
-                    </button>
-                </div>
-            ))}
+                );
+            })}
 
-            {/* ── الإفصاحاتُ التي يُلزم بها البند ٣٫١٫٢ ──────────────────── */}
+            {/* ── الإفصاحاتُ التي يُلزم بها البند ٣٫١٫٢ ── لا يُكتب توقيتُ التجديد رقماً من عندنا: يُعلنه كلُّ متجرٍ على شاشته. */}
             <div className="rounded-2xl p-4 bg-[var(--card-bg)] border border-[var(--border-color)] text-xs leading-7 text-[var(--text-secondary)] space-y-2">
-                {/* 🪤 ولا يُكتب توقيتُ التجديد رقماً **من عندنا**: «قبل ٢٤ ساعة»
-                    شرطُ أبل المنشور، ولا تقوله قوقل بنفس الصيغة — فعرضُه
-                    لتاجرٍ على أندرويد يقول له موعداً لا يسري عليه. وقاعدةُ
-                    ناصر الثابتة: لا مدّةَ برقمٍ ما لم يَنُصّ عليها نظامٌ
-                    سعوديّ ويُسمّى. ⇒ يُنسب التوقيتُ إلى المتجر ويُحال إلى
-                    شاشته، وهي الموضعُ الذي يُعلنه فعلاً. */}
                 <p>
                     {t(isRTL,
-                       'الاشتراكُ شهريٌّ ويُجدَّد تلقائياً بنفس السعر حتى تُلغيه، '
-                     + 'ويُحصَّل المبلغُ من حساب متجر التطبيقات لا من تاكي. '
-                     + 'وموعدُ التجديد والمهلةَ قبله يُحدّدهما المتجر ويُعلنهما على شاشة الشراء.',
-                       'This is a monthly subscription that renews automatically at the same price '
-                     + 'until you cancel, and you are charged through your app store account, not by TAKI. '
-                     + 'The renewal date and the notice before it are set by the store and shown on its purchase screen.')}
+                        'الاشتراك شهري ويتجدد وحده بالسعر نفسه حتى تلغيه، ويُحصَّل من حسابك في متجر التطبيقات لا من تاكي. وموعد التجديد والمهلة قبله يحددهما المتجر ويعلنهما على شاشة الشراء.',
+                        'This is a monthly subscription that renews automatically at the same price until you cancel, and you are charged through your app store account, not by TAKI. The renewal date and the notice before it are set by the store and shown on its purchase screen.')}
                 </p>
                 <p>
-                    {/* 🪤 ونصُّ الإلغاء يطابق واقعَ المنصّة: مكانُه مختلفٌ فيهما،
-                        ونصٌّ واحدٌ لكليهما يُرسل المستخدمَ إلى شاشةٍ لا توجد. */}
-                    {ios
-                        ? t(isRTL, 'للإلغاء: الإعدادات ← اسمك ← الاشتراكات. والإلغاءُ من المتجر لا من تاكي.',
-                                   'To cancel: Settings → your name → Subscriptions. Cancellation is handled by the store, not by TAKI.')
-                        : t(isRTL, 'للإلغاء: تطبيقُ Google Play ← القائمة ← المدفوعات والاشتراكات. والإلغاءُ من المتجر لا من تاكي.',
-                                   'To cancel: Google Play app → menu → Payments & subscriptions. Cancellation is handled by the store, not by TAKI.')}
+                    {t(isRTL, `للإلغاء: ${manageAt(ios ? 'apple' : 'google')}. الإلغاء من المتجر لا من تاكي.`,
+                        `To cancel: ${manageAt(ios ? 'apple' : 'google')}. Cancellation is handled by the store, not by TAKI.`)}
                 </p>
                 <p className="flex flex-wrap gap-x-4 gap-y-1">
                     <Link to="/terms" className="underline font-bold">{t(isRTL, 'الشروط والأحكام', 'Terms of Use')}</Link>
                     <Link to="/privacy" className="underline font-bold">{t(isRTL, 'سياسة الخصوصية', 'Privacy Policy')}</Link>
                 </p>
             </div>
-
-            <button onClick={restore} disabled={busy !== null}
-                className="w-full py-3 rounded-full font-bold border-2 border-[var(--border-color)]
-                           text-[var(--text-primary)] disabled:opacity-60">
-                {busy === 'restore'
-                    ? t(isRTL, 'جاري الاستعادة…', 'Restoring…')
-                    : t(isRTL, '↻ استعادة المشتريات', '↻ Restore purchases')}
-            </button>
-            <p className="text-center text-[11px] text-[var(--text-secondary)]">
-                {t(isRTL, `كلُّ باقةٍ تحدّد عددَ المواقع المسموح بعرضها — ${branchesShort(1, true)} أو أكثر حسب الباقة.`,
-                          'Each plan sets how many locations you may display.')}
-            </p>
+            {restoreButton}
         </div>
     );
 };

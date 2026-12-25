@@ -19,7 +19,9 @@
  */
 const fs = require('fs');
 const path = require('path');
-const R = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+const { walk } = require('./lib/walk');
+const ROOT = path.join(__dirname, '..');
+const R = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const strip = (src) => src
     .replace(/(^[ \t]*|\{)\/\*[\s\S]*?\*\//gm, '$1')
     .replace(/^[ \t]*\/\/[^\n]*$/gm, '');
@@ -52,6 +54,14 @@ for (const [name, file] of [
     check(`${name}: لا قراءةَ مباشرةٍ لمفتاحٍ في الدفعة`, batched.length === 0,
         `يقرأ مباشرةً: ${batched.join(' · ')}`);
 }
+
+// ②ب 🔴 المنفذُ يقرأ من الدفعة وحدها، ومفتاحٌ ليس فيها يعود `null` بلا خطأ: صفحةُ الاشتراك سألته عن `payment_gateway_enabled`
+//     فقالت «تعذّر التحميل» لكلّ تاجرٍ على خادمٍ لم تصله الهجرة (كشفه المتصفّحُ لا الاختبار: خادمُه الوهميّ كان يُجيب عن كلّ مفتاح).
+const asked = (files) => files.flatMap(([f, src]) => [...strip(src).matchAll(/fetchPlatformSetting\(\s*(['"`])([a-z_]+)\1/g)].map((m) => [f, m[2]]));
+const strays = (files) => asked(files).filter(([, k]) => !new RegExp(`'${k}'`).test(keysBlock)).map(([f, k]) => `${f}: ${k}`);
+const every = walk(ROOT, ['src'], /\.tsx?$/).map((f) => [f, R(f)]);
+check(`كلُّ مفتاحٍ يُسأل عنه المنفذُ داخلَ الدفعة (${asked(every).length} سؤالاً)`, asked(every).length >= 4 && strays(every).length === 0, strays(every).join(' · '));
+check('🔨 وسؤالٌ عن مفتاحٍ خارجها يُمسك', strays([['x.tsx', "fetchPlatformSetting('payment_gateway_enabled').then(f)"]]).length === 1);
 
 // ③ الإبطالُ بعد الحفظ
 const tax = strip(R('src/pages/admin/AdminTax.tsx'));

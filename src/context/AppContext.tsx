@@ -39,6 +39,7 @@ import { analyticsAllowed, syncAnalyticsConsentFromAccount } from '../services/a
 import { readSnapshot, writeSnapshot, clearSnapshots } from '../utils/snapshotCache';
 import { guestFavorites } from '../utils/favoritesStore';
 import { locationLimitText, publishErrorMessage, saveErrorMessage } from '../utils/publishError';
+import { dealLocationCount } from '../utils/dealRenewal';
 
 interface StoreProfile {
     phone?: string;
@@ -48,11 +49,7 @@ interface StoreProfile {
     avatar_url?: string;
     bio?: string;
     address?: string;
-    subscription_plan?: string;
-    subscription_expires_at?: string;
-    discount_percentage?: number;
     is_pinned?: boolean;
-    max_branches?: number;
     workingHours?: any;   // ساعات العمل (per-day, multi-shift) — see utils/workingHours
 }
 
@@ -125,9 +122,9 @@ interface AppContextType {
     markAllNotifsRead: () => void;
     addRating: (dealId: string, ratingData: { score: number, comment: string }) => Promise<boolean | 'duplicate' | 'rate_limited'>;
     updateRating: (dealId: string, ratingId: string, ratingData: { score: number, comment: string }) => Promise<boolean>;
-    addReply: (dealId: string, ratingId: string, reply: string) => Promise<void>;
-    toggleRatingLike: (dealId: string, ratingId: string) => Promise<void>;
-    removeRating: (dealId: string, ratingId: string) => Promise<void>;
+    addReply: (dealId: string, ratingId: string, reply: string) => Promise<boolean>; // false = لم يُحفظ وقيل لصاحبه، فيبقى نصُّه في مكانه
+    toggleRatingLike: (dealId: string, ratingId: string) => Promise<{ liked: boolean; likeCount: number } | null>; // null = لم يقع
+    removeRating: (dealId: string, ratingId: string) => Promise<boolean>; // false = لم يُحذف وقيل لصاحبه
     topLocation: TopLocation;
     setTopLocation: (loc: TopLocation) => void;
     homeCity: HomeCity | null;
@@ -1701,7 +1698,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const isTransientLock = /lock.*auth-token|stole it|NavigatorLock/i.test(msg);
             // v14.95 — سببُ الرفض بعبارةٍ فيها **الخطوة التالية**: حدّ المواقع (نفس النصّ
             // حرفاً بحرف)، و«المتجر غير موثّق» (P0024) الذي كان يصل جملةً عمياء.
-            const known = publishErrorMessage(`${error?.code || ''} ${msg} ${error?.hint || ''}`, language === 'ar');
+            const known = publishErrorMessage(`${error?.code || ''} ${msg} ${error?.hint || ''}`, language === 'ar', dealLocationCount(deal));
             if (known) { customAlert(known); return false; }
 
             if (isTransientLock) {
@@ -1761,8 +1758,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (isSubRequired) {
                 const goUpgrade = await customConfirm(
                     language === 'ar'
-                        ? '🔒 اشتراكك منتهي — لا يمكن نشر أو استئناف أي عرض قبل تجديده.\n\n• «موافق» = فتح صفحة الاشتراك الآن.\n• «إلغاء» = لاحقاً.'
-                        : '🔒 Your subscription has expired.\n\n• OK = open Subscription.\n• Cancel = later.'
+                        ? '🔒 انتهت مدة متجرك، فلا يُنشر عرض ولا يعود قبل أن تختار باقة.\n\n«موافق» يفتح «اشتراك متجرك»، و«إلغاء» لاحقاً.'
+                        : '🔒 Your store period has ended, so no deal can be published or resumed until you choose a package.\n\nOK opens “Your store subscription”; Cancel does it later.'
                 );
                 if (goUpgrade) window.location.assign('/subscription');
                 return false;
@@ -1773,7 +1770,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             //    فكان التاجرُ يرى نصّ الحارس خاماً بدل العبارة ذات الخطوة.
             customAlert(
                 isLocationCap
-                    ? locationLimitText(msg, language === 'ar')
+                    ? locationLimitText(msg, language === 'ar', dealLocationCount(deal))
                     : isTransientLock
                     ? (language === 'ar'
                         ? '⚠️ المزامنة تأخرت — حاول مرة أخرى بعد ثوانٍ.'
@@ -1981,45 +1978,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const { ratingRepository } = await import('../repositories/ratingRepository');
         // Optimistic — the reply lands in the UI before the server round-trip.
         const trimmed = reply.trim();
-        let buyerId: string | undefined;
-        setDeals(prev => prev.map(d => {
-            if (d.id !== dealId) return d;
-            return {
-                ...d,
-                ratings: d.ratings?.map(r => {
-                    if (r.id !== ratingId) return r;
-                    buyerId = r.userId;
-                    return { ...r, reply: trimmed || undefined, repliedBy: user?.id, repliedAt: new Date().toISOString() };
-                })
-            };
+        type Reply = { reply?: string; repliedBy?: string; repliedAt?: string };
+        let before: Reply = {};
+        const put = (next: Reply, keep: boolean) => setDeals(prev => prev.map(d => d.id !== dealId ? d : {
+            ...d,
+            ratings: d.ratings?.map(r => {
+                if (r.id !== ratingId) return r;
+                if (keep) before = { reply: r.reply, repliedBy: r.repliedBy, repliedAt: r.repliedAt };
+                return { ...r, ...next };
+            }),
         }));
-        const ok = await ratingRepository.setReply(ratingId, trimmed);
-        if (!ok) {
-            // Rollback by removing the optimistic reply on failure
-            setDeals(prev => prev.map(d => {
-                if (d.id !== dealId) return d;
-                return {
-                    ...d,
-                    ratings: d.ratings?.map(r => r.id === ratingId ? { ...r, reply: undefined, repliedBy: undefined, repliedAt: undefined } : r)
-                };
-            }));
-            console.warn('Reply persistence failed; rolled back optimistic update');
-            return;
-        }
-        if (buyerId && trimmed) {
-            const itemName = deals.find(d => d.id === dealId)?.itemName || '';
-            addNotification(
-                buyerId,
-                { ar: '💬 رد جديد على تعليقك', en: '💬 New reply to your review' },
-                { ar: `قام صاحب المحل بالرد على تقييمك لمنتج ${itemName}`, en: `The shop owner replied to your review of ${itemName}` },
-                'system',
-                { dealId, ratingId }
-            );
-        }
-    }, [deals, user, addNotification]);
+        put({ reply: trimmed || undefined, repliedBy: user?.id, repliedAt: new Date().toISOString() }, true);
+        // إشعارُ كاتب التقييم تكتبه القاعدةُ مع الردّ (`set_rating_reply`)؛ ولا يكتبه المتصفّحُ لغير صاحبه.
+        if (await ratingRepository.setReply(ratingId, trimmed)) return true;
+        put(before, false);
+        await customAlert(language === 'ar'
+            ? '⚠️ لم يُحفظ التغيير في ردّك على التقييم. أعد المحاولة بعد قليل.'
+            : '⚠️ The change to your reply was not saved. Please try again shortly.');
+        return false;
+    }, [user, language, customAlert]);
 
     const toggleRatingLike = useCallback(async (dealId: string, ratingId: string) => {
-        if (!user) return;
+        if (!user) return null;
         const { ratingRepository } = await import('../repositories/ratingRepository');
         const me = user.id;
         // Optimistic flip
@@ -2059,6 +2039,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 }));
             }
         }
+        return result;
     }, [user]);
 
     const removeRating = useCallback(async (dealId: string, ratingId: string) => {
@@ -2073,8 +2054,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!ok) {
             const restore = snapshot;
             setDeals(prev => prev.map(d => d.id === dealId ? { ...d, ratings: restore } : d));
+            await customAlert(language === 'ar' ? '⚠️ لم يُحذف التعليق. أعد المحاولة بعد قليل.' : '⚠️ The review was not deleted. Please try again shortly.');
         }
-    }, []);
+        return ok;
+    }, [language, customAlert]);
 
     // Booking logic - uses generateBarcode from helpers
     const bookDeal = useCallback((deal: Deal, quantity: number = 1, userId: string = 'anon', prepTime?: string, notes?: string, selectedOptions?: Array<{ g: string; c: string; qty?: number }>, locationId?: string | null, paymentMethod?: 'cod' | 'online', fulfillment?: 'pickup' | 'delivery', deliveryAddress?: Record<string, any> | null) => {

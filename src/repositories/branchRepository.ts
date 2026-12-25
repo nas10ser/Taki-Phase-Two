@@ -1,4 +1,5 @@
 import { supabase } from '../services/supabaseClient';
+import { displayCapText } from '../utils/locationCapText';
 import { saveErrorMessage } from '../utils/publishError';
 import { waNumber, toLatinDigits } from '../../shared/phone';
 
@@ -122,6 +123,7 @@ const isBranchPhone = (raw: string): boolean => {
 };
 
 export const branchRepository = {
+    /** ترمي عند تعذّر القراءة: قائمةٌ فارغةٌ تُقرأ «لا فروعَ لك»، فتُفرغ ما كان معروضاً. */
     async listByMerchant(merchantId: string): Promise<StoreBranch[]> {
         const { data, error } = await supabase
             .from('store_branches')
@@ -131,7 +133,7 @@ export const branchRepository = {
             .order('created_at', { ascending: true });
         if (error) {
             console.error('branches list error', error);
-            return [];
+            throw error;
         }
         return (data || []).map(fromRow);
     },
@@ -165,9 +167,7 @@ export const branchRepository = {
             return { ok: true };
         }
         const m = /BRANCH_DISPLAY_CAP:(\d+)/.exec(error.message || '');
-        if (m) return { ok: false, cap: Number(m[1]), error: isRTL
-            ? `عددُ المواقع التي تعرضها باقتُك على صفحتك: ${m[1]}. أخفِ موقعاً آخر أولاً أو رقِّ باقتك.`
-            : `Locations your plan can show on your page: ${m[1]}. Hide another one first, or upgrade your plan.` };
+        if (m) return { ok: false, cap: Number(m[1]), error: displayCapText(Number(m[1]), isRTL) };
         // 🪤 ولا يُعاد نصُّ الخادم خاماً: قد يكون جملةً إنجليزيّةً عن سياسة صفوف.
         return { ok: false, error: saveErrorMessage(error, isRTL) };
     },

@@ -41,6 +41,9 @@
 import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { adminService } from '../../services/adminService';
 import { useApp } from '../../context/AppContext';
+import { daysLeft, endsSoon, isEnded, leftText } from '../../components/admin/analystSeller';
+import { subscriptionRepository } from '../../repositories/subscriptionRepository';
+import { analystTemplates } from '../../components/admin/analystTemplates';
 import { CATEGORIES } from '../../data/mock';
 import {
     AdmCard, AdmSection, AdmStat, AdmStatGrid, AdmPill, AdmEmpty,
@@ -90,8 +93,6 @@ const fmtHour = (h: number): string => {
     const v = h % 12 === 0 ? 12 : h % 12;
     return `${v} ${p}`;
 };
-const daysLeft = (iso: string | null): number | null =>
-    iso ? Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000) : null;
 
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: fmtHour(h) }));
 const DOW_OPTIONS = [{ value: 'all', label: 'كل الأيام' }, ...DOW_AR.map((d, i) => ({ value: String(i), label: d }))];
@@ -104,8 +105,8 @@ const sellerRisk = (s: SellerRow): { score: number; reasons: string[] } => {
     let score = 0;
     const reasons: string[] = [];
     const dl = daysLeft(s.expires_at);
-    if (dl !== null && dl < 0) { score += 40; reasons.push('اشتراكه منتهٍ ولم يجدّد'); }
-    else if (dl !== null && dl <= 7) { score += 25; reasons.push(`اشتراكه ينتهي خلال ${admCount(dl, DAYS, true)}`); }
+    if (isEnded(s)) { score += 40; reasons.push('انتهت مدته ولم يشترك'); }
+    else if (endsSoon(s)) { score += 25; reasons.push(dl ? `مدته تنتهي خلال ${admCount(dl, DAYS, true)}` : 'مدته تنتهي اليوم'); }
     if (s.active_deals === 0) { score += 25; reasons.push('لا يملك أي عرض نشط'); }
     if (s.bookings_30 === 0) { score += 20; reasons.push('صفر حجوزات آخر ٣٠ يوماً'); }
     else if (s.bookings_prev30 > 0 && s.bookings_30 < s.bookings_prev30 / 2) {
@@ -158,13 +159,13 @@ const buildInsights = (d: any): Insight[] => {
     const funnel = d.funnel || {};
 
     // ١) العزوف — أهم شيء عند ناصر
-    const expiredNoRenew = sellers.filter((s) => { const dl = daysLeft(s.expires_at); return dl !== null && dl < 0; });
+    const expiredNoRenew = sellers.filter(isEnded);
     if (expiredNoRenew.length > 0) {
         out.push({
             id: 'churn-now', severity: 'critical', icon: '🚨',
-            title: `${admCount(expiredNoRenew.length, MERCHANTS)} — اشتراكٌ منتهٍ بلا تجديد`,
+            title: `${admCount(expiredNoRenew.length, MERCHANTS)} — انتهت مدتهم ولم يشتركوا`,
             body: expiredNoRenew.slice(0, 5).map((s) => `«${s.shop}»${sellerRisk(s).reasons[1] ? ' — ' + sellerRisk(s).reasons[1] : ''}`).join(' • '),
-            action: 'افتح «صحة التجار» بالأسفل، راجع السبب المرجّح لكل تاجر، وأرسل له التوصية أو خصماً من شاشة التجّار.',
+            action: 'افتح «صحة التجار» بالأسفل، راجع السبب المرجّح لكل تاجر، وأرسل له التوصية أو امنحه أياماً مجانية من شاشة التجّار.',
         });
     }
     if (ren.length >= 2) {
@@ -176,7 +177,7 @@ const buildInsights = (d: any): Insight[] => {
                 id: 'renew-drop', severity: 'critical', icon: '📉',
                 title: `معدل تجديد الاشتراكات هبط إلى ${Math.round(rl * 100)}٪`,
                 body: `كان ${Math.round(rp * 100)}٪ الشهر السابق. هذا أول مؤشر عزوف — عالجه قبل أن يتوسع.`,
-                action: 'الأسباب الشائعة: قلة الحجوزات مقابل سعر الباقة. راجع أسعار الباقات أو قدّم خصم تجديد مؤقتاً.',
+                action: 'الأسباب الشائعة: قلة الحجوزات مقابل سعر الباقة. راجع أسعار الباقات، أو امنح أياماً مجانية من شاشة التجّار.',
             });
         } else if (last.expired >= 2 && rl > rp + 0.15) {
             out.push({ id: 'renew-up', severity: 'good', icon: '📈', title: `معدل التجديد ارتفع إلى ${Math.round(rl * 100)}٪`, body: 'التجار يرون قيمة حقيقية — استمر على نفس النهج.' });
@@ -184,13 +185,13 @@ const buildInsights = (d: any): Insight[] => {
     }
 
     // ٢) تجار على وشك الانتهاء
-    const expiringSoon = sellers.filter((s) => { const dl = daysLeft(s.expires_at); return dl !== null && dl >= 0 && dl <= 7; });
+    const expiringSoon = sellers.filter(endsSoon);
     if (expiringSoon.length > 0) {
         out.push({
             id: 'expiring', severity: 'warn', icon: '⏳',
-            title: `${admCount(expiringSoon.length, MERCHANTS)} — اشتراكٌ ينتهي خلال أسبوع`,
-            body: expiringSoon.slice(0, 5).map((s) => `«${s.shop}» (${admCount(daysLeft(s.expires_at) || 0, DAYS)})`).join(' • '),
-            action: 'من ينتهي وهو ضعيف الحجوزات غالباً لن يجدّد — أرسل له توصية تحسين الآن قبل قرار التجديد.',
+            title: `${admCount(expiringSoon.length, MERCHANTS)} — تنتهي مدتهم خلال أسبوع`,
+            body: expiringSoon.slice(0, 5).map((s) => `«${s.shop}» (${daysLeft(s.expires_at) ? admCount(daysLeft(s.expires_at) ?? 0, DAYS) : 'اليوم'})`).join(' • '),
+            action: 'من تنتهي مدته وهو ضعيف الحجوزات غالباً لن يشترك — أرسل له توصية تحسين الآن.',
         });
     }
 
@@ -288,7 +289,7 @@ const buildDiagnosis = (
     const b = Number(f.bookings) || 0;
 
     // ١) العزوف: منتهون بلا تجديد — مع السبب المهيمن بينهم
-    const expired = sellers.filter((s) => { const dl = daysLeft(s.expires_at); return dl !== null && dl < 0; });
+    const expired = sellers.filter(isEnded);
     if (expired.length > 0) {
         penalties.push({ label: 'عزوف تجار', pts: 18 });
         const noDeals = expired.filter((s) => s.active_deals === 0).length;
@@ -296,16 +297,16 @@ const buildDiagnosis = (
         const dominantWhy = noDeals >= expired.length / 2
             ? 'أغلبهم توقف عن النشر أصلاً قبل الانتهاء — فقدوا الحافز مبكراً ولم يروا قيمة.'
             : noBookings >= expired.length / 2
-                ? 'أغلبهم لم يحصل على حجوزات كافية — دفعوا ولم يروا مبيعات، فالتجديد صار خسارة في نظرهم.'
+                ? 'أغلبهم لم يحصل على حجوزات كافية — لم يروا مبيعاتٍ تستحق الاشتراك.'
                 : 'أسباب متفاوتة — افتح بطاقة كل تاجر في «صحة التجار» لسببه الفردي.';
         items.push({
             id: 'dg-churn', severity: 'critical', icon: '🚨',
-            title: `${admCount(expired.length, MERCHANTS)} — انتهى الاشتراك بلا تجديد`,
+            title: `${admCount(expired.length, MERCHANTS)} — انتهت مدتهم ولم يشتركوا`,
             evidence: expired.slice(0, 5).map((s) => `«${s.shop}» (${admCount(s.bookings_30, BOOKINGS)}/٣٠ي، ${admCount(s.active_deals, ACTIVE_DEALS)})`).join(' • '),
             why: dominantWhy,
             fix: [
-                'أرسل لكل واحد توصيته الجاهزة من بطاقته (سبب ضعفه بالضبط) قبل عرض أي خصم.',
-                'قدّم «خصم عودة» مؤقتاً من شاشة التجّار لمن كانت حجوزاته ضعيفة رغم نشاطه.',
+                'أرسل لكل واحد توصيته الجاهزة من بطاقته (سبب ضعفه بالضبط) قبل منح أي أيام مجانية.',
+                'امنح أياماً مجانية من شاشة التجّار لمن كانت حجوزاته ضعيفة رغم نشاطه.',
                 'من توقف عن النشر: أرسل قالب «تنشيط متجر خامل» من الإرسال المستهدف.',
             ],
             impact: 'استرجاع تاجر قائم أرخص ٥ أضعاف من استقطاب جديد — كل تاجر يعود = إيراد شهري مستمر.',
@@ -786,10 +787,9 @@ const AdminAnalyst: React.FC = () => {
         if (fCity !== 'all' && s.city !== fCity) return false;
         if (fCat !== 'all' && s.top_category !== fCat) return false;
         const risk = sellerRisk(s).score;
-        const dl = daysLeft(s.expires_at);
         if (fStatus === 'weak' && risk < 30) return false;
         if (fStatus === 'risk' && risk < 60) return false;
-        if (fStatus === 'expired' && !(dl !== null && dl < 0)) return false;
+        if (fStatus === 'expired' && !isEnded(s)) return false;
         if (fStatus === 'nodeals' && s.active_deals !== 0) return false;
         return true;
     }), [sellers, fCity, fCat, fStatus]);
@@ -848,17 +848,14 @@ const AdminAnalyst: React.FC = () => {
     })), [data]);
 
     // قوالب رسائل جاهزة للإرسال المستهدف — كلها قابلة للتعديل قبل الإرسال
+    const [required, setRequired] = useState(false);
+    useEffect(() => { subscriptionRepository.required().then(setRequired, () => setRequired(false)); }, []);
+
     const bulkTemplates = useMemo(() => {
         const topH: HourRow | null = (data?.peak_hours || []).length
             ? [...data.peak_hours].sort((a: HourRow, b: HourRow) => b.n - a.n)[0] : null;
-        return [
-            { id: 'photos', label: '🖼 جودة الصور والوصف', text: 'مرحباً 👋\nنصيحة من فريق تاكي لزيادة حجوزاتك: أضف ٣ صور واضحة بزوايا مختلفة لكل عرض، واكتب وصفاً كاملاً (المقاسات/المميزات/الحالة) — العروض مكتملة الصور والوصف تُحجز أكثر بفارق واضح.\nفريق تاكي 🤝' },
-            { id: 'peak', label: '⏰ ساعات الذروة', text: `مرحباً 👋\nتحليل منصة تاكي يُظهر أن ذروة الحجوزات حوالي الساعة ${topH ? fmtHour(topH.h) : '٧ مساءً'} — انشر عروضك وجدّد كمياتها قبل الذروة بساعة لتحصد أكبر عدد من الحجوزات.\nفريق تاكي 🤝` },
-            { id: 'renew', label: '💳 تشجيع التجديد', text: 'مرحباً 👋\nنذكّرك بتجديد اشتراكك في تاكي حتى لا تتوقف عروضك عن الظهور للمشترين — المتاجر المستمرة تبني قاعدة عملاء ومتابعين تكبر شهراً بعد شهر.\nفريق تاكي 🤝' },
-            { id: 'activate', label: '🚀 تنشيط متجر خامل', text: 'مرحباً 👋\nلاحظنا أن متجرك بلا عروض نشطة حالياً — المشترون في مدينتك يبحثون يومياً عن العروض. أضف عرضاً واحداً اليوم (يستغرق دقيقتين من لوحتك أو من بوت تيليجرام) وسيظهر فوراً.\nفريق تاكي 🤝' },
-            { id: 'custom', label: '✍️ رسالة حرة', text: '' },
-        ];
-    }, [data]);
+        return analystTemplates(topH ? fmtHour(topH.h) : null, required);
+    }, [data, required]);
 
     /**
      * 🔴 الجمهور هنا جمهوران لا واحد:
@@ -1032,7 +1029,7 @@ const AdminAnalyst: React.FC = () => {
                             { value: 'all', label: 'كل الحالات' },
                             { value: 'weak', label: 'الضعاف (خطر ٣٠+)' },
                             { value: 'risk', label: 'الخطرون (خطر ٦٠+)' },
-                            { value: 'expired', label: 'منتهو الاشتراك' },
+                            { value: 'expired', label: 'انتهت مدتهم' },
                             { value: 'nodeals', label: 'بلا عروض نشطة' },
                         ]}
                     />
@@ -1044,7 +1041,6 @@ const AdminAnalyst: React.FC = () => {
                     <div style={{ display: 'grid', gap: 9 }}>
                         {filteredSellers.map((s) => {
                             const risk = sellerRisk(s);
-                            const dl = daysLeft(s.expires_at);
                             const trend = s.bookings_30 > s.bookings_prev30 ? '↗︎' : s.bookings_30 < s.bookings_prev30 ? '↘︎' : '→';
                             const riskTone: Tone = risk.score >= 60 ? 'bad' : risk.score >= 30 ? 'warn' : 'ok';
                             const isOpen = openSeller === s.id;
@@ -1072,7 +1068,7 @@ const AdminAnalyst: React.FC = () => {
                                             <span>👁 {admNum(s.deal_views_30 + s.store_views_30)} زيارة</span>
                                             <span>🏷 {admNum(s.active_deals)} عرض نشط</span>
                                             <span>⭐ {s.rating_avg ?? '—'}</span>
-                                            <span>{dl === null ? '🆓 بلا اشتراك' : dl < 0 ? `⛔ منتهٍ منذ ${admCount(-dl, DAYS, true)}` : `⏳ يتبقّى ${admCount(dl, DAYS)}`}</span>
+                                            <span>{leftText(s)}</span>
                                         </div>
                                         {risk.reasons.length > 0 && (
                                             <div style={{ marginTop: 6, fontSize: '.76rem', fontWeight: 700, color: `var(--adm-${riskTone}-fg)` }}>
@@ -1520,7 +1516,7 @@ const AdminAnalyst: React.FC = () => {
                                 <li><b style={{ color: 'var(--adm-fg)' }}>{admNum(Number(buyers.dormant_30))} مشترٍ خامل +٣٠ يوماً</b> — أعدهم بحملةٍ من «الإشعارات والبريد» أو بمسابقةٍ بجائزة.</li>
                             )}
                             <li><b style={{ color: 'var(--adm-fg)' }}>استقطاب التجار الأثمن نمواً:</b> ابدأ بما وُسم «⚡ فرصة» في لوحة «أين الفرصة؟» — أرسل باركود دعوة التاجر لهم عبر واتساب المحلات مباشرة.</li>
-                            <li><b style={{ color: 'var(--adm-fg)' }}>حافظ على المجدّدين:</b> راقب «تجديد الشهر الحالي» في الخلاصة — أي هبوطٍ تحت ٧٠٪ عالجه بخصم تجديد مؤقت من شاشة التجّار.</li>
+                            <li><b style={{ color: 'var(--adm-fg)' }}>حافظ على المجدّدين:</b> راقب «تجديد الشهر الحالي» في الخلاصة — أي هبوطٍ تحت ٧٠٪ عالجه بأيام مجانية من شاشة التجّار.</li>
                             <li><b style={{ color: 'var(--adm-fg)' }}>المواسم تصنع القفزات:</b> جهّز حملةً ومسابقة قبل كل فعاليةٍ في تقويم «البانرات والحملات» بأسبوعين.</li>
                             {Number((data.content || {}).no_image) + Number((data.content || {}).one_image) > 0 && (
                                 <li><b style={{ color: 'var(--adm-fg)' }}>جودة المحتوى تسويقٌ مجاني:</b> استخدم قالب «جودة الصور» في الإرسال المستهدف.</li>

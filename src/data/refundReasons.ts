@@ -17,6 +17,7 @@
  */
 
 import { arabicReply, isOurArabic } from '../utils/publishError';
+import { sendComplaintPlace } from './complaints';
 
 export interface Reason { ar: string; en: string }
 
@@ -65,8 +66,8 @@ export const reasonText = (code: string | null | undefined, isRTL: boolean): str
     const raw = String(code || '').trim();
     if (isOurArabic(raw)) return isRTL ? raw : arabicReply(raw);
     return isRTL
-        ? 'لم تتمّ العمليّة. حدّث الصفحة وأعِد المحاولة، وإن تكرّر فأبلِغنا من «📣 الشكاوى».'
-        : 'The operation did not complete. Refresh and retry; if it persists, report it from «Complaints».';
+        ? `لم تتمّ العمليّة. حدّث الصفحة وأعِد المحاولة، وإن تكرّر فأبلِغنا من ${sendComplaintPlace(true)}.`
+        : `The operation did not complete. Refresh and retry; if it persists, report it through ${sendComplaintPlace(false)}.`;
 };
 
 export default REFUND_REASONS;

@@ -55,7 +55,7 @@ const startDateError = (dt) => {
 };
 
 // ── deps المحقونة من bot.js ────────────────────────────────────────────────────
-let rpc, uploadPhoto, W, refreshSession, sendMain, KB_BACK, SEASON;
+let rpc, uploadPhoto, W, refreshSession, sendMain, KB_BACK, SEASON, subRefused;
 
 // ── كيبوردات وأدوات صغيرة ───────────────────────────────────────────────────────
 const btn = (t, d) => Markup.button.callback(t, d);
@@ -112,7 +112,7 @@ function expirySummary(a) {
 
 // ════════════════════════════════════════════════════════════════════════════════
 function register(bot, deps) {
-    ({ rpc, uploadPhoto, W, refreshSession, sendMain, KB_BACK, SEASON } = deps);
+    ({ rpc, uploadPhoto, W, refreshSession, sendMain, KB_BACK, SEASON, subRefused } = deps);
 
     // v12.51 — «حملة الموسم»: زرّا ما بعد النشر (ضم العرض للموسم / تجاهل).
     // الملكية تُتحقق في bot_set_deal_season، والنافذة عند حارس القاعدة نفسه.
@@ -234,9 +234,7 @@ function register(bot, deps) {
         if (st === 'active' && await gateBlocked(ctx, 'seller:deals')) return;
         const r = await rpc('bot_toggle_deal', { p_telegram_id: tgId(ctx), p_deal_id: id, p_status: st });
         if (r?.success) await reply(ctx, st === 'active' ? tr('sd134_activated') : tr('sd134_paused'), toDeals());
-        else if (r?.error === 'no_subscription') await reply(ctx, tr('sd752_no_subscription', DIV), Markup.inlineKeyboard([[btn(tr('sd756_subscription'), 'seller:sub')], [btn(tr('sd827_btn_back'), 'seller:deals')]]).reply_markup);
-        else if (r?.error === 'blocked') await reply(ctx, tr('sd135_blocked'), KB_BACK().reply_markup);
-        else await reply(ctx, tr('sd136_updatefail'), KB_BACK().reply_markup);
+        else if (!await subRefused(ctx, r)) await reply(ctx, tr(r?.error === 'blocked' ? 'sd135_blocked' : 'sd136_updatefail'), KB_BACK().reply_markup);
     });
     bot.action(/^delDeal:([a-zA-Z0-9_-]+)$/, async ctx => {
         await ctx.answerCbQuery();
@@ -782,7 +780,7 @@ async function askLocation(ctx, intro) {
         rows.push([btn(tr('sd554_region_city_mall'), 'loc:region')]);
         rows.push([btn(tr('sd555_google_link_coords'), 'loc:link'), btn(tr('sd555_share_my_loc'), 'loc:share')]);
     } else {
-        rows.push([btn(tr('sd557_upgrade_plan'), 'seller:packages')]);
+        rows.push([btn(tr('sd557_upgrade_plan'), 'seller:sub')]);
         rows.push([btn(tr('sd558_manage_locations'), 'seller:branches')]);
     }
     // في تدفّق التاريخ (مهمة ١٠) نتخطّى خطوة «عرض قادم»، فالرجوع يجب أن يعود للكمية
@@ -1047,10 +1045,8 @@ async function doPublish(ctx) {
     });
     setStep(tgId(ctx), 'idle'); const ok = r?.success; resetTemp(s);
     if (!ok) {
-        const overCap = r?.error === 'location_limit' || (r?.error === 'blocked' && /LOCATION_LIMIT/i.test(String(r?.detail || '')));
+        if (await subRefused(ctx, r)) return;
         const m = r?.error === 'invalid_price' ? tr('sd753_invalid_price')
-            : r?.error === 'no_subscription' ? tr('sd752_no_subscription', DIV)   // T6: يلزم اشتراك فعّال لنشر المنتجات
-            : overCap ? tr('sd754_over_cap')
             : r?.error === 'blocked' ? tr('sd755_publish_blocked') : tr('sd755_publish_fail');
         return reply(ctx, m, Markup.inlineKeyboard([[btn(tr('sd756_my_locations'), 'seller:branches'), btn(tr('sd756_subscription'), 'seller:sub')], [btn(tr('sd756_menu'), 'menu:back')]]).reply_markup);
     }
@@ -1168,9 +1164,8 @@ async function reactivate(ctx, id) {
     if (await gateBlocked(ctx, `dedit:${id}`)) return;
     const r = await rpc('bot_update_deal', { p_telegram_id: tgId(ctx), p_deal_id: id, p_status: 'active' });
     if (r?.success) { await reply(ctx, tr('sd825_reactivated')); return openEdit(ctx, id); }
-    if (r?.error === 'no_subscription') return reply(ctx, tr('sd752_no_subscription', DIV), Markup.inlineKeyboard([[btn(tr('sd827_btn_subscription'), 'seller:sub')], [btn(tr('sd827_btn_back'), `dedit:${id}`)]]).reply_markup);
-    const overCap = r?.error === 'location_limit' || (r?.error === 'blocked' && /LOCATION_LIMIT/i.test(String(r?.detail || '')));
-    return reply(ctx, overCap ? tr('sd827_over_location_limit') : tr('sd827_reactivate_failed'), Markup.inlineKeyboard([[btn(tr('sd827_btn_subscription'), 'seller:sub'), btn(tr('sd827_btn_my_locations'), 'seller:branches')], [btn(tr('sd827_btn_back'), `dedit:${id}`)]]).reply_markup);
+    if (await subRefused(ctx, r)) return;
+    return reply(ctx, tr(r?.error === 'blocked' ? 'sd135_blocked' : 'sd827_reactivate_failed'), Markup.inlineKeyboard([[btn(tr('sd827_btn_back'), `dedit:${id}`)]]).reply_markup);
 }
 // حفظ حقل تعديل عام ثم العودة لقائمة التعديل.
 async function saveEditField(ctx, which) {

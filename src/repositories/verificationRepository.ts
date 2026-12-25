@@ -206,16 +206,16 @@ export const docKindInfo = (kind: DocKind | null | undefined) =>
  * يظنّه (درس v14.82: وثيقةٌ تَعِد بما لا يُنفَّذ أسوأ من وثيقةٍ لا تَعِد).
  */
 export const REJECT_REASONS: {
-    code: RejectCode; ar: string; en: string; merchantAr: string;
+    code: RejectCode; ar: string; merchantAr: string; merchantEn: string;
 }[] = [
-    { code: 'not_found',      ar: 'رقم غير صحيح',                en: 'Number not found',      merchantAr: 'الرقم غير موجود في السجل الرسمي.' },
-    { code: 'suspended_doc',  ar: 'السجل غير سارٍ',              en: 'Registration suspended', merchantAr: 'السجل موقوف.' },
-    { code: 'name_mismatch',  ar: 'الاسم لا يطابق',              en: 'Name mismatch',         merchantAr: 'الاسم في السجل لا يطابق اسم متجرك.' },
-    { code: 'wrong_activity', ar: 'النشاط لا يناسب المنصّة',     en: 'Activity not eligible', merchantAr: 'النشاط لا يشمل البيع الإلكتروني.' },
-    { code: 'expired_doc',    ar: 'وثيقة منتهية',                en: 'Document expired',      merchantAr: 'السجل/الوثيقة منتهية الصلاحية.' },
-    { code: 'duplicate_cr',   ar: 'الرقم مستعمل لمتجرٍ آخر',     en: 'Number already used',   merchantAr: 'هذا الرقم موثَّق لمتجرٍ آخر.' },
-    { code: 'not_owner',      ar: 'الوثيقة ليست باسم صاحب الحساب', en: 'Not the account owner', merchantAr: 'الوثيقة ليست باسم صاحب الحساب.' },
-    { code: 'other',          ar: 'أخرى',                        en: 'Other',                 merchantAr: 'راجع الملاحظة أدناه.' },
+    { code: 'not_found',      ar: 'رقم غير صحيح',      merchantAr: 'الرقم غير موجود في السجل الرسمي.', merchantEn: 'The number is not in the official register.' },
+    { code: 'suspended_doc',  ar: 'السجل غير سارٍ', merchantAr: 'السجل موقوف.', merchantEn: 'The commercial registration is suspended.' },
+    { code: 'name_mismatch',  ar: 'الاسم لا يطابق',         merchantAr: 'الاسم في السجل لا يطابق اسم متجرك.', merchantEn: 'The name on the registration does not match your store name.' },
+    { code: 'wrong_activity', ar: 'النشاط لا يناسب المنصّة', merchantAr: 'النشاط لا يشمل البيع الإلكتروني.', merchantEn: 'The registered activity does not cover online selling.' },
+    { code: 'expired_doc',    ar: 'وثيقة منتهية',      merchantAr: 'السجل/الوثيقة منتهية الصلاحية.', merchantEn: 'The registration or document has expired.' },
+    { code: 'duplicate_cr',   ar: 'الرقم مستعمل لمتجرٍ آخر',   merchantAr: 'هذا الرقم موثَّق لمتجرٍ آخر.', merchantEn: 'This number is already verified for another store.' },
+    { code: 'not_owner',      ar: 'الوثيقة ليست باسم صاحب الحساب', merchantAr: 'الوثيقة ليست باسم صاحب الحساب.', merchantEn: 'The document is not in the account owner’s name.' },
+    { code: 'other',          ar: 'أخرى',                 merchantAr: 'راجع الملاحظة أدناه.', merchantEn: 'See the note below.' },
 ];
 
 export const rejectReason = (code: RejectCode | null | undefined) =>
