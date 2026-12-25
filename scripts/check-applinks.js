@@ -143,6 +143,37 @@ if (!haveAASA && !haveAL) {
     }
 }
 
+// ── ②ب المساراتُ التي تفتح التطبيقَ واحدةٌ في المتجرين ─────────────────────
+// 🪤 بوّابةُ الدفع تُعيد صاحبَها إلى `/subscription?pay=…` في المتصفّح الذي دفع فيه، والدفعُ من الموقع لا يُرسم داخل
+//    التطبيق ⇒ رابطٌ يفتحه التطبيقُ هناك يُخفي عنه نتيجةَ دفعه.
+const TEMPLATE = read(path.join(ROOT, 'store', 'apple-app-site-association.template.json'));
+const MANIFEST = read(path.join(ROOT, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'));
+const applePaths = (t) => JSON.parse(t).applinks.details[0].components.map((c) => c['/']).sort();
+const androidPaths = (xml) => {
+    const filter = (/<intent-filter android:autoVerify="true">[\s\S]*?<\/intent-filter>/.exec(xml.replace(/<!--[\s\S]*?-->/g, '')) || [''])[0];
+    return [...filter.matchAll(/android:(pathPrefix|path)="([^"]+)"/g)].map(([, kind, p]) => (kind === 'path' ? p : `${p}*`)).sort();
+};
+const samePaths = (t, xml) => {
+    const [a, b] = [applePaths(t), androidPaths(xml)];
+    return a.length > 0 && a.join() === b.join() && !a.some((p) => p === '/*' || p.startsWith('/subscription'));
+};
+if (!samePaths(TEMPLATE, MANIFEST)) {
+    errors.push(`مساراتُ الرابط العميق ليست واحدة، أو فيها صفحةُ الاشتراك:\n     أبل: ${applePaths(TEMPLATE).join(' ')}\n     أندرويد: ${androidPaths(MANIFEST).join(' ')}`);
+}
+// والفحصُ نفسُه يُكسر: كلُّ واحدةٍ من هذه يجب أن تُرفض
+const BOOKINGS = '<data android:path="/bookings" />';
+const PAY = '<data android:path="/subscription" />';
+const broken = {
+    'مُرشِّحٌ بلا مسارات': [TEMPLATE, MANIFEST.replace(/\s*<data android:path(Prefix)?="[^"]*" \/>/g, '')],
+    'مسارٌ في تعليق': [TEMPLATE, MANIFEST.replace(BOOKINGS, `<!-- ${BOOKINGS} -->`)],
+    'صفحةُ الاشتراك في أندرويد': [TEMPLATE, MANIFEST.replace(BOOKINGS, BOOKINGS + PAY)],
+    'صفحةُ الاشتراك في الاثنين': [TEMPLATE.replace('{ "/": "/bookings",', '{ "/": "/subscription" }, { "/": "/bookings",'), MANIFEST.replace(BOOKINGS, BOOKINGS + PAY)],
+};
+for (const [name, [t, xml]] of Object.entries(broken)) {
+    if (t === TEMPLATE && xml === MANIFEST) errors.push(`كسرةُ «${name}» لم تُحقن: تغيّرت المرساة.`);
+    else if (samePaths(t, xml)) errors.push(`فحصُ المسارات لا يرى «${name}».`);
+}
+
 // ── ③ ولا أمرَ تحقّقٍ مطبوعٍ لا يستطيع الفشل ────────────────────────────────
 // 🪤 الطابعُ يُخبر ناصرَ بأمرٍ ينسخه، فأمرٌ يُخرِج صفراً على ٤٠٤ يُطَمئِنه كذباً.
 for (const f of ['scripts/set-assetlinks.js', 'scripts/set-apple-appsite.js']) {

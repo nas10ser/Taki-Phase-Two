@@ -10,33 +10,18 @@
  * صحيحاً دائماً مهما كان الرقم.
  */
 
+import { splitVat } from '../../shared/vatMath';
+
 export const KSA_VAT_RATE = 15;
 
-const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
-
-/** قيمة الضريبة المضمّنة داخل سعر شامل. مثال: 20 ← 2.61 */
-export const vatFromInclusive = (gross: number, rate: number = KSA_VAT_RATE): number => {
-    if (!Number.isFinite(gross) || gross <= 0) return 0;
-    return round2((gross * rate) / (100 + rate));
-};
-
-/** الأساس قبل الضريبة من سعر شامل. مثال: 20 ← 17.39 (الأساس + الضريبة = الإجمالي دائماً) */
-export const baseFromInclusive = (gross: number, rate: number = KSA_VAT_RATE): number => {
-    if (!Number.isFinite(gross) || gross <= 0) return 0;
-    return round2(gross - vatFromInclusive(gross, rate));
-};
-
-/** تفكيك سعر شامل إلى {أساس، ضريبة، إجمالي} بتقريب مقفول الحساب. */
+/** تفكيك سعر شامل إلى {أساس، ضريبة، إجمالي}. مثال: 20 ← 17.39 + 2.61 */
 export const splitInclusive = (gross: number, rate: number = KSA_VAT_RATE): { base: number; vat: number; total: number } => {
-    const vat = vatFromInclusive(gross, rate);
-    return { base: round2(gross - vat), vat, total: round2(gross) };
+    const { net, vat, total } = splitVat(gross, rate, true);
+    return { base: net, vat, total };
 };
 
-/** ضريبة تُضاف فوق سعر غير شامل (تستخدمها فواتير الاشتراك إذا اختار الأدمن «تُضاف فوق السعر»). */
-export const vatOnTop = (net: number, rate: number = KSA_VAT_RATE): number => {
-    if (!Number.isFinite(net) || net <= 0) return 0;
-    return round2((net * rate) / 100);
-};
+/** ضريبة تُضاف فوق سعر غير شامل (اشتراك تاكي حين يختار الأدمن «تُضاف فوق السعر»). */
+export const vatOnTop = (net: number, rate: number = KSA_VAT_RATE): number => splitVat(net, rate, false).vat;
 
 /** تنسيق مبلغ بهللتين (أرقام لاتينية ثابتة للفواتير). */
 export const fmtSAR = (n: number): string => (Number.isFinite(n) ? n : 0).toFixed(2);

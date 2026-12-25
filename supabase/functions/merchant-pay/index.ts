@@ -9,6 +9,7 @@
  *   ANY  ?op=webhook  إشعارات المزودين خادم→خادم (توقيع لكل مزود)
  *   ANY  ?op=return   عودة متصفح المشتري → تأكيد خادمي ثم تحويل للموقع
  *   POST ?op=refund   استرداد بنقرة واحدة من لوحة التاجر (v14.96)
+ *   POST ?op=sub_*    اشتراكُ التاجر في تاكي نفسِها: مالُه لتاكي وبمفتاحها هي (v17.46)
  *
  * v12.82 — تحصينات: مفاتيح المزودين بيد ناصر (enabled_pay_providers)،
  * أثر تدقيق لكل رابط دفع (activity_log مع قناة المصدر web/telegram/whatsapp)،
@@ -33,7 +34,7 @@
  */
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { ADAPTERS, GatewayCfg, HYPERPAY_RP_OK, PayCtx, RefundResult } from './adapters.ts';
+import { ADAPTERS, GatewayCfg, HYPERPAY_RP_OK, PayCtx, RefundResult, subCancelInvoice, subCreateInvoice, subKeyWorks, subReadInvoice } from './adapters.ts';
 import { CORS_HEADERS, hmacSha256Hex, htmlResponse, json, round2, seeOther, timingSafeEqual } from './helpers.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -224,6 +225,141 @@ async function applyConfirmed(provider: string, merchantId: string, booking: Rec
     return !!after?.paid_at;
 }
 
+// ─────────────── اشتراكُ تاكي نفسِه (v17.46) ───────────────
+// كلُّ قرارٍ في القاعدة: من يدفع وكم وماذا يُفعَّل. وهنا نقلٌ بينها وبين البوّابة وحده.
+interface SubAsk { id: string; ref: string }
+class SubNotReady extends Error { }
+
+/** نداءُ القاعدة: خطؤه يوقف الطلب (`rpc` لا ترمي من تلقاء نفسها). وما لم تصله هجرتُه يُقال عنه ذلك. */
+async function subDb<T = Record<string, unknown>>(fn: string, args: Record<string, unknown>): Promise<T> {
+    const { data, error } = await service.rpc(fn, args);
+    if (error?.code === 'PGRST202') throw new SubNotReady(fn);
+    if (error) throw new Error(`${fn}:${error.code || error.message}`);
+    return data as T;
+}
+
+async function subSecret(key: string): Promise<string> {
+    const { data, error } = await service.from('app_secrets').select('value').eq('key', key).maybeSingle();
+    if (error) throw new Error(`app_secrets:${error.code || error.message}`);
+    return String(data?.value || '');
+}
+
+/** يسأل البوّابةَ عن كلّ محاولةٍ ويُسلّم جوابَها للقاعدة (`now`: ما صارت إليه كلٌّ منها). وتعثُّرُ واحدةٍ لا يحبس غيرَها. */
+async function subAskAll(list: SubAsk[], waitMs = 8_000): Promise<{ asked: number; answered: number; now: Record<string, string> }> {
+    const key = list.length ? await subSecret('sub_moyasar_key') : '';
+    let answered = 0;
+    const failed = new Set<string>();
+    const now: Record<string, string> = {};
+    const queue = key ? [...list] : [];
+    await Promise.all(Array.from({ length: Math.min(10, queue.length) }, async () => {
+        for (let c = queue.shift(); c; c = queue.shift()) {
+            try {
+                const r = await subReadInvoice(key, c.ref, waitMs);
+                if (!r.ok) { failed.add(r.problem); now[c.id] = r.problem; continue; }
+                answered++;
+                now[c.id] = 'unknown';
+                const s = (await subDb<{ status?: string } | null>('sub_pay_seen', { p_id: c.id, p_seen: r.value }))?.status;
+                now[c.id] = r.value.status === 'missing' ? 'missing' : String(s || 'unknown');   // لا تعرفها البوّابة: تُراجَع، ولا يُقال عنها «دُفعت»
+            } catch (e) { console.error('sub_seen_failed:', c.id, String((e as Error)?.message || e).slice(0, 160)); }
+        }
+    }));
+    if (answered) await subDb('sub_pay_key_seen', { p_problem: null });
+    else if (failed.has('refused')) await subDb('sub_pay_key_seen', { p_problem: 'refused' });
+    else if (failed.has('unreachable')) await subDb('sub_pay_key_seen', { p_problem: 'silent' });
+    return { asked: list.length, answered, now };
+}
+
+/** هل تقبل البوّابةُ مفتاحَنا الآن؟ ويُكتب جوابُها في القاعدة. */
+async function subKeyCheck(): Promise<{ ok: boolean; problem?: string }> {
+    const key = await subSecret('sub_moyasar_key');
+    if (!key) return { ok: false, problem: 'no_key' };
+    const r = await subKeyWorks(key);
+    if (r.ok || r.problem !== 'rejected') await subDb('sub_pay_key_seen', { p_problem: r.ok ? null : r.problem === 'unreachable' ? 'silent' : 'refused' });
+    return r.ok ? { ok: true } : { ok: false, problem: r.problem };
+}
+
+/** يفتح عند البوّابة فاتورةَ محاولةٍ فتحتها القاعدة، ثمّ يُغلق ما حلّت محلَّه. */
+async function subOpen(b: Record<string, unknown>, description: string, returnPath: string): Promise<Response> {
+    if (b.error) return json(200, { error: b.error });
+    if (b.url) return json(200, { id: b.id, url: b.url });   // ضغطةٌ ثانيةٌ على الباقة نفسِها: الرابطُ نفسُه
+    const id = String(b.id);
+    const shut = () => subDb('sub_pay_ready', { p_id: id, p_ref: '', p_url: '' });   // لم تُفتح لها صفحة
+    // له صفحةٌ سابقةٌ لم يُعرف مصيرُها: تُسأل عنها البوّابةُ أوّلاً. قد يكون دفع فيها ولم يصلنا خبرُها — فلا يُفتح له بابُ دفعٍ ثانٍ.
+    const before = Array.isArray(b.cancel) ? b.cancel as SubAsk[] : [];
+    const { now } = await subAskAll(before, 6_000);
+    const paid = before.find((c) => now[c.id] === 'applied' || now[c.id] === 'review');
+    if (paid) { await shut(); return json(200, { id: paid.id, paid: true }); }
+    if (before.some((c) => now[c.id] === 'unreachable' || now[c.id] === 'unknown')) { await shut(); return json(200, { error: 'gateway_silent' }); }
+    const key = await subSecret('sub_moyasar_key');
+    const made = key ? await subCreateInvoice(key, {
+        halalas: Number(b.halalas), description, expiresAt: String(b.expires_at),
+        notifyUrl: `${FN_BASE}?op=sub_notify`, returnUrl: `${SITE_ORIGIN}${returnPath}pay=${id}`, metadata: { checkout: id },
+    }) : null;
+    const ready = await subDb<{ ok?: boolean }>('sub_pay_ready', { p_id: id, p_ref: made?.ok ? made.value.ref : '', p_url: made?.ok ? made.value.url : '' });
+    if (!made?.ok) {
+        await subDb('sub_pay_key_seen', { p_problem: made?.problem === 'unreachable' ? 'silent' : made?.problem || 'refused' });
+        return json(200, { error: made?.problem === 'unreachable' ? 'gateway_silent' : 'gateway_refused' });
+    }
+    if (ready?.ok !== true) { await subCancelInvoice(key, made.value.ref); return json(200, { error: 'gateway_silent' }); }
+    await Promise.all(before.filter((c) => now[c.id] === 'open').map((c) => subCancelInvoice(key, c.ref)));
+    return json(200, { id, url: made.value.url });
+}
+
+async function subscriptionOp(op: string, req: Request, body: Record<string, unknown>): Promise<Response> {
+    const whole = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) ? v : null);
+
+    // إشعارُ البوّابة بلا توقيع: لا يُؤخذ منه غيرُ رقم الفاتورة، ثمّ تُسأل هي عنها.
+    if (op === 'sub_notify') {
+        const ref = String(body.id || '');
+        const c = /^[A-Za-z0-9-]{8,80}$/.test(ref) ? await subDb<SubAsk | null>('sub_pay_ask', { p_id: null, p_ref: ref }) : null;
+        if (c) await subAskAll([c]);
+        return json(200, { ok: true });
+    }
+    // دورةُ القاعدة: ما حان وقتُ السؤال عنه (من دفع ولم يعد إلى الموقع، وما لم يصل إشعارُه).
+    if (op === 'sub_sweep') {
+        const secret = await subSecret('sub_sweep_secret');
+        if (!secret || !timingSafeEqual(secret, req.headers.get('x-taki-sweep') || '')) return json(401, { error: 'AUTH_REQUIRED' });
+        const due = await subDb<SubAsk[]>('sub_pay_due', { p_limit: 50 });
+        if (!due.length) await subKeyCheck();   // نُودينا ولا موعدَ لأحد: كانت البوّابةُ لا تُجيب، فيُرى هل عادت
+        const { asked, answered } = await subAskAll(due);
+        return json(200, { asked, answered });
+    }
+
+    // وما بعدها لصاحبه برمز دخوله — لا بسرّ البوت.
+    const uid = req.headers.get('x-bot-secret') ? null : await resolveUid(req, body);
+    if (!uid) return json(401, { error: 'AUTH_REQUIRED' });
+
+    if (op === 'sub_status') {
+        if (rateLimited(`ss_${uid}`, 40)) return json(429, { error: 'RATE_LIMITED' });
+        const id = String(body.id || '');
+        if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) return json(404, { error: 'NOT_FOUND' });
+        const look = () => subDb<Record<string, unknown> | null>('sub_pay_look', { p_id: id, p_user: uid });
+        let c = await look();
+        if (!c) return json(404, { error: 'NOT_FOUND' });
+        const a = await subDb<SubAsk | null>('sub_pay_ask', { p_id: id, p_ref: null });   // والقاعدةُ تقول هل يُسأل عنها الآن
+        if (a) { await subAskAll([a]); c = await look() || c; }
+        const { id: cid, kind, status, total, url, failed, replaced, how, was_ended, package: pkg, starts_at, ends_at } = c;
+        return json(200, { id: cid, kind, status, total, url, failed, replaced, how, was_ended, package: pkg, starts_at, ends_at });
+    }
+
+    if (rateLimited(`sp_${uid}`, 8)) return json(429, { error: 'RATE_LIMITED' });
+    if (op === 'sub_create') {
+        const b = await subDb('sub_pay_begin', { p_store_id: uid, p_package_id: whole(body.package_id), p_halalas: whole(body.halalas), p_max: whole(body.max), p_days: whole(body.days) });
+        const p = (b.package || {}) as Record<string, unknown>;
+        return await subOpen(b, body.lang === 'en' ? `TAKI subscription: ${p.en}` : `اشتراك تاكي: ${p.ar}`, '/subscription?');
+    }
+    if (op === 'sub_trial') {
+        return await subOpen(await subDb('sub_pay_trial', { p_user: uid }), 'تجربة الدفع في تاكي', '/admin?tab=sellers&');
+    }
+    if (op === 'sub_check') {
+        const { data: me, error } = await service.from('users').select('user_type, is_super_admin, deleted_at').eq('id', uid).maybeSingle();
+        if (error) throw new Error(`users:${error.code || error.message}`);
+        if (me?.user_type !== 'admin' || me.is_super_admin !== true || me.deleted_at) return json(403, { error: 'FORBIDDEN' });
+        return json(200, await subKeyCheck());
+    }
+    return json(404, { error: 'UNKNOWN_OP' });
+}
+
 Deno.serve(async (req: Request) => {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_HEADERS });
 
@@ -247,6 +383,8 @@ Deno.serve(async (req: Request) => {
     const op = url.searchParams.get('op') || String(body?.op || 'create');
 
     try {
+        if (op.startsWith('sub_') && req.method === 'POST') return await subscriptionOp(op, req, body);
+
         // ───────────────────────── إنشاء دفعة ─────────────────────────
         if (op === 'create' && req.method === 'POST') {
             const uid = await resolveUid(req, body);
@@ -604,7 +742,9 @@ Deno.serve(async (req: Request) => {
 
         return json(404, { error: 'UNKNOWN_OP' });
     } catch (e) {
+        if (e instanceof SubNotReady) return json(503, { error: 'NOT_READY' });
         console.error('merchant-pay error:', e);
-        return json(500, { error: 'INTERNAL', detail: String((e as Error)?.message || e).slice(0, 180) });
+        // ما تعطّل يُكتب في سجلّ الخادم وحده: السائلُ قد يكون زائراً، والرسالةُ تُسمّي ما في الداخل
+        return json(500, { error: 'INTERNAL' });
     }
 });

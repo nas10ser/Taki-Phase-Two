@@ -28,12 +28,12 @@ const s = fs.readFileSync(F, 'utf8');
 let ts;
 try { ts = require('typescript'); } catch (e) { fail('لا محلّلَ TypeScript — ' + e.message); }
 /** ما يحمل سعرَ الموقع أو طريقَ الدفع فيه. اسمٌ منها خارج `Packages` = سعرٌ قد يُرسم داخل التطبيق. */
-const WEB_ONLY = new Set(['SubscriptionPackages', 'PackageTaxLine', 'effectivePrice', 'subscriptionRepository', 'canPay']);
+const WEB_ONLY = new Set(['SubscriptionPackages', 'PackageTaxLine', 'effectivePrice', 'subscriptionRepository', 'canPay', 'PayBox']);
 /** عيوبُ البنية في نصّ الصفحة — دالّةٌ نقيّة، فتُكسر بنصٍّ معدَّل. */
 const storeFlowProblems = (code) => {
     const sf = ts.createSourceFile('Subscription.tsx', code, ts.ScriptTarget.ESNext, true, ts.ScriptKind.TSX);
     const problems = [];
-    let gate = 0, drawn = 0, inside = 0, panel = 0;
+    let gate = 0, drawn = 0, inside = 0, panel = 0, back = 0;
     const within = (node, stop) => { for (let p = node.parent; p; p = p.parent) if (stop(p)) return p; return null; };
     const isPackages = (p) => ts.isVariableDeclaration(p) && p.name.getText(sf) === 'Packages';
     const visit = (n) => {
@@ -53,9 +53,16 @@ const storeFlowProblems = (code) => {
                 problems.push(web ? 'الباقاتُ بأسعار الموقع تُرسم في غير فرع «ليس تطبيقَ متجر»' : 'لوحةُ المتجر ليست في فرع التطبيق');
             }
         }
+        // والعائدُ من صفحة الدفع (v17.46) يصل الموقعَ وحده: داخل التطبيق لا يُذكر دفعٌ خارجه.
+        if ((ts.isJsxSelfClosingElement(n) || ts.isJsxOpeningElement(n)) && n.tagName.getText(sf) === 'PayReturn') {
+            back++;
+            const and = within(n, (p) => ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken);
+            if (!and || !and.left.getText(sf).split('&&').some((x) => x.trim() === '!store')) problems.push('نتيجةُ الدفع من الموقع تُرسم داخل التطبيق');
+        }
         ts.forEachChild(n, visit);
     };
     visit(sf);
+    if (back !== 1) problems.push(`نتيجةُ الدفع من الموقع تُرسم في ${back} موضع لا في واحد`);
     if (gate !== 1) problems.push(`سؤالُ «أنحن داخل تطبيق متجر؟» (\`const store = iapIsStoreFlow()\`) ورد ${gate} مرّة لا مرّةً واحدة`);
     // 🪤 وصفرُ موضعٍ ليس نجاحاً: يعني أن الأسماء تخلّفت عن الصفحة فصار الحارسُ أخضرَ بلا أن يحرس شيئاً.
     if (drawn !== 1 || panel !== 1) problems.push(`مواضعُ الرسم: الباقاتُ ${drawn} ولوحةُ المتجر ${panel} — والمنتظَرُ واحدٌ لكلٍّ`);
@@ -69,13 +76,41 @@ if (flow.problems.length) {
 const found = flow.inside;
 for (const [what, from, to, said] of [
     ['الشرطُ معكوس', '{store ? <StoreSubscription', '{!store ? <StoreSubscription', 'في غير فرع'],
-    ['الباقاتُ تُرسم في الحالين', '<MySubscriptionInvoices userId', '<Packages sub={sub} /><MySubscriptionInvoices userId', 'في غير فرع'],
-    ['سطرُ السعر خرج إلى الصفحة', '<MySubscriptionInvoices userId', '<PackageTaxLine /><MySubscriptionInvoices userId', 'خارج مكوّن الباقات'],
+    ['الباقاتُ تُرسم في الحالين', '<MySubscriptionInvoices key', '<Packages sub={sub} /><MySubscriptionInvoices key', 'في غير فرع'],
+    ['سطرُ السعر خرج إلى الصفحة', '<MySubscriptionInvoices key', '<PackageTaxLine /><MySubscriptionInvoices key', 'خارج مكوّن الباقات'],
+    ['زرُّ الدفع خرج إلى الصفحة', '<MySubscriptionInvoices key', '<PayBox /><MySubscriptionInvoices key', 'خارج مكوّن الباقات'],
+    ['نتيجةُ الدفع داخل التطبيق', '!!watch && !store && (', '!!watch && (', 'تُرسم داخل التطبيق'],
     ['السؤالُ صار جواباً ثابتاً', 'const store = iapIsStoreFlow();', 'const store = false;', 'ورد 0'],
 ]) {
     if (s.split(from).length !== 2) fail(`كسرةُ «${what}»: مرساتُها ليست فريدة — الفحصُ غيرُ موثوق.`);
     const broken = storeFlowProblems(s.replace(from, () => to)).problems;
     if (!broken.some((p) => p.includes(said))) fail(`كسرةُ «${what}» لم تُمسَك — الحارسُ لا يحرس: ${JSON.stringify(broken)}`);
+}
+
+// ٢ب) والصفحاتُ القانونيّةُ تُرسم داخل التطبيق كما في الموقع: لا تقول لتاجرٍ إن اشتراكه يُدفع في الموقع.
+//      (وما يخصّ الموقعَ وحده يُكتب داخل `<OnSite>` فلا يُرسم في التطبيق.)
+const LEGAL = path.join(ROOT, 'src', 'pages', 'legal');
+const PAY_ELSEWHERE = [
+    /(?:دفع|يدفع|ادفع|دُفع)[^<>.،؛:»]{0,40}(?:من|في|على|عبر) (?:الموقع|موقع تاكي|موقعنا|المتصفح|متصفح)/,
+    /\b(?:pay|pays|paid|paying|payment)\b[^<>.;:]{0,60}\b(?:on|from|through|via|in) (?:the|our|a|your) (?:TAKI )?(?:website|web ?site|browser)\b/i,
+];
+const legalProblem = (text) => {
+    const drawn = text.replace(/<OnSite>[\s\S]*?<\/OnSite>/g, '').replace(/<\/?(?:strong|b|em|bdi)[^>]*>/g, '');
+    for (const re of PAY_ELSEWHERE) { const m = re.exec(drawn); if (m) return m[0]; }
+    return '';
+};
+const legalFiles = fs.readdirSync(LEGAL).filter((f) => f.endsWith('.tsx'));
+if (legalFiles.length < 6) fail(`لم يُقرأ من الصفحات القانونيّة إلّا ${legalFiles.length} — تبدّل موضعُها فصار الفحصُ بلا عمل.`);
+for (const f of legalFiles) {
+    const hit = legalProblem(fs.readFileSync(path.join(LEGAL, f), 'utf8'));
+    if (hit) fail(`src/pages/legal/${f} تقول داخل التطبيق إن الاشتراك يُدفع خارجه: «${hit}»\n   والبندُ ٣٫١٫١ يمنع إرسالَ المستخدم إلى دفعٍ غير نظام المتجر. اكتبها بلا ذكر الموقع، أو داخل <OnSite>.`);
+}
+const FAQ_TEXT = fs.readFileSync(path.join(LEGAL, 'FAQ.tsx'), 'utf8');
+const ONCE = ['والباقة التي تُدفع مرة واحدة', 'A package that is paid for once'];
+for (const [i, said] of ['والباقة التي تدفعها من <strong>الموقع</strong>', 'A package that you pay for on the website'].entries()) {
+    if (FAQ_TEXT.split(ONCE[i]).length !== 2) fail(`كسرةُ الصفحة القانونيّة ${i + 1}: مرساتُها ليست فريدة — الفحصُ غيرُ موثوق.`);
+    if (!legalProblem(FAQ_TEXT.replace(ONCE[i], () => said))) fail(`كسرةُ الصفحة القانونيّة ${i + 1} لم تُمسَك — الحارسُ لا يحرس.`);
+    if (legalProblem(FAQ_TEXT.replace(ONCE[i], () => `<OnSite>${said}</OnSite>`))) fail(`وما داخل <OnSite> لا يُرسم في التطبيق، فلا يُتَّهم (${i + 1}).`);
 }
 
 // ٣) ولوحةُ المتجر تحمل ما يُلزم به البندُ ٣٫١٫٢: الاستعادةُ والإفصاح.

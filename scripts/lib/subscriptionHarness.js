@@ -33,7 +33,7 @@ const row = (state, over = {}) => ({
     // ما لا يجري معه غيرُه: موعدُه موعدُ ما له، وتجديدُه تجديدُه
     paid_until: state === 'paid' && !over.app_store ? over.ends_at ?? null : null, renews_at: over.app_renews ? over.ends_at ?? null : null, ends_renews: over.renews === true, payment_failed: false,
     required: true, state, free_days: 30, free_left: null, ends_at: null, days_left: null, package: null, max_locations: 3,
-    locations_after: null, app_store: null, app_renews: false, renews: false, free_renewal: null, needs_verification: false, can_pay: false, ...over,
+    locations_after: null, app_store: null, app_renews: false, renews: false, free_renewal: null, needs_verification: false, can_pay: false, pay_why: 'closed', next_package: null, ...over,
 });
 const END = '2026-12-31T20:59:59Z';                      // آخرُ لحظةٍ من ٣١ ديسمبر بتوقيت الرياض
 const ROWS = {
@@ -54,11 +54,11 @@ const open = (o = {}, patched = {}) => {
         language: 'ar', store: false, mine: ROWS.free, cap: 3, list: CATALOGUE, bills: { data: [], error: null },
         user: { id: 'u1', userType: 'seller', shop: 'متجر', name: 'صاحبه' },
         settings: {}, subscribe: { data: { success: true }, error: null }, renew: { data: null, error: null }, grant: { ok: true },
-        listeners: {}, channels: [], removed: 0, ...o,
+        listeners: {}, channels: [], removed: 0, ready: true, search: '', left: [], timers: [], pay: null, ...o,
     };
     const hear = (name, fn) => { (w.listeners[name] = w.listeners[name] || []).push(fn); };
     const mute = (name, fn) => { w.listeners[name] = (w.listeners[name] || []).filter((x) => x !== fn); };
-    const target = { addEventListener: hear, removeEventListener: mute };
+    const target = { addEventListener: hear, removeEventListener: mute, location: { assign: (u) => { w.left.push(u); } } };
     w.document = { ...target, visibilityState: 'visible' };
     w.fire = (name) => (w.listeners[name] || []).forEach((fn) => fn());
     const reply = async (v) => { const r = typeof v === 'function' ? await v() : v; return JSON.parse(JSON.stringify(r)); };
@@ -83,24 +83,35 @@ const open = (o = {}, patched = {}) => {
             return c;
         },
         removeChannel: async () => { w.removed += 1; },
+        // دالّةُ الدفع: جوابٌ بحالته كما تراه المكتبة — غيرُ ٢٠٠ يصل في `error.context` لا في `data`
+        functions: {
+            invoke: async (name, { body }) => {
+                w.calls.push([name, body]);
+                if (name !== 'merchant-pay' || typeof w.pay !== 'function') throw new Error(`نداءٌ لا يُتوقَّع: ${name} ${body.op}`);
+                const a = JSON.parse(JSON.stringify(await w.pay(body)));
+                if (a.offline) return { data: null, error: { message: 'Failed to send a request to the Edge Function' } };
+                return a.status && a.status !== 200 ? { data: null, error: { message: 'non-2xx', context: { json: async () => a.body } } } : { data: a.body, error: null };
+            },
+        },
     };
     const h = React.createElement;
     w.load = makeLoader({
         stubs: {
             'services/supabaseClient': { supabase },
             'services/authService': { authService: { getUser: () => w.user } },
-            'context/AppContext': { useApp: () => ({ user: w.user, language: w.language, customAlert: async (m) => { w.said.push(m); }, customConfirm: async (m) => { w.asked.push(m); return w.answer; } }) },
+            'context/AppContext': { useApp: () => ({ user: w.user, isAuthReady: w.ready, language: w.language, customAlert: async (m) => { w.said.push(m); }, customConfirm: async (m) => { w.asked.push(m); return w.answer; } }) },
             'context/platformSettings': { fetchPlatformSetting: async (k) => { if (!BATCH.has(k)) return null; if (w.settings[k] instanceof Error) throw w.settings[k]; return w.settings[k]; } },
             'repositories/packageRepository': { packageRepository: { load: async () => (typeof w.list === 'function' ? w.list() : w.list) } },
             'repositories/subscriptionAdminRepository': { subscriptionAdminRepository: { grant: async (...a) => { w.grants.push(a); return w.grant; } } },
             'native/iap': { iapIsStoreFlow: () => w.store },
             'components/seller/StoreSubscription': { __esModule: true, default: function StoreSubscription() { return h('p', null, '◻'); } },
-            'react-router-dom': { useHistory: () => ({ push: (p) => w.went.push(p), goBack: () => w.went.push('رجوع') }) },
+            'react-router-dom': { useLocation: () => ({ search: w.search }), useHistory: () => ({ push: (p) => w.went.push(p), replace: (p) => w.went.push('بدّل ' + p), goBack: () => w.went.push('رجوع') }) },
             'utils/printOverlay': { openPrintOverlay: () => null, prepared: async (_p, d) => d },
             'utils/zatcaQr': { invoiceQrForPayment: async () => '' },
             ...(o.stubs || {}),
         },
-        globals: { window: target, document: w.document },
+        // مؤقّتٌ بيد الاختبار حين يطلبه: السؤالُ التالي يقع حين يُطلق لا بعد ثوانٍ
+        globals: { window: target, document: w.document, ...(o.clock ? { setTimeout: (fn, ms) => w.timers.push({ fn, ms }), clearTimeout: (n) => { if (w.timers[n - 1]) w.timers[n - 1].fn = null; } } : {}) },
         patched,
     });
     return w;
@@ -108,7 +119,7 @@ const open = (o = {}, patched = {}) => {
 /** الصفحةُ بعد أن أجاب الخادم. */
 const page = async (o, patched) => {
     const w = open(o, patched);
-    w.ui = live(w.load('src/pages/Subscription').default);
+    w.ui = live(w.load('src/pages/Subscription').default, {}, { apart: o.apart });
     await w.ui.settle();
     return w;
 };

@@ -42,7 +42,7 @@ const screen = async (rows, perms, patched) => {
             'components/admin/StoreNameRequests': mark('StoreNameRequests'), 'components/admin/CopyButton': mark('CopyButton'), 'components/admin/PinButton': mark('PinButton'),
             // ما يخرج في الملفّ: صفٌّ لكلّ متجر بأعمدته كما كُتبت
             'components/admin/ExportButton': { ExportButton: ({ rows: all, columns }) => React.createElement('i', null, all.map((r) => `csv[${columns.map((c) => `${c.header}=${c.accessor(r)}`).join('|')}]`).join('')) }, 'components/admin/PackagePricingPanel': mark('PackagePricingPanel'), 'components/admin/SubscriptionModeCard': mark('SubscriptionModeCard'),
-            'components/admin/SubscriptionBulkPanel': mark('SubscriptionBulkPanel'), 'components/admin/SponsorLayoutPanel': mark('SponsorLayoutPanel'), 'components/admin/SellerSubscriptionModal': { SubscriptionModal: () => null },
+            'components/admin/SubscriptionBulkPanel': mark('SubscriptionBulkPanel'), 'components/admin/SubscriptionPayCard': mark('SubscriptionPayCard'), 'components/admin/SponsorLayoutPanel': mark('SponsorLayoutPanel'), 'components/admin/SellerSubscriptionModal': { SubscriptionModal: () => null },
         },
     });
     const ui = live(load(PAGE).default.type, {});

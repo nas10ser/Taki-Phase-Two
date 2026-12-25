@@ -26,9 +26,11 @@ import { supabase } from '../../services/supabaseClient';
 import { adminService } from '../../services/adminService';
 import { ExportButton } from '../../components/admin/ExportButton';
 import { CsvColumn } from '../../utils/csvExport';
-import { buildInvoiceHtml, invoiceDocument, invoiceDisplayNo, invoiceIsPaid, InvoiceCustomer, esc } from '../../utils/invoice';
+import { buildInvoiceHtml, invoiceAmounts, invoiceDocument, invoiceDisplayNo, invoiceIsPaid, InvoiceCustomer, esc } from '../../utils/invoice';
 import { openPrintOverlay, prepared } from '../../utils/printOverlay';
 import { invoiceQrForPayment } from '../../utils/zatcaQr';
+import { salesTotal } from '../../utils/subscriptionSales';
+import { splitVat, vatIsOn } from '../../../shared/vatMath';
 import { invalidateVatMode } from '../../hooks/useVatMode';
 import { invalidatePlatformSettings } from '../../context/platformSettings';
 import { invalidateOperatorIdentity } from '../../data/operatorIdentity';
@@ -60,7 +62,7 @@ interface PaymentRow {
     id: string; merchant_id: string; plan_id: string | null; amount: number; invoice_no?: number | null;
     currency: string | null; status: string | null; branches_count: number | null;
     period_start: string | null; period_end: string | null; discount_percent: number | null;
-    paid_at: string | null; created_at: string;
+    paid_at: string | null; created_at: string; tax?: Partial<TaxSettings> | null;
 }
 
 interface ExpenseRow {
@@ -318,21 +320,14 @@ const AdminTax: React.FC = () => {
         invalidatePlatformSettings();
         invalidateOperatorIdentity();
         invalidateVatMode();
-        await customAlert(settings.vat_enabled && settings.vat_number
+        await customAlert(vatIsOn(settings)
             ? '✅ حُفظت الإعدادات — ضريبة الاشتراكات مفعّلة الآن وتظهر على فواتير الباقات. (فواتير طلبات المشترين لا تتأثّر — تلك ترتبط برقم كل تاجر الضريبي وحده.)'
             : '✅ حُفظت إعدادات الزكاة والضريبة.');
     };
 
     // ─── حسابات المبيعات ─────────────────────────────────────────────────────
     const paid = useMemo(() => payments.filter(isPaid), [payments]);
-    // v13.30 — الضريبة تُقرَّب على مستوى كل فاتورة (لأقرب هللة) ثم تُجمَع —
-    // فتطابق مجاميع الإقرار ما هو مطبوع على وجه كل فاتورة حرفياً (منهج الهيئة).
     const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
-    const vatOf = useCallback((gross: number): number => {
-        if (!settings.vat_enabled) return 0;
-        const r = settings.vat_rate;
-        return round2(settings.prices_include_vat ? (gross * r) / (100 + r) : (gross * r) / 100);
-    }, [settings]);
 
     const rev12m = useMemo(() => {
         const cutoff = Date.now() - 365 * 86400000;
@@ -340,24 +335,19 @@ const AdminTax: React.FC = () => {
     }, [paid]);
 
     const monthly = useMemo<MonthRow[]>(() => {
-        const rows: MonthRow[] = [];
-        const now = new Date();
-        for (let i = 11; i >= 0; i--) {
-            const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-            rows.push({ key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, label: `${AR_MONTHS[d.getMonth()]} ${d.getFullYear()}`, count: 0, gross: 0, vat: 0, net: 0 });
-        }
-        const idx = new Map(rows.map((r, i) => [r.key, i]));
+        const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        const byMonth = new Map<string, PaymentRow[]>();
         for (const p of paid) {
-            const d = new Date(p.paid_at || p.created_at);
-            const i = idx.get(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
-            if (i === undefined) continue;
-            const gross = Number(p.amount) || 0;
-            const vat = vatOf(gross);
-            rows[i].count += 1; rows[i].gross += gross; rows[i].vat += vat;
-            rows[i].net += settings.prices_include_vat ? gross - vat : gross;
+            const k = monthKey(new Date(p.paid_at || p.created_at));
+            const of = byMonth.get(k);
+            if (of) of.push(p); else byMonth.set(k, [p]);
         }
-        return rows;
-    }, [paid, vatOf, settings.prices_include_vat]);
+        const now = new Date();
+        return Array.from({ length: 12 }, (_, i) => {
+            const d = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1);
+            return { key: monthKey(d), label: `${AR_MONTHS[d.getMonth()]} ${d.getFullYear()}`, ...salesTotal(byMonth.get(monthKey(d)) || [], settings) };
+        });
+    }, [paid, settings]);
 
     const totals = useMemo(() => monthly.reduce(
         (a, r) => ({ count: a.count + r.count, gross: a.gross + r.gross, vat: a.vat + r.vat, net: a.net + r.net }),
@@ -368,14 +358,7 @@ const AdminTax: React.FC = () => {
     const quarter = useMemo(() => quarters.find(q => q.key === qKey) || quarters[0], [quarters, qKey]);
     const vatReturn = useMemo(() => {
         const inQ = (t: number) => t >= quarter.start && t < quarter.end;
-        let salesGross = 0, salesVat = 0, salesCount = 0;
-        for (const p of paid) {
-            const t = new Date(p.paid_at || p.created_at).getTime();
-            if (!inQ(t)) continue;
-            const g = Number(p.amount) || 0;
-            salesGross += g; salesVat += vatOf(g); salesCount += 1;
-        }
-        const salesNet = settings.prices_include_vat ? salesGross - salesVat : salesGross;
+        const sales = salesTotal(paid.filter((p) => inQ(new Date(p.paid_at || p.created_at).getTime())), settings);
         let purchGross = 0, purchVat = 0, purchCount = 0;
         for (const e of expenses) {
             const t = new Date(e.invoice_date + 'T00:00:00').getTime();
@@ -384,11 +367,10 @@ const AdminTax: React.FC = () => {
         }
         // v13.30 — تصفير انجراف الفاصلة العائمة بعد الجمع: كل بند في الإقرار
         // مُقرَّب لأقرب هللة، والبند ٧ = البند ٥ − البند ٦ حرفياً (بلا فرق هللة).
-        salesGross = round2(salesGross); salesVat = round2(salesVat);
         purchGross = round2(purchGross); purchVat = round2(purchVat);
-        const netDue = round2(salesVat - purchVat);   // موجب = تدفع للهيئة، سالب = رصيد استرداد
-        return { salesGross, salesVat, salesNet: round2(salesNet), salesCount, purchGross, purchVat, purchNet: round2(purchGross - purchVat), purchCount, netDue };
-    }, [paid, expenses, quarter, vatOf, settings.prices_include_vat]);
+        const netDue = round2(sales.vat - purchVat);   // موجب = تدفع للهيئة، سالب = رصيد استرداد
+        return { salesGross: sales.gross, salesVat: sales.vat, salesNet: sales.net, salesCount: sales.count, purchGross, purchVat, purchNet: round2(purchGross - purchVat), purchCount, netDue };
+    }, [paid, expenses, quarter, settings]);
 
     // ─── الزكاة (حاسبة الوعاء) ───────────────────────────────────────────────
     const zakatBase = useMemo(() => Math.max(0, (settings.zakat_capital || 0) + (settings.zakat_profit || 0) - (settings.zakat_fixed_assets || 0)), [settings]);
@@ -402,7 +384,7 @@ const AdminTax: React.FC = () => {
     const suggestedVat = (grossStr: string): string => {
         const g = parseFloat(grossStr);
         if (!Number.isFinite(g) || g <= 0) return '';
-        return (Math.round(((g * settings.vat_rate) / (100 + settings.vat_rate)) * 100) / 100).toFixed(2);
+        return splitVat(g, settings.vat_rate, true).vat.toFixed(2);
     };
     const addExpense = async () => {
         const gross = parseFloat(exp.gross);
@@ -716,12 +698,12 @@ const AdminTax: React.FC = () => {
                     </button>
                 </div>
                 {settings.vat_enabled && !settings.vat_number && (
-                    <div className="text-[11px] font-bold text-amber-600 mt-2">⚠️ الضريبة مفعّلة بلا رقم ضريبي — أدخل الرقم ليظهر على الفواتير مع QR.</div>
+                    <div className="text-[11px] font-bold text-amber-600 mt-2">⚠️ الضريبة مفعّلة بلا رقم ضريبي، فلا تُحصَّل على الاشتراكات ولا تُكتب في فواتيرها. أدخل الرقم لتبدأ.</div>
                 )}
                 {/* v13.30 — فحص صيغة الرقم الضريبي حسب معيار الهيئة: ١٥ رقماً يبدأ
                     وينتهي بـ«3». رقم بصيغة خاطئة = فواتير مرفوضة عند التدقيق. */}
                 {!!settings.vat_number && !/^3\d{13}3$/.test(settings.vat_number.trim()) && (
-                    <div className="text-[11px] font-bold text-red-600 mt-2">⛔ صيغة الرقم الضريبي غير صحيحة — يجب أن يكون ١٥ رقماً يبدأ وينتهي بـ«3» (مثل 300000000000003). تحقق منه قبل إصدار أي فاتورة ضريبية.</div>
+                    <div className="text-[11px] font-bold text-red-600 mt-2">⛔ صيغة الرقم الضريبي غير صحيحة — يجب أن يكون ١٥ رقماً يبدأ وينتهي بـ«3» (مثل 300000000000003). وحتى يُصحَّح لا تُحصَّل ضريبة على الاشتراكات.</div>
                 )}
             </section>
 
@@ -807,7 +789,7 @@ const AdminTax: React.FC = () => {
                                 <div className="flex-1 min-w-0">
                                     <div className="text-xs font-extrabold text-[var(--text-primary)] truncate">{names[p.merchant_id] || p.merchant_id}</div>
                                     <div className="text-[10px] text-[var(--text-secondary)] font-bold">
-                                        {new Date(p.paid_at || p.created_at).toLocaleDateString('ar-SA-u-ca-gregory')} • {fmt(Number(p.amount) || 0)} ر.س •
+                                        {new Date(p.paid_at || p.created_at).toLocaleDateString('ar-SA-u-ca-gregory')} • {fmt(invoiceAmounts(p, settings).total)} ر.س •
                                         <span className={isPaid(p) ? 'text-emerald-600' : 'text-amber-600'}> {isPaid(p) ? 'مدفوعة' : (p.status || 'معلّقة')}</span>
                                     </div>
                                 </div>

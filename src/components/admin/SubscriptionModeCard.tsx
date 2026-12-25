@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { subscriptionAdminRepository, type ModeRead, type ModeWrite, type SubscriptionMode } from '../../repositories/subscriptionAdminRepository';
+import { subscriptionPayAdminRepository } from '../../repositories/subscriptionPayAdminRepository';
 import { subDay } from '../../utils/subscription';
 import { ADM_FIELD, AdmButton, AdmError, AdmNumber, AdmPill, AdmSection, AdmSkeleton, AdmStat, AdmStatGrid, admCount, DAYS, STORES } from './ui';
 
@@ -8,7 +9,14 @@ import { ADM_FIELD, AdmButton, AdmError, AdmNumber, AdmPill, AdmSection, AdmSkel
  * «نظام الاشتراك» (v17.45): كم يوماً مجّانيّاً لكلّ متجر، ومتى يلزم الاشتراك — والموضعُ الوحيد لهما في اللوحة كلّها.
  * الاسمُ مثبَّت: رسالةُ القاعدة حين يُكتب المفتاحُ من غير هنا تُسمّي هذه البطاقةَ به.
  */
-const startText = (days: number, m: SubscriptionMode): string => [
+/** كيف يدفع التاجر حين يبدأ الاشتراك — من بطاقة «الدفع من الموقع» لحظةَ السؤال، و`null` = لم نستطع سؤالَها. */
+const howToPay = (open: boolean | null): string => {
+    if (open) return 'الدفع من الموقع مفتوح: يدفع كل تاجر باقته من صفحة اشتراكه، وتُفعَّل لحظة وصول المبلغ.';
+    const byHand = 'من يريد باقة قبل فتحه تفعّلها له أنت: اضغط على اسم متجره في «قائمة المتاجر» أسفل هذه الشاشة.';
+    return open === null ? `انتبه: تعذّرت معرفة هل الدفع من الموقع مفتوح. ${byHand}` : `انتبه: الدفع من الموقع لم يُفتح بعد. ${byHand}`;
+};
+
+const startText = (days: number, m: SubscriptionMode, payOpen: boolean | null): string => [
     `تبدأ الاشتراك لكل المتاجر، والأيام المجانية ${admCount(days, DAYS)}؟`,
     '',
     '• كل متجر يأخذ أيامه المجانية كاملة: الموثّق من الآن، وغير الموثّق حين يُوثَّق.',
@@ -16,7 +24,7 @@ const startText = (days: number, m: SubscriptionMode): string => [
     '• من لم يختر باقة حتى تنتهي أيامه تتوقف عروضه ولا تُحذف، ويعيدها هو بعد أن يختار.',
     '• من عنده باقة أو إعفاء لا يتغيّر عليه شيء الآن.',
     '',
-    'انتبه: الدفع من الموقع لم يُفتح بعد. من يريد باقة قبل فتحه تفعّلها له أنت: اضغط على اسم متجره في «قائمة المتاجر» أسفل هذه الشاشة.',
+    howToPay(payOpen),
     ...(m.unverified > 0 ? ['', `غير الموثّق الآن: ${admCount(m.unverified, STORES)}.`] : []),
 ].join('\n');
 
@@ -34,7 +42,7 @@ const SubscriptionModeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged 
     const { customConfirm, customAlert } = useApp();
     const [read, setRead] = useState<ModeRead | null>(null);
     const [days, setDays] = useState<number>(0);
-    const [busy, setBusy] = useState<null | 'days' | 'start' | 'free'>(null);
+    const [busy, setBusy] = useState<null | 'days' | 'start' | 'free' | 'ask'>(null);
     const alive = useRef(true);
 
     const load = useCallback(async () => {
@@ -110,7 +118,11 @@ const SubscriptionModeCard: React.FC<{ onChanged?: () => void }> = ({ onChanged 
                         }}>{busy === 'free' ? 'جارٍ التنفيذ…' : 'اجعلها مجانية للجميع'}</AdmButton>
                     ) : (
                         <AdmButton variant="primary" disabled={locked || !daysOk} onClick={async () => {
-                            if (!(await customConfirm(startText(days, m), { yes: 'ابدأ الاشتراك', no: 'إلغاء' }))) return;
+                            setBusy('ask');
+                            const pay = await subscriptionPayAdminRepository.gate().catch(() => null);
+                            setBusy(null);
+                            const open = pay?.kind === 'ready' ? pay.gate.open : pay?.kind === 'old' ? false : null;
+                            if (!(await customConfirm(startText(days, m, open), { yes: 'ابدأ الاشتراك', no: 'إلغاء' }))) return;
                             await run('start', () => subscriptionAdminRepository.start(days), '✅ بدأ الاشتراك. تأخذ المتاجر أيامها على دفعات، ولا تصل الرسائل ليلاً.');
                         }}>{busy === 'start' ? 'جارٍ التنفيذ…' : 'ابدأ الاشتراك'}</AdmButton>
                     )}

@@ -44,13 +44,23 @@
               🪤 وبلا ذلك الملفِّ (يحتاج بصمةَ التوقيع من لوحة Play) يفشل
                  التحقّقُ **بصمت** فيُفتح الرابطُ في المتصفّح كأن شيئاً لم يكن.
                  يُكتب بـ`node scripts/set-assetlinks.js <البصمة>`.
+              والمساراتُ هي مساراتُ ملفّ أبل بعينها، وما عداها يبقى في المتصفّح:
+              بوّابةُ الدفع تُعيد صاحبَها إلى `/subscription` في المتصفّح الذي دفع
+              فيه، ولو فتحها التطبيقُ لما رأى نتيجةَ دفعه.
             -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="www.takisa.net" />
-                <data android:scheme="https" android:host="takisa.net" />
+                <data android:scheme="https" />
+                <data android:host="www.takisa.net" />
+                <data android:host="takisa.net" />
+                <data android:pathPrefix="/deal/" />
+                <data android:pathPrefix="/store/" />
+                <data android:pathPrefix="/booking/" />
+                <data android:path="/bookings" />
+                <data android:path="/deals" />
+                <data android:path="/" />
             </intent-filter>
 
             <!-- مسارُ عودةِ الدخول الخارجيّ (OAuth) -->

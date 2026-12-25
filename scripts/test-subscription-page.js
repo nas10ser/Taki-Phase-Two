@@ -49,8 +49,8 @@ const views = async (patched = {}) => {
         exempt: shown(t.exempt.web) === '00' && /معفى من الاشتراك/.test(t.exempt.web.ui.text()),
         packages: buying.every((k) => shown(t[k].web) === '10'),
         inApp: buying.every((k) => shown(t[k].app) === '01'),
-        heading: /\nالباقات\n/.test(t.waiting.web.ui.text()) && /اختر باقتك/.test(t.period.web.ui.text()) && /اختر باقتك/.test(t.ended.web.ui.text()) && /تغيير الباقة/.test(t.paid.web.ui.text()),
-        buyers: [buyer, guest].every((w) => /هذه الصفحة لأصحاب المتاجر/.test(w.ui.text()) && !/باقة/.test(w.ui.text())),
+        heading: /\nالباقات\n/.test(t.waiting.web.ui.text()) && /اختر باقتك/.test(t.period.web.ui.text()) && /اختر باقتك/.test(t.ended.web.ui.text()) && /\nالباقات\n/.test(t.paid.web.ui.text()),
+        buyers: /هذه الصفحة لأصحاب المتاجر/.test(buyer.ui.text()) && /سجّل الدخول بحساب متجرك لترى اشتراكه/.test(guest.ui.text()) && guest.ui.buttons('تسجيل الدخول').length === 1 && ![buyer, guest].some((w) => /باقة/.test(w.ui.text())),
         waits: shown(slow) === '00' && !/تعذّر|مجانية|انتهت/.test(slow.ui.text()) && /اشتراك متجرك/.test(slow.ui.text()),
         admin: shown(adminWeb) === '10' && /عدد مواقع متجرك/.test(adminWeb.ui.text()) && shown(adminApp) === '00',
         english: english.length >= 13 && english.every((x) => !AR.test(x)),
@@ -63,8 +63,8 @@ const VIEWS = {
     more: 'ومن لا تُعرض له الباقات (مجّانيّةٌ للجميع · معفى) يجد كيف يطلب مواقعَ أكثر: شاشةُ النشر ترسله إلى هنا',
     packages: 'وكلُّ من يلزمه اشتراكٌ يرى الباقات — حتى من باقتُه سارية (قرارُ ناصر: قد يريد الترقية)',
     inApp: 'وداخل التطبيق: باقاتُ المتجر وحدها في كلّ حالة، ولا شيءَ من أسعار الموقع',
-    heading: 'والعنوانُ يتبع حالَه: «الباقات» لمن لم يوثَّق · «اختر باقتك» · «تغيير الباقة»',
-    buyers: 'والمشتري والزائرُ يُقال لهما إن الصفحةَ لأصحاب المتاجر',
+    heading: 'والعنوانُ يتبع حالَه: «الباقات» لمن له باقةٌ أو لم يوثَّق · «اختر باقتك» لغيرهما',
+    buyers: 'والمشتري يُقال له إن الصفحةَ لأصحاب المتاجر، ومن خرج من حسابه يُدعى إلى الدخول (قد يكون تاجراً)',
     waits: 'وقبل أن يجيب الخادم: لا يُقال شيءٌ عن الاشتراك',
     admin: 'ومتجرُ الإدارة يختار عددَ مواقعه من الموقع وحده',
     english: 'وبالإنجليزيّة لا حرفَ عربيّ في أيّ حالة (بطاقةً وباقاتٍ)',
@@ -123,7 +123,9 @@ const acts = async (patched = {}) => {
     const nameless = await at(row('paid', { package: null, ends_at: END, days_left: 20 })); await nameless.p.press('الشركاء');
     const gone = await at(row('paid', { package: { ...pkg(1), id: 9 }, ends_at: END, days_left: 20 })); await gone.p.press('الشركاء');
     const gift = await at(ROWS.gift);
-    const stopped = await at(row('paid', { package: pkg(3), ends_at: END, days_left: 20, max_locations: 2, renews: false, free_renewal: false })); await stopped.p.press('فعّل');
+    const stopped = await at(row('paid', { package: pkg(3), ends_at: END, days_left: 20, max_locations: 2, renews: false, free_renewal: false }));
+    const held = await at({ ...ROWS.period, own_cap: 3 }); await held.p.press('الشركاء');
+    const after = await at(row('paid', { package: pkg(2), ends_at: '2027-01-31T20:59:59Z', days_left: 51, max_locations: 10, next_package: { ...pkg(3), cap: 2, starts_at: END, starts_in: 20, renews: true } })); await after.p.press('الشركاء');
     const ended = await at(ROWS.ended);
     return {
         verify: verify.went.join() === '/seller?tab=form' && !/فعّل «|الدفع من الموقع/.test(verify.p.text()) && wrote(verify).length === 0,
@@ -136,7 +138,9 @@ const acts = async (patched = {}) => {
         store: /باقتك من متجر التطبيقات/.test(app.p.text()) && app.p.buttons('فعّل').length === 0,
         running: [runningText, hidden.p.text(), nameless.p.text(), gone.p.text()].every((x) => /ما زالت سارية/.test(x) && /تختار «الشركاء» بعد انتهائها/.test(x)) && [running, nameless, gone].every((w) => w.p.buttons('فعّل').length === 0),
         mine: /باقتك الحالية/.test(gift.p.text()) && gift.p.buttons('فعّل').length === 0 && gift.p.all((e) => e.props['aria-checked'] === true).length === 1,
-        again: JSON.stringify(wrote(stopped)) === '[["subscribe_self_to_package",{"p_package_id":3}]]',
+        again: stopped.p.buttons('فعّل').length === 0 && /باقتك الحالية/.test(stopped.p.text()) && !/لا تتجدد|هذه الباقة بلا مقابل/.test(stopped.p.text()),
+        held: !/⚠️/.test(held.p.text()) && held.p.buttons('فعّل «الشركاء»').length === 1,
+        after: /هذه باقتك التالية/.test(after.p.text()) && /تبدأ وحدها في 31 ديسمبر 2026/.test(after.p.text()) && after.p.buttons('فعّل').length + after.p.buttons('اتصل بنا').length === 0,
         last: /آخر باقة لك/.test(ended.p.text()) && /باسم الباقة «النمو»/.test(ended.p.text()),
     };
 };
@@ -149,7 +153,8 @@ const ACTS = {
     refused: 'والرفضُ جملةٌ لا رمز', lost: 'وانقطاعُ الشبكة يُقال كما هو',
     store: 'ومن اشترك من متجر التطبيقات لا يُفعّل من الموقع',
     running: 'وباقةٌ لها ثمنٌ ما زالت سارية (ولو أُخفيت من القائمة): لا زرَّ يرفضه الخادم',
-    mine: 'والتي تتجدّد وحدها مُعلَّمةٌ بلا زرّ', again: 'والتي أُوقف تجديدُها يعيدها صاحبُها',
+    mine: 'والتي تتجدّد وحدها مُعلَّمةٌ بلا زرّ', again: 'والتي أُوقف تجديدُها تسري بلا زرِّ تفعيلٍ تردّه القاعدة: يُعيدها زرُّ التجديد في البطاقة',
+    held: 'ومن خصّته الإدارةُ بسقفٍ لا تُنزله باقةٌ لا يُخوَّف منها', after: 'والتي تبدأ وحدها بعد الجارية: موعدُها بلا زرّ',
     last: 'وبعد الانتهاء تُختار باقتُه الأخيرةُ وتُسمّى كذلك',
 };
 
@@ -158,18 +163,19 @@ const prices = async (patched = {}) => {
     const at = async (tax, o = {}) => { const w = await packs({ mine: ROWS.period, settings: tax ? { tax_settings: tax } : {}, ...o }, patched); return w; };
     const plain = await at(null); const x = plain.p.text();
     const out = await at({ vat_enabled: false }); await out.p.press('النمو');
-    const over = await at({ vat_enabled: true, vat_rate: 15, prices_include_vat: false }); await over.p.press('النمو');
-    const inside = await at({ vat_enabled: true, vat_rate: 15, prices_include_vat: true }); await inside.p.press('النمو');
+    const over = await at({ vat_enabled: true, vat_number: '310123456700003', vat_rate: 15, prices_include_vat: false }); await over.p.press('النمو');
+    const inside = await at({ vat_enabled: true, vat_number: '310123456700003', vat_rate: 15, prices_include_vat: true }); await inside.p.press('النمو');
+    const unset = await at({ vat_enabled: true, vat_number: '31012345670000', vat_rate: 15, prices_include_vat: false }); await unset.p.press('النمو');
     const weekly = await at(null, { list: [{ ...CATALOGUE[0], durationDays: 7, max: 1 }] });
     const none = await at(null, { list: null }); const sorry = none.p.text(); none.list = CATALOGUE; await none.p.press('إعادة المحاولة');
     const thrown = await at(null, { list: () => { throw new Error('x'); } });
     const empty = await at(null, { list: [CATALOGUE[3]] });
     return {
-        final: /199\.99/.test(x) && /(^|\D)300ر\.س/.test(x) && !/400|٪|%|25/.test(x),
+        final: /199\.99/.test(x) && /ر\.س لمدة 30 يوماً/.test(x) && !/شهري|كل /.test(x) && /(^|\D)300ر\.س/.test(x) && !/400|٪|%|25/.test(x),
         hidden: !/القديمة/.test(x) && !/77/.test(x) && plain.p.all((e) => e.props.role === 'radio').length === 3,
         places: /حتى 3 مواقع على الخريطة/.test(x) && /حتى موقعين على الخريطة/.test(x) && /موقع واحد على الخريطة/.test(weekly.p.text()),
-        weekly: /ر\.س كل 7 أيام/.test(weekly.p.text()),
-        noVat: /لا تُحصَّل ضريبة/.test(out.p.text()) && !/الإجمالي/.test(out.p.text()),
+        weekly: /ر\.س لمدة 7 أيام/.test(weekly.p.text()),
+        noVat: [out, unset].every((w) => /لا تُحصَّل ضريبة/.test(w.p.text()) && !/الإجمالي|45\.00/.test(w.p.text())),
         vatOver: /300\.00 ر\.س \+ ضريبة القيمة المضافة 15٪ \(45\.00/.test(over.p.text()) && /الإجمالي: 345\.00/.test(over.p.text()),
         vatIn: /260\.87 ر\.س \+ 39\.13/.test(inside.p.text()) && /الإجمالي: 300\.00/.test(inside.p.text()),
         failed: /تعذّر تحميل الباقات/.test(sorry) && /الأساسية/.test(none.p.text()) && /تعذّر تحميل الباقات/.test(thrown.p.text()),
@@ -177,9 +183,9 @@ const prices = async (patched = {}) => {
     };
 };
 const PRICES = {
-    final: 'رقمٌ واحدٌ هو ما يُدفع: لا سعرَ قبله ولا نسبة', hidden: 'والباقةُ المخفيّةُ لا تظهر',
+    final: 'رقمٌ واحدٌ هو ما يُدفع لمدّته: لا سعرَ قبله ولا نسبة، ولا «شهرياً» لما لا يتجدّد', hidden: 'والباقةُ المخفيّةُ لا تظهر',
     places: 'وعددُ المواقع مصوغٌ (موقعٌ واحد · موقعين · 3 مواقع)', weekly: 'ومدّةٌ غيرُ الشهر تُقال بأيّامها',
-    noVat: 'المنشأةُ غيرُ مسجّلة ⇒ يُقال إن الضريبةَ لا تُحصَّل', vatOver: 'والضريبةُ فوق السعر: 300 + 45 = 345', vatIn: 'والمضمَّنةُ تُفصَّل ولا تُزاد',
+    noVat: 'المنشأةُ غيرُ مسجّلة، أو رقمُها الضريبيُّ ناقص ⇒ يُقال إن الضريبةَ لا تُحصَّل ولا تُحسب', vatOver: 'والضريبةُ فوق السعر: 300 + 45 = 345', vatIn: 'والمضمَّنةُ تُفصَّل ولا تُزاد',
     failed: 'وتعذّرُ التحميل يُقال وتُعاد المحاولة', empty: 'والقائمةُ الفارغةُ تُقال',
 };
 
@@ -337,6 +343,10 @@ const BILL = {
     await broken('«إعادة المحاولة» لا تسأل عن المفتاح (كما كان)', PAGE, 'ask(); void reload();', 'void reload();', unknown, ['again'], ['retry', 'free']);
     await broken('شاشةُ النشر ترسله إلى صفحةٍ لا جوابَ فيها (كما كان)', PAGE, '!!sub && !shows && !isAdmin && (', 'false && (', views, ['more'], ['free', 'exempt']);
     await broken('ومن أمامه الباقاتُ يُقال له راسلنا', PAGE, '!!sub && !shows && !isAdmin && (', '!!sub && !isAdmin && (', views, ['more'], ['free', 'exempt']);
+    await broken('زرُّ تفعيلٍ لباقةٍ ساريةٍ تردّه القاعدة (كما كان)', PAGE, 'if (isMine && (sub.renews || effectivePrice(selected) === 0)) return null;', 'if (isMine && sub.renews) return null;', acts, ['again'], ['activate', 'mine']);
+    await broken('والتي تبدأ وحدها يُقال له راسلنا', PAGE, 'if (effectivePrice(selected) === 0 && sub.nextPkg?.id === selected.id) {', 'if (false) {', acts, ['after'], ['activate', 'running']);
+    await broken('سقفٌ خصّته به الإدارةُ يُنسى', PAGE, 'isAdmin ? 0 : sub.ownCap || 0', '0', acts, ['held'], ['fewer', 'activate']);
+    await broken('ضريبةٌ بلا رقمٍ ضريبيّ', 'shared/vatMath.js', " && /^3\\d{13}3$/.test(String(tax.vat_number || '').trim())", '', prices, ['noVat'], ['vatOver', 'final']);
     await broken('الحالةُ لا تُقرأ بعد التفعيل', PAGE, '        await onChanged();\n', '', acts, ['activate'], ['refused', 'once']);
     await broken('متجرُ الإدارة ينادي بابَ التاجر', PAGE, '        if (isAdmin) {', '        if (false) {', boss, ['grant'], []);
     await broken('السعرُ قبل الحسم', PACKS, 'const price = effectivePrice(p);', 'const price = p.price;', prices, ['final'], ['hidden', 'vatOver']);

@@ -37,6 +37,8 @@ export interface InvoicePayment {
     period_end?: string | null;
     /** v13.35 — الرقم التسلسلي (تسلسل قاعدة البيانات — تشترطه الهيئة) */
     invoice_no?: number | null;
+    /** v17.46 — إعدادُ الضريبة لحظةَ الدفع، وغيابُه (دفعةٌ أقدم) يعني إعدادَ اليوم. */
+    tax?: Partial<InvoiceTaxSettings> | null;
 }
 
 export const invoiceIsPaid = (p: InvoicePayment): boolean =>
@@ -49,6 +51,7 @@ export const invoiceIsPaid = (p: InvoicePayment): boolean =>
 // (`taki_zatca_tlv`) والطرفان يقرآن `zatca_tlv` جاهزاً. يبقى هذا المسار
 // لفاتورة **اشتراك تاكي** وحدها.
 import { zatcaTlvBase64 } from '../../shared/zatcaTlv';
+import { splitVat, vatIsOn } from '../../shared/vatMath';
 import { arCount, LOCATIONS } from './arPlural';
 
 /**
@@ -109,25 +112,25 @@ export interface InvoiceCustomer {
 /** فاتورة واحدة كـHTML (pageBreak=true عند الطباعة الجماعية — فاتورة لكل صفحة).
  *  opts.qrDataUrl: صورة QR جاهزة (zatcaQrDataUrl) — تُطبع صورةً قابلة للمسح كما
  *  تشترط الهيئة؛ بدونها يُطبع نص TLV احتياطاً (فواتير قديمة/فشل توليد). */
-/** v13.35 — حسابات الفاتورة (مصدر واحد للأرقام: HTML الفاتورة ورمز QR معاً). */
-export function invoiceAmounts(p: InvoicePayment, s: InvoiceTaxSettings) {
+/**
+ * v13.35 — حسابات الفاتورة (مصدر واحد للأرقام: HTML الفاتورة ورمز QR والإقرار معاً).
+ * v17.46 — وبإعداد الضريبة يومَ دُفعت لا إعداد اليوم (`s` المُعادة): فاتورةٌ صدرت لا يُغيّرها تبديلُ النسبة
+ * ولا التسجيلُ في الضريبة بعدها. والقاعدةُ تحسب رسالتَها بالقاعدة نفسِها (`taki_internal.bill`).
+ */
+export function invoiceAmounts(p: InvoicePayment, today: InvoiceTaxSettings) {
+    const s: InvoiceTaxSettings = p.tax ? { ...p.tax, entity_name: p.tax.entity_name || 'TAKI — تاكي' } : today;
     const rate = s.vat_rate ?? 15;
     const includeVat = s.prices_include_vat !== false;
     const gross = Number(p.amount) || 0;
-    // v13.30 — تقريب مقفول: الضريبة تُقرَّب أولاً لأقرب هللة ثم الأساس يُشتق
-    // منها — فيبقى (الأساس + الضريبة = الإجمالي) صحيحاً على كل فاتورة، وهو ما
-    // تدقّقه الهيئة (ZATCA) في الفواتير المبسطة.
-    const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-    const vat = s.vat_enabled ? round2(includeVat ? (gross * rate) / (100 + rate) : (gross * rate) / 100) : 0;
-    const net = round2(includeVat ? gross - vat : gross);
-    const total = round2(includeVat ? gross : gross + vat);
+    // الأساس + الضريبة = الإجمالي على كل فاتورة، وبالهللة نفسِها التي خصمتها القاعدة (shared/vatMath.js)
+    const { net, vat, total } = splitVat(gross, vatIsOn(s) ? rate : 0, includeVat);
     const dt = new Date(p.paid_at || p.created_at);
-    const isTax = !!s.vat_enabled && !!s.vat_number;
-    return { rate, includeVat, vat, net, total, dt, isTax };
+    const isTax = vatIsOn(s);
+    return { s, rate, includeVat, vat, net, total, dt, isTax };
 }
 
-export function buildInvoiceHtml(p: InvoicePayment, s: InvoiceTaxSettings, merchantName: string, pageBreak = false, opts?: { qrDataUrl?: string; merchantVat?: string | null; customer?: InvoiceCustomer | null }): string {
-    const { rate, includeVat, vat, net, total, dt, isTax } = invoiceAmounts(p, s);
+export function buildInvoiceHtml(p: InvoicePayment, today: InvoiceTaxSettings, merchantName: string, pageBreak = false, opts?: { qrDataUrl?: string; merchantVat?: string | null; customer?: InvoiceCustomer | null }): string {
+    const { s, rate, includeVat, vat, net, total, dt, isTax } = invoiceAmounts(p, today);
     const tlv = isTax ? zatcaTlvBase64(s.entity_name, s.vat_number || '', dt.toISOString(), total.toFixed(2), vat.toFixed(2)) : '';
     // 'ar-SA' وحدها تطبع التاريخ هجرياً (أم القرى) — إجبار الميلادي على الفاتورة
     const period = p.period_start && p.period_end

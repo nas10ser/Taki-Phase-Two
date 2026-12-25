@@ -25,6 +25,7 @@ import {
 import type { Tone } from '../../components/admin/ui';
 import PackagePricingPanel from '../../components/admin/PackagePricingPanel';
 import SubscriptionModeCard from '../../components/admin/SubscriptionModeCard';
+import SubscriptionPayCard from '../../components/admin/SubscriptionPayCard';
 import SubscriptionBulkPanel from '../../components/admin/SubscriptionBulkPanel';
 import { stateLabel } from '../../utils/subscriptionGrant';
 import { daysLeft, endWord } from '../../components/admin/analystSeller';
@@ -397,6 +398,7 @@ const AdminSellers: React.FC = () => {
             <SponsorLayoutPanel />
 
             <SubscriptionModeCard onChanged={fetchSellers} />
+            <SubscriptionPayCard />
 
             {/* Per-package monthly pricing — owner edits every package freely. */}
             <PackagePricingPanel />

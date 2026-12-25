@@ -56,8 +56,8 @@ export const zatcaQrDataUrl = async (f: ZatcaFields): Promise<string> => {
 export { isValidSaudiVat } from './saudiVat';
 
 /** QR لفاتورة اشتراك — بنفس أرقام buildInvoiceHtml حرفياً (مصدر واحد). */
-export const invoiceQrForPayment = async (p: InvoicePayment, s: InvoiceTaxSettings): Promise<string> => {
-    const { vat, total, dt, isTax } = invoiceAmounts(p, s);
+export const invoiceQrForPayment = async (p: InvoicePayment, today: InvoiceTaxSettings): Promise<string> => {
+    const { s, vat, total, dt, isTax } = invoiceAmounts(p, today);
     if (!isTax) return '';
     return zatcaQrDataUrl({
         sellerName: s.entity_name,

@@ -4,6 +4,7 @@ import { createT } from '../utils/helpers';
 import type { InvoiceTaxSettings } from '../utils/invoice';
 import { daysText, locationsText } from '../utils/subscription';
 import { fmtSAR, splitInclusive, vatOnTop } from '../utils/vat';
+import { vatIsOn } from '../../shared/vatMath';
 
 /** باقاتُ الاشتراك كما يراها صاحبُ المتجر: سعرٌ واحدٌ من الكتالوج الحيّ، ومعه ضريبتُه إن كانت تُحصَّل. */
 
@@ -30,7 +31,7 @@ const Feature: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 /** ما يدفعه فعلاً عن مدّةٍ واحدة: صافي الباقة، وضريبتُه حين تُضاف فوقه. */
 export const packageDue = (p: LocationPackage, tax: InvoiceTaxSettings | null): { net: number; vat: number; total: number } => {
     const net = effectivePrice(p);
-    const vat = tax?.vat_enabled && tax.prices_include_vat === false ? vatOnTop(net, tax.vat_rate ?? 15) : 0;
+    const vat = tax && vatIsOn(tax) && tax.prices_include_vat === false ? vatOnTop(net, tax.vat_rate ?? 15) : 0;
     return { net, vat, total: Math.round((net + vat) * 100) / 100 };
 };
 
@@ -40,7 +41,7 @@ export const PackageTaxLine: React.FC<{ pkg: LocationPackage; tax: InvoiceTaxSet
     const { net, vat, total } = packageDue(pkg, tax);
     if (net === 0 || !tax) return null;
     const rate = tax.vat_rate ?? 15;
-    if (!tax.vat_enabled) {
+    if (!vatIsOn(tax)) {
         return (
             <p className="text-center text-xs font-bold text-[var(--text-secondary)] mt-3 leading-relaxed">
                 🧾 {t('لا تُحصَّل ضريبة قيمة مضافة على الاشتراك الآن: المنشأة غير مسجّلة فيها بعد. وبعد تسجيلها تُضاف على السعر.',
@@ -66,7 +67,7 @@ export const PackageTaxLine: React.FC<{ pkg: LocationPackage; tax: InvoiceTaxSet
 };
 
 const period = (d: number, isRTL: boolean): string =>
-    d === 30 ? (isRTL ? 'ر.س / شهرياً' : 'SAR / month') : isRTL ? `ر.س كل ${daysText(d, true)}` : `SAR every ${daysText(d, false)}`;
+    isRTL ? `ر.س لمدة ${daysText(d, true)}` : `SAR for ${daysText(d, false)}`;
 
 interface Props {
     packages: LocationPackage[];

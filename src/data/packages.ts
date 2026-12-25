@@ -1,3 +1,5 @@
+import { netPrice } from '../../shared/vatMath';
+
 /**
  * باقةُ مواقع: سقفُ المواقع المختلفة التي تُعرض فيها عروضُ المتجر معاً، وسعرُها عن مدّتها كلِّها.
  * الكتالوجُ في القاعدة وحدها (`packageRepository`) ويحرّره المديرُ من «باقات المواقع والأسعار» — ولا نسخةَ منه
@@ -15,5 +17,4 @@ export interface LocationPackage {
 }
 
 /** سعرُ المدّة بعد نسبة الباقة، بخانتين عشريّتين. */
-export const effectivePrice = (p: { price: number; discount?: number }): number =>
-    Math.max(0, Math.round((Number(p.price) || 0) * (1 - (Number(p.discount) || 0) / 100) * 100) / 100);
+export const effectivePrice = (p: { price: number; discount?: number }): number => netPrice(p);

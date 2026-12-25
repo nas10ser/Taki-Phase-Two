@@ -55,13 +55,14 @@ const makeLoader = ({ stubs = {}, globals = {}, patched = {} } = {}) => {
         const file = ['', '.tsx', '.ts', '.js', '/index.ts', '/index.tsx'].map((e) => rel + e)
             .find((f) => f in patched || (fs.existsSync(path.join(ROOT, f)) && fs.statSync(path.join(ROOT, f)).isFile()));
         if (!file) throw new Error(`ملفٌّ غيرُ موجود: ${rel}`);
-        if (file.endsWith('.js')) return require(path.join(ROOT, file));   // `shared/` كما يقرؤها البوت
+        const js = file.endsWith('.js');   // `shared/` كما يقرؤها البوت — إلّا المكسورُ منها عمداً
+        if (js && !(file in patched)) return require(path.join(ROOT, file));
         if (cache.has(file)) return cache.get(file).exports;
         const m = new Module(path.join(ROOT, file), null);
         cache.set(file, m);
         const req = (id) => stubOf(id)
             || (id.startsWith('.') ? load(path.posix.join(path.posix.dirname(file), id)) : require(path.join(ROOT, 'node_modules', id)));
-        try { new Function('exports', 'require', 'module', ...names, compile(file, patched[file] ?? read(file)))(m.exports, req, m, ...names.map((n) => globals[n])); }
+        try { new Function('exports', 'require', 'module', ...names, js ? patched[file] : compile(file, patched[file] ?? read(file)))(m.exports, req, m, ...names.map((n) => globals[n])); }
         catch (e) { cache.delete(file); throw e; }   // وحدةٌ لم تكتمل لا تُحفظ: من يطلبها بعدها يرى السببَ نفسَه
         return m.exports;
     };
@@ -90,14 +91,14 @@ const noHooks = Object.fromEntries(HOOKS.map((k) => [k, () => { throw new Error(
 /** ما وراء `memo`: بلا هذا يُتخطّى المكوّنُ كلُّه بصمت، فيُقال «لا زرَّ» وزرُّه مرسوم. */
 const bareType = (type) => (type && type.$$typeof === Symbol.for('react.memo') ? bareType(type.type) : type);
 
-/** عناصرُ الشجرة كما تصل المتصفّح: مكوّنٌ صغيرٌ بلا خطّافات يُنادى، وغيرُه يُرفض. */
-const hostNodes = (el, out = []) => {
-    if (Array.isArray(el)) { el.forEach((x) => hostNodes(x, out)); return out; }
+/** عناصرُ الشجرة كما تصل المتصفّح: مكوّنٌ صغيرٌ بلا خطّافات يُنادى، وغيرُه يُرفض — إلّا ما سُمّي في `apart`: يُختبر وحده بـ`child`. */
+const hostNodes = (el, out = [], apart = []) => {
+    if (Array.isArray(el)) { el.forEach((x) => hostNodes(x, out, apart)); return out; }
     if (!React.isValidElement(el)) return out;
     const type = bareType(el.type);
-    if (typeof type === 'function') return hostNodes(withHooks(noHooks, () => type(el.props)), out);
+    if (typeof type === 'function') return apart.includes(type.name) ? out : hostNodes(withHooks(noHooks, () => type(el.props)), out, apart);
     if (typeof type === 'string') out.push(el);
-    return hostNodes(el.props.children, out);
+    return hostNodes(el.props.children, out, apart);
 };
 
 /** المكوّناتُ المناداةُ بهذا الاسم في شجرة الأب — بلا مناداتها. */
@@ -110,7 +111,7 @@ const calledAs = (el, name, out = []) => {
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 /** مكوّنٌ حيٌّ بلا متصفّح: `C` نفسُه بخطّافاتٍ من `miniReact`، وما تحته يرسمه React الحقيقيّ. */
-const live = (C, props = {}) => {
+const live = (C, props = {}, { apart = [] } = {}) => {
     const mini = makeReact();
     const hooks = { useState: mini.useState, useRef: mini.useRef, useCallback: mini.useCallback, useEffect: mini.useEffect, useLayoutEffect: mini.useEffect, useMemo: (fn) => fn() };
     let tree = null;
@@ -119,7 +120,7 @@ const live = (C, props = {}) => {
         async settle(rounds = 4) { for (let i = 0; i < rounds; i++) { await settle(); ui.draw(); } return ui; },
         lines: () => (tree ? textOf(tree) : []),
         text: () => ui.lines().join('\n'),
-        all: (pred = () => true) => hostNodes(tree).filter(pred),
+        all: (pred = () => true) => hostNodes(tree, [], apart).filter(pred),
         buttons: (label) => ui.all((e) => e.type === 'button' && (textOf(e).join(' ').includes(label) || e.props['aria-label'] === label)),
         /** أمامه زرٌّ واحدٌ بهذا النصّ ويقبل الضغط؟ */
         ready: (label) => { const hits = ui.buttons(label); return hits.length === 1 && !hits[0].props.disabled; },
@@ -137,12 +138,17 @@ const live = (C, props = {}) => {
         },
         /** كم مرّةً يُنادى مكوّنٌ بهذا الاسم في الشاشة الآن؟ */
         count: (name) => calledAs(tree, name).length,
-        /** الابنُ الوحيدُ بهذا الاسم، حيّاً بما مرّره له أبوه — وغيابُه أو تكرارُه خطأٌ في الاختبار. */
-        child(name) {
+        /**
+         * الابنُ الوحيدُ بهذا الاسم، حيّاً بما مرّره له أبوه — وغيابُه أو تكرارُه خطأٌ في الاختبار.
+         * و`bag` كائنٌ فارغٌ يُملأ بما مرّره الأب ثمّ يُبدَّل من الاختبار: أبٌ أعاد الرسم بقيمٍ جديدة.
+         */
+        child(name, bag) {
             const hits = calledAs(tree, name);
             if (hits.length !== 1) throw new Error(`‹${name}›: وُجد ${hits.length}`);
-            return live(hits[0].type, hits[0].props);
+            return live(hits[0].type, bag ? Object.assign(bag, hits[0].props) : hits[0].props, { apart });
         },
+        /** مفتاحُ التركيب: يتغيّر فيُركَّب المكوّنُ من جديد. */
+        keyOf: (name) => calledAs(tree, name).map((e) => e.key).join(),
         async press(label) { const done = ui.tap(label); if (done === false) return false; await done; await ui.settle(); return true; },
         close: mini.unmount,
     };

@@ -67,6 +67,7 @@ const F = {
 //   • الباركود من `shared/code128.js`
 //   • ورمز زاتكا **يأتي جاهزاً من القاعدة** في `v.zatca_tlv` (لا يُرمَّز هنا)
 const { encode128B, modulesCount } = require('../../shared/code128');
+const { splitVat } = require('../../shared/vatMath');
 
 /** صيغة الرقم الضريبي السعودي: ١٥ رقماً يبدأ وينتهي بـ«3» — نفس zatcaQr.ts. */
 const isValidSaudiVat = (v) => /^3\d{13}3$/.test(String(v == null ? '' : v).trim());
@@ -115,13 +116,10 @@ function bidiRuns(text, paraDir) {
 /** مبلغ بهللتين وأرقام لاتينية — نفس fmtSAR في src/utils/vat.ts. */
 const fmtSAR = (n) => (Number.isFinite(Number(n)) ? Number(n) : 0).toFixed(2);
 
-/** تقريب مقفول الحساب: الضريبة أولاً ثم الأساس — نفس splitInclusive في vat.ts. */
-const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+/** تفكيك سعرٍ شامل: الحسابُ نفسُه الذي في الموقع. */
 function splitInclusive(gross, rate) {
-    const r = Number.isFinite(Number(rate)) ? Number(rate) : 15;
-    if (!Number.isFinite(gross) || gross <= 0) return { base: 0, vat: 0, total: 0 };
-    const vat = round2((gross * r) / (100 + r));
-    return { base: round2(gross - vat), vat, total: round2(gross) };
+    const { net, vat, total } = splitVat(gross, Number.isFinite(Number(rate)) ? Number(rate) : 15, true);
+    return { base: net, vat, total };
 }
 
 /** نفس تنسيق تاريخ القالب: ar-SA ميلادي بأرقام لاتينية، بتوقيت الرياض. */
@@ -666,4 +664,4 @@ const invoiceFileName = (v) => `TAKI-${String((v && v.barcode) || 'invoice').rep
 /** الخطوط موجودة؟ يُفحص عند الإقلاع فيُسجَّل تحذير مبكّر بدل فشل صامت. */
 const fontsAvailable = () => fs.existsSync(FONT_REGULAR) && fs.existsSync(FONT_BOLD);
 
-module.exports = { buildInvoicePdf, planFinal, invoiceFileName, fontsAvailable, encode128B, bidiRuns, splitInclusive, MAX_PAGE_H };
+module.exports = { buildInvoicePdf, planFinal, invoiceFileName, fontsAvailable, encode128B, bidiRuns, MAX_PAGE_H };

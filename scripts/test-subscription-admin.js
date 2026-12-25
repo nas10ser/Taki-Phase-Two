@@ -37,11 +37,12 @@ const ui = {
 };
 const PACKS = [{ id: 1, max: 3, price: 199.99, discount: 0, durationDays: 30, ar: 'الأساسية', en: 'Basic', active: true }, { id: 2, max: 10, price: 400, discount: 0, durationDays: 30, ar: 'النمو', en: 'Growth', active: true }];
 const MODE = { required: false, free_days: 30, can_edit: true, stores: 12, exempt: 1, paid: 2, free_period: 0, ended: 0, unverified: 11, to_start: 0, next_end: null, app_store: 0 };
+const PAY = { is_open: false, env: null, key_tail: null, checked_at: null, proved_at: null, problem: null, can_edit: true, required: false, review: 0 };
 const SYNC = { success: true, stores_updated: 3, default_updated: 1, more: false, stores_unbound: 0, unbound: [] };
 
 const world = async (o = {}, patched = {}, page = null) => {
     const w = { said: [], asked: [], calls: [], yes: true, top: true, rows: [{ key: 'location_packages', value: PACKS }, { key: 'default_package_id', value: 1 }], readError: null, writeError: null, written: 2,
-        rpc: { admin_sync_package_limits: SYNC, admin_subscription_mode: MODE }, ...o };
+        rpc: { admin_sync_package_limits: SYNC, admin_subscription_mode: MODE, admin_sub_pay: PAY }, ...o };
     const answer = (rows) => Promise.resolve(w.readError === 'cut' ? Promise.reject(new TypeError('Failed to fetch')) : w.readError ? { data: null, error: w.readError } : { data: rows, error: null });
     const supabase = {
         from: () => ({
@@ -71,7 +72,7 @@ const world = async (o = {}, patched = {}, page = null) => {
             (host.props.onBlur ?? host.props.onChange)(e); await w.ui.settle(); return true;
         };
         w.go = async (name) => (w.ui.buttons(name).length === 1 ? w.ui.press(name) : false);
-        w.wrote = () => w.calls.filter(([fn]) => fn !== 'admin_subscription_mode');
+        w.wrote = () => w.calls.filter(([fn]) => !['admin_subscription_mode', 'admin_sub_pay'].includes(fn));
     }
     return w;
 };
@@ -114,9 +115,11 @@ const cases = async (patched = {}) => {
     const gone = await pack({ writeError: 'cut' }); await gone.set('عدد المواقع', 0, '5'); await gone.go('احفظ الباقات');
     const viewer = await pack({ top: false });
 
-    const card = (o = {}, mode = {}) => at({ ...o, rpc: { admin_subscription_mode: { ...MODE, ...mode }, ...(o.rpc ?? {}) } }, CARD);
+    const card = (o = {}, mode = {}) => at({ ...o, rpc: { admin_subscription_mode: { ...MODE, ...mode }, admin_sub_pay: PAY, ...(o.rpc ?? {}) } }, CARD);
     const start = await card({ rpc: { admin_subscription_start: { success: true, mode: { ...MODE, required: true } } } }); await start.set('الأيام المجانية', 0, '٤٥'); await start.go('ابدأ الاشتراك');
     const shy = await card({ yes: false }); await shy.go('ابدأ الاشتراك');
+    const asks = async (admin_sub_pay) => { const c = await card({ yes: false, rpc: { admin_sub_pay } }); await c.go('ابدأ الاشتراك'); return c.asked[0]; };
+    const [payOpen, payOld, payLost] = [await asks({ ...PAY, is_open: true }), await asks({ error: { message: 'x', code: 'PGRST202' } }), await asks('cut')];
     const busy = await card({ rpc: { admin_subscription_start: { success: false, error: 'busy' } } }); await busy.go('ابدأ الاشتراك');
     const lostStart = await card({ rpc: { admin_subscription_start: 'cut' } }); await lostStart.go('ابدأ الاشتراك');
     const free = await card({ rpc: { admin_subscription_free: { success: true, mode: MODE } } }, { required: true, app_store: 2, free_period: 7, ended: 3, next_end: '2026-12-25T21:30:00Z' }); const paidText = free.ui.text(); await free.go('اجعلها مجانية للجميع');
@@ -145,6 +148,7 @@ const cases = async (patched = {}) => {
         gone: gone.said.join().includes('لا نعرف هل حُفظت') && !gone.said.join().includes('✅') && gone.changed === 0 && gone.ui.text().includes('احفظ الباقات'),
         viewer: viewer.ui.all(locked).length === 3 && viewer.ui.buttons('احفظ الباقات').length === 0 && viewer.ui.buttons('أضف باقة').length === 0 && viewer.ui.text().includes('المدير الأعلى وحده'),
         start: start.asked[0].includes('والأيام المجانية 45 يوماً؟') && start.asked[0].includes('الدفع من الموقع لم يُفتح بعد') && start.asked[0].includes('11 متجراً') && same(start.wrote(), [['admin_subscription_start', { p_days: 45 }]]) && start.said.join().includes('✅') && start.changed === 1,
+        howto: payOpen.includes('يدفع كل تاجر باقته من صفحة اشتراكه') && !/انتبه|تفعّلها له أنت/.test(payOpen) && payOld.includes('لم يُفتح بعد') && payLost.includes('تعذّرت معرفة هل الدفع من الموقع مفتوح') && [payOld, payLost].every((x) => x.includes('تفعّلها له أنت')),
         shy: shy.asked.length === 1 && shy.wrote().length === 0 && shy.said.length === 0,
         no: busy.said.join().includes('المهمة التلقائية تعمل') && lostStart.said.join().includes('لا نعرف هل وصل الطلب') && ![...busy.said, ...lostStart.said].join().includes('✅') && busy.changed + lostStart.changed === 0,
         free: free.asked[0].includes('سقف المواقع لا يرتفع') && free.asked[0].includes('متجران') && free.asked[0].includes('ويلغيه كل تاجر من جواله') && same(free.wrote(), [['admin_subscription_free', {}]]) && paidText.includes('الاشتراك ملزم') && paidText.includes('أقرب مدة تنتهي: 26 ديسمبر 2026') && free.ui.buttons('ابدأ الاشتراك').length === 0,
@@ -158,7 +162,7 @@ const NAMES = {
     calm: '③ من خرج من حقلٍ لم يغيّره لا يُقال له «لم يُحفظ»', price: '③ سعرٌ بالأرقام العربيّة وهللاته يُحفظ كما كُتب', off: '③ ما لم يُقرأ لا يُحفظ فوقه، والإعادةُ تقرأ', freed: '① وباقةٌ تصير بلا مقابلٍ يُسأل عنها قبل الحفظ، مرّةً واحدة، ومن قال «رجوع» لا يُحفظ له شيء',
     hide: '③ إخفاءُ كلّ الباقات لا يُحفظ', base: '③ وباقةُ السقف إن أُخفيت حلّت محلَّها أوّلُ ظاهرة',
     unbound: '③ وقبل تحديث القاعدة لا يُقال «سقف خاص» عمّن لا باقةَ له', share: '③ والنسبةُ عددٌ صحيح كعمودها في القاعدة', nameless: '③ وباقةٌ بلا اسمٍ لا تُحفظ', later: '③ حُفظت ولم يصل السقفُ المشتركين: يُقال ويبقى الزرّ', named: '③ والمتاجرُ ذاتُ السقف الخاصّ تُسمّى', priced: '③ ومن غيّر السعرَ وحده لا يُحدَّث عن السقوف الخاصّة', gone: '③ وانقطاعٌ أثناء الحفظ لا يُقال عنه نجاح', viewer: '⑤ والمديرُ الفرعيُّ يرى الباقاتِ ولا يغيّرها',
-    start: '④ سؤالُ البدء بأيّامه ومتاجره وأن الدفعَ من الموقع لم يُفتح', shy: '④ ومن أبى لا يُكتب له شيء', no: '④ والرفضُ والانقطاعُ يُقالان كما وقعا', free: '④ سؤالُ المجّانيّة: السقفُ لا يرتفع، ومن يخصم منه متجرُ التطبيقات', days: '④ الأيّامُ وحدها تُحفظ إن تغيّرت',
+    start: '④ سؤالُ البدء بأيّامه ومتاجره وأن الدفعَ من الموقع لم يُفتح', howto: '④ ويقول كيف يدفع التاجر كما هو الحالُ لحظتَها: مفتوحٌ · لم يُفتح · تعذّر السؤال', shy: '④ ومن أبى لا يُكتب له شيء', no: '④ والرفضُ والانقطاعُ يُقالان كما وقعا', free: '④ سؤالُ المجّانيّة: السقفُ لا يرتفع، ومن يخصم منه متجرُ التطبيقات', days: '④ الأيّامُ وحدها تُحفظ إن تغيّرت',
     seen: '⑤ والمديرُ الفرعيُّ يرى النظامَ ولا يغيّره', old: '⑤ وقاعدةٌ لم يصلها التحديثُ غيرُ قراءةٍ تعذّرت',
 };
 
@@ -192,9 +196,11 @@ const NAMES = {
         on(PANEL, 'باقةُ السقف المخفيّةُ تبقى', "const shown = list.filter((p) => p.active);", 'const shown = list;', ['hide', 'base']),
         on(PANEL, 'لم يصل السقفُ ولا يُقال', "if (!r) return ['لكن", "if (!r) return []; if (!r) return ['لكن", ['later']),
         on(PANEL, 'الفرعيُّ يكتب', '{isSuperAdmin && (\n                        <div', '{(\n                        <div', ['viewer']),
-        on(CARD, 'يبدأ الاشتراكُ بلا سؤال', 'if (!(await customConfirm(startText(days, m), { yes: \'ابدأ الاشتراك\', no: \'إلغاء\' }))) return;', 'await customConfirm(startText(days, m));', ['shy']),
+        on(CARD, 'يبدأ الاشتراكُ بلا سؤال', 'if (!(await customConfirm(startText(days, m, open), { yes: \'ابدأ الاشتراك\', no: \'إلغاء\' }))) return;', 'await customConfirm(startText(days, m, open));', ['shy']),
         on(CARD, 'انقطاعٌ يُقال عنه نجاح', "ok: false, error: 'انقطع الاتصال", "ok: true, mode: null, error: 'انقطع الاتصال", ['no']),
         on(CARD, 'لا يُقال إن متجر التطبيقات يخصم', '...(m.appStore > 0 ?', '...(m.appStore < 0 ?', ['free']),
+        on(CARD, 'مفتوحٌ يُقال عنه مغلق', 'pay.gate.open : pay', 'false : pay', ['howto']),
+        on(CARD, 'تعذّرٌ يُقال عنه مغلق', "pay?.kind === 'old' ? false : null", 'false', ['howto']),
         on(CARD, 'الفرعيُّ يضغط', 'const locked = busy !== null || !m.canEdit;', 'const locked = busy !== null;', ['seen']),
         on(ADMIN, 'قاعدةٌ أقدمُ «تعذّرت القراءة»', "const { data, error } = await supabase.rpc('admin_subscription_mode');\n        if (error) return { kind: error.code === 'PGRST202' ? 'old' : 'failed' };", "const { data, error } = await supabase.rpc('admin_subscription_mode');\n        if (error) return { kind: 'failed' };", ['old']),
         on(ADMIN, 'الرمزُ يصل المديرَ كما هو', "case 'busy': return", "case 'busy_': return", ['no']),

@@ -183,6 +183,17 @@ const cases = async (src) => {
             && goes(zero(retired)).join() === 'subpkg:3' && retired.cards.length === 3 && !bare.cards.length && bare.intro.title === I18N.tr('subs_pkgs_none')
             && goes(one).join() === 'seller:packages' && one.lines.includes(I18N.tr('subs_running'));
     });
+    // والساريةُ بلا مقابلٍ لا تُفعَّل ثانيةً ولو أُوقف تجديدُها: القاعدةُ تردّها، ويُعيد التجديدَ زرُّه في صفحة الاشتراك.
+    got.freeRunning = await both(async () => {
+        const at = (renews) => hub({ sub: { ...STATE, state: 'paid', package: { ...BASIC, id: 3 }, renews, free_renewal: renews, ends_at: ENDS, days_left: 30 } });
+        return [await at(true), await at(false)].every((h) => !h.cards[2].actions.length && h.cards[2].lines.includes(I18N.tr('subs_pkg_current')) && h.cards[0].actions.length === 1);
+    });
+    // وباقةٌ بلا مقابلٍ تبدأ وحدها بعد الجارية: موعدُها بلا زرٍّ ولا «تُختار بعد انتهاء باقتك».
+    got.nextFree = await both(async (ar) => {
+        const h = await hub({ sub: { ...STATE, state: 'paid', package: BASIC, ends_at: ENDS, days_left: 60, next_package: { ...BASIC, id: 3, cap: 1, starts_at: '2027-01-09T20:59:59Z', starts_in: 15, renews: true } } });
+        const zero = h.cards.find((c) => c.id === 3);
+        return !zero.actions.length && zero.lines.some((l) => typeof l === 'string' && l.includes(ar ? 'تبدأ وحدها في 9 يناير 2027' : 'starts by itself on 9 January 2027')) && !zero.lines.includes(I18N.tr('subs_running'));
+    });
     got.freeHidesPackages = await both(async () => {
         const free = await hub({ sub: { ...STATE, state: 'free_all', required: false } });
         const exempt = await hub({ sub: { ...STATE, state: 'exempt' } });
@@ -195,8 +206,9 @@ const cases = async (src) => {
     got.warnsFewer = await both(async (ar) => {
         const less = keep(await make({ sub: STATE }).one(IDS, '3'));
         const same = keep(await make({ sub: { ...STATE, max_locations: 1 } }).one(IDS, '3'));
+        const own = keep(await make({ sub: { ...STATE, own_cap: 3 } }).one(IDS, '3'));   // سقفٌ خصّته به الإدارة لا تُنزله باقة
         const says = (v) => flat(v).includes(ar ? 'فتتوقف العروض الزائدة' : 'will be paused');
-        return says(less) && flat(less).includes(ar ? 'في 3 مواقع' : 'at 3 locations') && !says(same)
+        return says(less) && !says(own) && flat(less).includes(ar ? 'في 3 مواقع' : 'at 3 locations') && !says(same)
             && goes(less).join() === 'subgo:3,seller:packages';
     });
     got.oneRefuses = await both(async () => {
@@ -268,7 +280,7 @@ const cases = async (src) => {
     const src = read(SCREEN);
     const real = await cases(src);
     for (const [k, ok] of Object.entries(real)) check(k, ok === true);
-    check('عددُ الفحوص', Object.keys(real).length === 21, String(Object.keys(real).length));
+    check('عددُ الفحوص', Object.keys(real).length === 23, String(Object.keys(real).length));
 
     // ما تُوجَّه إليه الأزرارُ موجودٌ في القناتين.
     const bot = read('server/bot.js');
@@ -294,17 +306,20 @@ const cases = async (src) => {
         breakOf('باقتُه المخفيّةُ تُجهل فلا تُبدَّل (كما كانت)', src, 'raw.filter((p) => p && Number', 'raw.filter((p) => p && p.active !== false && Number', cases, ['runningKept'], ['catalogue', 'oneRefuses']),
         breakOf('والقائمةُ كلُّها مخفيّةٌ ولا يُقال', src, 'if (!shown(list).length)', 'if (!list.length)', cases, ['runningKept'], ['oneRefuses']),
         breakOf('المدفوعةُ تُفعَّل من البوت', src, '[free ? OPEN(p.id) : SITE()]', '[OPEN(p.id)]', cases, ['paidOnSite'], ['catalogue']),
-        breakOf('السعرُ بلا خصمه', src, '(1 - off / 100)', '1', cases, ['noOldPrice', 'catalogue'], ['paidOnSite']),
+        breakOf('السعرُ بلا خصمه', src, 'const net = netPrice(p);', 'const net = Number(p.price);', cases, ['noOldPrice', 'catalogue'], ['paidOnSite']),
         breakOf('الضريبةُ لا تُضاف', src, 'tax.enabled && tax.add_on_top', 'tax.enabled && !tax.add_on_top', cases, ['catalogue', 'vatInside'], ['paidOnSite']),
         breakOf('ضريبةٌ مطفأةٌ تُعرض', src, 'if (tax && tax.enabled && tax.add_on_top)', 'if (tax && tax.add_on_top)', cases, ['vatInside'], ['catalogue']),
         breakOf('تُختار باقةٌ قبل التوثيق', src, 'const closed = sub.needsVerification || !!sub.appStore;', 'const closed = !!sub.appStore;', cases, ['closedHub', 'oneRefuses'], ['catalogue']),
         breakOf('ومن اشترك من المتجر', src, 'const closed = sub.needsVerification || !!sub.appStore;', 'const closed = sub.needsVerification;', cases, ['closedHub'], ['oneRefuses']),
-        breakOf('الباقةُ السارية تُختار ثانيةً', src, 'later || (running && sub.renews)', 'later', cases, ['closedHub'], ['catalogue']),
-        breakOf('زرٌّ لباقةٍ بلا مقابل والقاعدةُ ترفضها', src, 'closed || later || (running', 'closed || (running', cases, ['runningKept'], ['closedHub']),
+        breakOf('الباقةُ السارية تُختار ثانيةً', src, 'next || (running && (free || sub.renews))', 'next', cases, ['closedHub', 'freeRunning'], ['catalogue']),
+        breakOf('زرٌّ لباقةٍ ساريةٍ بلا مقابلٍ أُوقف تجديدُها', src, 'running && (free || sub.renews)', 'running && sub.renews', cases, ['freeRunning'], ['closedHub', 'runningKept']),
+        breakOf('والتي تبدأ وحدها يُقال عنها «بعد انتهاء باقتك»', src, 'free && sub.nextPkg && sub.nextPkg.id === p.id ? sub.nextPkg : null', 'null', cases, ['nextFree'], ['runningKept']),
+        breakOf('زرٌّ لباقةٍ بلا مقابل والقاعدةُ ترفضها', src, 'closed || later || next || (running', 'closed || next || (running', cases, ['runningKept'], ['closedHub']),
         breakOf('باقةٌ لا يُعرف ثمنُها تُعدّ بلا ثمن', src, '!(current && netPrice(current) === 0)', '!!current && netPrice(current) > 0', cases, ['runningKept'], ['closedHub']),
         breakOf('المجّانيّةُ تعرض الباقات', src, "if (!sub.required || sub.state === 'exempt') return { intro: status(sub), cards: [] };", '', cases, ['freeHidesPackages'], ['catalogue']),
-        breakOf('لا يُنبَّه إلى مواقعَ أقلّ', src, 'locationsOf(p) < sub.maxLocations', 'false', cases, ['warnsFewer'], ['oneRefuses']),
-        breakOf('ويُنبَّه بلا داعٍ', src, 'locationsOf(p) < sub.maxLocations', 'true', cases, ['warnsFewer'], ['oneRefuses']),
+        breakOf('لا يُنبَّه إلى مواقعَ أقلّ', src, 'Math.max(locationsOf(p), sub.ownCap || 0) < sub.maxLocations', 'false', cases, ['warnsFewer'], ['oneRefuses']),
+        breakOf('ويُنبَّه بلا داعٍ', src, 'Math.max(locationsOf(p), sub.ownCap || 0) < sub.maxLocations', 'true', cases, ['warnsFewer'], ['oneRefuses']),
+        breakOf('ومن خصّته الإدارةُ بسقفٍ يُخوَّف منها', src, 'sub.ownCap || 0', '0', cases, ['warnsFewer'], ['oneRefuses']),
         breakOf('رقمُ الباقة نصّاً', src, 'p_package_id: Number(id)', 'p_package_id: id', cases, ['activates'], ['everyRefusalSaid']),
         breakOf('سببٌ يسقط إلى «تعذّر»', src, "package_running: 'subs_running',", '', cases, ['everyRefusalSaid'], ['activates']),
         breakOf('سقفٌ بلا اسمه الثاني', src, "|| code === 'location_cap' ", '', cases, ['refusals'], ['databaseSentence']),

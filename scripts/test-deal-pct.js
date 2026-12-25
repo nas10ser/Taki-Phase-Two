@@ -58,7 +58,8 @@ if (!fs.existsSync(built)) {
 const Module = require('module');
 const origResolve = Module._resolveFilename;
 Module._resolveFilename = function (req, ...rest) {
-    if (/[\\/]shared[\\/]phone$/.test(req)) return path.join(root, 'shared', 'phone.js');
+    const m = /[\\/]shared[\\/]([\w-]+)$/.exec(req);
+    if (m) return path.join(root, 'shared', `${m[1]}.js`);
     return origResolve.call(this, req, ...rest);
 };
 

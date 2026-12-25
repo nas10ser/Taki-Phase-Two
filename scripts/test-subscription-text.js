@@ -50,8 +50,12 @@ const every = () => {
                 const ways = state !== 'paid' || !appRenews ? [{ endsRenews: renews && state === 'paid', renewsAt: null, paymentFailed: false, paidUntil: appStore ? null : endsAt }]
                     : [{ endsRenews: true, renewsAt: endsAt, paymentFailed: false, paidUntil: null }, { endsRenews: false, renewsAt: '2026-12-20T09:00:00Z', paymentFailed: false, paidUntil: endsAt },
                         { endsRenews: false, renewsAt: null, paymentFailed: true, paidUntil: null }, { endsRenews: false, renewsAt: null, paymentFailed: true, paidUntil: endsAt }];
-                for (const way of ways) out.push({ required, state, freeDays: 30, freeLeft, endsAt, ...way, daysLeft, pkg: state === 'free_period' ? null : pkg, maxLocations: 10, locationsAfter,
-                    appStore, appRenews, renews: renews && state === 'paid', freeRenewal: renews && !appStore, needsVerification, canPay: true });
+                // وباقةٌ تبدأ بعد الجارية: أضيقُ منها · وأوسع · وبلا مقابلٍ تتجدّد وحدها، ولمتجرها سقفٌ أوسعُ من مواقعها
+                const nexts = state === 'paid' && endsAt && !appStore && freeLeft === null
+                    ? [null, { id: 1, ar: 'باقة البداية', en: 'Starter', max: 3, cap: 3, startsAt: '2026-12-20T20:59:59Z', startsIn: 12, renews: false }, { id: 5, ar: 'باقة التوسع', en: 'Scale', max: 25, cap: 25, startsAt: '2026-12-20T20:59:59Z', startsIn: 1, renews: false },
+                        { id: 3, ar: 'باقة الشركاء', en: 'Partners', max: 3, cap: 12, startsAt: '2026-12-20T20:59:59Z', startsIn: 0, renews: true }] : [null];
+                for (const way of ways) for (const nextPkg of nexts) out.push({ required, state, freeDays: 30, freeLeft, endsAt, ...way, nextPkg, daysLeft, pkg: state === 'free_period' ? null : pkg, maxLocations: 10, locationsAfter,
+                    appStore, appRenews, renews: nextPkg ? nextPkg.renews : renews && state === 'paid', freeRenewal: nextPkg ? null : renews && !appStore, needsVerification, canPay: true });
             }
     return out;
 };
@@ -67,6 +71,7 @@ const cases = (patched = {}) => {
     const read_ = (o) => T.parseSubscription(raw(o));
     const say = (s, ar) => { const d = T.describeSubscription(s, ar); return { ...d, all: [d.title, ...d.body, ...d.facts.flatMap((f) => [f.label, f.value]), d.when?.label ?? '', d.when?.value ?? ''].join('\n') }; };
     const both = ALL.map((s) => [s, say(s, true), say(s, false)]);
+    const NEXT = { id: 2, ar: 'أ', en: 'A', max: 5 }, withNext = both.filter(([s]) => s.nextPkg);
     const leads = (s, d) => (d.next === 'packages' ? s.required && !s.needsVerification && s.state !== 'exempt' && s.state !== 'waiting' : d.next === 'verify' ? s.needsVerification && s.required : d.next === null);
     const stays = (s) => s.state === 'exempt' || (s.state === 'paid' && !s.required);
     const next = (code, lang) => (new RegExp(`WHEN '${code}'\\s+THEN '([^'\\n]*${lang === 'ar' ? '[\\u0600-\\u06FF]' : '[a-z]'}[^'\\n]*)'`, 'g').exec(SQL) ?? [])[1];
@@ -107,13 +112,14 @@ const cases = (patched = {}) => {
             && cap.outOf(2, 3, true) === '2 من 3' && cap.outOf(2, 3, false) === '2 of 3' && cap.inUseText(2, 3, true) === 'سقف متجرك 3 مواقع • المستعمل الآن 2' && cap.inUseText(1, 3, false) === 'Your store can use 3 locations • 1 in use now',
         parse: read_({}).maxLocations === 3 && [null, 'x', raw({ state: 'trial' }), raw({ required: 'true' }), raw({ max_locations: null }), raw({ max_locations: 0 })].every((r) => T.parseSubscription(r) === null)
             && read_({ package: { id: 1, ar: '', en: 'Basic', max: 3 } }).pkg.ar === 'Basic' && read_({ package: { ar: 'x' } }).pkg === null && read_({ app_store: 'huawei' }).appStore === null && read_({ can_pay: 1 }).canPay === false
+            && JSON.stringify(read_({ next_package: { ...NEXT, starts_at: 'd', starts_in: 4, cap: 9, renews: true } }).nextPkg) === JSON.stringify({ ...NEXT, cap: 9, startsAt: 'd', startsIn: 4, renews: true }) && read_({ next_package: { ...NEXT, starts_at: 'd' } }).nextPkg.cap === 5 && read_({ open_pay: 'c1' }).openPay === 'c1' && read_({}).openPay === null && read_({ next_package: NEXT }).nextPkg === null && read_({}).nextPkg === null && read_({ pay_why: 'closed' }).payWhy === 'closed'
             && ['paidUntil', 'renewsAt', 'endsRenews', 'paymentFailed'].every((k) => { const f = read_({ paid_until: 'p', renews_at: 'r', ends_renews: true, payment_failed: true }); return f[k] === { paidUntil: 'p', renewsAt: 'r', endsRenews: true, paymentFailed: true }[k] && !read_({})[k]; }),
         clean: ALL.length > 5000 && both.every(([, ar, en]) => !BROKEN.test(ar.all + en.all) && !PRICE.test(ar.all + en.all) && !AR.test(en.all) && !/[A-Za-z]/.test(ar.all)),
         leads: both.every(([s, ar, en]) => leads(s, ar) && ar.next === en.next && ar.body.length > 0 && en.body.length === ar.body.length),
         ended: both.filter(([s]) => s.state === 'ended').every(([, ar, en]) => ar.next !== null && ar.all.includes('ولم يُحذف منها شيء') && en.all.includes('Nothing was deleted') && !/بلا حد|حتى \d+ مواقع/.test(ar.all) && !/unlimited|up to/.test(en.all))
             && both.filter(([s]) => s.state === 'free_period').every(([, ar, en]) => ar.all.includes('بلا حد') && en.all.includes('unlimited')),
         // «تتجدّد في» لما يتجدّد وحده، وموعدُ تجديدٍ آخرُ يُقال بيومه، وما تعذّر تحصيلُه لا يُقال عنه «سارٍ» وهو كلُّ ما له
-        renewal: both.filter(([s]) => s.state === 'paid' && s.endsAt).every(([s, ar, en]) => ar.when.label === (s.endsRenews ? 'تتجدد في' : 'تنتهي في') && en.when.label === (s.endsRenews ? 'Renews on' : 'Ends on')
+        renewal: both.filter(([s]) => s.state === 'paid' && s.endsAt).every(([s, ar, en]) => ar.when.label === (s.endsRenews && !s.nextPkg ? 'تتجدد في' : 'تنتهي في') && en.when.label === (s.endsRenews && !s.nextPkg ? 'Renews on' : 'Ends on')
             && (!(s.required && s.renewsAt && !s.endsRenews) || (ar.all.includes('يتجدد في 20 ديسمبر 2026') && en.all.includes('renews on 20 December 2026')))),
         failed: [true, false].every((alone) => both.filter(([s]) => s.paymentFailed && s.required && s.endsAt && (s.paidUntil === null) === alone).every(([, ar, en]) => (ar.title === 'تعذّر تجديد اشتراكك') === alone && (en.title === 'Your renewal payment did not go through') === alone
             && (ar.tone === 'soon') === alone && ar.all.includes('حدّث وسيلة الدفع هناك') && en.all.includes('Update your payment method there') && !/يتجدد في|وتجديده/.test(ar.all)))
@@ -122,6 +128,21 @@ const cases = (patched = {}) => {
         stopped: ['apple', 'google'].every((k) => [true, false].every((isRTL) => T.describeSubscription({ ...one({ appStore: k, appRenews: true, renews: true, endsRenews: true }) }, isRTL).body.join(' ').includes(isRTL ? 'وإن كنت أوقفته' : 'If you have already turned renewal off') === (k === 'apple'))),
         appStore: both.filter(([s]) => s.appStore && s.appRenews && stays(s)).every(([, ar, en]) => ar.all.includes('أوقف تجديده من إعدادات جوالك') && /stop/i.test(en.all)),
         after: T.describeSubscription(one({ locationsAfter: 1, freeLeft: 7 }), true).body.join(' ').includes('سقف مواقعك إلى موقع واحد') && !T.describeSubscription(one({ locationsAfter: 10, freeLeft: 7 }), true).body.join(' ').includes('سقف مواقعك'),
+        // في البطاقة تاريخان: «تنتهي في» للجارية، وما بعدها باسمه حتى آخره — ولا يُقال «هذا التاريخ» عن أيّهما
+        nextSaid: withNext.length > 50 && withNext.every(([s, ar, en]) => {
+            const n = s.nextPkg, left = { 12: ['بقي 12 يوماً', '12 days left'], 1: ['تنتهي غداً', 'ends tomorrow'], 0: ['تنتهي اليوم', 'ends today'] }[n.startsIn], fact = (d, l) => d.facts.find((f) => f.label === l)?.value;
+            const less = n.cap < s.maxLocations, last = !n.renews && s.required;
+            return ar.when.value === `20 ديسمبر 2026 — ${left[0]}` && en.when.value === `20 December 2026 — ${left[1]}` && fact(ar, 'تنتهي في') === ar.when.value && fact(en, 'Ends on') === en.when.value
+                && fact(ar, 'وبعدها') === (n.renews ? `«${n.ar}» بلا مقابل، وتتجدد وحدها` : `«${n.ar}» حتى ${T.subDay(s.endsAt, true)}`) && fact(en, 'Then') === (n.renews ? `"${n.en}" at no charge, and it renews by itself` : `"${n.en}" until ${T.subDay(s.endsAt, false)}`)
+                && ar.all.includes(`في 20 ديسمبر 2026 يصير لمتجرك حتى ${T.locationsText(n.cap, true)}`) === less && en.all.includes(`On 20 December 2026 your store goes to up to ${T.locationsText(n.cap, false)}`) === less
+                && ar.all.includes(`باقتك قبل ${T.subDay(s.endsAt, true)} لتبقى`) === last && en.all.includes(`package before ${T.subDay(s.endsAt, false)} to keep`) === last && !/هذا التاريخ|that date/.test(ar.all + en.all) && (ar.next === null) === !last
+                && ar.all.includes('باقتك التالية تبدأ وحدها') === n.renews && en.all.includes('your next package starts by itself') === n.renews;
+        }),
+        // وحين ينتهيان معاً يُقاس النزولُ من سقف الأخيرة لا من سقف الجارية
+        afterBoth: [[3, 3, false], [3, 2, true], [25, 10, true]].every(([cap, to, said]) => {
+            const d = T.describeSubscription(one({ endsAt: '2026-12-31T20:59:59Z', freeLeft: 7, locationsAfter: to, nextPkg: { id: 1, ar: 'أ', en: 'A', max: cap, cap, startsAt: '2026-12-20T20:59:59Z', startsIn: 3, renews: false } }), true).body.join(' ');
+            return d.includes(`وحين تنتهي باقتاك يعود سقف مواقعك إلى ${T.locationsText(to, true)}`) === said && d.includes('وبعدهما لك مدة مجانية محفوظة') && !/باقتك يعود|وبعدها لك/.test(d);
+        }),
         saved: T.describeSubscription(one({ freeLeft: 2 }), true).body.join(' ').includes('مدة مجانية محفوظة: يومان') || T.describeSubscription(one({ freeLeft: 2 }), true).body.join(' ').includes('يومين'),
         soon: T.describeSubscription(one({}), true).tone === 'soon' && T.describeSubscription(one({ daysLeft: 8 }), true).tone === 'ok' && T.describeSubscription(one({ freeLeft: 9 }), true).tone === 'ok',
         day: T.subDay('2026-12-25T21:30:00Z', true) === '26 ديسمبر 2026' && T.subDay('2026-12-25T20:30:00Z', false) === '25 December 2026' && T.leftText(0, true) === 'تنتهي اليوم' && T.leftText(1, true) === 'تنتهي غداً',
@@ -148,7 +169,7 @@ const NAMES = {
     renewal: '② «تتجدّد في» لما يتجدّد وحده، وموعدُ تجديدٍ غيرُه يُقال بيومه', failed: '② وما تعذّر تحصيلُه وهو كلُّ ما له لا يُقال عنه «سارٍ»', stopped: '② ومشتركُ أبل يُقال له الحالان: إن تجدّد وإن كان أوقفه',
     trim: '⑤ وعرضٌ في ستّة مواقعَ لا يُنزع منه شيءٌ قبل أن يصل السقف، ويُنزع ما زاد عليه حين يصل', capUnknown: '⑤ وسقفٌ لم يصل لا يُكتب له رقم',
     parse: '① ما لا يُفهم «لا نعرف»، والناقصُ لا يُخمَّن', clean: `② ${ALL.length} حالاً بلغتين: لغةٌ واحدة، بلا فراغٍ ولا سعر`, leads: '② والطريقُ يصحّ لكلّ حال: التوثيقُ أوّلاً، ولا باقاتِ لمن لا يلزمه', ended: '② ومن انتهت مدّتُه يعرف أن شيئاً لم يُحذف وأين يذهب',
-    appStore: '③ ومن يُخصم منه في متجر التطبيقات بلا حاجة يُقال له كيف يوقفه', after: '② ومن ينزل سقفُه بعدها يُقال له إلى كم — ومن لا ينزل لا يُخوَّف', saved: '② والأيّامُ المحفوظةُ بعد الباقة تُذكر', soon: '② والتنبيهُ لمن عليه أن يختار قريباً وحده',
+    appStore: '③ ومن يُخصم منه في متجر التطبيقات بلا حاجة يُقال له كيف يوقفه', after: '② ومن ينزل سقفُه بعدها يُقال له إلى كم — ومن لا ينزل لا يُخوَّف', nextSaid: '② ومن دفع باقةً تبدأ بعد الجارية يُقال له متى تبدأ، والأضيقُ وحدها يُقال معها إلى كم ينزل', afterBoth: '② وحين تنتهيان معاً يُقال ما ينزل عن سقف الأخيرة', saved: '② والأيّامُ المحفوظةُ بعد الباقة تُذكر', soon: '② والتنبيهُ لمن عليه أن يختار قريباً وحده',
     day: '② والتاريخُ بيوم الرياض', lines: '② والسطرُ المختصر لكلّ حال', db: '④ والخطوةُ في الرسالة هي الخطوةُ في الصفحة', caps: '⑤ سقفُ المواقع بصيغة عدده، بلغتين', capWay: '⑤ ولا يُنصح بترقيةٍ قد لا تكون، ولكلّ موضعٍ خطوتُه',
     draft: '⑥ النموذجُ يبدأ بباقة المتجر وسعرِها الشهريّ وتاريخ الرياض', wrong: '⑥ ويومٌ مضى أو تاريخٌ لا وجودَ له يُرفض قبل الإرسال', sent: '⑥ وما يُرسل هو ما على الشاشة، إلى آخر اليوم', states: '⑥ ولكلّ حالٍ اسمُها، والمجهولُ بلا اسم',
 };
@@ -176,8 +197,16 @@ const NAMES = {
         on(TEXT, 'المعفى يُخصم منه ولا يُقال له', 'if (s.appStore && s.appRenews)', 'if (false)', ['appStore']),
         on(TEXT, '«العروض: بلا حد» لمن عروضُه متوقّفة', "if (s.state !== 'ended') facts.push({ label: L('العروض والحجوزات'", "facts.push({ label: L('العروض والحجوزات'", ['ended']),
         on(TEXT, 'التاريخُ بتوقيت لندن', "timeZone: 'Asia/Riyadh'", "timeZone: 'UTC'", ['day']),
-        on(TEXT, 'سقفٌ لا ينزل يُقال إنه ينزل', 's.locationsAfter < s.maxLocations', 's.locationsAfter <= s.maxLocations', ['after']),
-        on(TEXT, 'الأيّامُ المحفوظةُ لا تُذكر فيُستعجل بالاختيار', 'const kept = last && s.required ? s.freeLeft || 0 : 0;', 'const kept = 0;', ['after', 'saved', 'soon']),
+        on(TEXT, 'سقفٌ لا ينزل يُقال إنه ينزل', 's.locationsAfter < lastCap', 's.locationsAfter <= lastCap', ['after', 'afterBoth']),
+        on(TEXT, 'الباقةُ التاليةُ لا تُذكر', "const after = s.state === 'paid' && s.endsAt ? s.nextPkg : null;", 'const after = null;', ['nextSaid', 'renewal', 'leads', 'afterBoth']),
+        on(TEXT, 'سقفُها الأوسعُ يُقال إنه نزول', 'after.cap < s.maxLocations)', 'after.cap !== s.maxLocations)', ['nextSaid']),
+        on(TEXT, 'ومواقعُ الباقة تُقال مواقعَ المتجر', 'cap: num(r.next_package.cap) ?? next.max', 'cap: next.max', ['parse']),
+        on(TEXT, 'وما يتجدّد وحده يُقال إنه ينتهي', 'value: after.renews ? L(', 'value: false ? L(', ['nextSaid']),
+        on(TEXT, 'وصاحبُ ما يتجدّد يُطالَب بالاختيار', 'const renews = after ? after.renews : s.renews;', 'const renews = after ? false : s.renews;', ['nextSaid']),
+        on(TEXT, 'و«هذا التاريخ» وفي البطاقة تاريخان', 'const by = after ? L(subDay(s.endsAt, true), subDay(s.endsAt, false)) : ', 'const by = ', ['nextSaid']),
+        on(TEXT, 'ونهايةُ الاثنتين تُقاس بسقف الجارية', 'const lastCap = after ? after.cap ?? s.maxLocations : s.maxLocations;', 'const lastCap = s.maxLocations;', ['afterBoth']),
+        on(TEXT, 'باقةٌ تاليةٌ بلا يومِ بدايةٍ تُعرض', 'next && str(r.next_package.starts_at)', 'next', ['parse']),
+        on(TEXT, 'الأيّامُ المحفوظةُ لا تُذكر فيُستعجل بالاختيار', 'const kept = last && s.required ? s.freeLeft || 0 : 0;', 'const kept = 0;', ['after', 'saved', 'soon', 'afterBoth']),
         on(TEXT, 'الصفحةُ تقول غيرَ ما في الرسالة', 'بعد اختيار باقتك أعد تفعيل كل عرض من', 'بعد اختيار باقتك تعود عروضك من', ['db']),
         on(FAQ, 'الأسئلةُ تقول إن كلَّ اشتراكٍ يتجدّد (كما كان)', 'a: <p>ما تشتريه من داخل التطبيق (App Store أو Google Play) <strong>يتجدّد', 'a: <p>الاشتراك المدفوع <strong>يتجدّد', ['legal']),
         on(TERMS, 'والشروطُ الإنجليزيّة كذلك', 'what was bought inside the app renews unless', 'the subscription auto-renews unless', ['legal']),
@@ -185,7 +214,7 @@ const NAMES = {
         on(FAQ, 'وبالإنجليزيّة وحدها', ' before what you bought in the app renews, and before your package ends if your offers will stop appearing afterwards or your location limit will go down.', ' before a renewal or an end.', ['remind']),
         on(REFUND, 'وتذكيرٌ قبل كلّ تجديدٍ ولو بلا مقابل', 'every renewal that is\n                            charged.', 'every renewal.', ['remind']),
         on(REFUND, 'وصفحتُنا لا توقف إلّا ما دُفع عندنا (كما كان)', 'Refunds for a technical error', 'turning renewal off from our page, and refunds for a technical error', ['remind']),
-        on(REFUND, 'وسياسةُ الاسترداد لا تقول إن ما فعّلته الإدارةُ ينتهي', '، وما فعّلته الإدارة للتاجر ينتهي في تاريخه', '', ['legal']),
+        on(REFUND, 'وسياسةُ الاسترداد لا تقول إن ما فعّلته الإدارةُ ينتهي', '، وما دُفع مرة واحدة أو فعّلته الإدارة للتاجر ينتهي في تاريخه ولا يتجدَّد وحده', '', ['legal']),
         on(DASH, 'السقفُ يُخمَّن ثلاثةً حتى يصل', 'serverCap ?? CAP_UNKNOWN', 'serverCap ?? 3', ['trim']),
         on(DASH, 'ما زاد على السقف يبقى مختاراً والقاعدةُ سترفضه', 'setExtraLocKeys(trimmed);', '', ['trim']),
         on(CAP, 'السقفُ المجهولُ يُكتب «Infinity»', 'cap === CAP_UNKNOWN ? `${used}` : isRTL', 'isRTL', ['capUnknown']),

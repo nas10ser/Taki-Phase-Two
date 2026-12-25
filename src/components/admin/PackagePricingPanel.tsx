@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { packageRepository, type CapSync } from '../../repositories/packageRepository';
 import { effectivePrice, type LocationPackage } from '../../data/packages';
 import { arCount, LOCATIONS } from '../../utils/arPlural';
+import { PACKAGE_DAYS_MAX } from '../../../shared/vatMath';
 import { fieldCss, labelCss } from './sellerStyles';
 import { ADM_FIELD, AdmButton, AdmError, AdmNumber, AdmSection, AdmSelect, AdmSkeleton, AdmSwitch, admCount, admMoney, DAYS, STORES } from './ui';
 
@@ -126,7 +127,7 @@ const PackagePricingPanel: React.FC<{ onSaved?: () => void }> = ({ onSaved }) =>
                             <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-2">
                                 {([
                                     { label: 'عدد المواقع', value: p.max, min: 1, max: 500, fallback: 1, set: (max: number) => update(p.id, { max }) },
-                                    { label: 'المدة (يوم)', value: p.durationDays, min: 1, max: 3650, fallback: 30, set: (durationDays: number) => update(p.id, { durationDays }) },
+                                    { label: 'المدة (يوم)', value: p.durationDays, min: 1, max: PACKAGE_DAYS_MAX, fallback: 30, set: (durationDays: number) => update(p.id, { durationDays }) },
                                     { label: 'سعر المدة كلها (ر.س)', value: p.price, min: 0, max: 1000000, fallback: 0, decimals: true, set: (price: number) => update(p.id, { price }) },
                                     // عددٌ صحيح كعمود المتجر `discount_percentage` (integer): كسرٌ هنا يُعرض بسعرٍ ويُحفظ بغيره. والكسرُ مكانُه السعر.
                                     { label: 'النسبة المخصومة ٪', value: p.discount, min: 0, max: 100, fallback: 0, set: (discount: number) => update(p.id, { discount }) },

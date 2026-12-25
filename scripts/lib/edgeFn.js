@@ -22,16 +22,26 @@ const ts = require('typescript');
 const SUPABASE_IMPORT = 'https://esm.sh/@supabase/supabase-js@2';
 const SUPABASE_IMPORTS = [SUPABASE_IMPORT, 'npm:@supabase/supabase-js@2'];
 
+const compiled = new Map();
+/** نصُّ TypeScript ⇐ جافاسكربت. والنصُّ نفسُه يُترجَم مرّةً: الاختبارُ يُشغّله لكلّ حالة. */
+function compileTs(source, label = 'module') {
+    if (!compiled.has(source)) {
+        const js = ts.transpileModule(source, {
+            compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+            reportDiagnostics: true,
+        });
+        if (js.diagnostics && js.diagnostics.length) {
+            throw new Error(`${label}: لا تُترجَم — ` + js.diagnostics
+                .map((d) => ts.flattenDiagnosticMessageText(d.messageText, ' ')).join(' | '));
+        }
+        compiled.set(source, js.outputText);
+    }
+    return compiled.get(source);
+}
+
 /** يُحمّل الدالّة من نصّها (لا من مسارها) — فتُشغَّل الكسراتُ على نصٍّ معدَّلٍ بلا كتابة ملفّ. */
 function loadEdgeSource(source, { env = {}, createClient, fetch: fetchImpl, imports = {}, globals = {}, label = 'edge function' } = {}) {
-    const js = ts.transpileModule(source, {
-        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-        reportDiagnostics: true,
-    });
-    if (js.diagnostics && js.diagnostics.length) {
-        throw new Error(`${label}: لا تُترجَم — ` + js.diagnostics
-            .map((d) => ts.flattenDiagnosticMessageText(d.messageText, ' ')).join(' | '));
-    }
+    const js = compileTs(source, label);
     let handler = null;
     const Deno = {
         env: { get: (k) => env[k] },
@@ -46,7 +56,7 @@ function loadEdgeSource(source, { env = {}, createClient, fetch: fetchImpl, impo
         throw new Error(`${label}: استيرادٌ غيرُ متوقَّع «${id}»`);
     };
     const netFetch = fetchImpl || (() => { throw new Error(`${label}: نداءُ شبكةٍ بلا fetch ممرَّر`); });
-    new Function('require', 'exports', 'Deno', 'fetch', ...Object.keys(globals), js.outputText)(req, {}, Deno, netFetch, ...Object.values(globals));
+    new Function('require', 'exports', 'Deno', 'fetch', ...Object.keys(globals), js)(req, {}, Deno, netFetch, ...Object.values(globals));
     if (typeof handler !== 'function') throw new Error(`${label}: لم تنادِ Deno.serve`);
     return handler;
 }
@@ -192,4 +202,4 @@ function strictAdmin({ tables = {}, auth = {}, rpc = {} } = {}) {
     return { client, calls, createClient: () => client };
 }
 
-module.exports = { loadEdgeSource, readEdgeSource, post, strictAdmin, SUPABASE_IMPORT };
+module.exports = { loadEdgeSource, readEdgeSource, post, strictAdmin, SUPABASE_IMPORT, compileTs };

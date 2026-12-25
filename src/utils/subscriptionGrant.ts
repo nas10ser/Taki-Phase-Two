@@ -55,8 +55,7 @@ const isDay = (d: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.i
 /** آخرُ لحظةٍ من اليوم بتوقيت الرياض. */
 export const endOfRiyadhDay = (day: string): string => `${day}T23:59:59+03:00`;
 
-export const netPrice = (d: Pick<GrantDraft, 'price' | 'discount'>): number =>
-    Math.max(0, Math.round(d.price * (1 - d.discount / 100) * 100) / 100);
+export { netPrice } from '../../shared/vatMath';
 
 /**
  * باقةُ المتجر الآن كما اتُّفق عليها معه: منها يبدأ النموذج، فلا يُبدَّل سعرُه بسعر الكتالوج ولا تُقصَّر مدّتُه لأن المديرَ

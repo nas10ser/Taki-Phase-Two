@@ -21,13 +21,31 @@ const str = (v) => (typeof v === 'string' && v ? v : null);
  * @param {unknown} raw
  * @returns {MySubscription | null}
  */
+const HOW = ['new', 'more', 'more_first', 'first', 'after'];
+/** ما يُدفع عن باقةٍ كما حسبته القاعدةُ لهذا المتجر، أو سببُ منعها عنه. وما نقص منه شيءٌ لا يُعرض عليه دفع. */
+const parseOffer = (o) => {
+    if (!o || typeof o !== 'object') return null;
+    if (str(o.error)) return { error: o.error, after: str(o.after), cap: num(o.cap) };
+    const [net, vat, total, rate] = [num(o.net), num(o.vat), num(o.total), num(o.rate)];
+    if (net === null || vat === null || total === null || rate === null || !HOW.includes(o.how)) return null;
+    if (!Number.isInteger(o.halalas) || o.halalas <= 0 || Math.round(total * 100) !== o.halalas) return null;
+    if (!str(o.starts_at) || !str(o.ends_at) || !str(o.until)) return null;
+    return { net, vat, total, rate, vatOn: o.vat_on === true, halalas: o.halalas, how: o.how, cap: num(o.cap), startsAt: o.starts_at, endsAt: o.ends_at, until: o.until };
+};
 const parseSubscription = (raw) => {
     if (!raw || typeof raw !== 'object') return null;
     const r = raw;
     if (!STATES.includes(r.state) || typeof r.required !== 'boolean') return null;
     const max = num(r.max_locations);
     if (max === null || max < 1) return null;
-    const p = r.package && typeof r.package === 'object' && num(r.package.id) !== null ? r.package : null;
+    const named = (p) => (p && typeof p === 'object' && num(p.id) !== null
+        ? { id: p.id, ar: str(p.ar) || str(p.en) || '', en: str(p.en) || str(p.ar) || '', max: num(p.max) } : null);
+    const next = named(r.next_package);
+    /** @type {Record<string, any>} */
+    const offers = {};
+    if (r.can_pay === true && r.offers && typeof r.offers === 'object') {
+        for (const [id, o] of Object.entries(r.offers)) { const offer = parseOffer(o); if (offer) offers[id] = offer; }
+    }
     return {
         required: r.required,
         state: r.state,
@@ -39,7 +57,9 @@ const parseSubscription = (raw) => {
         endsRenews: r.ends_renews === true,
         paymentFailed: r.payment_failed === true,
         daysLeft: num(r.days_left),
-        pkg: p ? { id: p.id, ar: str(p.ar) || str(p.en) || '', en: str(p.en) || str(p.ar) || '', max: num(p.max) } : null,
+        pkg: named(r.package),
+        nextPkg: next && str(r.next_package.starts_at)
+            ? { ...next, cap: num(r.next_package.cap) ?? next.max, startsAt: r.next_package.starts_at, startsIn: num(r.next_package.starts_in), renews: r.next_package.renews === true } : null,
         maxLocations: max,
         locationsAfter: num(r.locations_after),
         appStore: r.app_store === 'apple' || r.app_store === 'google' ? r.app_store : null,
@@ -48,6 +68,10 @@ const parseSubscription = (raw) => {
         freeRenewal: typeof r.free_renewal === 'boolean' ? r.free_renewal : null,
         needsVerification: r.needs_verification === true,
         canPay: r.can_pay === true,
+        payWhy: str(r.pay_why),
+        openPay: str(r.open_pay),
+        ownCap: num(r.own_cap),
+        offers,
     };
 };
 /**
@@ -59,7 +83,7 @@ const freeForAll = (maxLocations) => ({
     required: false, state: 'free_all', freeDays: 0, freeLeft: null, endsAt: null, daysLeft: null, pkg: null,
     paidUntil: null, renewsAt: null, endsRenews: false, paymentFailed: false,
     maxLocations, locationsAfter: null, appStore: null, appRenews: false, renews: false, freeRenewal: null,
-    needsVerification: false, canPay: false,
+    needsVerification: false, canPay: false, payWhy: null, openPay: null, ownCap: null, nextPkg: null, offers: {},
 });
 /**
  * انتهت مدّتُه ويلزمه أن يختار باقة: لا يُضيف عرضاً ولا يُعيد تفعيل متوقّف. وما لم يُعرف لا يقفل شيئاً.
@@ -110,7 +134,17 @@ const describeSubscription = (s, isRTL, names = {}) => {
         facts.push({ label: s.state === 'ended' ? L('آخر باقة', 'Last package') : L('الباقة', 'Package'), value: pkgName });
     }
     let when = null;
-    if (s.endsAt && (s.state === 'paid' || s.state === 'free_period')) {
+    /** الباقةُ التي تبدأ حين تنتهي السارية: عندها «تنتهي في» موعدُ السارية، وما بعدها سطرٌ وحده. */
+    const after = s.state === 'paid' && s.endsAt ? s.nextPkg : null;
+    if (after) {
+        when = { label: L('تنتهي في', 'Ends on'), value: subDay(after.startsAt, isRTL) + (after.startsIn === null ? '' : ` — ${leftText(after.startsIn, isRTL)}`) };
+        const then = L(`«${after.ar}»`, `"${after.en}"`);
+        facts.push(when, {
+            label: L('وبعدها', 'Then'),
+            value: after.renews ? L(`${then} بلا مقابل، وتتجدد وحدها`, `${then} at no charge, and it renews by itself`) : L(`${then} حتى ${subDay(s.endsAt, true)}`, `${then} until ${subDay(s.endsAt, false)}`),
+        });
+    }
+    else if (s.endsAt && (s.state === 'paid' || s.state === 'free_period')) {
         const auto = s.state === 'paid' && s.endsRenews; // قد يتجدّد غيرُ ما ينتهي هنا: باقةٌ منّا أطولُ من مشتراه
         when = {
             label: auto ? L('تتجدد في', 'Renews on') : L('تنتهي في', 'Ends on'),
@@ -149,6 +183,12 @@ const describeSubscription = (s, isRTL, names = {}) => {
                 next: s.needsVerification ? 'verify' : 'packages',
             };
         case 'paid': {
+            // ما تصير إليه مواقعُه حين تبدأ التالية، بموعده: في البطاقة تاريخان
+            if (after && after.cap !== null && after.cap < s.maxLocations)
+                body.push(L(`في ${subDay(after.startsAt, true)} يصير لمتجرك حتى ${locationsText(after.cap, true)}، ويتوقف ما زاد على ذلك من عروضك.`,
+                    `On ${subDay(after.startsAt, false)} your store goes to up to ${locationsText(after.cap, false)}, and deals beyond that are paused.`));
+            if (after && after.renews)
+                body.push(L('لا يلزمك شيء: باقتك التالية تبدأ وحدها.', 'Nothing is needed from you: your next package starts by itself.'));
             if (!s.required) {
                 body.push(L('تاكي مجانية للجميع الآن: لا يلزمك تجديد ولا باقة بعدها.', 'TAKI is free for everyone right now: you do not need to renew or to choose a package after it.'));
             }
@@ -172,25 +212,29 @@ const describeSubscription = (s, isRTL, names = {}) => {
             else if (s.freeRenewal) {
                 body.push(L('باقتك بلا مقابل وتتجدد وحدها.', 'Your package costs nothing and renews by itself.'));
             }
-            const last = !s.renews; // لا يتبعها تجديد
+            const renews = after ? after.renews : s.renews;
+            const last = !renews; // لا يتبعها تجديد
+            const lastCap = after ? after.cap ?? s.maxLocations : s.maxLocations; // سقفُ آخرِ ما يسري منها
             const kept = last && s.required ? s.freeLeft || 0 : 0; // أيّامٌ مجّانيّةٌ محفوظةٌ بعدها
             const mustChoose = last && s.required && !kept;
             if (kept)
-                body.push(L(`وبعدها لك مدة مجانية محفوظة: ${daysText(kept, true)}.`, `After it you still have a saved free period: ${daysText(kept, false)}.`));
+                body.push(L(`${after ? 'وبعدهما' : 'وبعدها'} لك مدة مجانية محفوظة: ${daysText(kept, true)}.`, `After ${after ? 'them' : 'it'} you still have a saved free period: ${daysText(kept, false)}.`));
             if (mustChoose) {
+                // في البطاقة تاريخان: يُسمّى المقصود
+                const by = after ? L(subDay(s.endsAt, true), subDay(s.endsAt, false)) : L('هذا التاريخ', 'that date');
                 body.push(s.needsVerification
-                    ? L('وثّق متجرك أولاً، ثم اختر باقتك قبل هذا التاريخ لتبقى عروضك ظاهرة.', 'Verify your store first, then choose your package before that date to keep your deals visible.')
-                    : L('اختر باقتك قبل هذا التاريخ لتبقى عروضك ظاهرة.', 'Choose your package before that date to keep your deals visible.'));
+                    ? L(`وثّق متجرك أولاً، ثم اختر باقتك قبل ${by} لتبقى عروضك ظاهرة.`, `Verify your store first, then choose your package before ${by} to keep your deals visible.`)
+                    : L(`اختر باقتك قبل ${by} لتبقى عروضك ظاهرة.`, `Choose your package before ${by} to keep your deals visible.`));
             }
-            else if (last && s.locationsAfter !== null && s.locationsAfter < s.maxLocations) {
-                body.push(L(`وحين تنتهي باقتك يعود سقف مواقعك إلى ${locationsText(s.locationsAfter, true)}، ويتوقف ما زاد عليه من عروضك.`, `When your package ends, your limit goes back to ${locationsText(s.locationsAfter, false)}, and deals beyond it will be paused.`));
+            else if (last && s.locationsAfter !== null && s.locationsAfter < lastCap) {
+                body.push(L(`وحين تنتهي ${after ? 'باقتاك' : 'باقتك'} يعود سقف مواقعك إلى ${locationsText(s.locationsAfter, true)}، ويتوقف ما زاد عليه من عروضك.`, `When ${after ? 'both packages end' : 'your package ends'}, your limit goes back to ${locationsText(s.locationsAfter, false)}, and deals beyond it will be paused.`));
             }
             // تعذّر التحصيل ولا باقةَ منّا بعده: هذا هو الخبر، لا «سارٍ»
             const failed = s.required && s.paymentFailed && s.endsAt !== s.paidUntil;
             return {
                 tone: failed || (soon && mustChoose) ? 'soon' : 'ok', icon: failed ? '⚠️' : '✅',
                 title: failed ? L('تعذّر تجديد اشتراكك', 'Your renewal payment did not go through') : L('اشتراكك سارٍ', 'Your subscription is active'), body, facts, when,
-                next: s.renews || !s.required ? null : s.needsVerification ? 'verify' : 'packages',
+                next: renews || !s.required ? null : s.needsVerification ? 'verify' : 'packages',
             };
         }
         case 'ended':

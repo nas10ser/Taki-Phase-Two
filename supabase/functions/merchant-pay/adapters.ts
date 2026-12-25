@@ -841,3 +841,103 @@ const checkout: ProviderAdapter = {
 };
 
 export const ADAPTERS: Record<string, ProviderAdapter> = { moyasar, tap, paytabs, payfort, hyperpay, checkout };
+
+// ─────────────── اشتراكُ تاكي نفسِه (v17.46) ───────────────
+// فاتورةٌ على حساب تاكي في ميسر بمفتاحها هي — لا شأنَ لها بحسابات التجّار فوقها.
+// ولا يُصدَّق من أيّ نداءٍ قادمٍ غيرُ رقم الفاتورة: حالُها ومبلغُها يُقرآن من ميسر.
+// 📄 https://docs.moyasar.com/api/invoices
+const SUB_INVOICES = 'https://api.moyasar.com/v1/invoices';
+
+/** ما قالته ميسر عن فاتورة. المبلغُ بالهللات كما أرسلته، والغائبُ غائبٌ لا صفر. */
+export interface SubInvoice { ref: string; status: string; amount?: number; currency?: string; paid_at?: string; }
+/** `refused`: لم تقبل المفتاحَ (أو عنوانَ خادمنا) · `unreachable`: لم تُجب، فيُسأل ثانيةً · `rejected`: ردّت الطلبَ نفسَه */
+export type SubProblem = 'refused' | 'unreachable' | 'rejected';
+export type SubResult<T> = { ok: true; value: T } | { ok: false; problem: SubProblem };
+
+async function subCall(key: string, path: string, method = 'GET', payload?: unknown, waitMs = 12_000): Promise<SubResult<{ status: number; body: Record<string, unknown> }>> {
+    try {
+        const r = await fetch(SUB_INVOICES + path, {
+            method,
+            headers: { Authorization: basicAuth(key), ...(payload ? { 'Content-Type': 'application/json' } : {}) },
+            body: payload ? JSON.stringify(payload) : undefined,
+            signal: AbortSignal.timeout(waitMs),
+        });
+        const text = await r.text();
+        let body: Record<string, unknown> = {};
+        try { body = JSON.parse(text) || {}; } catch { /* جسمٌ ليس JSON: لا يُبنى عليه شيء */ }
+        if (r.status === 401 || r.status === 403) return { ok: false, problem: 'refused' };
+        if (r.status === 429 || r.status >= 500) return { ok: false, problem: 'unreachable' };
+        if (!r.ok && r.status !== 404) {
+            console.error(`sub_gateway_${r.status}:`, str(body.type), str(body.message).slice(0, 160));
+            return { ok: false, problem: 'rejected' };
+        }
+        return { ok: true, value: { status: r.status, body } };
+    } catch (e) {
+        console.error('sub_gateway_unreachable:', str((e as Error)?.name));
+        return { ok: false, problem: 'unreachable' };
+    }
+}
+
+/** صفحةُ الدفع عند ميسر وحدها: لا يُرسَل تاجرٌ ليدفع في عنوانٍ غيرها. */
+function isGatewayPage(url: string): boolean {
+    try {
+        const u = new URL(url);
+        return u.protocol === 'https:' && !u.username && !u.port && /(^|\.)moyasar\.com$/.test(u.hostname);
+    } catch { return false; }
+}
+
+export async function subCreateInvoice(key: string, ask: {
+    halalas: number; description: string; expiresAt: string; notifyUrl: string; returnUrl: string; metadata: Record<string, string>;
+}): Promise<SubResult<{ ref: string; url: string }>> {
+    const r = await subCall(key, '', 'POST', {
+        amount: ask.halalas,
+        currency: 'SAR',
+        description: ask.description,
+        callback_url: ask.notifyUrl,
+        success_url: ask.returnUrl,
+        back_url: ask.returnUrl,
+        expired_at: new Date(ask.expiresAt).toISOString(),
+        metadata: ask.metadata,
+    });
+    if (!r.ok) return r;
+    const ref = str(r.value.body.id);
+    const url = str(r.value.body.url);
+    if (ref && isGatewayPage(url)) return { ok: true, value: { ref, url } };
+    console.error('sub_gateway_page:', ref ? 'address' : 'no_ref');
+    return { ok: false, problem: 'rejected' };
+}
+
+/** حالُ فاتورةٍ عند ميسر. وما لا تعرفه يُقال عنه ذلك (`missing`) ولا يُحسب «لم يُدفع». */
+export async function subReadInvoice(key: string, ref: string, waitMs?: number): Promise<SubResult<SubInvoice>> {
+    const r = await subCall(key, `/${encodeURIComponent(ref)}`, 'GET', undefined, waitMs);
+    if (!r.ok) return r;
+    if (r.value.status === 404) return { ok: true, value: { ref, status: 'missing' } };
+    const b = r.value.body;
+    if (str(b.id) !== ref || !str(b.status)) return { ok: false, problem: 'rejected' };   // جوابٌ لا يخصّ ما سألنا عنه
+    const paid = (Array.isArray(b.payments) ? b.payments as Record<string, unknown>[] : []).find((p) => p?.status === 'paid');
+    // أكّد البنكُ دفعةً بعد أن أُغلقت صفحتُها: الفاتورةُ «ملغاة» والمالُ وصل. فالحكمُ لما دُفع، بمبلغه هو.
+    const late = !!paid && !['paid', 'refunded', 'voided'].includes(str(b.status));
+    const money = late ? paid : b;
+    return {
+        ok: true,
+        value: {
+            ref,
+            status: late ? 'paid' : str(b.status),
+            ...(Number.isInteger(money.amount) ? { amount: money.amount as number } : {}),
+            ...(str(money.currency) ? { currency: str(money.currency) } : {}),
+            ...(paid && (str(paid.updated_at) || str(paid.created_at)) ? { paid_at: str(paid.updated_at) || str(paid.created_at) } : {}),
+        },
+    };
+}
+
+/** فاتورةٌ حلّت محلَّها أخرى تُغلق عند ميسر. وتعذُّرُه لا يُضيّع شيئاً: ما دُفع منهما يُنفَّذ — فلا يُنتظر طويلاً. */
+export async function subCancelInvoice(key: string, ref: string): Promise<void> {
+    await subCall(key, `/${encodeURIComponent(ref)}/cancel`, 'PUT', undefined, 4_000);
+}
+
+/** هل تقبل ميسر هذا المفتاحَ من خادمنا؟ */
+export async function subKeyWorks(key: string): Promise<SubResult<true>> {
+    const r = await subCall(key, '?limit=1');
+    if (!r.ok) return r;
+    return r.value.status === 200 ? { ok: true, value: true } : { ok: false, problem: 'rejected' };
+}

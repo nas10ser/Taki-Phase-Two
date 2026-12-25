@@ -4,10 +4,11 @@ import useListSearch from '../hooks/useListSearch';
 import { supabase } from '../services/supabaseClient';
 import { arCount, LOCATIONS } from '../utils/arPlural';
 import { createT } from '../utils/helpers';
-import { buildInvoiceHtml, invoiceDocument, invoiceDisplayNo, invoiceIsPaid, InvoicePayment, InvoiceTaxSettings, InvoiceCustomer } from '../utils/invoice';
+import { buildInvoiceHtml, invoiceDocument, invoiceDisplayNo, invoiceIsPaid, invoiceAmounts, InvoicePayment, InvoiceTaxSettings, InvoiceCustomer } from '../utils/invoice';
 import { openPrintOverlay, prepared } from '../utils/printOverlay';
 import { subDay } from '../utils/subscription';
 import { invoiceQrForPayment } from '../utils/zatcaQr';
+import { fmtSAR } from '../utils/vat';
 import ListSearchRow from './ListSearchRow';
 
 /**
@@ -116,7 +117,7 @@ const MySubscriptionInvoices: React.FC<{ userId: string; merchantName: string; i
                     <div key={p.id} className="flex items-center gap-2 border border-[var(--border-color)] rounded-xl px-3 py-2">
                         <div className="flex-1 min-w-0">
                             <div className="text-xs font-extrabold text-[var(--text-primary)]">
-                                {subDay(p.paid_at || p.created_at, isRTL)} — {(Number(p.amount) || 0).toLocaleString('en-US')} {t('ر.س', 'SAR')}
+                                {subDay(p.paid_at || p.created_at, isRTL)} — {fmtSAR(invoiceAmounts(p, taxSettings).total)} {t('ر.س', 'SAR')}
                             </div>
                             <div className="text-xs font-bold" style={{ color: paymentLabel(p, isRTL).done ? '#059669' : '#b45309' }}>
                                 {paymentLabel(p, isRTL).text}

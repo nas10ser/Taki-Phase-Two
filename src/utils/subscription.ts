@@ -10,6 +10,23 @@ export type SubState =
     | 'free_period'  // مدّتُه المجّانيّة تجري
     | 'ended';       // انتهت، وعروضُه متوقّفة
 
+/** كيف تدخل الباقةُ المدفوعة على ما له: جديدةٌ · تُمدّد الأخيرة · تُمدّد الجاريةَ وبعدها أخرى · تبدأ الآن قبل الحاليّة · بعد الحاليّة. */
+export type PayHow = 'new' | 'more' | 'more_first' | 'first' | 'after';
+/** ما يُدفع عن باقةٍ كما حسبته القاعدةُ لهذا المتجر الآن. */
+export interface PayOffer {
+    net: number; vat: number; total: number; rate: number; vatOn: boolean;
+    /** المبلغُ الذي رآه: يُرسل مع الطلب، وترفض القاعدةُ إن تغيّر. */
+    halalas: number;
+    how: PayHow;
+    /** مواقعُ متجره وهي سارية: مواقعُها، أو سقفُه الخاصّ إن كان أوسع. */
+    cap: number | null;
+    startsAt: string; endsAt: string;
+    /** نهايةُ حقّه كلِّه بعدها. */
+    until: string;
+}
+/** باقةٌ لا تُدفع الآن، و`after` متى تصحّ. */
+export interface PayBlocked { error: string; after: string | null; cap: number | null }
+
 export interface MySubscription {
     /** النظامُ يلزم الجميع؟ (وإلّا فتاكي مجّانيّةٌ الآن) */
     required: boolean;
@@ -31,6 +48,8 @@ export interface MySubscription {
     /** بأيّام الرياض: صفر = تنتهي اليوم. */
     daysLeft: number | null;
     pkg: { id: number; ar: string; en: string; max: number | null } | null;
+    /** باقةٌ تبدأ حين تنتهي السارية: `cap` مواقعُ متجره حينها، و`renews` بلا مقابلٍ وتتجدّد وحدها. */
+    nextPkg: { id: number; ar: string; en: string; max: number | null; cap: number | null; startsAt: string; startsIn: number | null; renews: boolean } | null;
     maxLocations: number;
     /** سقفُه بعد نهاية باقته، حين تسري له باقة. */
     locationsAfter: number | null;
@@ -44,6 +63,14 @@ export interface MySubscription {
     needsVerification: boolean;
     /** الدفعُ على الموقع مفتوح؟ */
     canPay: boolean;
+    /** ولماذا لا يدفع الآن. */
+    payWhy: string | null;
+    /** محاولةُ دفعٍ لم تُحسم: وصل مالُها وتنتظر الإدارة، أو صفحتُها ما زالت مفتوحة. */
+    openPay: string | null;
+    /** سقفٌ خصّته به الإدارة: لا تُنزله باقة. */
+    ownCap: number | null;
+    /** ما يُدفع عن كلّ باقة، بمعرّفها. */
+    offers: Record<string, PayOffer | PayBlocked>;
 }
 
 export type SubTone = 'ok' | 'info' | 'soon' | 'ended';

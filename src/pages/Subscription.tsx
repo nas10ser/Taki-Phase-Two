@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { useHistory } from 'react-router-dom';
+import { useHistory, useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { fetchPlatformSetting } from '../context/platformSettings';
 import MySubscriptionInvoices from '../components/MySubscriptionInvoices';
 import SubscriptionPackages, { PackageTaxLine } from '../components/SubscriptionPackages';
+import { PayBox, PayReturn } from '../components/SubscriptionPay';
 import SubscriptionStatusCard from '../components/SubscriptionStatusCard';
 import StoreSubscription from '../components/seller/StoreSubscription';
 import type { LocationPackage } from '../data/packages';
@@ -14,9 +15,11 @@ import { packageRepository } from '../repositories/packageRepository';
 import { subscriptionRepository } from '../repositories/subscriptionRepository';
 import { ownStorePackage } from '../utils/subscriptionGrant';
 import { createT } from '../utils/helpers';
+import { goRegister } from '../utils/returnTo';
 import type { InvoiceTaxSettings } from '../utils/invoice';
 import { subscribeErrorMessage } from '../utils/subscribeError';
-import { fewerText, freeForAll, type MySubscription } from '../utils/subscription';
+import { fewerText, freeForAll, subDay, type MySubscription } from '../utils/subscription';
+import { isBlocked, payIdFrom } from '../utils/subscriptionPay';
 
 /**
  * صفحةُ الاشتراك (v17.45): حالةُ المتجر كما قالها الخادم، ثمّ الباقاتُ حين يلزم اشتراك، ثمّ فواتيره.
@@ -25,7 +28,8 @@ import { fewerText, freeForAll, type MySubscription } from '../utils/subscriptio
  *   أرسلته شاشةُ النشر إلى هنا، فيجد كيف يطلب أكثر.
  * - متجرٌ غيرُ موثَّق لا يُطالَب بباقة (قرارُ ناصر ١٩ نوفمبر): لا يستطيع النشر، فلا يدفع عن مدّةٍ لا ينتفع بها.
  * - متجرُ الإدارة لا يلزمه اشتراك، ومنها يرفع سقفَ مواقعه بلا دفع — لا يظهر متجرُه في قائمة التجّار.
- * - الدفعُ على الموقع لم يُفتح بعد (`canPay`)، فلا زرَّ دفعٍ هنا: يُقال ذلك ومعه الطريق.
+ * - زرُّ الدفع لمن تقول القاعدةُ إنه يدفع الآن (`canPay`)، وبالمبلغ الذي حسبته هي. وقبل أن تفتحه الإدارةُ يُقال ذلك ومعه الطريق.
+ * - والعودةُ من صفحة البوّابة تحمل رقمَ المحاولة (`?pay=`)، وجوابُها يُسأل عنه قبل كلّ شيء.
  */
 
 const Box: React.FC<{ icon: string; title: string; children: React.ReactNode; action?: { label: string; go: () => void } }> = ({ icon, title, children, action }) => (
@@ -39,7 +43,7 @@ const Box: React.FC<{ icon: string; title: string; children: React.ReactNode; ac
 );
 
 /** الباقاتُ وما يستطيعه صاحبُ المتجر معها الآن. */
-const Packages: React.FC<{ sub: MySubscription; userId: string; isAdmin: boolean; isRTL: boolean; onChanged: () => Promise<void> }> = ({ sub, userId, isAdmin, isRTL, onChanged }) => {
+const Packages: React.FC<{ sub: MySubscription; userId: string; isAdmin: boolean; isRTL: boolean; onChanged: () => Promise<void>; onPaid: (id: string) => Promise<void> }> = ({ sub, userId, isAdmin, isRTL, onChanged, onPaid }) => {
     const history = useHistory();
     const { customAlert } = useApp();
     const t = createT(isRTL);
@@ -48,6 +52,8 @@ const Packages: React.FC<{ sub: MySubscription; userId: string; isAdmin: boolean
     const [picked, setPicked] = useState<number | null>(null);
     const [busy, setBusy] = useState(false);
     const [attempt, setAttempt] = useState(0);
+    // تبدّل ما له (وصل دفعٌ مثلاً): ما اختاره قبلها لا يبقى معروضاً للدفع مرّةً ثانية.
+    useEffect(() => { setPicked(null); }, [sub.state, sub.endsAt, sub.pkg?.id]);
 
     useEffect(() => {
         let alive = true;
@@ -87,8 +93,14 @@ const Packages: React.FC<{ sub: MySubscription; userId: string; isAdmin: boolean
     };
     const chosen = t(`✅ باقتك الآن «${selected.ar}».`, `✅ Your package is now "${selected.en || selected.ar}".`);
 
+    // السعرُ أو الباقةُ تغيّرا قبل أن يدفع: تُقرأ القائمةُ من جديدٍ في مكانها، ومعها ما يُدفع.
+    const refresh = async () => {
+        await Promise.all([packageRepository.load().then(setAll).catch(() => undefined), onChanged()]);
+    };
+
     // مواقعُها أقلُّ ممّا للمتجر الآن: يعرف قبل أن يفعّلها أن عروضاً ستتوقف.
-    const fewer = Math.max(1, selected.max) < sub.maxLocations
+    const cap = Math.max(1, selected.max, isAdmin ? 0 : sub.ownCap || 0); // وسقفٌ خصّته به الإدارةُ لا تُنزله باقة
+    const fewer = cap < sub.maxLocations
         ? <div style={{ marginTop: 8, fontWeight: 700 }}>{fewerText(sub.maxLocations, isRTL)}</div> : null;
 
     const step = (): React.ReactNode => {
@@ -124,7 +136,12 @@ const Packages: React.FC<{ sub: MySubscription; userId: string; isAdmin: boolean
         if (sub.appStore) {
             return <Box icon="📱" title={t('باقتك من متجر التطبيقات', 'Your package is from the app store')}>{t('غيّرها من صفحة الاشتراك داخل التطبيق.', 'Change it from the subscription page inside the app.')}</Box>;
         }
-        if (isMine && sub.renews) return null;
+        // بلا مقابلٍ وسارية: حالُها وتجديدُها في البطاقة أعلاه، والقاعدةُ تردّ تفعيلَها ثانيةً.
+        if (isMine && (sub.renews || effectivePrice(selected) === 0)) return null;
+        if (effectivePrice(selected) === 0 && sub.nextPkg?.id === selected.id) {
+            const from = subDay(sub.nextPkg.startsAt, isRTL);
+            return <Box icon="📦" title={t('هذه باقتك التالية', 'This is your next package')}>{t(`تبدأ وحدها في ${from} بلا مقابل، ولا يلزمك شيء.`, `It starts by itself on ${from} at no charge, and nothing is needed from you.`)}</Box>;
+        }
         if (effectivePrice(selected) === 0 && priced) {
             return (
                 <Box icon="📦" title={t('باقتك الحالية ما زالت سارية', 'Your current package is still running')} action={{ label: t('اتصل بنا', 'Contact us'), go: () => history.push('/contact') }}>
@@ -144,7 +161,53 @@ const Packages: React.FC<{ sub: MySubscription; userId: string; isAdmin: boolean
                 </Box>
             );
         }
-        if (sub.canPay) return null;
+        if (sub.canPay) {
+            const offer = sub.offers[selected.id];
+            if (offer && !isBlocked(offer)) {
+                // من دفع للتوّ يرى باقتَه لا زرَّ دفعٍ ثانٍ: التمديدُ بضغطةٍ يقصدها.
+                if (isMine && picked !== selected.id) {
+                    return (
+                        <Box icon="📦" title={t('هذه باقتك الجارية', 'This is your running package')} action={{ label: t(`مدّد «${name}»`, `Extend "${name}"`), go: () => setPicked(selected.id) }}>
+                            {t('تمدّدها متى شئت فتُضاف أيامها إلى ما بقي لك، أو تختار باقة أخرى من أعلاه.', 'Extend it whenever you like and its days are added to what you have left, or choose another package above.')}
+                        </Box>
+                    );
+                }
+                return (
+                    <>
+                        {!offer.vatOn && <PackageTaxLine pkg={selected} tax={tax} isRTL={isRTL} />}
+                        <PayBox key={selected.id} pkg={selected} offer={offer} sub={sub} isRTL={isRTL} onRefused={refresh} onPaid={onPaid} />
+                    </>
+                );
+            }
+            if (offer && offer.error === 'covered') {
+                return (
+                    <Box icon="✅" title={t('باقتك تكفي هذا العدد', 'Your package covers this number')}>
+                        {t('لك باقة بلا مقابل تتجدد وحدها وتغطي مواقع هذه الباقة، فلا تدفع إلا لباقة أوسع منها.', 'You have a package at no charge that renews by itself and covers the locations of this one. Pay only for a larger package.')}
+                    </Box>
+                );
+            }
+            if (offer && offer.error === 'two_packages') {
+                const after = offer.after ? subDay(offer.after, isRTL) : '';
+                const both = !sub.nextPkg?.renews; // والتي تتجدّد وحدها بلا مقابلٍ لا تُمدَّد بدفع
+                return (
+                    <Box icon="📦" title={t('لك باقتان الآن', 'You have two packages now')}>
+                        {t(`الجارية والتي بعدها. تمدّد ${both ? 'إحداهما' : 'الجارية'} الآن، أو تختار غيرهما بعد ${after}.`, `The current one and the one after it. You can extend ${both ? 'either of them' : 'the current one'} now, or choose another after ${after}.`)}
+                    </Box>
+                );
+            }
+            return (
+                <Box icon="📡" title={t('تعذّر حساب مبلغ هذه الباقة', 'The amount of this package could not be worked out')} action={{ label: t('إعادة المحاولة', 'Try again'), go: () => void refresh() }}>
+                    {t('لم يُخصم منك شيء. أعد المحاولة، أو اختر باقة أخرى.', 'Nothing was charged. Try again, or choose another package.')}
+                </Box>
+            );
+        }
+        if (sub.payWhy === 'suspended') {
+            return (
+                <Box icon="⛔" title={t('حسابك موقوف', 'Your account is suspended')} action={{ label: t('اتصل بنا', 'Contact us'), go: () => history.push('/contact') }}>
+                    {t('لا تُدفع باقة لحساب موقوف. راسلنا لنراجعه معك.', 'A package cannot be paid for while the account is suspended. Write to us and we will review it with you.')}
+                </Box>
+            );
+        }
         return (
             <>
                 <PackageTaxLine pkg={selected} tax={tax} isRTL={isRTL} />
@@ -165,20 +228,30 @@ const Packages: React.FC<{ sub: MySubscription; userId: string; isAdmin: boolean
 
 const Subscription: React.FC = () => {
     const history = useHistory();
-    const { user, language } = useApp();
+    const { user, language, isAuthReady } = useApp();
     const isRTL = language === 'ar';
     const t = createT(isRTL);
+    const { search } = useLocation();
+    const [payId, setPayId] = useState<string | null>(() => payIdFrom(search));
+    const [paid, setPaid] = useState(0); // دفعةٌ وصلت: تُقرأ الفواتيرُ من جديد
+    const [hidden, setHidden] = useState<string | null>(null); // محاولةٌ أغلق خبرَها
+    const [fromGateway] = useState(!!payId); // قبل هذه الصفحة في سجلّ المتصفّح صفحةُ البوّابة
     const { status, sub: known, maxLocations, reload } = useMySubscription(user?.id);
     // خادمٌ لم تبلغه الهجرة أو قراءةٌ تعذّرت: مفتاحُ المنصّة وحده يقول «مجّانيّةٌ للجميع»، وغيرُ ذلك لا يُخمَّن.
     const { free: settingFree, ask } = useFreeForEveryone(status === 'unknown');
     const retry = () => { ask(); void reload(); };
 
     // 🪤 «ليس مشترياً» لا «تاجر»: متجرُ ناصر على حساب إدارة.
+    if (!user && !isAuthReady) return <div className="m-4 h-44 bg-[var(--gray-100)] rounded-2xl animate-pulse" style={{ marginTop: 'calc(var(--taki-safe-top) + 2.5rem)' }} />;
     if (!user || user.userType === 'buyer') {
         return (
             <div className="p-8 text-center font-tajawal" dir={isRTL ? 'rtl' : 'ltr'} style={{ paddingTop: 'calc(var(--taki-safe-top) + 2rem)' }}>
-                <p className="font-bold text-[var(--text-primary)] mb-5">{t('هذه الصفحة لأصحاب المتاجر.', 'This page is for store owners.')}</p>
-                <button type="button" onClick={() => history.push('/')} className="min-h-[46px] px-6 rounded-xl bg-emerald-700 text-white font-extrabold text-sm">{t('الرئيسية', 'Home')}</button>
+                <p className="font-bold text-[var(--text-primary)] mb-5">
+                    {user ? t('هذه الصفحة لأصحاب المتاجر.', 'This page is for store owners.')
+                        : payId ? t('سجّل الدخول بحساب متجرك لترى نتيجة دفعك. ولا تدفع مرة ثانية: ما دفعته يصلنا ولو لم تسجّل الدخول.', 'Sign in with your store account to see the result of your payment. Do not pay again: what you paid reaches us even if you are not signed in.')
+                            : t('سجّل الدخول بحساب متجرك لترى اشتراكه.', 'Sign in with your store account to see its subscription.')}
+                </p>
+                <button type="button" onClick={() => (user ? history.push('/') : goRegister(history))} className="min-h-[46px] px-6 rounded-xl bg-emerald-700 text-white font-extrabold text-sm">{user ? t('الرئيسية', 'Home') : t('تسجيل الدخول', 'Sign in')}</button>
             </div>
         );
     }
@@ -189,17 +262,26 @@ const Subscription: React.FC = () => {
     // المتجرُ المعفى لا يختار باقة. ومتجرُ الإدارة يرفع سقفَه منها في الحالين، من الموقع لا من التطبيق: لا سعرَ يُعرض
     // في تطبيق المتجرين إلّا ما يبيعه نظامُ دفعهما.
     const store = iapIsStoreFlow();
+    // عاد بغير رابط البوّابة، أو فتح الصفحةَ من جديد: محاولتُه التي لم يُعرف مصيرُها يُسأل عنها قبل أن يدفع ثانيةً.
+    const watch = payId || (known && known.openPay !== hidden ? known.openPay : null);
+    const onPaid = async (id: string) => { setPayId(id); await reload(); window.scrollTo?.({ top: 0, behavior: 'smooth' }); };
     const shows = !!sub && (isAdmin ? !store && !!known : sub.required && sub.state !== 'exempt');
 
     return (
         <div className="pb-28 px-4 max-w-2xl mx-auto font-tajawal animate-fade-in" dir={isRTL ? 'rtl' : 'ltr'} style={{ paddingTop: 'calc(var(--taki-safe-top) + 2.5rem)' }}>
             <div className="flex justify-between items-center gap-3 mb-5">
                 <h1 className="text-2xl font-extrabold text-[var(--text-primary)]">{t('اشتراك متجرك', 'Your store subscription')}</h1>
-                <button type="button" onClick={() => history.goBack()} aria-label={t('رجوع', 'Back')}
+                <button type="button" onClick={() => (fromGateway ? history.push('/seller') : history.goBack())} aria-label={t('رجوع', 'Back')}
                     className="shrink-0 flex items-center gap-1.5 bg-[var(--card-bg)] border border-[var(--border-color)] text-[var(--text-primary)] font-bold text-sm px-3 min-h-[44px] rounded-xl">
                     <span aria-hidden>{isRTL ? '→' : '←'}</span> {t('رجوع', 'Back')}
                 </button>
             </div>
+
+            {!!watch && !store && (
+                <PayReturn key={watch} id={watch} isRTL={isRTL} once={!payId} pulse={sub ? `${sub.state} ${sub.endsAt}` : ''}
+                    onSettled={async (look) => { setPayId(look.id); if (look.status === 'applied') setPaid((n) => n + 1); await reload(); }}
+                    onClose={() => { setHidden(watch); setPayId(null); history.replace('/subscription'); }} />
+            )}
 
             {waiting ? <div className="h-44 bg-[var(--gray-100)] rounded-2xl animate-pulse" />
                 : sub ? <SubscriptionStatusCard sub={sub} onChanged={reload} />
@@ -212,11 +294,11 @@ const Subscription: React.FC = () => {
             {shows && sub && (
                 <>
                     <h2 className="text-lg font-extrabold text-[var(--text-primary)] mt-7 mb-3">
-                        {isAdmin ? t('عدد مواقع متجرك', 'Your store locations') : sub.state === 'paid' ? t('تغيير الباقة', 'Change your package')
-                            : sub.needsVerification ? t('الباقات', 'Packages') : t('اختر باقتك', 'Choose your package')}
+                        {isAdmin ? t('عدد مواقع متجرك', 'Your store locations') : sub.state === 'paid' || sub.needsVerification ? t('الباقات', 'Packages')
+                            : t('اختر باقتك', 'Choose your package')}
                     </h2>
                     {store ? <StoreSubscription sub={sub} isRTL={isRTL} onActivated={reload} />
-                        : <Packages sub={sub} userId={user.id} isAdmin={isAdmin} isRTL={isRTL} onChanged={reload} />}
+                        : <Packages sub={sub} userId={user.id} isAdmin={isAdmin} isRTL={isRTL} onChanged={reload} onPaid={onPaid} />}
                 </>
             )}
 
@@ -226,7 +308,7 @@ const Subscription: React.FC = () => {
                 </Box>
             )}
 
-            <MySubscriptionInvoices userId={user.id} merchantName={user.shop || user.name || user.id} isRTL={isRTL} />
+            <MySubscriptionInvoices key={paid} userId={user.id} merchantName={user.shop || user.name || user.id} isRTL={isRTL} />
         </div>
     );
 };

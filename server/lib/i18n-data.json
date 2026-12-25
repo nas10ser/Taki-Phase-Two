@@ -8239,6 +8239,10 @@
     "ar": "✅ باقتك الحالية",
     "en": "✅ Your current package"
   },
+  "subs_pkg_next": {
+    "ar": "باقتك التالية: تبدأ وحدها في {0}.",
+    "en": "Your next package: it starts by itself on {0}."
+  },
   "subs_pkg_last": {
     "ar": "آخر باقة لك",
     "en": "Your last package"

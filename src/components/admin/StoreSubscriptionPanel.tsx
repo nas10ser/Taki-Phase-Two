@@ -25,13 +25,20 @@ const facts = (s: MySubscription, x: StoreSubscriptionAdmin, showMoney: boolean)
         const net = netPrice({ price: agreed.price, discount: agreed.discount });
         out.push(net > 0 ? `سعرها عليه: ${admMoney(net)} شهرياً قبل الضريبة` : 'باقته بلا مقابل');
     }
-    if (s.endsAt) out.push(`${s.state === 'ended' ? 'انتهت' : s.endsRenews ? 'تتجدد' : s.daysLeft === 0 ? 'تنتهي اليوم' : 'تنتهي'}: ${subDay(s.endsAt, true)}${s.daysLeft && s.state !== 'ended' ? ` (بقي ${admCount(s.daysLeft, DAYS)})` : ''}`);
+    // باقتان: لكلٍّ موعدُها — نهايةُ الثانية بجوار اسم الأولى وعدٌ بأيّامٍ ليست لها.
+    const last = s.state === 'paid' ? s.endsAt : null;
+    const next = last ? s.nextPkg : null;
+    if (next && last) out.push(
+        `تنتهي${next.startsIn === 0 ? ' اليوم' : ''}: ${subDay(next.startsAt, true)}${next.startsIn ? ` (بقي ${admCount(next.startsIn, DAYS)})` : ''}`,
+        `وبعدها: ${next.ar}${next.renews ? '، بلا مقابل وتتجدد وحدها' : ` حتى ${subDay(last, true)}`}`,
+    );
+    else if (s.endsAt) out.push(`${s.state === 'ended' ? 'انتهت' : s.endsRenews ? 'تتجدد' : s.daysLeft === 0 ? 'تنتهي اليوم' : 'تنتهي'}: ${subDay(s.endsAt, true)}${s.daysLeft && s.state !== 'ended' ? ` (بقي ${admCount(s.daysLeft, DAYS)})` : ''}`);
     if (s.freeLeft) out.push(`أيام مجانية محفوظة له${s.state === 'paid' ? ' بعد باقته' : ''}: ${admCount(s.freeLeft, DAYS)}`);
     if (s.appStore) {
         const on = s.renewsAt && !s.endsRenews ? ` في ${subDay(s.renewsAt, true)}` : '';
         out.push(`مشترك من ${s.appStore === 'apple' ? 'App Store' : 'Google Play'}، ${s.paymentFailed ? 'وتعذّر هناك تحصيل تجديده' : s.appRenews ? `ويُجدَّد له من هناك${on}${s.appStore === 'apple' ? '، ما لم يكن أوقفه' : ''}` : 'وأوقف التجديد من هناك'}`);
     }
-    else if (s.state === 'paid') out.push(s.renews ? 'تُجدَّد وحدها' : 'لا تُجدَّد وحدها');
+    else if (s.state === 'paid' && !next) out.push(s.renews ? 'تُجدَّد وحدها' : 'لا تُجدَّد وحدها');
     if (s.needsVerification) out.push('غير موثّق: لا ينشر، ولا تجري أيامه حتى يُوثَّق');
     out.push(`سقف المواقع: ${arCount(s.maxLocations, LOCATIONS)}${x.customCap !== null ? ' (سقف خاص بهذا المتجر)' : ''}`);
     return out;

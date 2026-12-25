@@ -2,6 +2,7 @@ import { supabase } from '../services/supabaseClient';
 import type { LocationPackage } from '../data/packages';
 import { saveErrorMessage } from '../utils/publishError';
 import { locationsText } from '../utils/subscription';
+import { packageDays } from '../../shared/vatMath';
 
 /**
  * كتالوجُ باقات المواقع وأسعارُها — صفٌّ واحدٌ في `platform_settings`، يقرؤه الجميع ويكتبه المديرُ الأعلى
@@ -19,7 +20,7 @@ const sanitize = (arr: any): LocationPackage[] => {
         // السعرُ بخانتين عشريّتين: التقريبُ إلى عددٍ صحيح كان يحوّل 299.99 إلى 300.
         price: Math.max(0, Math.round((Number(p?.price) || 0) * 100) / 100),
         discount: Math.min(100, Math.max(0, Math.round(Number(p?.discount) || 0))),
-        durationDays: Math.max(1, Math.round(Number(p?.durationDays) || 30)),
+        durationDays: packageDays(p?.durationDays),
         ar: String(p?.ar || `باقة ${i + 1}`),
         en: String(p?.en || `Package ${i + 1}`),
         active: p?.active !== false,

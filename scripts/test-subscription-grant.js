@@ -80,6 +80,9 @@ const cases = async (patched = {}) => {
     const old = await at({ state: { error: { code: 'PGRST202', message: 'x' } } }); const oldText = old.ui.text();
     const off = await at({ state: { error: { code: '57014', message: 'x' } } }); const offText = off.ui.text(); off.state = STATE; await off.go('إعادة المحاولة');
     const viewer = await at({}, { canEdit: false });
+    // باقتان: لكلٍّ موعدُها، ولا تُنسب نهايةُ الثانية إلى الأولى
+    const pair = async (over) => (await at({ state: { ...STATE, ends_at: '2027-03-10T20:59:59Z', days_left: 75, next_package: { id: 1, ar: 'الأساسية', en: 'Basic', max: 3, cap: 3, starts_at: '2027-01-10T20:59:59Z', starts_in: 16, renews: false, ...over } } })).ui.text();
+    const [paidNext, freeNext, lastDay] = [await pair({}), await pair({ renews: true }), await pair({ starts_in: 0 })];
 
     const give = async (o, kind, props, before) => { const w = await at(o, props); if (kind) await w.go(kind); if (before) await before(w); await w.go('احفظ'); return w; };
     const pack = await give({}, null, {}, (w) => w.field((p) => p.id === 'grant-notes', '  عميل قديم '));
@@ -138,6 +141,8 @@ const cases = async (patched = {}) => {
         box: ['الباقة: النمو', 'تنتهي: 10 يناير 2027 (بقي 16 يوماً)', 'لا تُجدَّد وحدها', 'سقف المواقع: 10 مواقع', 'ملاحظتك: اتفاق هاتفي', 'باقة سارية'].every((t) => box.includes(t)),
         states: apple.includes('App Store، ويُجدَّد له من هناك، ما لم يكن أوقفه') && goog.includes('Google Play، ويُجدَّد له من هناك') && !goog.includes('أوقف') && !apple.includes('تُجدَّد وحدها') && held.includes('لا تجري أيامه حتى يُوثَّق') && held.includes('أيام مجانية محفوظة له: 12 يوماً') && apple.includes('أيام مجانية محفوظة له بعد باقته: 5 أيام') && over.includes('انتهت: 10 يناير 2027') && !over.includes('بقي') && over.includes('25 موقعاً (سقف خاص بهذا المتجر)'),
         unread: oldText.includes('بعد تشغيل أمر تحديث خادم جدة') && offText.includes('تعذّرت قراءة اشتراك هذا المتجر') && off.ui.text().includes('الباقة: النمو'),
+        two: ['الباقة: النمو', 'تنتهي: 10 يناير 2027 (بقي 16 يوماً)', 'وبعدها: الأساسية حتى 10 مارس 2027'].every((t) => paidNext.includes(t)) && !paidNext.includes('بقي 75') && !paidNext.split('\n').includes('لا تُجدَّد وحدها')
+            && freeNext.includes('وبعدها: الأساسية، بلا مقابل وتتجدد وحدها') && !freeNext.includes('مارس') && lastDay.includes('تنتهي اليوم: 10 يناير 2027') && !lastDay.includes('بقي'),
         viewer: viewer.ui.text().includes('ليس ضمن صلاحياتك') && !viewer.hit('احفظ') && viewer.ui.buttons('احفظ').length === 0,
         pack: ['متجر الورد', 'النمو إلى آخر يوم', 'بسعر 250 ر.س شهرياً', 'ولا تُجدَّد وحدها'].every((t) => pack.asked[0].includes(t)) && pack.last() === '✅ حُفظ.\nوأُرسلت له رسالة.' && pack.changed === 1
             && same(pack.sent(), [{ p_store_id: 's1', p_plan: 'premium', p_expires_at: till, p_package_id: 2, p_amount: 250, p_discount: 0, p_notes: 'عميل قديم', p_send_notification: true, p_max_branches: null }]),
@@ -174,6 +179,7 @@ const cases = async (patched = {}) => {
 const NAMES = {
     box: '① حالُ المتجر: باقتُه ونهايتُها وسقفُه وملاحظةُ المدير', states: '① ومن متجر التطبيقات، ومن ينتظر التوثيق، ومن انتهت مدّتُه', unread: '① وما تعذّرت قراءتُه يُقال، والإعادةُ تقرأ', viewer: '① ومن لا يملك التعديل يرى ولا يكتب',
     pack: '② الباقة: السؤالُ يقول لمن وماذا وبكم، وما يُكتب هو ما في السؤال', poor: '② ومن لا يرى المال لا يراه في السؤال ولا في النموذج', no: '② ومن أبى أو كتب يوماً مضى لا يُكتب له شيء', free: '② الأيّامُ المجّانيّة لمن له باقةٌ تُحفظ بعدها ويُقال ذلك', exempt: '② الإعفاء بلا تاريخٍ ولا رسالةٍ إن أُطفئت', end: '② الإنهاء: ما توقّف الآن وما يتوقّف صباحاً وما يبقى في متجر التطبيقات',
+    two: '① وباقتان: لكلٍّ موعدُها، والتي بعدها باسمها',
     agreed: '② والسعرُ المتّفقُ عليه مع المتجر لا يُبدَّل بسعر الكتالوج ما دامت باقتُه سارية', percent: '② والنسبةُ عددٌ صحيح كعمودها في القاعدة: السعرُ الذي يُسأل عنه هو الذي يُحفظ', nothing: '② وإنهاءُ باقةٍ لا وجودَ لها لا يُقال عنه «حُفظ»',
     refused: '② والرفضُ والانقطاعُ لا يُقال عنهما نجاح', gone: '② وباقةٌ لم تعد في القائمة لا تُبدَّل بغيرها: يختار المدير', days: '② و«آخر يوم» لكلّ نوعٍ من يومه، وما كتبه المديرُ يبقى',
     moved: '④ وسعرٌ تغيّر بعد فتح اللوحة يُسأل عنه كما هو الآن', cutOff: '④ وإن تعذّرت قراءتُه لا يُحفظ شيء، ثمّ يُعاد', nopacks: '② وباقاتٌ لم تُقرأ لا يُمنح منها شيء حتى تُقرأ', twice: '② وأثناء الحفظ لا يُضغط ثانيةً', cap: '③ سقفٌ خاصٌّ يُكتب وحده بلا مساسٍ بالباقة', back: '③ وإعادتُه إلى سقف الباقة، وليلاً تنزل صباحاً',
@@ -218,6 +224,9 @@ const NAMES = {
         on(BULK, 'لا يُقال إن السعر تغيّر', "${moved ? '", "${false ? '", ['moved']),
         on(BULK, 'قراءةٌ تعذّرت يُحفظ بعدها بسعرٍ قديم', 'if (!list) return null;', 'if (!list) return { draft: shownDraft, list: packages ?? [] };', ['cutOff']),
         on(FORM, 'وتختفي الباقاتُ من الشاشة', 'if (l) setPackages(l);', 'setPackages(l);', ['cutOff']),
+        on(PANEL, 'باقتان ونهايةُ الثانية بجوار اسم الأولى (كما كان)', 'const next = last ? s.nextPkg : null;', 'const next: any = null;', ['two']),
+        on(PANEL, 'التاليةُ المدفوعةُ «تتجدد وحدها»', "next.renews ? '، بلا مقابل", "true ? '، بلا مقابل", ['two']),
+        on(PANEL, 'والجاريةُ «لا تُجدَّد» وبعدها ما يتجدّد', "else if (s.state === 'paid' && !next) out.push(", "else if (s.state === 'paid') out.push(", ['two']),
         on(PANEL, 'النموذجُ يبدأ بسعر الكتالوج فوق ما اتُّفق عليه (كما كان)', 'Date.now(), store && currentPackage(store))); }', 'Date.now(), store && { ...currentPackage(store), price: null })); }', ['pack', 'percent', 'agreed']),
         on(PANEL, 'والمدّةُ تُقصَّر إلى ثلاثين يوماً (كما كان)', 'Date.now(), store && currentPackage(store))); }', 'Date.now(), store && { ...currentPackage(store), until: null })); }', ['pack', 'poor', 'agreed', 'days']),
         on(PANEL, 'من لا يرى المال يكتب سعرَ الكتالوج فوق سعر المتجر (كما كان)', 'grantParams(draft, !showMoney && store !== null)', 'grantParams(draft)', ['poor']),

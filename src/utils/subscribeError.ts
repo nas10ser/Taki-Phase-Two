@@ -4,8 +4,8 @@
  * 🔴 بلاغُ ناصر (١٩ نوفمبر ٢٠٢٦): «عند رفع الباقة يتعذّر التفعيل» — وكان يقرأ «payment_not_confirmed» كما هي.
  *    لا لغةَ قواعدِ بياناتٍ في رسالةٍ يراها المستخدم، وكلُّ رسالةٍ هنا تقول ما وقع ثمّ ماذا يفعل.
  *
- * والخادمُ هو من يمنع: باقةٌ لها ثمنٌ لا تُفعَّل إلّا بدفعةٍ أكّدتها بوّابة (`_taki_sub_payment_ok`، v15.40). والصفحةُ
- * لا ترسم زرَّ تفعيلٍ إلّا لباقةٍ بلا مقابل (v17.45)، فما هنا لمن سبقه تغييرُ السعر أو الإعداد.
+ * والخادمُ هو من يمنع: باقةٌ لها ثمنٌ لا تُفعَّل إلّا بدفعةٍ أكّدتها بوّابة. والصفحةُ ترسم زرَّ التفعيل لباقةٍ بلا
+ * مقابل، وزرَّ الدفع لما تقول القاعدةُ إنه يُدفع (v17.46) — فما هنا لمن سبقه تغييرُ السعر أو الإعداد، أو تعثّر دفعُه.
  */
 
 import { sendComplaintPlace } from '../data/complaints';
@@ -14,8 +14,48 @@ export type SubscribeFailure =
     | 'payment_not_confirmed' | 'not_authenticated' | 'not_a_merchant' | 'verify_first' | 'free_mode' | 'exempt'
     | 'unknown_package' | 'package_inactive' | 'package_running' | string | null | undefined;
 
+/** أسماءٌ أخرى للسبب نفسِه: دالّةُ الدفع تكتبها بطريقتها. */
+const SAME: Record<string, string> = {
+    not_seller: 'not_a_merchant', AUTH_REQUIRED: 'not_authenticated', RATE_LIMITED: 'slow_down', NOT_READY: 'closed',
+    bad_package: 'package_inactive', network: 'Failed to fetch',
+};
+
+/** تعثّرُ الدفع من الموقع. ولم يخرج مالٌ في شيءٍ منها: لم تُفتح صفحةُ الدفع أصلاً. */
+const PAY: Record<string, [ar: string, en: string]> = {
+    price_changed: ['💳 تغيّرت هذه الباقة قبل أن تدفع، ولم يُخصم منك شيء. راجع مبلغها ومواقعها ومدتها كما صارت، ثم ادفع.',
+        '💳 This package changed before you paid, and nothing was charged. Check its amount, locations and period as they are now, then pay.'],
+    under_review: ['🕓 وصلنا منك دفع سابق ونراجعه، فلا تدفع مرة ثانية. تصلك رسالة بالنتيجة.', '🕓 We received an earlier payment from you and are reviewing it, so do not pay again. A message will reach you with the result.'],
+    covered: ['📦 باقتك التي بلا مقابل تكفي هذا العدد من المواقع وتتجدد وحدها. الدفع لباقة أوسع منها وحدها.', '📦 Your package at no charge covers this number of locations and renews by itself. Only a larger package is paid for.'],
+    no_price: ['🎁 صارت هذه الباقة بلا مقابل. فعّلها من الصفحة بلا دفع.', '🎁 This package now costs nothing. Activate it on the page without paying.'],
+    two_packages: ['📦 لك باقتان: الجارية والتي بعدها. مدّد إحداهما، أو اختر غيرهما بعد انتهاء الأولى.',
+        '📦 You have two packages: the current one and the one after it. Extend either of them, or choose another when the first ends.'],
+    busy: ['⏳ نفتح لك صفحة الدفع من ضغطتك السابقة. انتظر لحظة ثم أعد المحاولة.', '⏳ We are opening the payment page from your previous tap. Wait a moment, then try again.'],
+    slow_down: ['⏳ محاولات كثيرة متتالية. انتظر قليلاً ثم أعد المحاولة.', '⏳ Too many attempts in a row. Wait a little, then try again.'],
+    gateway_silent: ['📡 لم تُجب بوابة الدفع الآن، فلم تُفتح صفحة الدفع. أعد المحاولة بعد قليل.', '📡 The payment gateway is not answering right now, so the payment page was not opened. Try again shortly.'],
+    app_store: ['📱 باقتك من متجر التطبيقات سارية، فلا تُدفع معها باقة من الموقع حتى لا تدفع مرتين. غيّرها من التطبيق، أو أوقف تجديدها هناك وادفع هنا بعد انتهائها.',
+        '📱 Your package from the app store is running, so no website package is paid for alongside it and you do not pay twice. Change it in the app, or turn off its renewal there and pay here after it ends.'],
+};
+
 export const subscribeErrorMessage = (reason: SubscribeFailure, isRTL: boolean): string => {
-    const r = String(reason || '').trim();
+    const code_ = String(reason || '').trim();
+    const r = SAME[code_] || code_;
+    if (PAY[r]) return PAY[r][isRTL ? 0 : 1];
+    const write = sendComplaintPlace(isRTL);
+    if (r === 'gateway_refused') {
+        return isRTL
+            ? `⚠️ الدفع من الموقع متعطل الآن من جهتنا، ولم يُخصم منك شيء. أعد المحاولة بعد قليل، وإن تكرر فراسلنا من ${write}.`
+            : `⚠️ Paying on the website is down on our side right now, and nothing was charged. Try again shortly, and if it keeps happening write to us from ${write}.`;
+    }
+    if (r === 'closed') {
+        return isRTL
+            ? `💳 الدفع من الموقع مغلق الآن، ولم يُخصم منك شيء. راسلنا من ${write} لنفعّل باقتك.`
+            : `💳 Paying on the website is closed right now, and nothing was charged. Write to us from ${write} and we will activate your package.`;
+    }
+    if (r === 'suspended') {
+        return isRTL
+            ? `⛔ حسابك موقوف، فلا تبدأ له باقة. راسلنا من ${write}.`
+            : `⛔ Your account is suspended, so no package can start for it. Write to us from ${write}.`;
+    }
 
     // نصُّ المتصفّحات الثلاثة حين لا يصل جواب. وقد يكون الطلبُ وصل، فلا يُقال «لم يتغيّر شيء».
     if (/failed to fetch|networkerror|load failed|network request failed/i.test(r)) {
@@ -40,11 +80,10 @@ export const subscribeErrorMessage = (reason: SubscribeFailure, isRTL: boolean):
             : `📦 Your current package is still running; you can choose another when it ends. To change it sooner, write to us from ${sendComplaintPlace(false)}.`;
     }
     if (/payment_not_confirmed/i.test(r)) {
-        // 🪤 كان النصُّ يطلب من التاجر حفظَ مفاتيح بوّابته — وتلك لمال زبائنه لا لباقات تاكي. وما دام الدفعُ على الموقع
-        //    لم يُفتح (`canPay`) فالحالُ واحدة: لا دفعَ ولا خصم (يحرسها `test-subscribe-error.js`).
+        // 🪤 كان النصُّ يطلب من التاجر حفظَ مفاتيح بوّابته — وتلك لمال زبائنه لا لباقات تاكي.
         return isRTL
-            ? '💳 لم تُفعَّل الباقة، ولم يُخصم منك شيء: الدفعُ لباقات تاكي غيرُ متاحٍ الآن.\n\nلرفع باقتك افتح «اتصل بنا» أسفل صفحة «حسابي» وراسلنا.'
-            : '💳 The plan was not activated and nothing was charged: paying for TAKI plans is not available right now.\n\nTo upgrade, open “Contact us” at the bottom of “Profile” and write to us.';
+            ? `💳 هذه الباقة لها ثمن، فلا تُفعَّل إلا بالدفع، ولم يُخصم منك شيء. حدّث الصفحة لترى طريقة الدفع، أو راسلنا من ${write}.`
+            : `💳 This package has a price, so it is activated only by paying, and nothing was charged. Refresh the page to see how to pay, or write to us from ${write}.`;
     }
     if (/not_authenticated/i.test(r)) {
         return isRTL

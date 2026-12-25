@@ -183,6 +183,7 @@ const AdminDashboard: React.FC = () => {
             if (sp.get('tab') !== t) {
                 sp.set('tab', t);
                 sp.delete('q');
+                sp.delete('pay');   // جوابُ دفعة التجربة قُرئ في تبويبه
                 history.push({ pathname: '/admin', search: `?${sp.toString()}` });
             }
         } catch { /* بيئة بلا window */ }

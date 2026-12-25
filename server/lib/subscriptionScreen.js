@@ -9,8 +9,9 @@
  * كلُّ شاشةٍ `{ title, lines, actions }` بنصٍّ خامّ؛ والقناةُ ترسمها بـ`telegram()` أو `whatsapp()`.
  */
 const {
-    parseSubscription, freeForAll, describeSubscription, subscriptionLine, daysText, locationsText, fewerText,
+    parseSubscription, freeForAll, describeSubscription, subscriptionLine, daysText, locationsText, fewerText, subDay,
 } = require('../../shared/subscriptionText');
+const { splitVat, netPrice, packageDays } = require('../../shared/vatMath');
 const { md, DIV } = require('./format');
 
 const HOLDS_ARABIC = /[\u0600-\u06FF]/;
@@ -19,13 +20,8 @@ const IS_CODE = /^[A-Z][A-Z0-9_]{4,}\b/;
 // جملُنا الإنجليزيّةُ للتاجر تبدأ برمزها («🚫 TAKI hid…»)؛ وما عداها خطأُ قاعدةٍ خامّ («new row violates…»).
 const OUR_ENGLISH = /^[^ -~]/;
 
-/** صافي سعر الباقة عن مدّتها كلِّها، بخانتين. */
-const netPrice = (p) => {
-    const off = Math.min(100, Math.max(0, Number(p.discount) || 0));
-    return Math.round((Number(p.price) || 0) * (1 - off / 100) * 100) / 100;
-};
 const locationsOf = (p) => Math.max(1, Number(p.max) || 1);
-const daysOf = (p) => Math.max(1, Number(p.durationDays) || 30);
+const daysOf = (p) => packageDays(p.durationDays);
 const sar = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
 
 function create({ rpc, tr, lang }) {
@@ -90,8 +86,8 @@ function create({ rpc, tr, lang }) {
         lines.push({ label: tr('subs_price'), value: tr('subs_price_for', sar(net), daysText(daysOf(p), rtl(), true)) });
         const rate = Number(tax && tax.rate) || 15;
         if (tax && tax.enabled && tax.add_on_top) {
-            const added = Math.round(net * rate) / 100;
-            lines.push(tr('subs_vat_added', sar(rate), sar(added), sar(Math.round((net + added) * 100) / 100)));
+            const { vat, total } = splitVat(net, rate, false);
+            lines.push(tr('subs_vat_added', sar(rate), sar(vat), sar(total)));
         } else if (tax && tax.enabled) lines.push(tr('subs_vat_inside', sar(rate)));
         return lines;
     }
@@ -121,12 +117,14 @@ function create({ rpc, tr, lang }) {
                 const mine = !!sub.pkg && sub.pkg.id === p.id;
                 const running = mine && sub.state === 'paid';
                 const free = netPrice(p) === 0;
-                const later = free && priced && !running && !closed;
+                const next = free && sub.nextPkg && sub.nextPkg.id === p.id ? sub.nextPkg : null;   // تبدأ وحدها: لا زرَّ لها
+                const later = free && priced && !running && !next && !closed;
                 return {
                     id: p.id, name: nameOf(p),
                     title: `📦 ${nameOf(p)}`,
-                    lines: [...(mine ? [tr(running ? 'subs_pkg_current' : 'subs_pkg_last')] : []), ...packageLines(p, tax), ...(later ? [tr('subs_running')] : [])],
-                    actions: closed || later || (running && sub.renews) ? [] : [free ? OPEN(p.id) : SITE()],
+                    lines: [...(mine ? [tr(running ? 'subs_pkg_current' : 'subs_pkg_last')] : []), ...(next ? [tr('subs_pkg_next', subDay(next.startsAt, rtl()))] : []), ...packageLines(p, tax), ...(later ? [tr('subs_running')] : [])],
+                    // والساريةُ بلا مقابلٍ لا تُفعَّل ثانيةً: القاعدةُ تردّها.
+                    actions: closed || later || next || (running && (free || sub.renews)) ? [] : [free ? OPEN(p.id) : SITE()],
                 };
             }),
         };
@@ -142,7 +140,7 @@ function create({ rpc, tr, lang }) {
         if (!mayActivate) return { ...card, lines: [...card.lines, ...intro.lines.slice(1)], actions: [...card.actions, ...intro.actions, PACKAGES()] };
         const [sub, list] = await Promise.all([load(ids), catalogue()]);
         const p = (list || []).find((x) => x.id === card.id);
-        const fewer = sub && p && locationsOf(p) < sub.maxLocations;
+        const fewer = sub && p && Math.max(locationsOf(p), sub.ownCap || 0) < sub.maxLocations;
         return {
             ...card,
             lines: [...card.lines, tr('subs_free_terms'),
