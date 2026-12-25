@@ -72,27 +72,33 @@ final class PrintFlowTests: XCTestCase {
     }
     private func drag(_ from: Double, _ to: Double) { at(0.5, from).press(forDuration: 0.05, thenDragTo: at(0.5, to)) }
 
+    private func ask(_ path: String) -> String { (try? String(contentsOf: URL(string: "http://localhost:8101/\(path)")!, encoding: .utf8)) ?? "" }
+
+    /// إقلاعاتٌ باردةٌ كثيرة بأيقونةٍ واحدة: العيبُ يقع عند الإقلاع ولا يقع كلَّ مرّة.
     func testNavStaysPut() throws {
         continueAfterFailure = true
-        let fix = ProcessInfo.processInfo.environment["PLAN"] == "fix"
-        let (name, port) = fix ? ("W4", 8104) : ("W1", 8101)
-        var added = add(name, port)
-        for n in 0..<4 where !added { note("محاولةٌ أخرى \(n)"); safari.terminate(); sleep(4); added = add(name, port) }
+        let name = "W1"
+        var added = add(name, 8101)
+        for n in 0..<4 where !added { note("محاولةٌ أخرى \(n)"); safari.terminate(); sleep(4); added = add(name, 8101) }
         guard added else { note("لم تُضف \(name)"); return }
-        guard openIcon(name) else { return }
-        note("رُسمت \(drawn(web, 900))"); sleep(6); shot("\(name)-open")
-        if !fix { act("scroll0"); shot("\(name)-zero") }
-        drag(0.45, 0.92); sleep(3); shot("\(name)-pull0")
-        drag(0.75, 0.25); sleep(3); shot("\(name)-down")
-        for _ in 0..<3 { drag(0.4, 0.95); sleep(1) }
-        sleep(3); shot("\(name)-top")
-        XCUIDevice.shared.press(.home); sleep(3)
-        _ = openIcon(name); _ = drawn(web, 240); sleep(6); shot("\(name)-back")
-        at(0.6, 0.15).tap(); sleep(4); shot("\(name)-kbd")
-        at(0.36, 0.09).tap(); sleep(4); shot("\(name)-kbdclosed")
-        XCUIDevice.shared.press(.home); sleep(2); web.terminate(); sleep(4)
-        _ = openIcon(name); _ = drawn(web, 420); sleep(6); shot("\(name)-cold")
-        drag(0.75, 0.25); sleep(3); shot("\(name)-colddown")
-        XCUIDevice.shared.press(.home); sleep(2)
+        var kinds = ["light", "lightfix", "real", "realfix"]
+        if ProcessInfo.processInfo.environment["PLAN"] == "fix" { kinds = ["lightfix", "light", "realfix", "real"] }
+        let end = Date().addingTimeInterval(24 * 60)
+        for n in 0..<40 {
+            for v in kinds {
+                if Date() > end { return }
+                XCUIDevice.shared.press(.home); sleep(1); web.terminate(); sleep(1)
+                _ = ask("__as?v=\(v)")
+                guard openIcon(name) else { continue }
+                var s = "-"
+                for _ in 0..<40 { sleep(1); s = ask("__last"); if s.hasPrefix("{") && s.contains("\"nav\":[") { break } }
+                sleep(4); s = ask("__last")
+                note("LAUNCH \(v) \(n) \(s)")
+                if s.contains("\"sy\":-") {
+                    shot("\(name)-\(v)\(n)")
+                    if !v.hasSuffix("fix") { act("scroll0"); note("ZERO \(v) \(n) \(ask("__last"))"); shot("\(name)-\(v)\(n)z") }
+                }
+            }
+        }
     }
 }

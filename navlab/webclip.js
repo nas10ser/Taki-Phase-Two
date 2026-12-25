@@ -15,9 +15,20 @@ const VARIANTS = {
     8103: { name: 'W3', edit: (h) => h.replace(/,\s*viewport-fit=cover/, '') },
     8104: { name: 'W4', edit: (h) => h.replace('</head>', '<script src="/__fix.js"></script></head>').replace(/<body/, '<script src="/__fix.js"></script><body') },
 };
-let cmd = { id: 0, what: '' };
+let cmd = { id: 0, what: '' }, as = 'real', last = '';
+/* صفحةٌ خفيفةٌ تُرسم فوراً: رأسٌ وشريطٌ سفليٌّ ثابتان كما في الموقع، بلا أيّ ملفٍّ آخر. */
+const light = (withFix) => `<!DOCTYPE html><html><head><script src="/__probe.js"></script><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="W1"><title>W1</title>
+<style>:root{--taki-safe-top:env(safe-area-inset-top,0px);--taki-safe-bottom:calc(env(safe-area-inset-bottom,0px) + var(--taki-lost,0px))}
+html{height:-webkit-fill-available}body{margin:0;min-height:100dvh;background:#eef;overscroll-behavior-y:none}
+header{position:sticky;top:0;background:#123;color:#fff;padding:calc(20px + var(--taki-safe-top)) 16px 60px}
+.bottom-nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #999;padding:6px 0 var(--taki-safe-bottom)}
+.bottom-nav b{display:block;height:67px}main{height:1600px;background:linear-gradient(#eef,#9ab)}</style>${withFix ? '<script src="/__fix.js"></script>' : ''}</head>
+<body><header>W1</header><main></main><nav class="bottom-nav"><b>الرئيسية</b></nav></body></html>`;
 /* العلاجُ نفسُه من كود الموقع (lost.js تُبنى منه). */
 const fix = require('fs').readFileSync(require('path').join(__dirname, 'lost.js'), 'utf8');
+const fixes = [];
 const probe = `(${function () {
     var env, last = '', n = 0, done;
     try { window.localStorage.setItem('taki_initialized_v8', 'true'); window.localStorage.setItem('taki_home_city', JSON.stringify({ cityId: 'riyadh', regionId: 'riyadh' })); } catch (e) { /* مقفل */ }
@@ -48,18 +59,22 @@ const probe = `(${function () {
 for (const [port, v] of Object.entries(VARIANTS)) {
     http.createServer(async (req, res) => {
         const u = new URL(req.url, 'http://x');
-        if (u.pathname === '/__probe') { console.log(`TAKI_WEB ${v.name} ${Date.now()} ${u.searchParams.get('d')}`); res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); res.end(); return; }
+        if (u.pathname === '/__probe') { const d0 = u.searchParams.get('d'); if (/"st":true/.test(d0) && !/"fix"/.test(d0)) last = d0; if (/"fix":-/.test(d0)) fixes.push(JSON.parse(d0).fix); console.log(`TAKI_WEB ${v.name} ${Date.now()} ${u.searchParams.get('d')}`); res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); res.end(); return; }
         if (u.pathname === '/__probe.js') { res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }); res.end(probe); return; }
         if (u.pathname === '/__fix.js') { res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' }); res.end(fix); return; }
         if (u.pathname === '/__cmd') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(cmd)); return; }
+        if (u.pathname === '/__last') { res.writeHead(200); res.end(`${last || '-'} FIX ${JSON.stringify(fixes)}`); return; }
+        if (u.pathname === '/__as') { as = u.searchParams.get('v'); last = ''; fixes.length = 0; res.writeHead(200); res.end('ok'); return; }
         if (u.pathname === '/__do') { cmd = { id: cmd.id + 1, what: u.searchParams.get('what') }; res.writeHead(200); res.end('ok'); return; }
         if (u.pathname === '/sw.js') { res.writeHead(404); res.end(); return; }
+        if (u.pathname === '/' && as.startsWith('light')) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); res.end(light(as === 'lightfix')); return; }
         const f = await live(u.pathname + u.search).catch((e) => { console.log(`TAKI_WEB ${v.name} ${u.pathname} ${e.message}`); return null; });
         if (!f || !f.ok) { res.writeHead(f ? 404 : 502); res.end(); return; }
         let body = f.body;
         if (/text\/html/.test(f.type)) {
             let h = body.toString('utf8').replace(/<meta http-equiv="?content-security-policy"?[^>]*>/i, '');
             h = v.edit(h);
+            if (as === 'realfix') h = VARIANTS[8104].edit(h);
             h = h.replace(/(<meta name="?apple-mobile-web-app-title"? content="?)[^">]+("?)/, (m, a, b) => a + v.name + b);
             h = h.replace(/<head(?: [^>]*)?>|(?=<meta )/, (m) => `${m}<script src="/__probe.js"></script>`);
             if (!h.includes('/__probe.js') || !h.includes(v.name) || /upgrade-insecure/.test(h)) console.log(`TAKI_WEB ${v.name} لم يُحقن`);
