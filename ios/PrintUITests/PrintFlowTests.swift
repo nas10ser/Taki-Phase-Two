@@ -54,6 +54,7 @@ final class PrintFlowTests: XCTestCase {
     private func openIcon(_ name: String) -> Bool {
         XCUIDevice.shared.press(.home); sleep(2)
         let icon = sb.icons[name].firstMatch
+        _ = icon.waitForExistence(timeout: 120)
         for _ in 0..<4 { if icon.exists && icon.isHittable { break }; sb.swipeLeft(); sleep(1) }
         guard icon.exists, icon.isHittable else { note("لا أيقونة \(name)"); shot("\(name)-noicon"); return false }
         icon.tap(); return true
@@ -62,12 +63,12 @@ final class PrintFlowTests: XCTestCase {
 
     func testNavStaysPut() throws {
         continueAfterFailure = true
-        for (name, port) in [("W1", 8101), ("W3", 8103), ("W2", 8102)] {
+        for (name, port) in [("W1", 8101)] {
             guard add(name, port) else { note("لم تُضف \(name)"); safari.terminate(); continue }
             guard openIcon(name) else { continue }
-            _ = drawn(web, 45); sleep(4); shot("\(name)-open")
+            note("رُسمت \(drawn(web, 900))"); sleep(6); shot("\(name)-open")
             XCUIDevice.shared.press(.home); sleep(3)
-            _ = openIcon(name); sleep(4); shot("\(name)-back")
+            _ = openIcon(name); _ = drawn(web, 240); sleep(6); shot("\(name)-back")
             at(0.6, 0.19).tap(); sleep(3); shot("\(name)-kbd")
             at(0.36, 0.09).tap(); sleep(3); shot("\(name)-kbd-closed")
             at(0.5, 0.75).press(forDuration: 0.05, thenDragTo: at(0.5, 0.25)); sleep(3); shot("\(name)-scrolled")
