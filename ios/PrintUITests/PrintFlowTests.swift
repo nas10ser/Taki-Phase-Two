@@ -1,96 +1,74 @@
 import XCTest
 
+/// أيقونةُ الموقع على الشاشة الرئيسية: تُضاف من Safari كما يفعل الإنسان ثمّ تُفتح منها، والمسبارُ يرسل قياسَه إلى الخادم المحلّيّ.
 @MainActor
 final class PrintFlowTests: XCTestCase {
-    private let app = XCUIApplication(bundleIdentifier: "net.takisa.app")
+    private let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+    private let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
     private func note(_ s: String) { print("TAKI_UI \(s)") }
-    private func any(_ p: String) -> XCUIElement {
-        app.webViews.descendants(matching: .any).matching(NSPredicate(format: p)).firstMatch
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
+        note("SHOT \(name) \(Int(Date().timeIntervalSince1970 * 1000))")
     }
-    private func f(_ e: XCUIElement) -> String {
-        e.exists ? String(format: "%.1f..%.1f", e.frame.minY, e.frame.maxY) : "-"
+    private func find(_ app: XCUIApplication, _ words: [String], _ wait: Double = 6) -> XCUIElement? {
+        let p = NSPredicate(format: "label IN %@ OR identifier IN %@", words, words)
+        let q = app.descendants(matching: .any).matching(p)
+        guard q.firstMatch.waitForExistence(timeout: wait) else { return nil }
+        for e in q.allElementsBoundByIndex where e.exists && e.isHittable { return e }
+        return q.firstMatch
     }
-    private func state(_ name: String, wait: UInt32 = 2) {
-        sleep(wait)
-        let p = any("label BEGINSWITH 'NAVPROBE'")
-        note("\(name) | screen \(app.frame.height) | web \(f(app.webViews.firstMatch)) | home \(f(any("label == 'الرئيسية'"))) | \(p.exists ? p.label : "(none)")")
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = name; shot.lifetime = .keepAlways; add(shot)
+    private func words(_ app: XCUIApplication, _ tag: String) {
+        let t = app.buttons.allElementsBoundByIndex.prefix(45).map { "\($0.label)#\($0.identifier)" }.joined(separator: " | ")
+        note("WORDS \(tag) \(t.prefix(1100))")
     }
-    private func allow() {
-        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for l in ["Allow", "Don’t Allow", "OK"] { let b = sb.buttons[l].firstMatch; if b.exists { b.tap(); note("نافذةُ نظام: \(l)") } }
+    private func add(_ name: String, _ port: Int) -> Bool {
+        XCUIDevice.shared.system.open(URL(string: "http://localhost:\(port)/")!)
+        _ = safari.wait(for: .runningForeground, timeout: 25)
+        for l in ["Continue", "Not Now", "Close"] { if let b = find(safari, [l], 1), b.isHittable { b.tap() } }
+        sleep(12)
+        shot("\(name)-safari")
+        if let s = find(safari, ["ShareButton", "Share"], 3), s.isHittable { s.tap() } else {
+            guard let m = find(safari, ["MoreMenuButton", "More", "PageFormatMenuButton", "Page Menu"], 4) else { words(safari, "bar"); return false }
+            m.tap(); sleep(2)
+            guard let s = find(safari, ["Share", "ShareButton", "Share…"], 5) else { words(safari, "menu"); shot("\(name)-menu"); return false }
+            s.tap()
+        }
+        sleep(3)
+        var item = find(safari, ["Add to Home Screen"], 4)
+        if item == nil || !(item!.isHittable) {
+            if let more = find(safari, ["View More", "More"], 2), more.isHittable { more.tap(); sleep(2) }
+            for _ in 0..<4 { if let i = find(safari, ["Add to Home Screen"], 1), i.isHittable { item = i; break }; safari.swipeUp() }
+            item = find(safari, ["Add to Home Screen"], 2)
+        }
+        guard let i = item, i.isHittable else { words(safari, "sheet"); shot("\(name)-sheet"); return false }
+        i.tap(); sleep(3)
+        guard let ok = find(safari, ["Add"], 6) else { words(safari, "add"); shot("\(name)-add"); return false }
+        ok.tap(); sleep(4)
+        return true
     }
-    private func field() -> XCUIElement {
-        for q in [app.webViews.searchFields, app.webViews.textFields] { let e = q.firstMatch; if e.exists && e.isHittable { return e } }
-        return app.webViews.textFields.firstMatch
+    private func openIcon(_ name: String) -> Bool {
+        XCUIDevice.shared.press(.home); sleep(2)
+        let icon = sb.icons[name].firstMatch
+        for _ in 0..<4 { if icon.exists && icon.isHittable { break }; sb.swipeLeft(); sleep(1) }
+        guard icon.exists, icon.isHittable else { note("لا أيقونة \(name)"); shot("\(name)-noicon"); return false }
+        icon.tap(); return true
     }
-    private func openKeyboard() -> Bool {
-        let e = field()
-        guard e.waitForExistence(timeout: 10) else { note("لا حقل"); return false }
-        e.tap()
-        let up = app.keyboards.firstMatch.waitForExistence(timeout: 6)
-        note("لوحة المفاتيح ظهرت=\(up)")
-        return up
-    }
-    /// كما يفعل الإنسان: ينقر مكاناً فارغاً من الرأس.
-    private func closeKeyboard() {
-        for l in ["Done", "تم"] { let b = app.toolbars.buttons[l].firstMatch; if b.exists && b.isHittable { b.tap(); note("أُغلقت بـ\(l)"); return } }
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.36, dy: 0.082)).tap()
-        sleep(1)
-        note("أُغلقت بنقرةٍ على الرأس · ما زالت=\(app.keyboards.firstMatch.exists)")
-    }
-    private func leaveAndReturn(_ s: UInt32) {
-        XCUIDevice.shared.press(.home); sleep(s); app.activate(); _ = app.wait(for: .runningForeground, timeout: 10)
-    }
-    private func hold(_ name: String, from: CGVector, to: CGVector) {
-        let a = app.coordinate(withNormalizedOffset: from), b = app.coordinate(withNormalizedOffset: to)
-        note("HOLD \(name) \(Int(Date().timeIntervalSince1970 * 1000))")
-        a.press(forDuration: 0.05, thenDragTo: b, withVelocity: .fast, thenHoldForDuration: 3)
-        note("HELD \(name) \(Int(Date().timeIntervalSince1970 * 1000))")
-    }
+    private func at(_ x: Double, _ y: Double) -> XCUICoordinate { sb.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
 
     func testNavStaysPut() throws {
         continueAfterFailure = true
-        app.launch()
-        guard any("label == 'الرئيسية'").waitForExistence(timeout: 150) else { state("0-none"); XCTFail("لا لوحةَ سفليّة"); return }
-        sleep(6); allow()
-        state("01-open")
-        let later = any("label == 'لاحقاً'"); if later.exists && later.isHittable { later.tap(); sleep(2); note("أُغلقت نافذة المدينة") }
-        if openKeyboard() { state("02-kbd"); app.typeText("a"); state("03-typed"); closeKeyboard() }
-        state("04-kbd-closed")
-        leaveAndReturn(3); state("05-back")
-        if openKeyboard() { leaveAndReturn(4); state("06-back-with-kbd"); closeKeyboard() }
-        state("07-back-kbd-closed")
-        hold("top", from: CGVector(dx: 0.5, dy: 0.45), to: CGVector(dx: 0.5, dy: 0.9))
-        state("08-after-pull", wait: 4)
-        app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast); state("09-scrolled")
-        for _ in 0..<6 { app.swipeUp(velocity: .fast) }
-        hold("bottom", from: CGVector(dx: 0.5, dy: 0.75), to: CGVector(dx: 0.5, dy: 0.2))
-        state("10-bottom")
-        hold("onnav", from: CGVector(dx: 0.5, dy: 0.96), to: CGVector(dx: 0.5, dy: 0.5))
-        state("11-dragged-on-nav")
-        for _ in 0..<8 { app.swipeDown(velocity: .fast) }
-        state("12-top", wait: 4)
-        let pr = any("label == 'NAVPRINT'")
-        if pr.exists {
-            pr.tap()
-            let up = app.navigationBars.firstMatch.waitForExistence(timeout: 15)
-            note("ورقةُ الطباعة ظهرت=\(up)")
-            if up {
-                sleep(3)
-                for l in ["Cancel", "إلغاء", "Close"] { let b = app.navigationBars.buttons[l].firstMatch; if b.exists && b.isHittable { b.tap(); break } }
-                state("13-after-print", wait: 4)
-            }
+        for (name, port) in [("W1", 8101), ("W2", 8102), ("W3", 8103)] {
+            guard add(name, port) else { note("لم تُضف \(name)"); safari.terminate(); continue }
+            guard openIcon(name) else { continue }
+            sleep(14); shot("\(name)-open")
+            XCUIDevice.shared.press(.home); sleep(3)
+            _ = openIcon(name); sleep(4); shot("\(name)-back")
+            at(0.6, 0.19).tap(); sleep(3); shot("\(name)-kbd")
+            at(0.36, 0.09).tap(); sleep(3); shot("\(name)-kbd-closed")
+            at(0.5, 0.75).press(forDuration: 0.05, thenDragTo: at(0.5, 0.25)); sleep(3); shot("\(name)-scrolled")
+            at(0.5, 0.45).press(forDuration: 0.05, thenDragTo: at(0.5, 0.95)); sleep(3); shot("\(name)-pulled")
+            XCUIDevice.shared.press(.home); sleep(2)
         }
-        let me = any("label == 'حسابي'")
-        if me.exists {
-            me.tap(); sleep(4); state("14-account")
-            if openKeyboard() { state("15-account-kbd"); closeKeyboard(); state("16-account-kbd-closed") }
-            leaveAndReturn(3); state("17-account-back")
-        }
-        let home = any("label == 'الرئيسية'"); if home.exists { home.tap() }
-        state("18-home", wait: 4)
     }
 }

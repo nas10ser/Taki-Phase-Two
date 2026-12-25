@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: nav-lab-kbd
+  group: nav-lab-web
   cancel-in-progress: true
 jobs:
   nav:
@@ -13,10 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { tag: new27, runner: xcode-27, xcode: '', ref: '' }
-          - { tag: new26, runner: macos-15, xcode: Xcode_26.3.app, ref: '' }
-          - { tag: old26, runner: macos-15, xcode: Xcode_26.3.app, ref: app-v17.23.0 }
-          - { tag: old27, runner: xcode-27, xcode: '', ref: app-v17.23.0 }
+          - { tag: web27, runner: xcode-27, xcode: '', ref: '' }
+          - { tag: web26, runner: macos-15, xcode: Xcode_26.3.app, ref: '' }
     name: ${{ matrix.tag }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 70
@@ -52,7 +50,6 @@ jobs:
       - name: الواجهة
         working-directory: app
         env:
-          TAKI_NATIVE_BUILD: '1'
           V_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           V_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
         run: |
@@ -63,30 +60,19 @@ jobs:
           node scripts/native-env.js || true
           node ../lab/navlab/build.js > "${RUNNER_TEMP}/web.log" 2>&1 || { tail -40 "${RUNNER_TEMP}/web.log"; exit 1; }
           tail -2 "${RUNNER_TEMP}/web.log"
-          node scripts/native-sync.js > "${RUNNER_TEMP}/sync.log" 2>&1 || { tail -30 "${RUNNER_TEMP}/sync.log"; exit 1; }
-          if [ -f scripts/ios-project-patch.js ]; then node scripts/ios-project-patch.js | tail -2; fi
-          node ../lab/navlab/inject.js ios/App/App/public
-      - name: بناءُ التطبيق
-        run: |
-          set -euo pipefail
-          cd app/ios/App
-          xcodebuild -scheme App -configuration Debug -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "${RUNNER_TEMP}/dd" \
-            -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO CODE_SIGN_ENTITLEMENTS="" build > "${RUNNER_TEMP}/xb.log" 2>&1 \
-            || { grep -E "error:" "${RUNNER_TEMP}/xb.log" | sort -u | head -30; tail -20 "${RUNNER_TEMP}/xb.log"; exit 1; }
-          tail -2 "${RUNNER_TEMP}/xb.log"
       - name: اللمس
         env:
           UDID: ${{ steps.sim.outputs.udid }}
         run: |
           set -uo pipefail
-          APP=$(find "${RUNNER_TEMP}/dd/Build/Products" -maxdepth 2 -name 'App.app' -path '*iphonesimulator*' | head -1)
           xcrun simctl bootstatus "$UDID" -b > /dev/null
-          xcrun simctl install "$UDID" "$APP" || exit 1
           mkdir -p "${RUNNER_TEMP}/film"
-          ( while :; do xcrun simctl io "$UDID" screenshot --type=jpeg "${RUNNER_TEMP}/film/$(node -e 'console.log(Date.now())').jpg" > /dev/null 2>&1 || true; sleep 0.3; done ) & FILM=$!
+          node lab/navlab/webclip.js app/dist > "${RUNNER_TEMP}/web-probe.log" 2>&1 & WEB=$!
+          sleep 2; curl -s http://localhost:8102/ | grep -o 'apple-mobile-web-app-[a-z-]*"\? content="\?[A-Za-z0-9-]*' | head -4
           xcodebuild test -project lab/ios/PrintUITests/PrintUITests.xcodeproj -scheme PrintUITests -destination "id=$UDID" \
             -derivedDataPath "${RUNNER_TEMP}/dd-ui" -resultBundlePath "${RUNNER_TEMP}/ui.xcresult" > "${RUNNER_TEMP}/ui.log" 2>&1
-          rc=$?; kill "$FILM" 2>/dev/null || true
+          rc=$?; kill "$WEB" 2>/dev/null || true
+          node lab/navlab/webjoin.js "${RUNNER_TEMP}/ui.log" "${RUNNER_TEMP}/web-probe.log" | cut -c1-600
           grep -E "TAKI_UI|error:|\*\* " "${RUNNER_TEMP}/ui.log" | cut -c1-1200 | awk '!s[$0]++' | head -90
           [ "$rc" -eq 0 ] || tail -15 "${RUNNER_TEMP}/ui.log"
       - name: الصور
