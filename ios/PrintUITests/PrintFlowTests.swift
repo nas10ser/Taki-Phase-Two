@@ -4,6 +4,7 @@ import XCTest
 @MainActor
 final class PrintFlowTests: XCTestCase {
     private let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+    private let web = XCUIApplication(bundleIdentifier: "com.apple.webapp")
     private let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
 
     private func note(_ s: String) { print("TAKI_UI \(s)") }
@@ -22,30 +23,33 @@ final class PrintFlowTests: XCTestCase {
         let t = app.buttons.allElementsBoundByIndex.prefix(45).map { "\($0.label)#\($0.identifier)" }.joined(separator: " | ")
         note("WORDS \(tag) \(t.prefix(1100))")
     }
+    /// الصفحةُ رُسمت: اسمُ أوّل تبويبٍ في الشريط السفليّ ظاهرٌ فيها.
+    private func drawn(_ app: XCUIApplication, _ wait: Double) -> Bool {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'الرئيسية'")).firstMatch.waitForExistence(timeout: wait)
+    }
+    private func tapIf(_ app: XCUIApplication, _ words: [String], _ wait: Double) -> Bool {
+        guard let e = find(app, words, wait), e.exists, e.isHittable else { return false }
+        e.tap(); return true
+    }
     private func add(_ name: String, _ port: Int) -> Bool {
         XCUIDevice.shared.system.open(URL(string: "http://localhost:\(port)/")!)
-        _ = safari.wait(for: .runningForeground, timeout: 25)
-        for l in ["Continue", "Not Now", "Close"] { if let b = find(safari, [l], 1), b.isHittable { b.tap() } }
-        sleep(12)
+        _ = safari.wait(for: .runningForeground, timeout: 40)
+        if !drawn(safari, 75) { note("لم تُرسم \(name) في Safari") }
+        for l in ["Continue", "Not Now", "Close", "close"] { _ = tapIf(safari, [l], 0.6) }
         shot("\(name)-safari")
-        if let s = find(safari, ["ShareButton", "Share"], 3), s.isHittable { s.tap() } else {
-            guard let m = find(safari, ["MoreMenuButton", "More", "PageFormatMenuButton", "Page Menu"], 4) else { words(safari, "bar"); return false }
-            m.tap(); sleep(2)
-            guard let s = find(safari, ["Share", "ShareButton", "Share…"], 5) else { words(safari, "menu"); shot("\(name)-menu"); return false }
-            s.tap()
+        if !tapIf(safari, ["ShareButton", "Share"], 1.5) {
+            guard tapIf(safari, ["MoreMenuButton", "More"], 4) else { words(safari, "bar"); shot("\(name)-bar"); return false }
+            sleep(2)
+            guard tapIf(safari, ["ShareButton", "Share", "Share…"], 6) else { words(safari, "menu"); shot("\(name)-menu"); return false }
         }
         sleep(3)
-        var item = find(safari, ["Add to Home Screen"], 4)
-        if item == nil || !(item!.isHittable) {
-            if let more = find(safari, ["View More", "More"], 2), more.isHittable { more.tap(); sleep(2) }
-            for _ in 0..<4 { if let i = find(safari, ["Add to Home Screen"], 1), i.isHittable { item = i; break }; safari.swipeUp() }
-            item = find(safari, ["Add to Home Screen"], 2)
-        }
-        guard let i = item, i.isHittable else { words(safari, "sheet"); shot("\(name)-sheet"); return false }
-        i.tap(); sleep(3)
-        guard let ok = find(safari, ["Add"], 6) else { words(safari, "add"); shot("\(name)-add"); return false }
-        ok.tap(); sleep(4)
-        return true
+        var done = tapIf(safari, ["Add to Home Screen"], 3)
+        if !done { _ = tapIf(safari, ["View More", "More", "Show More"], 1.5); sleep(2); done = tapIf(safari, ["Add to Home Screen"], 2) }
+        for _ in 0..<5 where !done { safari.swipeUp(); sleep(1); done = tapIf(safari, ["Add to Home Screen"], 1) }
+        guard done else { words(safari, "sheet"); shot("\(name)-sheet"); return false }
+        sleep(3); shot("\(name)-dialog")
+        guard tapIf(safari, ["Add"], 8) else { words(safari, "add"); return false }
+        sleep(4); return true
     }
     private func openIcon(_ name: String) -> Bool {
         XCUIDevice.shared.press(.home); sleep(2)
@@ -58,10 +62,10 @@ final class PrintFlowTests: XCTestCase {
 
     func testNavStaysPut() throws {
         continueAfterFailure = true
-        for (name, port) in [("W1", 8101), ("W2", 8102), ("W3", 8103)] {
+        for (name, port) in [("W1", 8101), ("W3", 8103), ("W2", 8102)] {
             guard add(name, port) else { note("لم تُضف \(name)"); safari.terminate(); continue }
             guard openIcon(name) else { continue }
-            sleep(14); shot("\(name)-open")
+            _ = drawn(web, 45); sleep(4); shot("\(name)-open")
             XCUIDevice.shared.press(.home); sleep(3)
             _ = openIcon(name); sleep(4); shot("\(name)-back")
             at(0.6, 0.19).tap(); sleep(3); shot("\(name)-kbd")
