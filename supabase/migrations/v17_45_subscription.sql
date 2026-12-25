@@ -3418,12 +3418,16 @@ REVOKE ALL ON public.taki_restore_copies FROM PUBLIC, anon, authenticated, servi
 -- المرجعُ يُؤخذ والجداولُ مقفلةٌ (من أوّل المعاملة) ثمّ يُقارَن به.
 SELECT set_config('taki.sub_notice', 'off', true) AS "الإشعارات أثناء الهجرة";
 
--- ما كان لكلّ متجر: باقتُه وسقفُه وعروضُه الظاهرة، وبصمةُ كلّ ما ليس من الاشتراك.
+-- أعمدةُ الاشتراك في صفّ المتجر: ما تكتبه هذه الهجرةُ وحده. تُكتب هنا مرّةً ويقرؤها الفحصُ الأخير — وما عداها لا يتغيّر.
+CREATE TEMP TABLE _v1745_columns ON COMMIT DROP AS
+SELECT ARRAY['subscription_plan', 'subscription_started_at', 'subscription_expires_at', 'subscription_amount', 'discount_percentage', 'auto_renew',
+             'last_expiry_warning_at', 'free_until', 'free_left', 'free_granted', 'free_notice_due', 'subscription_ended_at', 'max_branches',
+             'package_branches', 'package_days', 'custom_branches', 'cap_due', 'updated_at'] AS mine;
+
+-- ما كان لكلّ متجر: باقتُه وسقفُه وعروضُه الظاهرة، وكلُّ ما ليس من الاشتراك.
 CREATE TEMP TABLE _v1745_before ON COMMIT DROP AS
 SELECT sp.store_id, u.user_type = 'admin' AS is_admin,
-       md5((to_jsonb(sp) - ARRAY['subscription_plan', 'subscription_started_at', 'subscription_expires_at', 'subscription_amount', 'discount_percentage',
-              'last_expiry_warning_at', 'free_until', 'free_left', 'free_granted', 'free_notice_due', 'subscription_ended_at', 'max_branches',
-              'package_branches', 'package_days', 'custom_branches', 'cap_due', 'updated_at'])::text) AS rest,
+       to_jsonb(sp) - (SELECT c.mine FROM _v1745_columns c) AS rest,
        sp.max_branches AS cap,
        (SELECT count(*) FROM public.deals d WHERE d.store_id = sp.store_id AND d.status = 'active') AS live_deals,
        -- أبعدُ حقٍّ له اليوم، من صفّه أو من الجدول القديم أو من متجر التطبيقات. وNULL: لا حقَّ يسري الآن.
@@ -3549,6 +3553,9 @@ UPDATE public.store_profiles SET subscription_amount = COALESCE(subscription_amo
  WHERE (subscription_amount IS NULL OR last_expiry_warning_at IS NOT NULL) AND store_id IN (SELECT store_id FROM _v1745_move);
 
 -- السقفُ كما هو لكلّ متجر: من له باقةٌ تحمله باقتُه، ومن يخالف سقفَ المنصّة يصير سقفاً خاصّاً به.
+-- (وما دون الواحد ليس سقفاً فيُقرأ كالفارغ. ويمرّ بالفارغ أوّلاً: رفعُ السقف يُعيد ما جمّده، ولا يعود عرضٌ وحده.)
+UPDATE public.store_profiles sp SET max_branches = NULL
+ WHERE sp.max_branches < 1 AND sp.store_id IN (SELECT store_id FROM _v1745_before WHERE NOT is_admin);
 UPDATE public.store_profiles sp SET max_branches = 3   -- الفارغُ كان يُقرأ ثلاثةً عند النشر. ولمتجر الإدارة يعني «بلا حدّ» فيبقى
  WHERE sp.max_branches IS NULL AND sp.store_id IN (SELECT store_id FROM _v1745_before WHERE NOT is_admin);
 UPDATE public.store_profiles sp
@@ -3744,14 +3751,15 @@ BEGIN
   IF EXISTS (SELECT 1 FROM cron.job j WHERE j.command ~ ('\m(' || c_known || ')\M')) THEN RAISE EXCEPTION '🔴 v17.45: مهمّةٌ مجدولةٌ تنادي ما حُذف'; END IF;
 
   -- ④ لم يتغيّر في المتاجر إلّا أعمدةُ الاشتراك، والسقفُ والعروضُ الظاهرةُ كما كانا، ولم يفقد أحدٌ حقّاً كان له
-  SELECT count(*) INTO v_n FROM _v1745_before b FULL JOIN public.store_profiles sp USING (store_id)
-   WHERE b.store_id IS NULL OR sp.store_id IS NULL
-      OR b.rest IS DISTINCT FROM md5((to_jsonb(sp) - ARRAY['subscription_plan', 'subscription_started_at', 'subscription_expires_at', 'subscription_amount', 'discount_percentage',
-              'last_expiry_warning_at', 'free_until', 'free_left', 'free_granted', 'free_notice_due', 'subscription_ended_at', 'max_branches',
-              'package_branches', 'package_days', 'custom_branches', 'cap_due', 'updated_at'])::text);
-  IF v_n > 0 THEN RAISE EXCEPTION '🔴 v17.45: تغيّر في % متجراً ما ليس من الاشتراك', v_n; END IF;
+  SELECT count(DISTINCT d.store_id), string_agg(DISTINCT k.key, ' · ') INTO v_n, v_bad
+    FROM (SELECT store_id, COALESCE(b.rest, '{}') AS was, COALESCE(n.rest, '{}') AS now
+            FROM _v1745_before b
+            FULL JOIN (SELECT sp.store_id, to_jsonb(sp) - (SELECT c.mine FROM _v1745_columns c) AS rest FROM public.store_profiles sp) n USING (store_id)
+           WHERE b.rest IS DISTINCT FROM n.rest) d
+   CROSS JOIN LATERAL (SELECT x.key FROM jsonb_object_keys(d.was || d.now) x(key) WHERE d.was->x.key IS DISTINCT FROM d.now->x.key) k;
+  IF v_n > 0 THEN RAISE EXCEPTION '🔴 v17.45: تغيّر في % متجراً ما ليس من الاشتراك (%)', v_n, v_bad; END IF;
   SELECT count(*) INTO v_n FROM _v1745_before b JOIN public.store_profiles sp USING (store_id)
-   WHERE sp.max_branches IS DISTINCT FROM CASE WHEN b.is_admin THEN b.cap ELSE COALESCE(b.cap, 3) END
+   WHERE sp.max_branches IS DISTINCT FROM CASE WHEN b.is_admin OR b.cap >= 1 THEN b.cap ELSE 3 END
       -- (ومن نُقل من قبلُ قد تنتظر المهمّةُ الصباحَ لتُنزل سقفَه: يُسأل هذا لمن يُنقل الآن وحده)
       OR (NOT b.is_admin AND b.store_id IN (SELECT store_id FROM _v1745_move) AND sp.max_branches IS DISTINCT FROM taki_internal.location_cap(b.store_id))
       OR b.live_deals <> (SELECT count(*) FROM public.deals d WHERE d.store_id = b.store_id AND d.status = 'active');

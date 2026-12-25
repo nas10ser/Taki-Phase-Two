@@ -32,7 +32,7 @@ export LC_ALL=en_US.UTF-8
 #   بلا مقارنةِ بصمةٍ يُطبَع أيُّ نصٍّ في الملفّ — وحرفٌ واحدٌ مبدَّل أو مسافةٌ
 #   زائدة تُنتج ورقةً تبدو سليمةً تماماً ولا تفكّ شيئاً، ولا يُكتشف ذلك إلّا
 #   يومَ الكارثة.
-SERVER_FP='e722582fd0652c0f4f40e6f65f468f7cfd4d101b753c80bdebf3061fb469e327'
+SERVER_FP='c7b5cf5c436a1ddc31157f34e64b5839ae080eb4c9ce5fecace03081b6ec8560'
 
 KEYS_FILE="$HOME/Desktop/TAKI/محلّي/مفاتيح/TAKI-مفتاح-النسخ-الاحتياطي.txt"
 BUCKET='taki-backups'

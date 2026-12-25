@@ -35,7 +35,7 @@ const FILES = {
 };
 /** بصمةُ ما جُرِّب. تُحدَّث بعد إعادة التجربة — لا قبلها. */
 const REHEARSED = {
-    first: '047dd6d043f2b219d98d0269a692e871175bf53750f677aa87dcc2afac461a17',
+    first: '5babe6d31f871863993887948d22d81e713859d03c9adbfd580531b3a94c25cd',
     second: '7a3568b35c154f799b35bde9f76b47fa89463d71a6cde4556a554a000a4159ad',
 };
 

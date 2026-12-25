@@ -26,7 +26,7 @@
 set -euo pipefail
 export LC_ALL=en_US.UTF-8
 
-SERVER_FP='e722582fd0652c0f4f40e6f65f468f7cfd4d101b753c80bdebf3061fb469e327'
+SERVER_FP='c7b5cf5c436a1ddc31157f34e64b5839ae080eb4c9ce5fecace03081b6ec8560'
 KEYS_FILE="$HOME/Desktop/TAKI/محلّي/مفاتيح/TAKI-مفتاح-النسخ-الاحتياطي.txt"
 PAR_FILE="$HOME/.taki_backup_list_par"
 HERE="$(cd "$(dirname "$0")" && pwd)"
