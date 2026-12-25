@@ -16,22 +16,8 @@ const VARIANTS = {
     8104: { name: 'W4', edit: (h) => h.replace('</head>', '<script src="/__fix.js"></script></head>').replace(/<body/, '<script src="/__fix.js"></script><body') },
 };
 let cmd = { id: 0, what: '' };
-/* العلاجُ المقترَح كما سيُكتب في الموقع: صفحةٌ ساكنةٌ فوق أوّلها تُعاد إليه. */
-const fix = `(${function () {
-    if (window.__fixed || window.navigator.standalone !== true) return; window.__fixed = 1;
-    var timer = 0, fingers = 0, was = 0;
-    function look() {
-        var y = window.scrollY; if (y >= 0 || fingers) return;
-        if (y !== was) { was = y; soon(); return; }
-        window.scrollTo(0, 0); new window.Image().src = '/__probe?d=' + encodeURIComponent(JSON.stringify({ st: true, fix: y }));
-    }
-    function soon() { window.clearTimeout(timer); timer = window.setTimeout(look, 120); }
-    function hand(e) { fingers = e.touches.length; soon(); }
-    ['touchstart', 'touchend', 'touchcancel'].forEach(function (k) { window.addEventListener(k, hand, { passive: true, capture: true }); });
-    ['scroll', 'resize', 'pageshow', 'load'].forEach(function (k) { window.addEventListener(k, soon, { passive: true }); });
-    document.addEventListener('visibilitychange', soon);
-    window.addEventListener('load', function () { if (window.ResizeObserver) { var p = document.createElement('div'); p.style.cssText = 'position:fixed;top:0;bottom:0;left:0;width:0;visibility:hidden;padding-top:env(safe-area-inset-top)'; document.body.appendChild(p); new window.ResizeObserver(soon).observe(p); } });
-}})();`;
+/* العلاجُ نفسُه من كود الموقع (lost.js تُبنى منه). */
+const fix = require('fs').readFileSync(require('path').join(__dirname, 'lost.js'), 'utf8');
 const probe = `(${function () {
     var env, last = '', n = 0, done;
     try { window.localStorage.setItem('taki_initialized_v8', 'true'); window.localStorage.setItem('taki_home_city', JSON.stringify({ cityId: 'riyadh', regionId: 'riyadh' })); } catch (e) { /* مقفل */ }

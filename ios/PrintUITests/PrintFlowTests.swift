@@ -48,8 +48,13 @@ final class PrintFlowTests: XCTestCase {
         for _ in 0..<5 where !done { safari.swipeUp(); sleep(1); done = tapIf(safari, ["Add to Home Screen"], 1) }
         guard done else { words(safari, "sheet"); shot("\(name)-sheet"); return false }
         sleep(3); shot("\(name)-dialog")
-        guard tapIf(safari, ["Add"], 8) else { words(safari, "add"); return false }
-        sleep(4); return true
+        // الورقةُ تصل فارغةً وزرُّها مطفأ، ونقرُه حينئذٍ لا يضيف شيئاً.
+        let go = safari.buttons["Add"].firstMatch
+        for _ in 0..<150 { if go.exists && go.isEnabled { break }; sleep(1) }
+        guard go.exists, go.isEnabled else { words(safari, "add"); shot("\(name)-add"); return false }
+        go.tap()
+        for _ in 0..<30 { if !go.exists { break }; sleep(1) }
+        note("أُضيفت \(name) \(!go.exists)"); sleep(3); return true
     }
     private func openIcon(_ name: String) -> Bool {
         XCUIDevice.shared.press(.home); sleep(2)

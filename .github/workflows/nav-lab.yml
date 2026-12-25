@@ -68,6 +68,7 @@ jobs:
           node lab/navlab/webjoin.js "${RUNNER_TEMP}/ui.log" "${RUNNER_TEMP}/web-probe.log" | cut -c1-600
           grep -E "TAKI_UI|error:|\*\* " "${RUNNER_TEMP}/ui.log" | cut -c1-1200 | awk '!s[$0]++' | head -90
           [ "$rc" -eq 0 ] || tail -15 "${RUNNER_TEMP}/ui.log"
+          find "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/WebClips" -name Info.plist -exec plutil -p {} \; 2>/dev/null | sed 's/^/TAKI_CLIP /' | cut -c1-160 | head -40
       - name: الصور
         if: always()
         run: |
