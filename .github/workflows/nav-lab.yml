@@ -14,7 +14,6 @@ jobs:
       matrix:
         include:
           - { tag: web27, runner: xcode-27, xcode: '', ref: '' }
-          - { tag: web26, runner: macos-15, xcode: Xcode_26.3.app, ref: '' }
     name: ${{ matrix.tag }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 70
@@ -35,9 +34,12 @@ jobs:
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl list runtimes available -j > "${RUNNER_TEMP}/rt.json"
           node -e '
-            const rt = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).runtimes.filter(x => /iOS/.test(x.name)).sort((a, b) => parseFloat(b.version) - parseFloat(a.version))[0];
-            const phones = (rt.supportedDeviceTypes || []).filter(d => /^iPhone/.test(d.name));
-            const want = ["iPhone 14 Plus", "iPhone 13 Pro Max", "iPhone 15 Plus", "iPhone 16 Plus"];
+            const rts = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).runtimes.filter(x => /iOS/.test(x.name)).sort((a, b) => parseFloat(b.version) - parseFloat(a.version));
+            const phonesOf = r => (r.supportedDeviceTypes || []).filter(d => /^iPhone/.test(d.name));
+            console.error(rts.map(r => r.identifier.split(".").pop() + "=" + phonesOf(r).length).join(" | "));
+            const want = ["iPhone 14 Plus", "iPhone 13 Pro Max", "iPhone 12 Pro Max", "iPhone 15 Plus", "iPhone 16 Plus", "iPhone 17 Pro Max", "iPhone 16 Pro Max"];
+            const rt = rts.find(r => phonesOf(r).some(p => want.includes(p.name))) || rts[0];
+            const phones = phonesOf(rt);
             const d = want.map(n => phones.find(p => p.name === n)).find(Boolean) || phones.find(p => /Pro Max|Plus/.test(p.name)) || phones[0];
             console.error(phones.map(p => p.name).join(" | "));
             console.log([rt.identifier, d.identifier, d.name].join("\n"));' "${RUNNER_TEMP}/rt.json" > "${RUNNER_TEMP}/pick"
