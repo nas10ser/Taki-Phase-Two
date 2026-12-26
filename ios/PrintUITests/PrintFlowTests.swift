@@ -82,7 +82,7 @@ final class PrintFlowTests: XCTestCase {
         for n in 0..<4 where !added { note("محاولةٌ أخرى \(n)"); safari.terminate(); sleep(4); added = add(name, 8101) }
         guard added else { note("لم تُضف \(name)"); return }
         let modes = ["slow=1&load=0", "slow=1&load=8", "slow=0&load=8"]
-        let kinds = ProcessInfo.processInfo.environment["PLAN"] == "fix" ? ["real", "realfix"] : ["light", "real"]
+        let kinds = ProcessInfo.processInfo.environment["PLAN"] == "fix" ? ["real", "realfix"] : ["real", "realfix", "light"]
         note("MODE \(ask("__mode?slow=0&load=0"))")
         let end = Date().addingTimeInterval(26 * 60)
         for n in 0..<40 {
@@ -91,7 +91,9 @@ final class PrintFlowTests: XCTestCase {
                     if Date() > end { _ = ask("__mode?slow=0&load=0"); return }
                     XCUIDevice.shared.press(.home); sleep(1); web.terminate(); sleep(1)
                     let icon = sb.icons[name].firstMatch
-                    guard icon.waitForExistence(timeout: 60) else { note("لا أيقونة"); continue }
+                    _ = icon.waitForExistence(timeout: 60)
+                    for _ in 0..<4 { if icon.exists && icon.isHittable { break }; sb.swipeLeft(); sleep(1) }
+                    guard icon.exists, icon.isHittable else { note("لا أيقونة"); shot("\(name)-lost\(n)"); continue }
                     _ = ask("__as?v=\(v)"); _ = ask("__mode?\(mode)")
                     icon.tap()
                     var s = "-"

@@ -14,7 +14,6 @@ jobs:
       matrix:
         include:
           - { tag: map27, runner: xcode-27, xcode: '', ref: '', plan: map }
-          - { tag: fix27, runner: xcode-27, xcode: '', ref: '', plan: fix }
     name: ${{ matrix.tag }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 70
