@@ -13,15 +13,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { tag: map27, runner: xcode-27, xcode: '', ref: '', plan: map }
+          - { tag: f27, runner: xcode-27, xcode: '' }
+          - { tag: f26, runner: macos-15, xcode: Xcode_26.3.app }
     name: ${{ matrix.tag }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
         with: { path: lab }
-      - uses: actions/checkout@v4
-        with: { path: app, ref: "${{ matrix.ref || github.sha }}" }
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
       - if: matrix.xcode != ''
@@ -49,29 +48,24 @@ jobs:
           echo "::notice title=${{ matrix.tag }}::$NAME · $RT"
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
           ( xcrun simctl boot "$UDID" || true ) &
-      - name: اللمس
+      - name: الحالُ المُجبَرة
         env:
           UDID: ${{ steps.sim.outputs.udid }}
-          TEST_RUNNER_PLAN: ${{ matrix.plan }}
         run: |
           set +e
           xcrun simctl bootstatus "$UDID" -b 2>&1 | tail -1
-          mkdir -p "${RUNNER_TEMP}/film"
-          node lab/navlab/webclip.js https://www.takisa.net > "${RUNNER_TEMP}/web-probe.log" 2>&1 & WEB=$!
-          for _ in $(seq 1 40); do curl -sf -o /dev/null http://localhost:8101/ && break; sleep 1; done
-          curl -s http://localhost:8102/ > "${RUNNER_TEMP}/w2.html"; grep -c '__probe.js' "${RUNNER_TEMP}/w2.html"
-          xcrun simctl openurl "$UDID" "http://localhost:8101/" || true
-          xcodebuild test -project lab/ios/PrintUITests/PrintUITests.xcodeproj -scheme PrintUITests -destination "id=$UDID" \
-            -derivedDataPath "${RUNNER_TEMP}/dd-ui" -resultBundlePath "${RUNNER_TEMP}/ui.xcresult" > "${RUNNER_TEMP}/ui.log" 2>&1
-          rc=$?; kill "$WEB" 2>/dev/null || true
-          node lab/navlab/webjoin.js "${RUNNER_TEMP}/ui.log" "${RUNNER_TEMP}/web-probe.log" | cut -c1-600
-          grep -E "TAKI_UI|error:|\*\* " "${RUNNER_TEMP}/ui.log" | cut -c1-1200 | awk '!s[$0]++' | head -260
-          [ "$rc" -eq 0 ] || tail -15 "${RUNNER_TEMP}/ui.log"
-          find "$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/WebClips" -name Info.plist -exec plutil -p {} \; 2>/dev/null | sed 's/^/TAKI_CLIP /' | cut -c1-160 | head -40
-      - name: الصور
-        if: always()
-        run: |
-          set +e
-          OUT="${RUNNER_TEMP}/att"; mkdir -p "$OUT"
-          xcrun xcresulttool export attachments --path "${RUNNER_TEMP}/ui.xcresult" --output-path "$OUT" > /dev/null || true
-          node lab/navlab/pictures.js "$OUT" "${RUNNER_TEMP}/film" "${RUNNER_TEMP}/ui.log"
+          APP="${RUNNER_TEMP}/Forced.app"; OUT="${RUNNER_TEMP}/shots"; mkdir -p "$APP" "$OUT"
+          cp lab/forced/Info.plist "$APP/Info.plist"
+          xcrun --sdk iphonesimulator swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target "$(uname -m)-apple-ios17.0-simulator" \
+            lab/forced/main.swift -o "$APP/Forced" 2>&1 | grep -E "error:" | head -20
+          ls -l "$APP" | tail -2
+          codesign -s - --force "$APP" 2>&1 | tail -1
+          xcrun simctl install "$UDID" "$APP"; echo "التثبيت $?"
+          xcrun simctl launch --console "$UDID" net.lab.forced 2>&1 | while IFS= read -r line; do
+            line="${line%$'\r'}"
+            case "$line" in
+              *"TAKI_FORCED SHOT "*) xcrun simctl io "$UDID" screenshot --type=png "$OUT/${line##*SHOT }.png" < /dev/null > /dev/null 2>&1 ;;
+              *TAKI_FORCED*) printf '%s\n' "$line" ;;
+            esac
+          done
+          node lab/forced/pics.js "$OUT"
