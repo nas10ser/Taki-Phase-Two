@@ -28,7 +28,8 @@ export interface LiveStats {
     total_sellers: number;
     active_deals: number;
     paying_sellers: number;
-    mrr: number;
+    /** لا يصل إلّا لصاحب «الأمور المالية». */
+    mrr: number | null;
     as_of: string;
 }
 
@@ -61,6 +62,8 @@ export interface ActivityRow {
     metadata: any;
     created_at: string;
 }
+
+export interface AdminStoreRow { id: string; shop: string | null; name: string | null; is_suspended: boolean }
 
 export interface AdminUserRow {
     id: string;
@@ -199,11 +202,12 @@ export const adminService = {
         return setCached(key, data as LiveStats, 3000);
     },
 
+    // القوائمُ أدناه: null تعني «لم يُجب الخادم»، والفارغةُ تعني «لا شيء». والشاشةُ تقول كلّاً منهما باسمه.
     async getBookingsTimeline(
         from: Date,
         to: Date,
         bucket: 'minute' | 'hour' | 'day' = 'hour'
-    ): Promise<TimelinePoint[]> {
+    ): Promise<TimelinePoint[] | null> {
         const { data, error } = await supabase.rpc('get_bookings_timeline', {
             p_from: from.toISOString(),
             p_to: to.toISOString(),
@@ -211,26 +215,27 @@ export const adminService = {
         });
         if (error) {
             console.error('[adminService.getBookingsTimeline]', error);
-            return [];
+            return null;
         }
         return (data as any[]) ?? [];
     },
 
-    async getRecentActivity(limit = 50): Promise<ActivityRow[]> {
+    async getRecentActivity(limit = 50): Promise<ActivityRow[] | null> {
         const { data, error } = await supabase.rpc('get_recent_activity', { p_limit: limit });
         if (error) {
             console.error('[adminService.getRecentActivity]', error);
-            return [];
+            return null;
         }
         return (data as ActivityRow[]) ?? [];
     },
 
+    /** `null` = تعذّرت القراءة، ومنها رفضُ الصلاحية — فلا تُعرض قائمةً فارغة. */
     async searchUsers(
         query = '',
         userType: 'buyer' | 'seller' | null = null,
         limit = 50,
         offset = 0
-    ): Promise<AdminUserRow[]> {
+    ): Promise<AdminUserRow[] | null> {
         const { data, error } = await supabase.rpc('admin_search_users', {
             p_query: query,
             p_user_type: userType,
@@ -239,9 +244,16 @@ export const adminService = {
         });
         if (error) {
             console.error('[adminService.searchUsers]', error);
-            return [];
+            return null;
         }
         return (data as AdminUserRow[]) ?? [];
+    },
+
+    /** متاجرُ يختار المديرُ منها واحداً: الاسمُ والحالةُ وحدهما. */
+    async listStores(query: string, limit = 25): Promise<AdminStoreRow[] | null> {
+        const { data, error } = await supabase.rpc('admin_store_list', { p_query: query, p_limit: limit });
+        if (error) { console.error('[adminService.listStores]', error); return null; }
+        return (data as AdminStoreRow[]) ?? [];
     },
 
     async listReports(filters: {
@@ -252,7 +264,7 @@ export const adminService = {
         days?: number;
         limit?: number;
         offset?: number;
-    } = {}): Promise<AdminReportRow[]> {
+    } = {}): Promise<AdminReportRow[] | null> {
         const { data, error } = await supabase.rpc('admin_list_reports', {
             p_query: filters.query ?? '',
             p_reported_role: filters.reportedRole ?? null,
@@ -264,7 +276,7 @@ export const adminService = {
         });
         if (error) {
             console.error('[adminService.listReports]', error);
-            return [];
+            return null;
         }
         return (data as AdminReportRow[]) ?? [];
     },
@@ -274,7 +286,7 @@ export const adminService = {
         status?: string | null;
         limit?: number;
         offset?: number;
-    } = {}): Promise<AdminComplaintRow[]> {
+    } = {}): Promise<AdminComplaintRow[] | null> {
         const { data, error } = await supabase.rpc('admin_list_complaints', {
             p_query: filters.query ?? '',
             p_status: filters.status ?? null,
@@ -283,7 +295,7 @@ export const adminService = {
         });
         if (error) {
             console.error('[adminService.listComplaints]', error);
-            return [];
+            return null;
         }
         return (data as AdminComplaintRow[]) ?? [];
     },
@@ -404,15 +416,6 @@ export const adminService = {
         return { success: !!(data as any)?.success, sessionsKilled: Number((data as any)?.sessions_killed) || 0 };
     },
 
-    async softDeleteUser(userId: string): Promise<{ success: boolean; error?: string }> {
-        const { data, error } = await supabase.rpc('admin_soft_delete_user', {
-            p_user_id: userId,
-        });
-        if (error) return { success: false, error: error.message };
-        clearAdminCache();
-        return { success: !!data?.success };
-    },
-
     // Top performers — optional [from, to) booking window (null = all-time) and a
     // caller-chosen count. The window filters which bookings count toward the
     // ranking; deal counts stay all-time. (v11.46)
@@ -463,14 +466,14 @@ export const adminService = {
             p_min_count: filters.minCount ?? 1,
             p_search: filters.search ?? '',
         });
-        if (error) { console.error('[adminService.listWarnedUsers]', error); return []; }
+        if (error) { console.error('[adminService.listWarnedUsers]', error); return null; }
         return (data ?? []) as WarnedUser[];
     },
 
     /** One user's warnings (reason + the offending thread/message), newest first. */
     async getUserWarnings(userId: string) {
         const { data, error } = await supabase.rpc('admin_user_warnings', { p_user_id: userId });
-        if (error) { console.error('[adminService.getUserWarnings]', error); return []; }
+        if (error) { console.error('[adminService.getUserWarnings]', error); return null; }
         return (data ?? []) as UserWarning[];
     },
 

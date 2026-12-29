@@ -21,7 +21,7 @@ import React, { useEffect, useState, useCallback, memo } from 'react';
 import { adminService, LiveStats, ActivityRow } from '../../services/adminService';
 import { useApp } from '../../context/AppContext';
 import { useKpiSnapshot } from '../../hooks/useKpiSnapshot';
-import { AdmCard, AdmSection, AdmStat, AdmStatGrid, AdmPill, AdmEmpty, AdmSkeleton, AdmButton, admNum, admMoney } from '../../components/admin/ui';
+import { AdmCard, AdmSection, AdmStat, AdmStatGrid, AdmPill, AdmEmpty, AdmError, AdmSkeleton, AdmButton, admNum, admMoney } from '../../components/admin/ui';
 import VisitorOverviewCard from '../../components/admin/VisitorOverviewCard';
 import { admCount, SECONDS, MINUTES, HOURS, OPEN_REPORTS, OPEN_COMPLAINTS, SUBSCRIBERS } from '../../components/admin/ui';
 import SystemHealthCard from '../../components/admin/SystemHealthCard';
@@ -100,8 +100,10 @@ ActivityRowView.displayName = 'ActivityRowView';
 const AdminOverview: React.FC<{ onNavigate: (tab: AdminTabId) => void }> = ({ onNavigate }) => {
     const { user, hasPermission } = useApp();
     const [stats, setStats] = useState<LiveStats | null>(null);
-    const [activity, setActivity] = useState<ActivityRow[]>([]);
+    const [activity, setActivity] = useState<ActivityRow[] | null>(null);
     const [loading, setLoading] = useState(true);
+    const [down, setDown] = useState(false);
+    const [checked, setChecked] = useState(false);
     const [openReports, setOpenReports] = useState<number | null>(null);
     const [openComplaints, setOpenComplaints] = useState<number | null>(null);
     const [now, setNow] = useState(() => Date.now());
@@ -116,7 +118,8 @@ const AdminOverview: React.FC<{ onNavigate: (tab: AdminTabId) => void }> = ({ on
             adminService.getRecentActivity(20),
         ]);
         if (s) setStats(s);
-        setActivity(a);
+        if (a) setActivity(a);
+        setDown(!s || !a);
         setNow(Date.now());
         setLoading(false);
     }, []);
@@ -139,8 +142,9 @@ const AdminOverview: React.FC<{ onNavigate: (tab: AdminTabId) => void }> = ({ on
                     adminService.listComplaints({ status: 'open', limit: 100 }),
                 ]);
                 if (!alive) return;
-                setOpenReports(Array.isArray(r) ? r.length : 0);
-                setOpenComplaints(Array.isArray(c) ? c.length : 0);
+                setOpenReports(r ? r.length : null);
+                setOpenComplaints(c ? c.length : null);
+                setChecked(true);
             } catch { /* طابورٌ لا يُفشل الشاشة */ }
         };
         load();
@@ -155,7 +159,7 @@ const AdminOverview: React.FC<{ onNavigate: (tab: AdminTabId) => void }> = ({ on
 
             {/* 🔴 صحّةُ النظام أوّلاً: «لا بريد» كان لا يُفرّق بين «سليم» و«مات»،
                 ولم تكن في المنصّة كلِّها شاشةٌ تعرضها. v15.28 */}
-            <SystemHealthCard />
+            {hasPermission('tab_launch') && <SystemHealthCard />}
 
             {/* ── ما يحتاج قراراً ─────────────────────────────────────────── */}
             {canSeeReports && (
@@ -164,8 +168,10 @@ const AdminOverview: React.FC<{ onNavigate: (tab: AdminTabId) => void }> = ({ on
                         <span style={{ fontSize: '1rem', fontWeight: 900, color: 'var(--adm-fg)' }}>
                             يحتاج قراراً منك
                         </span>
-                        {openReports === null ? (
+                        {!checked ? (
                             <AdmPill>جارٍ الفحص</AdmPill>
+                        ) : openReports === null || openComplaints === null ? (
+                            <AdmPill tone="warn">تعذّر الفحص</AdmPill>
                         ) : pending === 0 ? (
                             <AdmPill tone="ok">لا شيء ينتظرك الآن</AdmPill>
                         ) : (
@@ -205,10 +211,12 @@ const AdminOverview: React.FC<{ onNavigate: (tab: AdminTabId) => void }> = ({ on
                 title="الآن على المنصّة"
                 desc="تُحدَّث كل خمس ثوانٍ. كل رقمٍ هنا عن المنصّة كلّها."
                 icon="⚡"
-                action={<AdmButton size="sm" onClick={() => onNavigate('analytics')}>التحليلات الكاملة ←</AdmButton>}
+                action={hasPermission('tab_analytics') && <AdmButton size="sm" onClick={() => onNavigate('analytics')}>التحليلات الكاملة ←</AdmButton>}
             >
                 {loading && !stats ? (
                     <AdmSkeleton rows={2} height={84} />
+                ) : !stats ? (
+                    <AdmError message="تعذّر تحميل الأرقام." onRetry={refresh} />
                 ) : (
                     <AdmStatGrid cols={4}>
                         <AdmStat
@@ -270,10 +278,12 @@ const AdminOverview: React.FC<{ onNavigate: (tab: AdminTabId) => void }> = ({ on
                 title="النشاط اللحظي"
                 desc="آخر عشرين حدثاً على المنصّة."
                 icon="📡"
-                badge={{ text: 'مباشر', tone: 'ok' }}
+                badge={down ? { text: 'تعذّر التحديث', tone: 'warn' } : { text: 'مباشر', tone: 'ok' }}
             >
                 {loading ? (
                     <AdmSkeleton rows={4} height={44} />
+                ) : !activity ? (
+                    <AdmError message="تعذّر تحميل النشاط." onRetry={refresh} />
                 ) : activity.length === 0 ? (
                     <AdmEmpty
                         icon="📡"

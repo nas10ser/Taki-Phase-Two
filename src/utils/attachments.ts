@@ -40,3 +40,17 @@ export const extOf = (f: File): string => {
     if (/^[a-z0-9]{2,5}$/.test(fromName)) return fromName;
     return (f.type.split('/')[1] || 'jpg').toLowerCase();
 };
+
+/**
+ * v17.52 — لكلّ حسابٍ نصيبٌ ممّا يُرفع في نافذةٍ متحرّكة، والقاعدةُ تردّ ما فوقه بهذا الاسم (`storage.taki_upload_limits`).
+ * وإعادةُ المحاولة في الحال لا تُصلحه، فلا تُعرض: يُقال السببُ وما يفعله صاحبُه.
+ */
+export const uploadQuotaReached = (error: unknown): boolean =>
+    String((error as { message?: unknown } | null | undefined)?.message ?? '').includes('STORAGE_QUOTA_EXCEEDED');
+
+export const uploadQuotaText = (isRTL: boolean): string => isRTL
+    ? 'رفعتَ ملفّاتٍ كثيرةً في مدّةٍ قصيرة، فتوقّف الرفعُ من حسابك مؤقّتاً. أعد المحاولة بعد أيّام، أو راسلنا من «اتصل بنا» أسفل «حسابي».'
+    : 'You have uploaded a lot of files in a short time, so uploads from your account are paused for now. Try again in a few days, or write to us from “Contact us” at the bottom of “Profile”.';
+
+/** نتيجةُ رفع مرفق: مسارُه، أو `null` ومعه هل السببُ امتلاءُ نصيب الحساب. */
+export type Uploaded = { path: string | null; full: boolean };

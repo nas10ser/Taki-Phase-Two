@@ -14,13 +14,16 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../services/supabaseClient';
 import { adminService } from '../../services/adminService';
 import { useApp } from '../../context/AppContext';
+import type { AdminPermission } from '../../services/authService';
+import { permLabel } from '../../data/adminPermissions';
 import { CopyButton } from './CopyButton';
 import { admCount, POINTS, EVENTS } from './ui';
 
 // ============================================================
 // Health Check Runner — ~30 checks, one click, color-coded report
 // ============================================================
-type CheckStatus = 'pending' | 'pass' | 'warn' | 'fail';
+/** `skipped` = صلاحيةُ المسؤول لا تسمح بالفحص: لا نجح ولا فشل. */
+type CheckStatus = 'pending' | 'pass' | 'warn' | 'fail' | 'skipped';
 
 interface CheckResult {
     id: string;
@@ -35,6 +38,8 @@ interface CheckDef {
     id: string;
     label: string;
     category: CheckResult['category'];
+    /** تكفي واحدةٌ منها — كما في الخادم. */
+    needs?: AdminPermission[];
     run: () => Promise<{ status: CheckStatus; detail?: string }>;
 }
 
@@ -249,6 +254,7 @@ const BUILD_CHECKS = (): CheckDef[] => [
         id: 'rpc-search-users',
         category: 'rpc',
         label: 'RPC: بحث المستخدمين',
+        needs: ['tab_buyers', 'tab_sellers', 'tab_admins'],
         run: async () => {
             const start = performance.now();
             const r = await adminService.searchUsers('', null, 1, 0);
@@ -279,6 +285,7 @@ const BUILD_CHECKS = (): CheckDef[] => [
         id: 'rpc-investor-kpis',
         category: 'rpc',
         label: 'RPC: مقاييس المستثمر',
+        needs: ['action_view_finance'],
         run: async () => {
             const start = performance.now();
             const r = await adminService.getInvestorKpis(30);
@@ -364,9 +371,11 @@ const STATUS_STYLE: Record<CheckStatus, { bg: string; text: string; icon: string
     pass:    { bg: 'bg-emerald-100',       text: 'text-emerald-800',              icon: '✓' },
     warn:    { bg: 'bg-amber-100',         text: 'text-amber-800',                icon: '!' },
     fail:    { bg: 'bg-red-100',           text: 'text-red-800',                  icon: '✕' },
+    skipped: { bg: 'bg-[var(--gray-100)]', text: 'text-[var(--text-secondary)]', icon: '–' },
 };
 
 const HealthCheckRunner: React.FC = () => {
+    const { hasPermission } = useApp();
     const defs = useMemo(() => BUILD_CHECKS(), []);
     const [results, setResults] = useState<CheckResult[]>(() =>
         defs.map((d) => ({ id: d.id, label: d.label, category: d.category, status: 'pending' as const })),
@@ -381,6 +390,12 @@ const HealthCheckRunner: React.FC = () => {
         // Run all checks in parallel — the slow ones (realtime, RPCs) shouldn't
         // block the fast ones (browser APIs) sequentially.
         const promises = defs.map(async (d) => {
+            if (d.needs && !d.needs.some((p) => hasPermission(p))) {
+                return {
+                    id: d.id, label: d.label, category: d.category, status: 'skipped' as const,
+                    detail: `لم يُفحص: يحتاج صلاحية ${d.needs.map((p) => `«${permLabel(p)}»`).join(' أو ')}`,
+                } as CheckResult;
+            }
             const start = performance.now();
             try {
                 const { status, detail } = await d.run();
@@ -408,7 +423,7 @@ const HealthCheckRunner: React.FC = () => {
         }));
         setRunning(false);
         setLastRunAt(new Date());
-    }, [running, defs]);
+    }, [running, defs, hasPermission]);
 
     const summary = useMemo(() => {
         const done = results.filter((r) => r.status !== 'pending');
@@ -416,7 +431,8 @@ const HealthCheckRunner: React.FC = () => {
         const warn = results.filter((r) => r.status === 'warn').length;
         const fail = results.filter((r) => r.status === 'fail').length;
         const pending = results.filter((r) => r.status === 'pending').length;
-        return { total: results.length, done: done.length, pass, warn, fail, pending };
+        const skipped = results.filter((r) => r.status === 'skipped').length;
+        return { total: results.length, done: done.length, pass, warn, fail, pending, skipped };
     }, [results]);
 
     const grouped = useMemo(() => {
@@ -448,11 +464,12 @@ const HealthCheckRunner: React.FC = () => {
             </div>
 
             {/* Summary strip */}
-            <div className="grid grid-cols-4 gap-2 mb-4">
+            <div className={`grid ${summary.skipped ? 'grid-cols-5' : 'grid-cols-4'} gap-2 mb-4`}>
                 <SummaryTile label="نجح" value={summary.pass} tone="emerald" />
                 <SummaryTile label="تحذير" value={summary.warn} tone="amber" />
                 <SummaryTile label="فشل" value={summary.fail} tone="red" />
                 <SummaryTile label="معلّق" value={summary.pending} tone="gray" />
+                {summary.skipped > 0 && <SummaryTile label="لم يُفحص" value={summary.skipped} tone="gray" />}
             </div>
             {lastRunAt && (
                 <div className="text-[10px] text-[var(--gray-400)] font-bold mb-3 text-left">
@@ -485,7 +502,7 @@ const HealthCheckRunner: React.FC = () => {
                                                     {r.label}
                                                 </div>
                                                 {r.detail && (
-                                                    <div className="text-[10px] text-[var(--text-secondary)] truncate">
+                                                    <div className={`text-[10px] text-[var(--text-secondary)] ${r.status === 'skipped' ? '' : 'truncate'}`}>
                                                         {r.detail}
                                                     </div>
                                                 )}

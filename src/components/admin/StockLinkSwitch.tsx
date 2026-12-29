@@ -25,12 +25,14 @@ const KEY = 'stock_link_enabled';
 export const StockLinkSwitch: React.FC = () => {
     const { customAlert } = useApp();
     const [on, setOn] = useState<boolean | null>(null);
+    const [failed, setFailed] = useState(false);
 
     const load = useCallback(async () => {
-        const { data } = await supabase.from('platform_settings')
+        const { data, error } = await supabase.from('platform_settings')
             .select('value').eq('key', KEY).maybeSingle();
         // 🪤 `=== true` لا `!== false`: غيابُ الصفّ **إخفاءٌ** لا إظهار.
-        setOn(data?.value === true);
+        setFailed(!!error);
+        setOn(error ? null : data?.value === true);
     }, []);
     useEffect(() => { load(); }, [load]);
 
@@ -49,7 +51,7 @@ export const StockLinkSwitch: React.FC = () => {
         <AdmSettingRow
             icon="🔌"
             title="بطاقة «اربط مخزونك بنظامك»"
-            desc={on === null ? 'يُقرأ…'
+            desc={failed ? 'تعذّرت قراءة حالتها. حدّث الصفحة.' : on === null ? 'يُقرأ…'
                 : on ? 'ظاهرةٌ للتجّار — يستطيع كلُّ تاجرٍ ربطَ نظامه الآن.'
                      : 'مخفيّةٌ عن التجّار — وتبقى ظاهرةً لك وحدك لتجرّبها قبل الفتح.'}
             note={

@@ -7,7 +7,7 @@ import { minutesLabelGen, holdLabelGen } from '../utils/bookingHold';
 import { chatAttachments } from '../services/chatAttachments';
 import { blockService } from '../services/blockService';
 import { clickable } from '../utils/clickable';
-import { attachmentProblem } from '../utils/attachments';
+import { attachmentProblem, uploadQuotaText } from '../utils/attachments';
 import { sendComplaintPlace } from '../data/complaints';
 
 /**
@@ -227,11 +227,13 @@ const BookingThread: React.FC<Props> = ({ barcode, myRole }) => {
             let path: string | null = null;
             if (pending) {
                 setUploading(true);
-                path = await chatAttachments.upload(barcode, pending.file);
+                const up = await chatAttachments.upload(barcode, pending.file);
+                path = up.path;
                 setUploading(false);
                 if (!path) {
                     // الرفع فشل ⇒ لا تُرسل الرسالة بلا صورتها ولا تُفرغ ما كتبه.
-                    await customAlert(isRTL ? '⚠️ تعذّر رفع الصورة. تأكّد من اتصالك وحاول مجدداً.'
+                    await customAlert(up.full ? `⚠️ ${uploadQuotaText(isRTL)}`
+                        : isRTL ? '⚠️ تعذّر رفع الصورة. تأكّد من اتصالك وحاول مجدداً.'
                         : '⚠️ Could not upload the image. Check your connection and try again.');
                     return;
                 }

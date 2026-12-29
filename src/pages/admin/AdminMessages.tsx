@@ -9,7 +9,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { AdmEmpty } from '../../components/admin/ui';
+import { AdmEmpty, AdmError } from '../../components/admin/ui';
 import { supabase } from '../../services/supabaseClient';
 import { adminMessageRepository, AdminThread, AdminMessage } from '../../repositories/adminMessageRepository';
 
@@ -34,11 +34,18 @@ const AdminMessages: React.FC = () => {
     const [active, setActive] = useState<AdminThread | null>(null);
     const [messages, setMessages] = useState<AdminMessage[]>([]);
     const [loadingMsgs, setLoadingMsgs] = useState(false);
+    const [failed, setFailed] = useState(false);
+    const [msgsFailed, setMsgsFailed] = useState(false);
+    /** ما يُسأل عنه الآن: جوابُ بحثٍ أو محادثةٍ تُركت لا يُكتب فوق ما فُتح بعدها. */
+    const asked = useRef({ search: '', barcode: '' });
     const bottomRef = useRef<HTMLDivElement>(null);
 
     const loadThreads = useCallback(async () => {
+        asked.current.search = search;
         const list = await adminMessageRepository.listThreads(search, 200);
-        setThreads(list);
+        if (asked.current.search !== search) return;
+        setFailed(!list);
+        if (list) setThreads(list);
         setLoading(false);
     }, [search]);
 
@@ -46,6 +53,7 @@ const AdminMessages: React.FC = () => {
     // surface even if realtime misses (iOS Safari throttles SW/WS).
     useEffect(() => {
         setLoading(true);
+        setThreads([]);
         loadThreads();
         const id = window.setInterval(loadThreads, 8000);
         return () => window.clearInterval(id);
@@ -67,10 +75,13 @@ const AdminMessages: React.FC = () => {
     }, [active, loadThreads]);
 
     const openThread = async (t: AdminThread, silent = false) => {
+        asked.current.barcode = t.barcode;
         setActive(t);
-        if (!silent) setLoadingMsgs(true);
+        if (!silent) { setLoadingMsgs(true); setMessages([]); }
         const msgs = await adminMessageRepository.getMessages(t.barcode);
-        setMessages(msgs);
+        if (asked.current.barcode !== t.barcode) return;
+        setMsgsFailed(!msgs);
+        if (msgs) setMessages(msgs);
         setLoadingMsgs(false);
         setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: silent ? 'auto' : 'smooth' }), 50);
     };
@@ -83,7 +94,8 @@ const AdminMessages: React.FC = () => {
         setMessages(messages.filter(x => x.id !== m.id)); // optimistic
         const res = await adminMessageRepository.deleteMessage(m.id);
         if (!res.success) {
-            setMessages(prev);
+            // تعود إلى محادثتها وحدها: قد تُفتح غيرُها أثناء الانتظار.
+            if (asked.current.barcode === m.barcode) setMessages(prev);
             await customAlert('❌ ' + (res.error ?? 'فشل الحذف'));
         }
     };
@@ -133,9 +145,15 @@ const AdminMessages: React.FC = () => {
             <div className="grid grid-cols-1 lg:grid-cols-[360px_1fr] gap-4">
                 {/* Threads list */}
                 <div className="space-y-2 max-h-[70vh] overflow-y-auto">
+                    {!loading && failed && (
+                        <AdmError
+                            message={threads.length ? 'تعذّر تحديث المحادثات، والمعروضُ آخرُ ما وصل.' : 'تعذّر تحميل المحادثات.'}
+                            onRetry={loadThreads}
+                        />
+                    )}
                     {loading ? (
                         Array.from({ length: 5 }).map((_, i) => <div key={i} className="taki-skeleton h-20 rounded-2xl" />)
-                    ) : threads.length === 0 ? (
+                    ) : threads.length === 0 ? !failed && (
                         <AdmEmpty
                             icon="💬"
                             title={search ? 'لا محادثة تطابق بحثك' : 'لا محادثات بعد'}
@@ -205,9 +223,10 @@ const AdminMessages: React.FC = () => {
 
                             {/* Messages */}
                             <div className="flex-1 overflow-y-auto p-3 space-y-2">
+                                {!loadingMsgs && msgsFailed && <AdmError message="تعذّر تحميل رسائل هذه المحادثة." onRetry={() => openThread(active)} />}
                                 {loadingMsgs ? (
                                     <div className="text-center text-sm text-[var(--text-secondary)] py-6">...جاري التحميل</div>
-                                ) : messages.length === 0 ? (
+                                ) : messages.length === 0 ? !msgsFailed && (
                                     <AdmEmpty icon="✉️" title="لا رسائل في هذه المحادثة" hint="فُتحت المحادثة ولم يكتب فيها أحد بعد." />
                                 ) : (
                                     messages.map((m) => {

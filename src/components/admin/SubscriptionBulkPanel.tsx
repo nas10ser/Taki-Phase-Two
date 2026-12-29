@@ -7,13 +7,15 @@ import { atCataloguePrice, draftProblem, grantParams, newDraft, stateLabel, with
 import SubscriptionGrantForm, { usePackageCatalogue } from './SubscriptionGrantForm';
 import { grantSummary } from './StoreSubscriptionPanel';
 import { fieldCss, labelCss } from './sellerStyles';
-import { AdmButton, AdmEmpty, AdmPill, AdmSection, admCount, STORES } from './ui';
+import { AdmButton, AdmEmpty, AdmError, AdmPill, AdmSection, admCount, STORES } from './ui';
 
 const nameOf = (s: AdminUserRow): string => s.shop || s.name || '(بدون اسم)';
 /** نداءاتٌ متزامنةٌ في الدفعة الواحدة. */
 const CHUNK = 8;
 
-const Body: React.FC<{ sellers: AdminUserRow[]; showMoney: boolean; onApplied: () => void }> = ({ sellers, showMoney, onApplied }) => {
+interface Props { sellers: AdminUserRow[]; failed: boolean; showMoney: boolean; onApplied: () => void }
+
+const Body: React.FC<Props> = ({ sellers, failed, showMoney, onApplied }) => {
     const { customAlert, customConfirm } = useApp();
     const { packages, reload, refresh } = usePackageCatalogue();
     const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -96,7 +98,8 @@ const Body: React.FC<{ sellers: AdminUserRow[]; showMoney: boolean; onApplied: (
                     <AdmButton size="sm" variant="ghost" onClick={() => setPicked(new Set())}>امسح الاختيار</AdmButton>
                 </div>
                 <div className="max-h-56 overflow-y-auto" style={{ border: '1px solid var(--adm-border)', borderRadius: 'var(--adm-r-sm)' }}>
-                    {shown.length === 0 && <AdmEmpty icon="🔍" title="لا متجر بهذا البحث" hint="البحث هنا على المتاجر المعروضة في القائمة أسفل الشاشة. ابحث هناك أولاً ليظهر غيرها." />}
+                    {shown.length === 0 && failed && <AdmError message="تعذّر تحميل قائمة المتاجر." onRetry={onApplied} />}
+                    {shown.length === 0 && !failed && <AdmEmpty icon="🔍" title="لا متجر بهذا البحث" hint="البحث هنا على المتاجر المعروضة في القائمة أسفل الشاشة. ابحث هناك أولاً ليظهر غيرها." />}
                     {shown.map((s) => {
                         const label = stateLabel(s.sub_state);
                         return (
@@ -122,7 +125,7 @@ const Body: React.FC<{ sellers: AdminUserRow[]; showMoney: boolean; onApplied: (
 };
 
 /** «عدة متاجر معاً» (v17.45): النموذجُ نفسُه الذي في نافذة المتجر، على ما تختاره بالاسم. ولا يُبنى جسمُها إلّا عند الفتح. */
-const SubscriptionBulkPanel: React.FC<{ sellers: AdminUserRow[]; showMoney: boolean; onApplied: () => void }> = (props) => (
+const SubscriptionBulkPanel: React.FC<Props> = (props) => (
     <AdmSection icon="⚡" title="باقة أو أيام مجانية لعدة متاجر معاً" desc="اختر المتاجر بالاسم، ثم ما تمنحه لها." collapsible defaultOpen={false}>
         <Body {...props} />
     </AdmSection>

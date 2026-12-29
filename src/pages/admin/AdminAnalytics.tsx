@@ -13,6 +13,7 @@
 
 import React, { useEffect, useState, useCallback, useMemo, memo } from 'react';
 import { adminService, TimelinePoint, ActivityRow } from '../../services/adminService';
+import { AdmError } from '../../components/admin/ui';
 import { ExportButton } from '../../components/admin/ExportButton';
 import { CsvColumn } from '../../utils/csvExport';
 import { AdvancedAnalytics } from '../../components/admin/AdvancedAnalytics';
@@ -150,8 +151,9 @@ const RangePreset: React.FC<{ label: string; onClick: () => void }> = ({ label, 
 // Main Component
 // ============================================================
 const AdminAnalytics: React.FC = () => {
-    const [timeline, setTimeline] = useState<TimelinePoint[]>([]);
-    const [activity, setActivity] = useState<ActivityRow[]>([]);
+    // null = لم يُجب الخادم.
+    const [timeline, setTimeline] = useState<TimelinePoint[] | null>([]);
+    const [activity, setActivity] = useState<ActivityRow[] | null>([]);
     const [range, setRange] = useState<TimeRange>('24hour');
     const [customFrom, setCustomFrom] = useState('');
     const [customTo, setCustomTo] = useState('');
@@ -345,10 +347,12 @@ const AdminAnalytics: React.FC = () => {
                 <div className="flex items-center justify-between mb-3">
                     <h2 className="text-lg font-bold text-[var(--text-primary)]">🎟️ منحنى الحجوزات</h2>
                     <div className="text-xs text-[var(--text-secondary)]">
-                        {timeline.reduce((s, t) => s + t.count, 0)} حجز في هذه الفترة
+                        {timeline && <>{timeline.reduce((s, t) => s + t.count, 0)} حجز في هذه الفترة</>}
                     </div>
                 </div>
-                <SparkChart data={timeline} />
+                {timeline
+                    ? <SparkChart data={timeline} />
+                    : <AdmError message="تعذّر تحميل المنحنى." onRetry={refreshTimeline} />}
             </div>
 
             {/* Custom-period report — pick any two calendar dates and read the
@@ -413,7 +417,7 @@ const AdminAnalytics: React.FC = () => {
                 ومعه مفتاحٌ يحوّله إلى سجلّ تعديلات الأدمن. النشاط العام
                 يبقى في مكانٍ واحد (الرئيسية)، وما يبقى هنا هو **سجلّ
                 التدقيق**: ما عدّله المسؤولون — وهو سؤالٌ آخر تماماً. */}
-            <AdminAuditLog activity={activity} />
+            <AdminAuditLog activity={activity} onRetry={refreshActivity} />
 
         </div>
     );
@@ -424,10 +428,11 @@ const AdminAnalytics: React.FC = () => {
 // النشاط العام للمستخدمين معروضٌ في «الرئيسية»، فلا يُكرَّر هنا.
 // ============================================================
 const AdminAuditLog = memo<{
-    activity: ActivityRow[];
-}>(({ activity }) => {
+    activity: ActivityRow[] | null;
+    onRetry: () => void;
+}>(({ activity, onRetry }) => {
     const filtered = useMemo(
-        () => activity.filter((r) => isAdminAction(r.action)),
+        () => (activity ?? []).filter((r) => isAdminAction(r.action)),
         [activity],
     );
     return (
@@ -456,7 +461,9 @@ const AdminAuditLog = memo<{
                 </div>
             </div>
             <div className="divide-y divide-[var(--border-color)] max-h-96 overflow-y-auto">
-                {filtered.length === 0 ? (
+                {!activity ? (
+                    <AdmError message="تعذّر تحميل السجلّ." onRetry={onRetry} />
+                ) : filtered.length === 0 ? (
                     <div className="p-8 text-center text-[var(--gray-400)] text-sm font-bold">
                         لا تعديلات من المسؤولين في هذه الفترة.
                     </div>

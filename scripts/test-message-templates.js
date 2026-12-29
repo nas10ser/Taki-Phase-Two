@@ -102,7 +102,7 @@ const world = async (o = {}, broken = {}, page = SCREEN) => {
     };
     const supabase = { from, rpc: async (fn, args) => { if (fn === 'admin_subscription_mode') return w.mode; w.tested.push([fn, args]); return w.testing; } };
     const load = makeLoader({ patched, globals: { console: { ...console, warn() {}, error() {} } }, stubs: {
-        'services/supabaseClient': { supabase }, supabaseClient: { supabase }, 'context/AppContext': { useApp: () => ({ customAlert: async (m) => { w.said.push(m); }, customConfirm: async () => true, language: 'ar' }) },
+        'services/supabaseClient': { supabase }, supabaseClient: { supabase }, 'context/AppContext': { useApp: () => ({ customAlert: async (m) => { w.said.push(m); }, customConfirm: async () => true, language: 'ar', hasPermission: () => true, isSuperAdmin: true }) },
         'components/admin/ui': ui, 'components/admin/ExportButton': { ExportButton: () => null },
     } });
     w.ui = live(page === RATE ? load(TAX).RealMerchantVatCard : load(page).default);

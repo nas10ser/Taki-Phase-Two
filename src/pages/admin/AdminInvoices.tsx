@@ -12,10 +12,10 @@
  *  - إدارة بوابات التجار (إيقاف/تفعيل إداري) + مفتاح الإيقاف الشامل
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../../services/supabaseClient';
 import { useApp } from '../../context/AppContext';
-import { AdmStat, AdmPill, admNum, admMoney } from '../../components/admin/ui';
+import { AdmStat, AdmPill, AdmError, admNum, admMoney } from '../../components/admin/ui';
 import { admCount, OPERATIONS, LINKED_GATEWAYS } from '../../components/admin/ui';
 import RefundWindowCard from '../../components/admin/RefundWindowCard';
 import { invoiceDocument, esc } from '../../utils/invoice';
@@ -60,6 +60,14 @@ const PROVIDER_AR: Record<string, string> = {
     moyasar: 'ميسر', tap: 'تاب', paytabs: 'بيتابس',
     payfort: 'بيفورت', hyperpay: 'هايبر باي', checkout: 'Checkout.com',
 };
+
+/** مفاتيحُ المزوّدين كما هي على الخادم الآن، و`null` = تعذّرت قراءتُها. */
+const readSwitches = async (): Promise<Record<string, boolean> | null> => {
+    const { data, error } = await supabase.from('platform_settings').select('value').eq('key', 'enabled_pay_providers').maybeSingle();
+    if (error) return null;
+    const saved = (data?.value || {}) as Record<string, boolean>;
+    return Object.fromEntries(Object.keys(PROVIDER_AR).map(k => [k, saved[k] === true]));
+};
 // 🪤 v15.79 — ومفتاحٌ ثالثٌ لزم: `amount_unknown`. والمفتاحُ هنا يسكن
 //    **موضعين لا واحداً**: هذا الجدولُ للعرض، ومُرشِّحُ الحالة أدناه يُبنى من
 //    `Object.entries(STATUS_AR)` — فنسيانُه يُخفي الحالةَ من القائمة كلّها.
@@ -81,13 +89,21 @@ const inputStyle: React.CSSProperties = {
 };
 
 const AdminInvoices: React.FC = () => {
-    const { customAlert, customConfirm } = useApp();
+    // مفتاحا الدفع المباشر والمزوّدين محميّان في القاعدة: يكتبهما المديرُ الأعلى وحده، وغيرُه يرى الحالة.
+    const { customAlert, customConfirm, isSuperAdmin } = useApp();
     const [rows, setRows] = useState<LogRow[]>([]);
     const [stats, setStats] = useState<{ count: number; total: number; vat_total: number } | null>(null);
     const [gateways, setGateways] = useState<GatewayRow[]>([]);
     const [directPayOn, setDirectPayOn] = useState<boolean | null>(null);
     // v12.82 — مفاتيح المزودين الستة (خدمة خدمة بيد ناصر — الافتراضي: الكل موقوف)
-    const [providerSwitches, setProviderSwitches] = useState<Record<string, boolean>>({});
+    // null = لم تُقرأ: الحفظُ يكتب المفاتيحَ كلَّها، فضغطةٌ على ما لم يُقرأ تُغلق المفتوحَ لكلّ التجّار.
+    const [providerSwitches, setProviderSwitches] = useState<Record<string, boolean> | null>(null);
+    const [gatewaysFailed, setGatewaysFailed] = useState(false);
+    const [logFailed, setLogFailed] = useState(false);
+    /** آخرُ سؤال: جوابُ مرشِّحٍ تُرك لا يُكتب فوق ما بعده. */
+    const turn = useRef(0);
+    /** عددُ ما حُفظ من المفاتيح: قراءةٌ بدأت قبل حفظٍ لا تُعيد ما كان قبله. */
+    const saves = useRef(0);
     const [savingProvider, setSavingProvider] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
@@ -129,37 +145,42 @@ const AdminInvoices: React.FC = () => {
     }, [filterArgs, searchTerm]);
 
     const refresh = useCallback(async () => {
+        const mine = ++turn.current;
+        const before = saves.current;
         setLoading(true);
         try {
-            const [page, { data: st }, { data: gws }, { data: dp }, { data: eps }] = await Promise.all([
-                loadPage(null),
+            const [page, { data: st }, { data: gws, error: gwsErr }, { data: dp, error: dpErr }, switches] = await Promise.all([
+                loadPage(null).catch(() => null),
                 supabase.rpc('admin_payment_log_stats', filterArgs()),
                 supabase.rpc('admin_list_gateways'),
                 supabase.from('platform_settings').select('value').eq('key', 'direct_pay_enabled').maybeSingle(),
-                supabase.from('platform_settings').select('value').eq('key', 'enabled_pay_providers').maybeSingle(),
+                readSwitches(),
             ]);
-            setRows(page);
-            setHasMore(page.length === 50);
+            if (mine !== turn.current) return;
+            setLogFailed(!page);
+            setRows(page ?? []);
+            setHasMore(page?.length === 50);
             const s = st as any;
             setStats(s ? { count: Number(s.count) || 0, total: Number(s.total) || 0, vat_total: Number(s.vat_total) || 0 } : null);
-            setGateways((gws || []) as GatewayRow[]);
-            setDirectPayOn(dp?.value === true);
-            const sw = (eps?.value || {}) as Record<string, boolean>;
-            setProviderSwitches(Object.fromEntries(Object.keys(PROVIDER_AR).map(k => [k, sw[k] === true])));
-        } catch (e: any) {
-            customAlert(`❌ تعذّر تحميل السجل: ${e?.message || 'خطأ'}`);
+            setGatewaysFailed(!!gwsErr);
+            if (!gwsErr) setGateways((gws || []) as GatewayRow[]);
+            if (before !== saves.current) return;
+            setDirectPayOn(dpErr ? null : dp?.value === true);
+            setProviderSwitches(switches);
         } finally {
-            setLoading(false);
+            if (mine === turn.current) setLoading(false);
         }
-    }, [loadPage, filterArgs, customAlert]);
+    }, [loadPage, filterArgs]);
 
     useEffect(() => { refresh(); }, [refresh]);
 
     const loadMore = async () => {
         if (loadingMore || rows.length === 0) return;
+        const mine = turn.current;
         setLoadingMore(true);
         try {
             const page = await loadPage(rows[rows.length - 1].id);
+            if (mine !== turn.current) return;
             setRows(prev => [...prev, ...page]);
             setHasMore(page.length === 50);
         } catch (e: any) {
@@ -236,6 +257,7 @@ const AdminInvoices: React.FC = () => {
     };
 
     const toggleDirectPay = async () => {
+        if (directPayOn === null) { refresh(); return; }
         const next = !directPayOn;
         const ok = await customConfirm(next
             ? 'تفعيل «الدفع المباشر لحساب التاجر» على مستوى المنصة؟ سيظهر «ادفع الآن» لعملاء التجار المفعّلين.'
@@ -248,21 +270,25 @@ const AdminInvoices: React.FC = () => {
             updated_at: new Date().toISOString(),
         });
         if (error) customAlert(`❌ ${error.message}`);
-        else { setDirectPayOn(next); customAlert(next ? '✅ الدفع المباشر مفعّل' : '⏸ الدفع المباشر موقوف'); }
+        else { saves.current++; setDirectPayOn(next); customAlert(next ? '✅ الدفع المباشر مفعّل' : '⏸ الدفع المباشر موقوف'); }
     };
 
     // v12.82 — فتح/إيقاف مزود بعينه: الموقوف يختفي من بطاقة التاجر، وبوابات
     // التجار المرتبطة به تسقط تلقائياً لعند الاستلام (لا حجب حجز إطلاقاً)
     const toggleProvider = async (pid: string) => {
-        if (savingProvider) return;
-        const next = { ...providerSwitches, [pid]: !providerSwitches[pid] };
-        if (!next[pid]) {
+        if (savingProvider || !providerSwitches) return;
+        const wanted = !providerSwitches[pid];
+        if (!wanted) {
             const affected = gateways.filter(g => g.provider === pid).length;
             const ok = await customConfirm(
                 `إيقاف مزود «${PROVIDER_AR[pid]}»؟ سيختفي من خيارات التجار${affected ? `، و${admCount(affected, LINKED_GATEWAYS)} به ستسقط تلقائياً لـ«عند الاستلام»` : ''}.`);
             if (!ok) return;
         }
         setSavingProvider(pid);
+        // الحفظُ يكتب المفاتيحَ كلَّها ⇒ تُقرأ لحظةَ الكتابة، لا من لقطة الشاشة.
+        const now = await readSwitches();
+        if (!now) { setSavingProvider(null); await customAlert('❌ تعذّرت قراءة المفاتيح المحفوظة، فلم يتغيّر شيء. أعد المحاولة.'); return; }
+        const next = { ...now, [pid]: wanted };
         const { error } = await supabase.from('platform_settings').upsert({
             key: 'enabled_pay_providers',
             value: next as any,
@@ -272,6 +298,7 @@ const AdminInvoices: React.FC = () => {
         setSavingProvider(null);
         if (error) customAlert(`❌ ${error.message}`);
         else {
+            saves.current++;
             setProviderSwitches(next);
             customAlert(next[pid] ? `✅ فُتح مزود «${PROVIDER_AR[pid]}» — صار متاحاً في بطاقات التجار` : `⏸ أُوقف مزود «${PROVIDER_AR[pid]}»`);
         }
@@ -312,14 +339,17 @@ const AdminInvoices: React.FC = () => {
                         لا يمرّ بحساب تاكي ولا عمولة عليه. (أمّا ما يدفعه التجّار لتاكي فهو في شاشة «الزكاة والضريبة».)
                     </p>
                 </div>
-                <button onClick={toggleDirectPay}
+                {!isSuperAdmin && directPayOn !== null && (
+                    <AdmPill tone={directPayOn ? 'ok' : 'neutral'}>{directPayOn ? 'الدفع المباشر: مفعّل' : 'الدفع المباشر: موقوف'}</AdmPill>
+                )}
+                {isSuperAdmin && <button onClick={toggleDirectPay}
                     style={{
                         padding: '12px 18px', borderRadius: 14, border: 'none', cursor: 'pointer', fontWeight: 900, fontSize: '0.85rem',
                         background: directPayOn ? 'linear-gradient(135deg, #059669, #0d9488)' : 'var(--gray-200)',
                         color: directPayOn ? '#fff' : 'var(--text-secondary)',
                     }}>
-                    {directPayOn === null ? '…' : directPayOn ? '🟢 الدفع المباشر: مفعّل — اضغط للإيقاف' : '⚪️ الدفع المباشر: موقوف — اضغط للتفعيل'}
-                </button>
+                    {directPayOn === null ? (loading ? '…' : '⚠️ تعذّرت قراءة حالة الدفع المباشر — اضغط للإعادة') : directPayOn ? '🟢 الدفع المباشر: مفعّل — اضغط للإيقاف' : '⚪️ الدفع المباشر: موقوف — اضغط للتفعيل'}
+                </button>}
             </div>
 
             {/* 🪤 v14.97 — موضعُ الضبط حيث يُنفَّذ الوعد (درس v14.92): نافذةُ
@@ -333,11 +363,11 @@ const AdminInvoices: React.FC = () => {
                     مالٌ انتقل من المشترين إلى التجّار. والبطاقة الثالثة كانت
                     حرفياً طول القائمة المعروضة كاملةً أسفل الصفحة بنفس
                     العنوان — حُذفت، والعدد صار شارةً على عنوان ذلك القسم. */}
-                <AdmStat icon="🧮" label="عدد العمليات" value={admNum(stats?.count ?? 0)} scope="حسب المرشِّح المختار" />
+                <AdmStat icon="🧮" label="عدد العمليات" value={stats ? admNum(stats.count) : '—'} scope="حسب المرشِّح المختار" />
                 <AdmStat
                     icon="💰"
                     label="مالٌ انتقل للتجّار"
-                    value={admMoney(stats?.total ?? 0)}
+                    value={stats ? admMoney(stats.total) : '—'}
                     scope="من المشترين إلى التجّار — لا دخلَ لتاكي فيه"
                     title="مجموع ما دفعه المشترون للتجّار عبر بوّابات التجّار أنفسهم. لا يمرّ بحساب تاكي، ولا عمولة عليه، وليس إيراد المنصّة."
                 />
@@ -408,6 +438,8 @@ const AdminInvoices: React.FC = () => {
                         <tbody>
                             {loading ? (
                                 <tr><td colSpan={10} style={{ padding: 24, textAlign: 'center', fontWeight: 800, color: 'var(--text-secondary)' }}>⏳ جاري التحميل…</td></tr>
+                            ) : logFailed ? (
+                                <tr><td colSpan={10} style={{ padding: 16 }}><AdmError message="تعذّر تحميل السجل." onRetry={refresh} /></td></tr>
                             ) : rows.length === 0 ? (
                                 <tr><td colSpan={10} style={{ padding: 32, textAlign: 'center', fontWeight: 800, color: 'var(--text-secondary)' }}>
                                     {searchTerm ? 'لا نتائج لهذا البحث — جرّب رقم الفاتورة أو الطلب أو جوّال المشتري.' : 'لا توجد عمليات دفع بعد — بمجرد ربط أول تاجر بوابته ودفع أول عميل، تظهر العمليات هنا تلقائياً.'}
@@ -451,25 +483,27 @@ const AdminInvoices: React.FC = () => {
 
             {/* v12.82 — مفاتيح المزودين الستة: تفتحهم خدمة خدمة بعد التحقق منهم */}
             <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: 20, padding: 16 }}>
-                <h3 style={{ margin: '0 0 4px', fontWeight: 900, fontSize: '1rem', color: 'var(--text-primary)' }}>🧩 مزودو الدفع — افتحهم خدمة خدمة</h3>
+                <h3 style={{ margin: '0 0 4px', fontWeight: 900, fontSize: '1rem', color: 'var(--text-primary)' }}>{isSuperAdmin ? '🧩 مزودو الدفع — افتحهم خدمة خدمة' : '🧩 مزودو الدفع'}</h3>
                 <p style={{ margin: '0 0 12px', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', lineHeight: 1.7 }}>
-                    لا يظهر للتجار إلا المزودون المفتوحون هنا — فعّل كل خدمة بعد أن تتحقق منها بنفسك، فلا تحصل أي لخبطة.
-                    إيقاف مزودٍ لاحقاً يسقط بوابات تجاره تلقائياً لـ«عند الاستلام» دون حجب أي حجز.
+                    {isSuperAdmin
+                        ? 'لا يظهر للتجار إلا المزودون المفتوحون هنا — فعّل كل خدمة بعد أن تتحقق منها بنفسك، فلا تحصل أي لخبطة. إيقاف مزودٍ لاحقاً يسقط بوابات تجاره تلقائياً لـ«عند الاستلام» دون حجب أي حجز.'
+                        : 'لا يظهر للتجار إلا المزودون المفتوحون هنا. التغيير هنا للمدير الأعلى وحده.'}
                 </p>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 10 }}>
+                {!providerSwitches && !loading && <AdmError message="تعذّرت قراءة مفاتيح المزودين." onRetry={refresh} />}
+                {providerSwitches && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 10 }}>
                     {Object.entries(PROVIDER_AR).map(([pid, name]) => {
                         const on = providerSwitches[pid] === true;
                         const linked = gateways.filter(g => g.provider === pid).length;
                         return (
-                            <button key={pid} onClick={() => toggleProvider(pid)} disabled={savingProvider === pid}
+                            <button key={pid} onClick={() => toggleProvider(pid)} disabled={!isSuperAdmin || savingProvider === pid}
                                 style={{
                                     display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px', borderRadius: 14,
                                     border: on ? '1.5px solid #059669' : '1.5px solid var(--border-color)',
                                     background: on ? 'rgba(16,185,129,0.1)' : 'var(--body-bg)',
-                                    cursor: 'pointer', textAlign: 'right', fontFamily: 'inherit',
+                                    cursor: isSuperAdmin ? 'pointer' : 'default', textAlign: 'right', fontFamily: 'inherit',
                                     opacity: savingProvider === pid ? 0.6 : 1,
                                 }}>
-                                <span style={{
+                                {isSuperAdmin && <span style={{
                                     width: 38, height: 22, borderRadius: 999, flexShrink: 0, position: 'relative',
                                     background: on ? '#059669' : 'var(--gray-300)', transition: 'background 0.2s',
                                 }}>
@@ -478,7 +512,7 @@ const AdminInvoices: React.FC = () => {
                                         background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,0.3)',
                                         insetInlineStart: on ? 18 : 2, transition: 'inset-inline-start 0.2s',
                                     }} />
-                                </span>
+                                </span>}
                                 <span style={{ flex: 1, minWidth: 0 }}>
                                     <span style={{ display: 'block', fontWeight: 900, fontSize: '0.8rem', color: 'var(--text-primary)' }}>{name}</span>
                                     <span style={{ display: 'block', fontWeight: 700, fontSize: '0.75rem', color: on ? '#059669' : 'var(--text-secondary)', marginTop: 2 }}>
@@ -488,7 +522,7 @@ const AdminInvoices: React.FC = () => {
                             </button>
                         );
                     })}
-                </div>
+                </div>}
             </div>
 
             {/* بوابات التجار — إيقاف/تفعيل إداري */}
@@ -497,7 +531,8 @@ const AdminInvoices: React.FC = () => {
                     🏪 بوّابات التجّار المربوطة
                     <AdmPill tone={gateways.length ? 'ok' : 'neutral'}>{admNum(gateways.length)}</AdmPill>
                 </h3>
-                {gateways.length === 0 ? (
+                {gatewaysFailed && <AdmError message="تعذّر تحميل بوّابات التجّار." onRetry={refresh} />}
+                {gatewaysFailed && gateways.length === 0 ? null : gateways.length === 0 ? (
                     <p style={{ margin: 0, fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
                         لا يوجد تجار ربطوا بواباتهم بعد — بطاقة «💳 بوابة الدفع» متاحة الآن في لوحة كل تاجر.
                     </p>

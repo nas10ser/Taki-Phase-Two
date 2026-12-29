@@ -5,6 +5,7 @@ import { compressImage, THUMB, HERO } from '../utils/imageCompression';
 import { markThumbed } from '../utils/thumb';
 import { lsGet, lsSet, lsRemove, lsClear, lsGetJson } from '../utils/safeStorage';
 import { retryPhotoLabels, type ConfirmLabels } from '../utils/confirmLabels';
+import { uploadQuotaReached, uploadQuotaText } from '../utils/attachments';
 
 /**
  * سقف الرفع وصيغه — v14.71.
@@ -58,6 +59,8 @@ export const uploadFailureMessage = (isRTL = true): string => {
         case 'timeout':
             return isRTL ? 'استغرق الرفع وقتاً طويلاً — جرّب صورة أصغر، أو أطفئ «وضع الطاقة المنخفضة» وأعد المحاولة.'
                          : 'The upload took too long — try a smaller image, or turn off Low Power Mode and retry.';
+        case 'quota':
+            return uploadQuotaText(isRTL);
         case 'nsfw':
             return isRTL ? 'رفض فلتر المحتوى هذه الصورة.'
                          : 'The content filter rejected this image.';
@@ -69,7 +72,7 @@ export const uploadFailureMessage = (isRTL = true): string => {
 
 /**
  * v17.42 — رفعُ صورةِ منتجٍ يُسأل صاحبُها عن إعادته حين يكون السببُ الاتصال. وما رفضه الفحصُ
- * (حجمٌ أو صيغةٌ أو محتوى) لا تُصلحه إعادة: يعود `null` والسببُ في `lastBlockReason`.
+ * (حجمٌ أو صيغةٌ أو محتوى أو نصيبٌ امتلأ) لا تُصلحه إعادة: يعود `null` والسببُ في `lastBlockReason`.
  */
 export const uploadPhotoAsking = async (
     file: File, isRTL: boolean, ask: (question: string, labels: ConfirmLabels) => Promise<boolean>,
@@ -91,7 +94,7 @@ export const storageService = {
      * رسالة «محتوى غير لائق» بدل «فشل الرفع» العامة عندما يحجب فلتر الصور
      * الإباحية (moderationService) الصورة.
      */
-    lastBlockReason: null as 'nsfw' | 'too_big' | 'bad_type' | 'timeout' | null,
+    lastBlockReason: null as 'nsfw' | 'too_big' | 'bad_type' | 'timeout' | 'quota' | null,
 
     get: <T>(key: keyof typeof CONFIG.STORAGE_KEYS): T | null => {
         return lsGetJson<T>(CONFIG.STORAGE_KEYS[key]);
@@ -303,6 +306,8 @@ export const storageService = {
             // المستخدمُ يفعل شيئاً مختلفاً في كلٍّ منهما.
             if (String(error?.message || '') === 'UPLOAD_TIMEOUT') {
                 storageService.lastBlockReason = 'timeout';
+            } else if (uploadQuotaReached(error)) {
+                storageService.lastBlockReason = 'quota';
             }
             // Fallback: we return null, the UI will handle local preview (Base64)
             return null; 

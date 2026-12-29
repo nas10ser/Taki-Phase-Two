@@ -51,7 +51,7 @@ const mountScreen = (Root, props = {}) => {
         },
         useRef: (init) => slot(() => ({ current: init })),
         useCallback: (fn, deps) => memo(() => fn, deps),
-        useMemo: memo, useEffect: effect, useLayoutEffect: effect,
+        useMemo: memo, useDeferredValue: (v) => v, useEffect: effect, useLayoutEffect: effect,
     };
     const born = (type) => ({ type, slots: [], i: 0, kids: new Map(), hosts: new Map(), gone: false });
     const root = born(null);
@@ -84,7 +84,7 @@ const mountScreen = (Root, props = {}) => {
         if (typeof type !== 'string') throw new Error(`عنصرٌ لا تعرفه الأداة: ${String(type && type.$$typeof)}`);
         const here = `${where}<${type}>`;
         let host = at.hosts.get(here);
-        if (!host) at.hosts.set(here, host = { focus() { focus = host; }, contains: (h) => h === host || host.kids.some((k) => typeof k === 'object' && k.contains(h)) });
+        if (!host) at.hosts.set(here, host = { focus() { focus = host; }, scrollIntoView() {}, contains: (h) => h === host || host.kids.some((k) => typeof k === 'object' && k.contains(h)) });
         host.seen = seen; host.type = type; host.props = el.props;
         host.kids = expand([].concat(el.props.children), at, here);
         if (host.ref && host.ref !== el.ref) host.ref.current = null;

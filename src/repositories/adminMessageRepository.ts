@@ -35,14 +35,15 @@ export interface AdminMessage {
 }
 
 export const adminMessageRepository = {
-    listThreads: async (search?: string, limit = 100): Promise<AdminThread[]> => {
+    /** `null` = تعذّرت القراءة؛ والقائمةُ الفارغة = لا محادثات. */
+    listThreads: async (search?: string, limit = 100): Promise<AdminThread[] | null> => {
         const { data, error } = await supabase.rpc('admin_list_message_threads', {
             p_search: search?.trim() || null,
             p_limit: limit,
         });
         if (error) {
             console.error('[adminMessageRepository.listThreads]', error);
-            return [];
+            return null;
         }
         return (data || []).map((r: any) => ({
             barcode: r.barcode,
@@ -60,11 +61,12 @@ export const adminMessageRepository = {
         }));
     },
 
-    getMessages: async (barcode: string): Promise<AdminMessage[]> => {
+    /** `null` = تعذّرت القراءة؛ والقائمةُ الفارغة = لم يكتب أحد. */
+    getMessages: async (barcode: string): Promise<AdminMessage[] | null> => {
         const { data, error } = await supabase.rpc('admin_get_thread_messages', { p_barcode: barcode });
         if (error) {
             console.error('[adminMessageRepository.getMessages]', error);
-            return [];
+            return null;
         }
         return (data || []).map((r: any) => ({
             id: r.id,

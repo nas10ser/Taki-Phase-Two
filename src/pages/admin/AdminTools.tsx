@@ -446,7 +446,8 @@ const AdminTools: React.FC = () => {
     const saveEventDates = async () => {
         if (!canCampaigns) { await customAlert('⛔ ليست لديك صلاحية إدارة الحملات.'); return; }
         setSavingDates(true);
-        const { data } = await supabase.from('platform_settings').select('value').eq('key', 'season_event_dates').maybeSingle();
+        const { data, error } = await supabase.from('platform_settings').select('value').eq('key', 'season_event_dates').maybeSingle();
+        if (error) { setSavingDates(false); await customAlert('❌ تعذّرت قراءة المحفوظ، فلم تُحفظ التواريخ. أعد المحاولة.'); return; }
         const notified = (data?.value as any)?.notified ?? [];
         const dates = Object.fromEntries(Object.entries(eventDates).filter(([, v]) => !!v));
         const err = await writeSetting('season_event_dates', { dates, notified }, 'Season event dates for the 30/7-day admin reminders (v12.48)');
@@ -901,7 +902,7 @@ const AdminTools: React.FC = () => {
                             icon="💳"
                             title="نظام الاشتراك"
                             desc="تشغيله وإيقافه وعدد الأيام المجانية في شاشة «التجّار»."
-                            right={<AdmButton size="sm" variant="secondary" onClick={() => history.push('/admin?tab=sellers')}>افتح</AdmButton>}
+                            right={hasPerm('tab_sellers') && <AdmButton size="sm" variant="secondary" onClick={() => history.push('/admin?tab=sellers')}>افتح</AdmButton>}
                         />
                         <SettingRow
                             icon="🤖"

@@ -20,7 +20,8 @@ import { useEffect, useMemo } from 'react';
 export interface KpiSnapshotPayload {
     bookings_today: number;
     new_users_today: number;
-    mrr: number;
+    /** `null`: من فتح الشاشة لا يرى المال — فلا أساسَ للمقارنة، لا صفر. */
+    mrr: number | null;
     paying_sellers: number;
     active_users: number;
     at: number;
@@ -70,7 +71,7 @@ export interface KpiDelta {
 export function useKpiSnapshot(stats: {
     bookings_today: number;
     new_users_today: number;
-    mrr: number;
+    mrr: number | null;
     paying_sellers: number;
     active_users: number;
 } | null): {
@@ -89,7 +90,7 @@ export function useKpiSnapshot(stats: {
         writeSnapshot(dateKey(), {
             bookings_today: stats.bookings_today ?? 0,
             new_users_today: stats.new_users_today ?? 0,
-            mrr: stats.mrr ?? 0,
+            mrr: stats.mrr ?? null,
             paying_sellers: stats.paying_sellers ?? 0,
             active_users: stats.active_users ?? 0,
             at: Date.now(),
@@ -104,8 +105,8 @@ export function useKpiSnapshot(stats: {
 
     const deltas = useMemo(() => {
         const make = (todayVal: number, key: keyof KpiSnapshotPayload): KpiDelta => {
-            if (!yesterday) return { today: todayVal, yesterday: null, diff: null, pct: null };
-            const y = (yesterday as any)[key] ?? 0;
+            const y = yesterday?.[key] ?? null;
+            if (y === null) return { today: todayVal, yesterday: null, diff: null, pct: null };
             const diff = todayVal - y;
             const pct = y === 0 ? (todayVal === 0 ? 0 : 100) : Math.round((diff / y) * 100);
             return { today: todayVal, yesterday: y, diff, pct };

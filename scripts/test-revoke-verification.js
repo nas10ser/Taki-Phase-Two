@@ -49,6 +49,7 @@ const F = {
     forms: 'src/components/admin/ui/adminForms.ts',
     hold: 'src/utils/bookingHold.ts',
     memo: 'src/utils/memoAsync.ts',
+    attach: 'src/utils/attachments.ts',
 };
 const text = {};
 for (const [k, rel] of Object.entries(F)) text[k] = fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -144,7 +145,7 @@ const makeDb = (o = {}) => {
 };
 const plural = run('plural', text.plural, {});
 const loadRepo = (db, src = text.repo) => run('repo', src, {
-    memoAsync: run('memo', text.memo, {}),
+    memoAsync: run('memo', text.memo, {}), attachments: run('attach', text.attach, {}),
     supabaseClient: { supabase: db.client },
     logger: { logger: { warn: () => {}, error: () => {} } },
 });
@@ -312,7 +313,7 @@ const openCard = async (language, o = {}) => {
     }, error: null } } });
     const { R, mod } = makeReactModule();
     const went = [];
-    const Card = run('card', o.src || text.card, {
+    const Card = run('card', o.src || text.card, { attachments: run('attach', text.attach, {}),
         react: mod, crDoc: { prepareCrDoc: async () => ({ ok: false }), CR_DOC_PICK: '' },
         'react-router-dom': { useHistory: () => ({ push: (p) => went.push(p) }) },
         AppContext: { useApp: () => ({ user: { id: 'S1' }, language, platformSettings: { verification: { mode: 'required' } }, platformSettingsReady: true }) },

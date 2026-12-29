@@ -132,7 +132,7 @@ check('وتقول إن الشكاوى المفتوحة تحتفظ بمهلتها
 // 🪤 ووجودُ `<ComplaintSlaCard />` لا يُثبت أنها تُرى: يُشترط أن يسبق
 //    موضعُها `{stats}` (أي أعلى الشاشة) وأن لا يسبقها فرعُ التبويب.
 const slaAt   = admin.indexOf('<ComplaintSlaCard />');
-const statsAt = admin.indexOf('{stats}');
+const statsAt = admin.search(/\{(!failed && )?stats\}/);
 // 🪤 **ولا يُرسى على أوّل `view === 'complaints'`.** جرّبتُه فمرّ الفحصُ
 //    على كسرةٍ حقيقيّة (أعدتُ البطاقةَ إلى الفرع فلم يصرخ): أوّلُ مطابقةٍ
 //    للنصّ داخل `load()` عند السطر ٢٦٠ — قبل الـJSX كلِّه — ومعها

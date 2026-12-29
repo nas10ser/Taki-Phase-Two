@@ -16,7 +16,7 @@ import { useEscClose } from '../../hooks/useEscClose';
 import { useBackClose } from '../../hooks/useBackClose';
 import { CATEGORIES, REGIONS, CITIES } from '../../data/mock';
 import { CopyButton } from './CopyButton';
-import { AdmButton, AdmSwitch, toDateInput } from './ui';
+import { AdmButton, AdmError, AdmSwitch, toDateInput } from './ui';
 import { fieldCss, labelCss, pickCss } from './sellerStyles';
 import StoreSubscriptionPanel from './StoreSubscriptionPanel';
 import { Tooltip } from './Tooltip';
@@ -80,13 +80,18 @@ export const SubscriptionModal = memo<{
     const [spStarts, setSpStarts] = useState(toDateInput(new Date()));
     const [spExpires, setSpExpires] = useState(toDateInput(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)));
     const [savingSponsor, setSavingSponsor] = useState(false);
+    /** `null` لم تصل بعد · `false` تعذّرت. وقبل أن تُقرأ رعايةُ المتجر لا مفتاحَ ولا حفظ: الافتراضُ كان يُكتب فوق المحفوظ. */
+    const [sponsorRead, setSponsorRead] = useState<boolean | null>(null);
+    const [sponsorTry, setSponsorTry] = useState(0);
     // Load current sponsor state for this seller so the toggle reflects reality.
     useEffect(() => {
+        if (!canManageSponsors) return;
         let alive = true;
         (async () => {
             const all = await sponsorRepository.listAll();
             if (!alive) return;
-            const mine = all.find(s => s.storeId === seller.id);
+            setSponsorRead(!!all);
+            const mine = all?.find(s => s.storeId === seller.id);
             if (mine) {
                 setSponsorOn(!!mine.isActive);
                 setIsSponsor(!!mine.isActive);
@@ -107,7 +112,7 @@ export const SubscriptionModal = memo<{
             }
         })();
         return () => { alive = false; };
-    }, [seller.id]);
+    }, [seller.id, canManageSponsors, sponsorTry]);
 
     const handleSaveSponsor = async () => {
         if (savingSponsor) return;
@@ -275,8 +280,10 @@ export const SubscriptionModal = memo<{
                                     منتجاته تظهر كإعلان بإطار ذهبي بعد كل ٥ عروض، بالمداورة مع باقي الرعاة.
                                 </div>
                             </div>
-                            <AdmSwitch on={sponsorOn} onToggle={() => setSponsorOn((v) => !v)} label="تفعيل الراعي الرسمي" tone="warn" />
+                            {sponsorRead ? <AdmSwitch on={sponsorOn} onToggle={() => setSponsorOn((v) => !v)} label="تفعيل الراعي الرسمي" tone="warn" />
+                                : sponsorRead === null && <span className="text-[11px]" style={{ color: 'var(--adm-fg-2)' }}>جارٍ التحميل…</span>}
                         </div>
+                        {sponsorRead === false && <AdmError message="تعذّر تحميل حالة الرعاية." onRetry={() => { setSponsorRead(null); setSponsorTry((n) => n + 1); }} />}
 
                         {sponsorOn && (
                             <div className="space-y-3">

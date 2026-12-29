@@ -34,6 +34,8 @@ import React, {
 } from 'react';
 import { useHistory } from 'react-router-dom';
 import { adminService } from '../../services/adminService';
+import { useApp } from '../../context/AppContext';
+import { permLabel } from '../../data/adminPermissions';
 import { CopyButton } from './CopyButton';
 import { ExportButton } from './ExportButton';
 import { CsvColumn } from '../../utils/csvExport';
@@ -150,7 +152,9 @@ const SubscriptionsSection = memo<{
     mrr: MrrPoint[];
     growth: GrowthPoint[];
     lifecycle: Array<{ status: string; cnt: number }>;
-}>(({ forecast, mrr, growth, lifecycle }) => {
+    /** المحصّلُ لا يصل من لا يملك صلاحيةَ المال: يُقال ذلك، لا «لا دفعات». */
+    moneyHidden?: boolean;
+}>(({ forecast, mrr, growth, lifecycle, moneyHidden }) => {
     // ── المحصّل شهرياً ──
     const mrrMax = Math.max(...mrr.map((d) => d.paid_amount), 1);
     const mrrTotal = mrr.reduce((s, d) => s + d.paid_amount, 0);
@@ -228,7 +232,11 @@ const SubscriptionsSection = memo<{
                 title="المحصّل فعلاً — آخر ١٢ شهراً"
                 hint={mrr.length ? `إجمالي ${fmtMoney(mrrTotal)}` : undefined}
             >
-                {mrr.length === 0 ? (
+                {moneyHidden ? (
+                    <p style={{ margin: 0, fontSize: '.8rem', lineHeight: 1.8, color: 'var(--adm-fg-2)' }}>
+                        عرض المحصّل يحتاج صلاحية «{permLabel('action_view_finance')}».
+                    </p>
+                ) : mrr.length === 0 ? (
                     <AdmEmpty
                         icon="💤"
                         title="لا دفعات اشتراكٍ مسجّلة بعد"
@@ -1050,6 +1058,8 @@ PeriodPicker.displayName = 'PeriodPicker';
 // الحاوية — تجلب كل شيء مرّةً واحدة وتوزّعه
 // ═══════════════════════════════════════════════════════════════════════════
 export const AdvancedAnalytics: React.FC = () => {
+    const { hasPermission } = useApp();
+    const canMoney = hasPermission('action_view_finance');
     const history = useHistory();
     const [period, setPeriod] = useState<Period>(30);
 
@@ -1075,7 +1085,7 @@ export const AdvancedAnalytics: React.FC = () => {
             adminService.getRevenueForecast(),
             adminService.getBookingFunnel(period),
             adminService.getDailyMetrics(period),
-            adminService.getMrrMonthly(12),
+            canMoney ? adminService.getMrrMonthly(12) : [],
             adminService.getSubscriptionGrowth(12),
             adminService.getSubscriptionLifecycle(),
             adminService.getUserCohorts(6),
@@ -1098,7 +1108,7 @@ export const AdvancedAnalytics: React.FC = () => {
         setNoBook(nb);
         setCategories(cf);
         setLoading(false);
-    }, [period]);
+    }, [period, canMoney]);
 
     useEffect(() => { refresh(); }, [refresh]);
 
@@ -1131,7 +1141,7 @@ export const AdvancedAnalytics: React.FC = () => {
                 <AdmCard><AdmSkeleton rows={5} height={70} /></AdmCard>
             ) : (
                 <>
-                    <SubscriptionsSection forecast={forecast} mrr={mrr} growth={growth} lifecycle={lifecycle} />
+                    <SubscriptionsSection forecast={forecast} mrr={mrr} growth={growth} lifecycle={lifecycle} moneyHidden={!canMoney} />
 
                     <FunnelSection data={funnel} period={period} />
 

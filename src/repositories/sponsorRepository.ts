@@ -56,12 +56,12 @@ export const sponsorRepository = {
         }
     },
 
-    /** Admin: list every sponsor (active or not) with store name. */
-    listAll: async (): Promise<AdminSponsorRow[]> => {
+    /** Admin: list every sponsor (active or not) with store name. `null` = could not be read. */
+    listAll: async (): Promise<AdminSponsorRow[] | null> => {
         const { data, error } = await supabase.rpc('admin_list_sponsors');
         if (error) {
             console.error('[sponsorRepository.listAll]', error);
-            return [];
+            return null;
         }
         return (data || []).map((r: any) => ({
             ...mapRow(r),

@@ -11,12 +11,9 @@
  */
 import { supabase } from './supabaseClient';
 import { logger } from '../utils/logger';
-import { extOf } from '../utils/attachments';
+import { extOf, uploadQuotaReached, type Uploaded } from '../utils/attachments';
 
 const BUCKET = 'chat';
-
-/** المسارُ إن رُفعت، و`null` إن تعذّر — والشاشةُ تقول ذلك بلغتها. */
-export type UploadedPath = string | null;
 
 export const chatAttachments = {
     /**
@@ -25,7 +22,7 @@ export const chatAttachments = {
      * في هذا الحجز؟» — فملفٌ خارج مجلّد باركودك يُرفض عند الرفع لا عند القراءة.
      * والحجمُ والصيغةُ يُسأل عنهما عند الاختيار (`attachmentProblem`) ويفرضهما المستودع.
      */
-    upload: async (barcode: string, file: File): Promise<UploadedPath> => {
+    upload: async (barcode: string, file: File): Promise<Uploaded> => {
         const name = `${barcode}/${crypto.randomUUID()}.${extOf(file)}`;
         const { error } = await supabase.storage.from(BUCKET).upload(name, file, {
             cacheControl: '31536000',
@@ -34,9 +31,9 @@ export const chatAttachments = {
         });
         if (error) {
             logger.warn('chat upload:', error.message);
-            return null;
+            return { path: null, full: uploadQuotaReached(error) };
         }
-        return name;
+        return { path: name, full: false };
     },
 
     /** رابط موقّت لعرض المرفق. ساعة تكفي لجلسة قراءة ولا تصلح للمشاركة الدائمة. */

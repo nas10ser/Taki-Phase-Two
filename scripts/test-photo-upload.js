@@ -32,7 +32,7 @@ class FakeFile extends Blob {
     constructor(parts, name, opts) { super(parts, opts); this.name = name; }
 }
 
-/** مستودعٌ يردّ على كلّ رفعةٍ للأصل بما في `plan` بالترتيب: `true` نجح · `false` انقطع. */
+/** مستودعٌ يردّ على كلّ رفعةٍ للأصل بما في `plan` بالترتيب: `true` نجح · `false` انقطع · نصٌّ = ردٌّ من الخادم بهذا النصّ. */
 const page = (source, { plan = [], verdict = { ok: true } } = {}) => {
     const sent = [];
     const supabase = {
@@ -41,7 +41,8 @@ const page = (source, { plan = [], verdict = { ok: true } } = {}) => {
             upload: async (name, file) => {
                 if (/_[ht]\.jpg$/.test(name)) return { data: {}, error: null };
                 sent.push({ name, type: file.type, bytes: Buffer.from(await file.arrayBuffer()).toString('hex') });
-                return plan.shift() === false ? { data: null, error: { message: 'Failed to fetch' } } : { data: {}, error: null };
+                const step = plan.shift();
+                return step === false || typeof step === 'string' ? { data: null, error: { message: step || 'Failed to fetch' } } : { data: {}, error: null };
             },
             getPublicUrl: (name) => ({ data: { publicUrl: `https://api.test/${name}` } }),
         }) },
@@ -92,6 +93,12 @@ const cases = async (t) => {
         }
         out.refused = got.every(Boolean);
     }
+    { // ② نصيبُ الحساب امتلأ — الردُّ بنصّه كما تكتبه خدمةُ التخزين (قيس على 1.60.4)
+        const p = page(t.file, { plan: ['insert into "objects" ("bucket_id", "name", "owner") values ($1, $2, $3) - STORAGE_QUOTA_EXCEEDED', true] }); const a = asker(true);
+        const url = await p.uploadPhotoAsking(photo(), true, a.ask);
+        out.full = url === null && a.heard.length === 0 && p.sent.length === 1 && p.storageService.lastBlockReason === 'quota'
+            && /فتوقّف الرفعُ من حسابك مؤقّتاً/.test(p.uploadFailureMessage(true)) && /paused for now/.test(p.uploadFailureMessage(false)) && !AR.test(p.uploadFailureMessage(false));
+    }
     { // ③ صورةٌ محفوظةٌ نصّاً
         const kept = 'https://api.test/old.jpg?t=1'; const inline = `data:image/png;base64,${Buffer.from([1, 2, 250]).toString('base64')}`; const bad = 'data:image/png;base64,%%%';
         const p = page(t.file, { plan: [true] });
@@ -106,6 +113,7 @@ const cases = async (t) => {
         const body = (/const uploadCroppedFile = async \(cropped: File\) => \{([\s\S]*?)\n {4}\};/.exec(code) || [])[1] || '';
         out.form = /await uploadPhotoAsking\(cropped, isRTL, customConfirm\)/.test(body) && !/FileReader|readAsDataURL|dataUrl/.test(body)
             && /\n\s+images: await storageService\.uploadInlineImages\(images\),/.test(code);
+        out.said = /lastBlockReason !== null && storageService\.lastBlockReason !== 'timeout'\) \{\s+customAlert\(`❌ \$\{uploadFailureMessage\(isRTL\)\}`\);/.test(body);
     }
     return out;
 };
@@ -116,8 +124,10 @@ const NAMES = {
     quiet: '① ونجح من أوّل مرّة: لا سؤال',
     slow: '① وطال الرفع: يُقال ذلك لا «تحقّق من الاتصال»',
     refused: '② صيغةٌ · حجمٌ · محتوى: لا يُسأل عن إعادتها ولا تصل المستودع',
+    full: '② ونصيبُ الحساب امتلأ: لا يُسأل عن إعادتها، ويُقال السببُ وما يفعله',
     inline: '③ صورةٌ محفوظةٌ نصّاً تُرفع بنوعها وبايتاتها، وما تعذّر يبقى',
     form: '④ نموذجُ العرض لا يُدخل نصَّ صورةٍ في العرض، ويرفع القديمَ عند الحفظ',
+    said: '④ ويقول كلَّ سببٍ لا تُصلحه إعادة',
 };
 
 (async () => {
@@ -137,7 +147,9 @@ const NAMES = {
     console.log('\n🔨 كسرات');
     await breakIt('لا يُسأل عن الإعادة', 'file', "if (why !== null && why !== 'timeout') return null;", 'return null;', ['again', 'stop', 'slow']);
     await breakIt('يُسأل حتى حين نجح', 'file', '        if (url) return url;\n        const why', '        const why', ['again', 'quiet']);
-    await breakIt('يُسأل عمّا لا تُصلحه إعادة', 'file', "if (why !== null && why !== 'timeout') return null;", '', ['refused']);
+    await breakIt('يُسأل عمّا لا تُصلحه إعادة', 'file', "if (why !== null && why !== 'timeout') return null;", '', ['refused', 'full']);
+    await breakIt('نصيبٌ امتلأ يُقال عنه «تحقّق من اتصالك»', 'file', '} else if (uploadQuotaReached(error)) {', '} else if (false as boolean) {', ['full']);
+    await breakIt('والنموذجُ لا يقول إلا الحجمَ والصيغة', 'form', "storageService.lastBlockReason !== null && storageService.lastBlockReason !== 'timeout'", "storageService.lastBlockReason === 'too_big' || storageService.lastBlockReason === 'bad_type'", ['said']);
     await breakIt('والمهلةُ لا تُسأل', 'file', "why !== null && why !== 'timeout'", 'why !== null', ['slow']);
     await breakIt('السؤالُ بالعربيّة لقارئ الإنجليزيّة', 'file', 'if (!await ask(isRTL\n', 'if (!await ask(true\n', ['stop']);
     await breakIt('والزرّان «موافق» و«إلغاء»', 'file', '?`, retryPhotoLabels(isRTL))) return null;', '?`, undefined as any)) return null;', ['again', 'stop']);

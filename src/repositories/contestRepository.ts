@@ -177,8 +177,10 @@ const sanitize = (r: any): Contest => ({
 
 export const contestRepository = {
     /** RLS returns active/closed/drawn to the public; everything to admins. */
-    async list(): Promise<Contest[]> {
-        const { data } = await supabase.from('contests').select('*').order('created_at', { ascending: false });
+    /** `null` = تعذّرت القراءة؛ والقائمةُ الفارغة = لا مسابقات. */
+    async list(): Promise<Contest[] | null> {
+        const { data, error } = await supabase.from('contests').select('*').order('created_at', { ascending: false });
+        if (error) { console.error('[contestRepository.list]', error); return null; }
         return (data || []).map(sanitize);
     },
 
@@ -264,15 +266,16 @@ export const contestRepository = {
     /** سقف العرض — مُعلَنٌ للشاشة كي تقول للقارئ كم صفّاً يرى من كم. */
     ENTRIES_CAP: 1000 as const,
 
-    async entries(contestId: string): Promise<{ rows: ContestEntry[]; total: number; capped: boolean }> {
+    async entries(contestId: string): Promise<{ rows: ContestEntry[]; total: number; capped: boolean } | null> {
         // 🪤 v14.89 — كان السقف **صامتاً**: تُعاد ألف مشاركةٍ وتُرسم كلّها،
         //    ويقرأ ناصر قائمةً ناقصةً ظانّاً أنها كاملة. الآن يُقرأ العدد
         //    الحقيقي معها (`count: 'exact'`) فتقول الشاشة الحقيقة.
-        const { data, count } = await supabase.from('contest_entries')
+        const { data, count, error } = await supabase.from('contest_entries')
             .select('*', { count: 'exact' })
             .eq('contest_id', contestId)
             .order('created_at', { ascending: false })
             .limit(1000);
+        if (error) { console.error('[contestRepository.entries]', error); return null; }
         const rows = (data || []) as ContestEntry[];
         const total = typeof count === 'number' ? count : rows.length;
         return { rows, total, capped: total > rows.length };
@@ -355,8 +358,9 @@ export const contestRepository = {
         return (data as any) || [];
     },
 
-    async counts(contestId: string): Promise<{ total: number; qualified: number }> {
-        const { data } = await supabase.rpc('contest_counts', { p_contest_id: contestId });
+    async counts(contestId: string): Promise<{ total: number; qualified: number } | null> {
+        const { data, error } = await supabase.rpc('contest_counts', { p_contest_id: contestId });
+        if (error) { console.error('[contestRepository.counts]', error); return null; }
         const d = data as any;
         return { total: d?.total || 0, qualified: d?.qualified || 0 };
     },

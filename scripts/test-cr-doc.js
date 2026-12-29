@@ -19,6 +19,7 @@ process.exitCode = 1;
 /* global Blob */
 
 const { read, makeLoader, live } = require('./lib/realModules');
+const { uploadQuotaText } = makeLoader()('src/utils/attachments.ts');
 
 const CARD = 'src/components/seller/VerificationCard.tsx';
 const REPO = 'src/repositories/verificationRepository.ts';
@@ -69,7 +70,7 @@ const openCard = async (t, language, { upload = true, link = true } = {}) => {
         },
         storage: { from: (bucket) => ({ upload: async (path, f) => {
             sent.push({ bucket, path, size: f.size });
-            return upload ? { data: {}, error: null } : { data: null, error: { message: 'Failed to fetch' } };
+            return upload === true ? { data: {}, error: null } : { data: null, error: { message: upload || 'Failed to fetch' } };
         } }) },
     };
     const load = makeLoader({
@@ -133,13 +134,15 @@ const cases = async (t) => {
     }
     { // ④ ما تعذّر يُقال
         const told = [];
-        for (const [plan, ar, en] of [[{ upload: false }, 'تعذّر رفعُ الصورة — اسحب الطلب', 'could not upload — withdraw it'], [{ link: false }, 'تعذّر ربطُ الصورة — اسحب الطلب', 'could not be linked — withdraw it']]) {
+        for (const [plan, ar, en] of [[{ upload: false }, 'تعذّر رفعُ الصورة — اسحب الطلب', 'could not upload — withdraw it'], [{ link: false }, 'تعذّر ربطُ الصورة — اسحب الطلب', 'could not be linked — withdraw it'],
+            [{ upload: 'insert into "objects" - STORAGE_QUOTA_EXCEEDED' }, `${uploadQuotaText(true)} وصل طلبُك بلا الصورة: اسحبه وأرسله من جديد معها حين يعود الرفع.`, `${uploadQuotaText(false)} Your request arrived without the image: withdraw it and send it again with the image once uploads resume.`]]) {
             for (const [language, text, green, exit] of [['ar', ar, 'وصلنا طلبك.', 'اسحب الطلب'], ['en', en, 'We have your request.', 'Withdraw']]) {
                 const c = await openCard(t, language, plan); await fillCr(c, language); await c.attach(); await c.send();
                 told.push(c.ui.text().includes(text) && !c.ui.text().includes(green) && c.ui.buttons(exit).length === 1);
             }
         }
-        out.tells = told.length === 4 && told.every(Boolean);
+        out.tells = told.length === 6 && told.slice(0, 4).every(Boolean);
+        out.full = told.length === 6 && told.slice(4).every(Boolean);
     }
     { // ⑤ الصورةُ صغيرةٌ ومقروءة
         const d = loadDoc(t);
@@ -171,6 +174,7 @@ const NAMES = {
     needsPhoto: '② وبلا صورةٍ لا يخرج طلب، ويُقال السبب',
     sends: '③ الطلبُ ثمّ الصورةُ في مجلّد الحساب ثمّ الربطُ بمسارها وحده',
     tells: '④ وفشلُ الرفع أو الربط يُقال بلا بشرى فوقه، وزرُّ السحب المذكور على الشاشة',
+    full: '④ ونصيبٌ امتلأ يُقال هو، لا انقطاعٌ تُصلحه إعادة',
     shrinks: '⑤ صورةُ هاتفٍ (٩ م.ب) تُضغط قبل الرفع بمقاسٍ يُقرأ',
     limits: '⑤ والسقفُ على المضغوط، وPDF كما هو، وضغطٌ تعذّر لا يمنع صورةً تحت السقف',
     review: '⑥ والأدمنُ يفتح الصورةَ برابطٍ موقَّتٍ يعمل داخل التطبيق، ولا سطرَ هويّةٍ في بطاقته',
@@ -199,9 +203,11 @@ const NAMES = {
     await breakIt('ويخرج الطلبُ بلا صورة', 'card', 'if (needsDoc && !docFile) {', 'if (false) {', ['needsPhoto']);
     await breakIt('ويُرسَل رقمُ هويّةٍ مع الربط', 'repo', '{ p_doc_path: docPath }', "{ p_owner_nid: '1012345678', p_doc_path: docPath }", ['sends']);
     await breakIt('والصورةُ في مجلّد الطلب لا الحساب', 'repo', '`${ownerUid}/${verId}/', '`${verId}/${ownerUid}/', ['sends']);
-    await breakIt('وبشرى النجاح فوق الفشل', 'card', 'if (ok && !docFailed) setNote(', 'if (ok) setNote(', ['tells']);
+    await breakIt('وبشرى النجاح فوق الفشل', 'card', 'if (ok && !docFailed) setNote(', 'if (ok) setNote(', ['tells', 'full']);
+    await breakIt('ونصيبٌ امتلأ يُقال عنه انقطاع (كما كان)', 'card', 'setErr(up.full ?', 'setErr(false ?', ['full']);
+    await breakIt('والسببُ لا يصل البطاقة', 'repo', 'full: uploadQuotaReached(error) }', 'full: false }', ['full']);
     await breakIt('والمذكورُ نموذجٌ لا يظهر', 'card', 'تعذّر رفعُ الصورة — اسحب الطلب', 'تعذّر رفعُ الصورة — افتح الطلب', ['tells']);
-    await breakIt('والسقفُ يُقاس على الخام فتُردّ صورةُ الهاتف', 'doc', 'if (out.size > CR_DOC_MAX_BYTES) {', 'if (file.size > CR_DOC_MAX_BYTES) {', ['sends', 'tells', 'shrinks']);
+    await breakIt('والسقفُ يُقاس على الخام فتُردّ صورةُ الهاتف', 'doc', 'if (out.size > CR_DOC_MAX_BYTES) {', 'if (file.size > CR_DOC_MAX_BYTES) {', ['sends', 'tells', 'shrinks', 'full']);
     await breakIt('ولا سقفَ بعد الضغط', 'doc', 'if (out.size > CR_DOC_MAX_BYTES) {', 'if (false) {', ['limits']);
     await breakIt('وتصير الصورةُ مصغّرةً لا تُقرأ', 'doc', 'maxDim: 1600', 'maxDim: 600', ['shrinks']);
     await breakIt('وPDF يُضغط فيصير صورةً بيضاء', 'doc', 'if (!isPdf) {', 'if (file) {', ['limits']);

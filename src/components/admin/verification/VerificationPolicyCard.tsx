@@ -54,7 +54,9 @@ const MODES: { id: Mode; label: string; hint: string }[] = [
     { id: 'required', label: '🔴 إلزام', hint: 'لا يُنشر عرضٌ جديد إلا من متجرٍ موثّق. والعروض الحيّة لا تتوقّف.' },
 ];
 
-export const VerificationPolicyCard: React.FC = () => {
+/** `locked`: جملةٌ لمن لا يملك تغييرَ السياسة، فتُعرض كما هي بلا أزرارٍ تغيّرها. والمهلةُ والكنسُ لصاحب هذه الشاشة. */
+export const VerificationPolicyCard: React.FC<{ locked?: string }> = ({ locked }) => {
+    const canSet = !locked;
     const { customAlert, customConfirm } = useApp();
     const [p, setP] = useState<Policy | null>(null);
     const [sla, setSla] = useState('');
@@ -290,15 +292,20 @@ export const VerificationPolicyCard: React.FC = () => {
                     tone={unverifiedSellers > 0 ? 'warn' : 'ok'} />
             </AdmStatGrid>
 
+            {locked && (
+                <p style={{ fontSize: '.73rem', lineHeight: 1.85, color: 'var(--adm-fg-2)', margin: '12px 0 0' }}>
+                    {locked}
+                </p>
+            )}
             <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
-                {MODES.map(m => {
+                {MODES.filter(m => canSet || m.id === p.mode).map(m => {
                     const on = p.mode === m.id;
                     return (
                         <button
-                            key={m.id} type="button" onClick={() => pickMode(m.id)} disabled={!!busy}
+                            key={m.id} type="button" onClick={() => pickMode(m.id)} disabled={!!busy || !canSet}
                             className="adm-focusable"
                             style={{
-                                ...box, textAlign: 'right', cursor: busy ? 'default' : 'pointer',
+                                ...box, textAlign: 'right', cursor: busy || !canSet ? 'default' : 'pointer',
                                 borderColor: on ? 'var(--primary)' : 'var(--adm-border)',
                                 borderWidth: on ? 2 : 1, borderStyle: 'solid',
                                 background: on ? 'var(--adm-surface)' : 'var(--adm-surface-2)',
@@ -315,7 +322,7 @@ export const VerificationPolicyCard: React.FC = () => {
                 })}
             </div>
 
-            {p.mode === 'required' && (
+            {p.mode === 'required' && canSet && (
                 <div style={{ ...box, marginTop: 12, borderColor: p.vacation ? 'var(--primary)' : 'var(--adm-border)' }}>
                     <div style={{ fontSize: '.84rem', fontWeight: 800, color: 'var(--adm-fg)' }}>🧳 وضع السفر</div>
                     <div style={{ fontSize: '.73rem', lineHeight: 1.85, color: 'var(--adm-fg-3)', margin: '6px 0 10px' }}>
@@ -341,7 +348,13 @@ export const VerificationPolicyCard: React.FC = () => {
 
             {p.mode !== 'off' && (
                 <>
-                    <div style={{ ...box, marginTop: 12 }}>
+                    {!canSet && (
+                        <p style={{ fontSize: '.8rem', fontWeight: 800, color: 'var(--adm-fg)', margin: '12px 0 0', lineHeight: 1.85 }}>
+                            المهلة المعلنة للتاجر: نراجع خلال {hoursOrDaysGen(p.sla_hours, true)}.
+                            {' '}وشارة «متجر موثّق» {p.show_badge ? 'ظاهرة للمشترين' : 'مخفية عن المشترين'}.
+                        </p>
+                    )}
+                    {canSet && <div style={{ ...box, marginTop: 12 }}>
                         <div style={{ fontSize: '.84rem', fontWeight: 800, color: 'var(--adm-fg)', marginBottom: 4 }}>⏱ مهلة المراجعة المعلنة</div>
                         <div style={{ fontSize: '.73rem', lineHeight: 1.85, color: 'var(--adm-fg-3)', marginBottom: 9 }}>
                             الوعدُ الذي يراه التاجر لحظة الإرسال. <strong style={{ color: 'var(--adm-fg)' }}>لا تختر رقماً قبل أن تراجع طلباتٍ حقيقية</strong> —
@@ -393,13 +406,13 @@ export const VerificationPolicyCard: React.FC = () => {
                                 {busy === 'sla' ? 'جاري الحفظ…' : '💾 حفظ'}
                             </AdmButton>
                         </div>
-                    </div>
+                    </div>}
 
                     <div style={{ ...box, marginTop: 12 }}>
                         <div style={{ fontSize: '.84rem', fontWeight: 800, color: 'var(--adm-fg)', marginBottom: 4 }}>🪪 أنواع الوثيقة المتاحة للتاجر</div>
                         <div style={{ fontSize: '.73rem', lineHeight: 1.85, color: 'var(--adm-fg-3)', marginBottom: 9 }}>
-                            ما تُطفئه هنا يختفي من شاشة التاجر فوراً، ويرفضه الخادمُ أيضاً — فلا يمرّ بطلبٍ مباشر.
-                            وما يُرسَل قبل الإطفاء يبقى في طابورك كما هو.
+                            {canSet ? <>ما تُطفئه هنا يختفي من شاشة التاجر فوراً، ويرفضه الخادمُ أيضاً — فلا يمرّ بطلبٍ مباشر.
+                            وما يُرسَل قبل الإطفاء يبقى في طابورك كما هو.</> : 'ما عليه ✅ يراه التاجر، وما عليه 🚫 مخفيٌّ عنه.'}
                         </div>
                         <div style={{ display: 'grid', gap: 8 }}>
                             {DOC_KINDS.map(k => {
@@ -411,12 +424,12 @@ export const VerificationPolicyCard: React.FC = () => {
                                     <AdmSettingRow
                                         key={k.kind} icon={on ? '✅' : '🚫'} title={k.ar}
                                         desc={KIND_NOTES[k.kind]}
-                                        note={isLast ? (
+                                        note={isLast && canSet ? (
                                             <div style={{ fontSize: '.71rem', fontWeight: 800, color: 'var(--adm-warn-fg)', marginTop: 5, lineHeight: 1.7 }}>
                                                 ⚠️ آخرُ نوعٍ مفتوح — إطفاؤه يوقف استقبالَ طلبات التوثيق كلِّها.
                                             </div>
                                         ) : undefined}
-                                        right={
+                                        right={canSet && (
                                             <AdmSwitch
                                                 on={on} label={`${k.ar}: ${on ? 'متاح' : 'مطفأ'}`} disabled={!!busy}
                                                 onToggle={async () => {
@@ -435,14 +448,14 @@ export const VerificationPolicyCard: React.FC = () => {
                                                     }
                                                 }}
                                             />
-                                        }
+                                        )}
                                     />
                                 );
                             })}
                         </div>
                     </div>
 
-                    <div style={{ ...box, marginTop: 12 }}>
+                    {canSet && <div style={{ ...box, marginTop: 12 }}>
                         <div style={{ fontSize: '.84rem', fontWeight: 800, color: 'var(--adm-fg)', marginBottom: 4 }}>✅ شارة «متجر موثّق» للمشتري</div>
                         <div style={{ fontSize: '.73rem', lineHeight: 1.85, color: 'var(--adm-fg-3)', marginBottom: 9 }}>
                             مكسبُ ثقةٍ للموثّق، وثمنُه أن غير الموثّق يبدو أسوأ — وهو ضغطٌ مفيد إن كان الإلزام قادماً،
@@ -458,7 +471,7 @@ export const VerificationPolicyCard: React.FC = () => {
                         >
                             {p.show_badge ? '🙈 أخفِ الشارة' : '👁 أظهِر الشارة'}
                         </AdmButton>
-                    </div>
+                    </div>}
 
                     <div style={{ ...box, marginTop: 12 }}>
                         <div style={{ fontSize: '.84rem', fontWeight: 800, color: 'var(--adm-fg)', marginBottom: 4 }}>🕊 المهلة الانتقالية والكنس</div>

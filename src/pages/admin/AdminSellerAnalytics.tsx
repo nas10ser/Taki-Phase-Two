@@ -5,27 +5,15 @@
  * موجودٌ في صفحة تحليلات التاجر، أبحث باسم التاجر فتظهر لي نفسُ التحليلات —
  * فلا أحتاج أن أدخل صفحةَ التاجر نفسِه».
  *
- * 🔴 **ونفسُ المكوّن حرفياً لا نسخةٌ منه**: `SellerAnalytics` يأخذ
- *    `{ myDeals, myOrders, isRTL }` خالصةً بلا سياق، فيُغذّى هنا ببيانات
- *    التاجر المختار. ونسخةٌ ثانيةٌ من حساباته كانت ستنحرف عنه عند أوّل تعديل
- *    — وهو عيبُ «الرقمُ في مكانين» المتكرّر في هذا المشروع.
- *
- * 🪤 **والنافذةُ مُعلَنةٌ في الشاشة لا مخفيّة**: `getByUser` تجلب أحدثَ
- *    `BOOKINGS_WINDOW` طلباً، فإن تجاوزها تاجرٌ فالأرقامُ تصف النافذةَ لا
- *    عمرَ المتجر. ورقمٌ بلا نطاقٍ كذبٌ مؤجَّل (درس v14.89).
- *
- * 🪤 ويُرشَّح بـ`deal.storeId`: الاستعلامُ يجلب أيضاً ما حجزه التاجرُ
- *    **كمشترٍ** (`user_id.eq`)، وإدخالُها في مبيعاته يضخّمها.
+ * 🔴 **ونفسُ المكوّن حرفياً لا نسخةٌ منه**، والحسابُ على الخادم: `admin_store_order_stats` تنادي دالّتَي التاجر
+ *    بهويّته. 🪤 وحتى v17.52 كان المكوّنُ يسأل `seller_order_stats` عن صاحب الجلسة، فقرأ المديرُ أرقامَ حسابه
+ *    هو تحت اسم كلّ متجرٍ يختاره — وما جلبته هذه الشاشةُ من طلباتٍ لم يكن يقرؤه أحد.
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { adminService, type AdminUserRow } from '../../services/adminService';
-import { bookingRepository, BOOKINGS_WINDOW } from '../../repositories/bookingRepository';
-import { dealRepository } from '../../repositories/dealRepository';
-import { arCount, ORDERS } from '../../utils/arPlural';
+import { adminService, type AdminStoreRow } from '../../services/adminService';
 import { lazyBoundary } from '../../utils/lazyBoundary';
-import { AdmSection, AdmSkeleton } from '../../components/admin/ui/AdminKit';
-import type { Deal, Booking } from '../../data/mock';
+import { AdmSection, AdmSkeleton, AdmError } from '../../components/admin/ui/AdminKit';
 
 // 🪤 `lazyBoundary` لا `React.lazy` خاماً: حارسُ `check-lazy-boundaries` يفرضها،
 //    وهي التي تضمن حدَّ `Suspense` وحدَّ الخطأ معاً (فخُّ v14.86).
@@ -38,13 +26,11 @@ const AdminSellerAnalytics: React.FC = () => {
 
     const [query, setQuery] = useState('');
     const [debounced, setDebounced] = useState('');
-    const [rows, setRows] = useState<AdminUserRow[]>([]);
+    const [rows, setRows] = useState<AdminStoreRow[]>([]);
     const [searching, setSearching] = useState(false);
-    const [picked, setPicked] = useState<AdminUserRow | null>(null);
-    const [deals, setDeals] = useState<Deal[]>([]);
-    const [orders, setOrders] = useState<Booking[]>([]);
-    const [loading, setLoading] = useState(false);
-    const reqRef = useRef(0);
+    const [failed, setFailed] = useState(false);
+    const [retry, setRetry] = useState(0);
+    const [picked, setPicked] = useState<AdminStoreRow | null>(null);
 
     useEffect(() => {
         const h = setTimeout(() => setDebounced(query.trim()), 350);
@@ -56,27 +42,12 @@ const AdminSellerAnalytics: React.FC = () => {
         (async () => {
             setSearching(true);
             try {
-                const data = await adminService.searchUsers(debounced, 'seller', 25, 0);
-                if (alive) setRows(Array.isArray(data) ? data : []);
+                const data = await adminService.listStores(debounced);
+                if (alive) { setRows(data ?? []); setFailed(!data); }
             } finally { if (alive) setSearching(false); }
         })();
         return () => { alive = false; };
-    }, [debounced]);
-
-    const open = useCallback(async (s: AdminUserRow) => {
-        setPicked(s);
-        setLoading(true);
-        // 🪤 عدّادُ طلبات: نقرتان سريعتان على تاجرين تُنهيان بترتيبٍ غير مضمون،
-        //    فيُعرض تاجرٌ وبياناتُ آخر. يُقبل جوابُ آخرِ نقرةٍ وحده.
-        const my = ++reqRef.current;
-        try {
-            const d = await dealRepository.getByStore(s.id);
-            const b = await bookingRepository.getByUser(s.id, d);
-            if (reqRef.current !== my) return;
-            setDeals(Array.isArray(d) ? d : []);
-            setOrders((Array.isArray(b) ? b : []).filter(x => x?.deal?.storeId === s.id));
-        } finally { if (reqRef.current === my) setLoading(false); }
-    }, []);
+    }, [debounced, retry]);
 
     const input: React.CSSProperties = {
         width: '100%', padding: '12px 14px', borderRadius: 14,
@@ -99,7 +70,10 @@ const AdminSellerAnalytics: React.FC = () => {
                 />
                 <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {searching && !rows.length && <AdmSkeleton rows={3} />}
-                    {!searching && !rows.length && (
+                    {!searching && failed && (
+                        <AdmError message={t('تعذّر تحميل قائمة التجّار.', 'Could not load the merchants.')} onRetry={() => setRetry(n => n + 1)} />
+                    )}
+                    {!searching && !failed && !rows.length && (
                         <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-secondary)', padding: '8px 2px' }}>
                             {debounced
                                 ? t('لا تاجر يطابق بحثك.', 'No merchant matches your search.')
@@ -111,7 +85,7 @@ const AdminSellerAnalytics: React.FC = () => {
                         return (
                             <button
                                 key={s.id}
-                                onClick={() => open(s)}
+                                onClick={() => setPicked(s)}
                                 style={{
                                     textAlign: isRTL ? 'right' : 'left', padding: '11px 13px', borderRadius: 14,
                                     border: `1.5px solid ${on ? 'var(--primary)' : 'var(--border-color)'}`,
@@ -133,15 +107,10 @@ const AdminSellerAnalytics: React.FC = () => {
             {picked && (
                 <AdmSection
                     title={`📊 ${picked.shop || picked.name}`}
-                    desc={t(
-                        // 🪤 `arCount` لا صياغةٌ بيد: «٢٠٠ طلباً» تصحّ و«١ طلباً» لا،
-                        //    وأيُّ تغييرٍ للنافذة يكسر عبارةً مصنوعةً يدوياً.
-                        `نفسُ الشاشة التي يراها التاجر في لوحته. النافذة: أحدث ${arCount(BOOKINGS_WINDOW, ORDERS)}.`,
-                        `The same screen the merchant sees. Window: latest ${BOOKINGS_WINDOW} orders.`)}
+                    desc={t('نفسُ الشاشة التي يراها التاجر في لوحته، محسوبةً من كل طلباته.',
+                        'The same screen the merchant sees, computed from all their orders.')}
                 >
-                    {loading ? <AdmSkeleton rows={6} /> : (
-                        <SellerAnalytics myDeals={deals} myOrders={orders} isRTL={isRTL} />
-                    )}
+                    <SellerAnalytics key={picked.id} storeId={picked.id} isRTL={isRTL} />
                 </AdmSection>
             )}
         </div>

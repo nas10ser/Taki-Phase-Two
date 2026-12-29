@@ -222,6 +222,9 @@ sudo tar -C /opt/taki/volumes -xzf storage.tgz
 sudo docker exec -i supabase-db pg_restore -U supabase_admin -d postgres \
      --clean --if-exists --no-owner --no-privileges < db.dump
 
+# ٦ب. إعدادُ دورٍ داخلَ القاعدة لا تحمله النسخة، فتُعاد الهجرةُ التي تكتبه (آمنةُ التكرار، من supabase/migrations)
+sudo docker exec -i supabase-db psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f - < v17_52_server_limits.sql
+
 # ٧. تحقّق قبل تحويل النطاق
 sudo docker exec supabase-db psql -U supabase_admin -d postgres -c \
   "SELECT (SELECT count(*) FROM bookings) حجوزات, (SELECT count(*) FROM deals) عروض,
@@ -297,5 +300,7 @@ gpg --batch --decrypt --passphrase-file /path/to/key taki-db-<الطابع>.tar.
 sudo docker exec -i supabase-db pg_restore -U supabase_admin -d postgres \
      --clean --if-exists --no-owner --no-privileges < db.dump
 ```
+
+3. ثمّ الخطوة ٦ب أعلاه.
 
 الصور المرفوعة بين آخر نسخة ليلية والكارثة تضيع (ملفاتها فقط، لا صفوفها).

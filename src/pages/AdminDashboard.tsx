@@ -223,7 +223,7 @@ const AdminDashboard: React.FC = () => {
         const load = async () => {
             try {
                 const rows = await adminService.listReports({ status: 'open', limit: 100 });
-                if (alive) setBadges((b) => ({ ...b, reports: Array.isArray(rows) ? rows.length : 0 }));
+                if (alive && rows) setBadges((b) => ({ ...b, reports: rows.length }));
             } catch { /* شارةٌ لا تُفشل شاشة */ }
         };
         load();

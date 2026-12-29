@@ -36,7 +36,7 @@ import { CATEGORIES } from '../../data/mock';
 import {
     AdmSection,
     AdmStat, AdmStatGrid,
-    AdmPill, AdmEmpty, AdmSearch, AdmSkeleton, AdmButton,
+    AdmPill, AdmEmpty, AdmError, AdmSearch, AdmSkeleton, AdmButton,
     AdmTable,
     admNum, toneFg, toneBg,
     admCount, MINUTES, HOURS, DAYS, WARNINGS, CANCELLATIONS, OPEN_F, SHOWN_M, WORDS, STORES, ROWS,
@@ -178,6 +178,7 @@ const AdminModeration: React.FC = () => {
     const [caSettings, setCaSettings] = useState<any>(CA_DEFAULTS);
     const [savingCa, setSavingCa] = useState(false);
 
+    const [failed, setFailed] = useState(false);
     const load = useCallback(async () => {
         setLoading(true);
         const [ovRes, flRes, tRes, msRes, caRes] = await Promise.all([
@@ -191,9 +192,13 @@ const AdminModeration: React.FC = () => {
             supabase.from('platform_settings').select('value').eq('key', 'moderation_settings').maybeSingle(),
             supabase.from('platform_settings').select('value').eq('key', 'cancel_abuse_settings').maybeSingle(),
         ]);
-        if (!ovRes.error && ovRes.data) setOverview(ovRes.data as any);
-        if (!flRes.error && Array.isArray(flRes.data)) setFlags(flRes.data as FlagRow[]);
-        if (!tRes.error && tRes.data) setTerms(tRes.data as TermRow[]);
+        // ما لم يُقرأ لا يُعرض: الفارغُ يُقرأ «المنصّةُ نظيفة»، وبطاقتا الإعدادات تحفظان ما يظهر فيهما.
+        const down = [ovRes, flRes, tRes, msRes, caRes].some((r) => r.error);
+        setFailed(down);
+        if (down) { setLoading(false); return; }
+        if (ovRes.data) setOverview(ovRes.data as any);
+        if (Array.isArray(flRes.data)) setFlags(flRes.data as FlagRow[]);
+        if (tRes.data) setTerms(tRes.data as TermRow[]);
         setWarnDelay(Number((msRes.data?.value as any)?.warn_delay_minutes) || 0);
         if (caRes.data?.value) setCaSettings({ ...CA_DEFAULTS, ...(caRes.data.value as any) });
         setLoading(false);
@@ -371,6 +376,8 @@ const AdminModeration: React.FC = () => {
 
             {loading && !overview ? (
                 <AdmSkeleton rows={4} height={88} />
+            ) : failed ? (
+                <AdmError message="تعذّر تحميل المخالفات والإعدادات." onRetry={load} />
             ) : (
                 <>
                     <AdmStatGrid cols={4}>

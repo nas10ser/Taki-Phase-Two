@@ -37,7 +37,7 @@ export const ADMIN_PERMS: PermDef[] = [
       enforcedAt: 'AdminDashboard + RLS reports/complaints/warnings' },
     { key: 'tab_verification', label: '🪪 توثيق التجّار',   description: 'مراجعة توثيق التجّار قبل السماح بالنشر', group: 'tabs',
       enforcedAt: 'AdminDashboard + RLS store_verifications + admin_rpc_permissions(admin_*_verification*)' },
-    { key: 'tab_analytics', label: '📊 التحليلات',          description: 'مؤشرات لحظية ورسوم (بلا أرقام مالية)', group: 'tabs',
+    { key: 'tab_analytics', label: '📊 التحليلات',          description: 'المؤشرات والرسوم ومبيعات المتاجر والاشتراكات، ومعها أسماء المشترين وجوالاتهم', group: 'tabs',
       enforcedAt: 'AdminDashboard + admin_rpc_permissions' },
     // 🪤 ويحرس أيضاً شاشة «إدارة العمليات» (v14.99) — لا مفتاحَ جديد لها:
     //    سياسةُ القراءة على `activity_log` نفسها `taki_admin_perm('tab_tools')`،
@@ -97,4 +97,7 @@ export const ADMIN_PERMS: PermDef[] = [
  */
 export const PERM_TABS    = ADMIN_PERMS.filter(p => p.group === 'tabs');
 export const PERM_ACTIONS = ADMIN_PERMS.filter(p => p.group === 'actions');
+
+/** اسمُ الصلاحية كما يراه من يمنحها — لجملة «يحتاج صلاحية …» في الشاشات. */
+export const permLabel = (key: AdminPermission): string => ADMIN_PERMS.find(p => p.key === key)?.label ?? '';
 export default ADMIN_PERMS;

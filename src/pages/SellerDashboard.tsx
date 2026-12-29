@@ -1561,7 +1561,7 @@ const SellerDashboard: React.FC = () => {
                 customAlert(isRTL
                     ? '🚫 تم رفض هذه الصورة — رصد نظام الحماية محتوى غير لائق فيها.\nاستخدم صوراً واضحة للمنتج فقط. المحاولات المخالفة تُسجَّل لدى الإدارة.'
                     : '🚫 This image was rejected — the safety filter detected inappropriate content.\nUse clear product photos only. Violations are logged for review.');
-            } else if (storageService.lastBlockReason === 'too_big' || storageService.lastBlockReason === 'bad_type') {
+            } else if (storageService.lastBlockReason !== null && storageService.lastBlockReason !== 'timeout') {
                 customAlert(`❌ ${uploadFailureMessage(isRTL)}`);
             }
         } finally {
@@ -2584,7 +2584,7 @@ const SellerDashboard: React.FC = () => {
     /**
      * v16.28 — بحثُ الطلبات: رقمُ الطلب · الفاتورة · الجوّال · المنتج.
      * 🔴 قائمةٌ **ثالثةٌ مستقلّة** لا ترشيحٌ للقائمتين أعلاه: هما مصدرُ `myOrders`
-     *    الذي يُغذّي `SellerAnalytics` وعدّادَي اللوحة، فترشيحُهما كان يُبدّل
+     *    الذي يُغذّي بانرَي الطلبات المنتظِرة وعدّادَي اللوحة، فترشيحُهما كان يُبدّل
      *    أرقامَ التاجر لمجرّد أنه يكتب في مربّع بحث. والبحثُ على الخادم لأن
      *    القائمة مُرقَّمة: ترشيحٌ في المتصفّح يبحث في ٢٠ طلباً ويقول «لا نتائج»
      *    عن طلبٍ موجود. و`enabled` يجعلها صفرَ نداءٍ ما دام الحقل فارغاً.
@@ -4879,7 +4879,7 @@ const SellerDashboard: React.FC = () => {
                     </div>
                 ) : view === 'complaints' ? (<MerchantComplaints isRTL={isRTL} />
                 ) : view === 'insights' ? (
-                    <SellerAnalytics myDeals={myDeals} myOrders={myOrders} isRTL={isRTL} />
+                    <SellerAnalytics isRTL={isRTL} />
                 ) : view === 'reviews' ? (
                     // Reviews tab — aggregates every rating across this
                     // seller's deals into one feed with an inline

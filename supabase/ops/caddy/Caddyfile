@@ -144,6 +144,22 @@ api.takisa.net {
         respond 404
     }
 
+    # v17.52 — رفعُ الملفّات من طريقٍ واحد: `/storage/v1/object/<المستودع>/…`، وهو طريقُ الموقع والتطبيق والبوت.
+    # وما سواه لا يستعمله شيءٌ عندنا، فيُغلق هنا.
+    # 🪤 هذه الكتلةُ قبل `@supabase_api`: تلك تأخذ كلَّ `/storage/v1/*`.
+    # 🪤 ولوحةُ Studio ترفع من طريقٍ مغلق: الملفُّ يُرفع من الموقع.
+    @upload_unused path /storage/v1/upload /storage/v1/upload/* /storage/v1/s3 /storage/v1/s3/* /storage/v1/object/upload/*
+    handle @upload_unused {
+        respond 404
+    }
+
+    # وللطلب الواحد حجم: أكبرُ ملفٍّ مسموحٍ خمسةُ ميجابايت، ويصير مرمَّزاً نحو سبعة.
+    # 🪤 وبلا `/realtime/v1/*`: اتصالٌ يبقى مفتوحاً، فلا حجمَ له.
+    @sized not path /realtime/v1/*
+    request_body @sized {
+        max_size 10MB
+    }
+
     handle @supabase_api {
         reverse_proxy kong:8000
     }

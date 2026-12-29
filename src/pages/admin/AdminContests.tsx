@@ -12,7 +12,9 @@ import {
     admCount, USERS, SHOWN_F, ENTRIES, WINNERS,
 } from '../../components/admin/ui';
 import { ExportButton } from '../../components/admin/ExportButton';
+import { AdmError } from '../../components/admin/ui';
 import type { CsvColumn } from '../../utils/csvExport';
+import { permLabel } from '../../data/adminPermissions';
 
 /**
  * رقم الفائز + وسيلتا التواصل (v14.77).
@@ -83,11 +85,14 @@ const blankContest = (): Partial<Contest> => ({
 });
 
 const AdminContests: React.FC = () => {
-    const { customAlert, customConfirm } = useApp();
+    const { customAlert, customConfirm, hasPermission } = useApp();
+    /** الإرسالُ للجميع صلاحيّةٌ وحدها: من لا يملكها يُنشئ المسابقة ويفعّلها، ويرسل إشعارَها من يملكها من زرّ القائمة. */
+    const canAnnounce = hasPermission('action_manage_campaigns');
     const [view, setView] = useState<'list' | 'edit' | 'manage'>('list');
     const [contests, setContests] = useState<Contest[]>([]);
+    const [failed, setFailed] = useState(false);
     const [loading, setLoading] = useState(true);
-    const [counts, setCounts] = useState<Record<string, { total: number; qualified: number }>>({});
+    const [counts, setCounts] = useState<Record<string, { total: number; qualified: number } | null>>({});
     const [draft, setDraft] = useState<Partial<Contest>>(blankContest());
     const [saving, setSaving] = useState(false);
     const [manageId, setManageId] = useState<string | null>(null);
@@ -98,10 +103,12 @@ const AdminContests: React.FC = () => {
     const load = useCallback(async () => {
         setLoading(true);
         const list = await contestRepository.list();
-        setContests(list);
+        setFailed(!list);
         setLoading(false);
+        if (!list) return;
+        setContests(list);
         // counts (best-effort)
-        const c: Record<string, { total: number; qualified: number }> = {};
+        const c: typeof counts = {};
         await Promise.all(list.map(async (ct) => { c[ct.id] = await contestRepository.counts(ct.id); }));
         setCounts(c);
     }, []);
@@ -225,7 +232,7 @@ const AdminContests: React.FC = () => {
     // v12.35 — one announcement per contest (announced_at guards resends);
     // the manual «📣» button can force a resend after a confirm.
     const maybeAnnounce = async (c: Contest, force = false) => {
-        if (!force && (!c.notify_inapp || c.announced_at)) return;
+        if (!canAnnounce || (!force && (!c.notify_inapp || c.announced_at))) return;
         if (force && c.announced_at) {
             const ok = await customConfirm('سبق إرسال إشعار لهذه المسابقة. إرساله مرة أخرى للجميع؟');
             if (!ok) return;
@@ -271,9 +278,10 @@ const AdminContests: React.FC = () => {
                     متاجر استقبلت حجوزات / كل المسجلين — بأي فترة وأي عدد فائزين. */}
                 <CustomDrawBox />
 
+                {!loading && failed && <AdmError message="تعذّر تحميل المسابقات." onRetry={load} />}
                 {loading ? (
                     <div className="space-y-2">{[0, 1, 2].map((i) => <div key={i} className="h-28 bg-[var(--gray-100)] rounded-2xl animate-pulse" />)}</div>
-                ) : contests.length === 0 ? (
+                ) : contests.length === 0 ? !failed && (
                     <div className="text-center text-[var(--text-secondary)] py-16">لا توجد مسابقات بعد. اضغط «مسابقة جديدة».</div>
                 ) : contests.map((c) => {
                     const sm = STATUS_META[c.status];
@@ -289,8 +297,8 @@ const AdminContests: React.FC = () => {
                             </div>
                             <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--text-secondary)] mb-3">
                                 <span>📝 {c.questions.length} سؤال</span>
-                                <span>👥 {ct ? ct.total : '…'} مشارك</span>
-                                <span>✅ {ct ? ct.qualified : '…'} مؤهّل</span>
+                                <span>👥 {ct ? ct.total : ct === null ? '—' : '…'} مشارك</span>
+                                <span>✅ {ct ? ct.qualified : ct === null ? '—' : '…'} مؤهّل</span>
                             </div>
                             <div className="flex flex-wrap gap-2">
                                 <button onClick={() => openEdit(c)} className="px-3 py-1.5 text-xs font-bold rounded-lg bg-[var(--body-bg)] border border-[var(--border-color)] text-[var(--text-primary)]">✏️ تعديل</button>
@@ -304,7 +312,7 @@ const AdminContests: React.FC = () => {
                                     </button>
                                 )}
                                 {c.status === 'active' && <button onClick={() => changeStatus(c, 'closed')} className="px-3 py-1.5 text-xs font-bold rounded-lg bg-amber-500 text-white">⏸️ إغلاق</button>}
-                                {c.status === 'active' && (
+                                {c.status === 'active' && canAnnounce && (
                                     <button
                                         onClick={async () => { await maybeAnnounce(c, true); load(); }}
                                         className={`px-3 py-1.5 text-xs font-bold rounded-lg border ${c.announced_at ? 'bg-[var(--body-bg)] border-[var(--border-color)] text-[var(--text-secondary)]' : 'bg-sky-50 border-sky-200 text-sky-700'}`}
@@ -365,10 +373,10 @@ const AdminContests: React.FC = () => {
                         <span>
                             📣 إرسال إشعار داخل الموقع عند التفعيل
                             <span className="block text-[11px] text-[var(--text-secondary)] mt-0.5">
-                                يصل الإشعار للجمهور المحدّد أعلاه (مرة واحدة فقط){draft.announced_at ? ' — ✓ سبق إرساله' : ''}
+                                {canAnnounce ? 'يصل الإشعار للجمهور المحدّد أعلاه (مرة واحدة فقط)' : `إرساله يحتاج صلاحية «${permLabel('action_manage_campaigns')}». يرسله من يملكها من زرّ «📣 إرسال إشعار» في قائمة المسابقات`}{draft.announced_at ? ' — ✓ سبق إرساله' : ''}
                             </span>
                         </span>
-                        <input type="checkbox" className="w-5 h-5 accent-purple-600 shrink-0" checked={draft.notify_inapp !== false} onChange={(e) => setField({ notify_inapp: e.target.checked })} />
+                        <input type="checkbox" className="w-5 h-5 accent-purple-600 shrink-0" disabled={!canAnnounce} checked={draft.notify_inapp !== false} onChange={(e) => setField({ notify_inapp: e.target.checked })} />
                     </label>
                     <div>
                         <label className={labelCls}>صورة بنر المسابقة (اختياري)</label>
@@ -654,6 +662,7 @@ const ManageContest: React.FC<{ contestId: string; onBack: () => void }> = ({ co
     /** عدد من وصلهم إشعار السحب — يُقرأ مرّة عند إغلاق البكرة ثم يُمسح. */
     const notifiedRef = useRef<number | null>(null);
     const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
     const [drawCount, setDrawCount] = useState(1);
     const [showDraw, setShowDraw] = useState(false);
     const [resetting, setResetting] = useState(false);
@@ -669,9 +678,9 @@ const ManageContest: React.FC<{ contestId: string; onBack: () => void }> = ({ co
     const load = useCallback(async () => {
         setLoading(true);
         const [c, e] = await Promise.all([contestRepository.get(contestId), contestRepository.entries(contestId)]);
-        setContest(c);
-        setEntries(e.rows);
-        setEntriesTotal(e.total);
+        if (c) setContest(c);
+        setFailed(!c || !e);
+        if (e) { setEntries(e.rows); setEntriesTotal(e.total); }
         setLoading(false);
     }, [contestId]);
     useEffect(() => { load(); }, [load]);
@@ -694,7 +703,9 @@ const ManageContest: React.FC<{ contestId: string; onBack: () => void }> = ({ co
     const eligible = qualified.filter((e) => !e.is_winner);
     const remaining = eligible.length;
 
+    const lost = contest ? 'تعذّر تحميل المشاركات.' : 'تعذّر تحميل المسابقة.';
     const openDraw = async () => {
+        if (failed) { await customAlert(`${lost} أعد تحميلها قبل السحب.`); return; }
         if (qualified.length === 0) { await customAlert('لا يوجد مشاركون مؤهّلون للسحب بعد.'); return; }
         if (remaining === 0) { await customAlert('سُحب كل المؤهّلين — لا يوجد متبقّون. لإعادة السحب اضغط «إلغاء الفائزين».'); return; }
         const safe = Math.min(Math.max(1, drawCount), remaining);
@@ -874,7 +885,7 @@ const ManageContest: React.FC<{ contestId: string; onBack: () => void }> = ({ co
                 desc={contest?.pass_mode === 'collect'
                     ? 'هذه المسابقة بلا تصحيح — كل من شارك يدخل السحب، فلا عمود درجة.'
                     : 'الدرجة تُحتسب آلياً من الإجابات الصحيحة التي حدّدتَها في الأسئلة.'}
-                badge={{
+                badge={failed ? undefined : {
                     text: entriesTotal > entries.length
                         ? `${admCount(entries.length, SHOWN_F)} من ${admNum(entriesTotal)}`
                         : admCount(entriesTotal, ENTRIES),
@@ -931,9 +942,10 @@ const ManageContest: React.FC<{ contestId: string; onBack: () => void }> = ({ co
                     </div>
                 )}
 
+                {failed && !loading && <AdmError message={lost} onRetry={load} />}
                 {loading ? (
                     <AdmSkeleton rows={5} height={46} />
-                ) : entries.length === 0 ? (
+                ) : entries.length === 0 ? !failed && (
                     <AdmEmpty
                         icon="👥"
                         title="لا مشاركات بعد"

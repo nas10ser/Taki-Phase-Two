@@ -28,7 +28,7 @@ const NAME = 'account-files';
 const EDGE = `supabase/functions/${NAME}`;
 const FILES = { sql: 'supabase/migrations/v17_51_account_erasure.sql', cols: 'supabase/migrations/v17_51b_private_reads.sql', edge: `${EDGE}/index.ts`, release: 'supabase/ops/releases/v17.51.release', seed: 'supabase/ops/seed-function.sh' };
 /** بصمتا ما جُرِّب. تُحدَّثان بعد إعادة التجربة — لا قبلها. */
-const REHEARSED = { sql: 'bb878e3bd59d257f5636d3fc0b3c3fe05c14c13be32f0246cae84fe35c53f3cd', cols: '12247e6583a2c531ffb313f983de5686a567eb4009ac0c46fa0e2f9775ebcae0' };
+const REHEARSED = { sql: '8b5f1398da981f452613b6748ec652008d3d51888dee718a8581506a8cc70fa3', cols: '12247e6583a2c531ffb313f983de5686a567eb4009ac0c46fa0e2f9775ebcae0' };
 const hashOf = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
 
 let passed = 0, failed = 0;

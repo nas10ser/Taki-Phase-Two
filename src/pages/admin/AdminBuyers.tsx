@@ -16,7 +16,7 @@
  *    `.dark-mode`/`.light-mode`، واللون للدلالة وحدها.
  */
 
-import React, { useEffect, useState, useCallback, useMemo, memo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef, memo } from 'react';
 import { useLocation } from 'react-router-dom';
 import { adminService, AdminUserRow } from '../../services/adminService';
 import { useApp } from '../../context/AppContext';
@@ -32,10 +32,11 @@ import { ExportButton } from '../../components/admin/ExportButton';
 import { SmartChip } from '../../components/admin/SmartChip';
 import {
     AdmCard, AdmSection, AdmStat, AdmStatGrid,
-    AdmPill, AdmEmpty, AdmSkeleton, AdmButton, AdmSearch, AdmSwitch, AdmToolbar,
+    AdmPill, AdmEmpty, AdmSkeleton, AdmError, AdmButton, AdmSearch, AdmSwitch, AdmToolbar,
     admCount, ROWS, ACCOUNTS,
 } from '../../components/admin/ui';
 import { CsvColumn } from '../../utils/csvExport';
+import { permLabel } from '../../data/adminPermissions';
 
 // CSV layout for buyer exports. Ordering here = column order in Excel.
 const BUYER_CSV_COLUMNS: CsvColumn<AdminUserRow>[] = [
@@ -122,6 +123,7 @@ const UserEditModal = memo<{
     // permission-gated. The super admin gets both automatically.
     const canImpersonate = hasPermission('action_impersonate');
     const canPromote = isSuperAdmin && user.user_type !== 'admin';
+    const canEdit = hasPermission('action_manage_users');
     // Loading flag for the "act as user" button — the start chain takes
     // ~2 s (edge fn + verifyOtp + reload), and without visible feedback
     // the admin assumed the first tap was ignored and tapped again.
@@ -345,7 +347,17 @@ const UserEditModal = memo<{
                     )}
 
                     {/* ── بياناته ─────────────────────────────────────────── */}
-                    <div style={{ display: 'grid', gap: 12 }}>
+                    {!canEdit && (
+                        <div style={{ display: 'grid', gap: 8, fontSize: '.85rem', color: 'var(--adm-fg)' }}>
+                            {[['الاسم الكامل', user.name], ['رقم الجوال', user.phone], ['البريد الإلكتروني', user.email], ['العنوان', user.address]].map(([k, v]) => (
+                                <div key={k}><span style={{ color: 'var(--adm-fg-3)' }}>{k}:</span> {v || '—'}</div>
+                            ))}
+                            <div style={{ fontSize: '.73rem', lineHeight: 1.8, color: 'var(--adm-fg-2)' }}>
+                                تعديل البيانات وتعليق الحساب يحتاجان صلاحية «{permLabel('action_manage_users')}».
+                            </div>
+                        </div>
+                    )}
+                    {canEdit && <div style={{ display: 'grid', gap: 12 }}>
                         <Field label="الاسم الكامل" value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
                         <Field label="رقم الجوال" value={form.phone} onChange={(v) => setForm({ ...form, phone: v })} />
                         <Field label="البريد الإلكتروني" type="email" value={form.email} onChange={(v) => setForm({ ...form, email: v })} />
@@ -362,10 +374,10 @@ const UserEditModal = memo<{
                                 placeholder="ملاحظات لن يراها المستخدم…"
                             />
                         </label>
-                    </div>
+                    </div>}
 
                     {/* ── التعليق ─────────────────────────────────────────── */}
-                    <div
+                    {canEdit && <div
                         style={{
                             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
                             padding: 12, borderRadius: 'var(--adm-r-sm)',
@@ -383,23 +395,23 @@ const UserEditModal = memo<{
                             </div>
                         </div>
                         <AdmSwitch on={form.is_suspended} onToggle={() => setForm({ ...form, is_suspended: !form.is_suspended })} label="تعليق الحساب" tone="bad" />
-                    </div>
+                    </div>}
                 </div>
 
                 {/* ── الذيل ───────────────────────────────────────────────── */}
                 <div
                     style={{
                         position: 'sticky', bottom: 0,
-                        display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10,
+                        display: 'grid', gridTemplateColumns: canEdit ? '1fr 1fr' : '1fr', gap: 10,
                         padding: 13,
                         background: 'var(--adm-surface-2)',
                         borderTop: '1px solid var(--adm-border)',
                     }}
                 >
-                    <AdmButton variant="secondary" full onClick={handleCloseRequest}>إلغاء (Esc)</AdmButton>
-                    <AdmButton variant="primary" full disabled={saving || !isDirty} onClick={handleSave}>
+                    <AdmButton variant="secondary" full onClick={handleCloseRequest}>{canEdit ? 'إلغاء (Esc)' : 'إغلاق'}</AdmButton>
+                    {canEdit && <AdmButton variant="primary" full disabled={saving || !isDirty} onClick={handleSave}>
                         {saving ? 'جارٍ الحفظ…' : isDirty ? '✅ حفظ التغييرات' : '— لا تغييرات —'}
-                    </AdmButton>
+                    </AdmButton>}
                 </div>
             </div>
         </div>
@@ -538,7 +550,8 @@ UserRow.displayName = 'UserRow';
 type SmartFilter = 'all' | 'pinned' | 'new_week' | 'top_spender' | 'no_bookings' | 'suspended';
 
 const AdminBuyers: React.FC = () => {
-    const { customAlert, customConfirm } = useApp();
+    const { customAlert, customConfirm, hasPermission } = useApp();
+    const canEdit = hasPermission('action_manage_users');
     const location = useLocation();
     const initialQuery = useMemo(() => {
         // Deep-link from CommandPalette: /admin?tab=buyers&q=name
@@ -551,6 +564,7 @@ const AdminBuyers: React.FC = () => {
     const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
     const [users, setUsers] = useState<AdminUserRow[]>([]);
     const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
     const [editing, setEditing] = useState<AdminUserRow | null>(null);
     const [page, setPage] = useState(0);
     const [smartFilter, setSmartFilter] = useState<SmartFilter>('all');
@@ -603,7 +617,10 @@ const AdminBuyers: React.FC = () => {
         return () => clearTimeout(t);
     }, [query]);
 
+    /** آخرُ سؤال: جوابُ بحثٍ أو صفحةٍ تُركت لا يُكتب فوق ما بعدها. */
+    const turn = useRef(0);
     const fetchUsers = useCallback(async () => {
+        const mine = ++turn.current;
         setLoading(true);
         const data = await adminService.searchUsers(
             debouncedQuery,
@@ -611,7 +628,9 @@ const AdminBuyers: React.FC = () => {
             PAGE_SIZE,
             page * PAGE_SIZE
         );
-        setUsers(data);
+        if (mine !== turn.current) return;
+        setUsers(data ?? []);
+        setFailed(!data);
         setLoading(false);
     }, [debouncedQuery, page]);
 
@@ -833,17 +852,18 @@ const AdminBuyers: React.FC = () => {
                     filenameStem="taki-buyers"
                     tooltip="تنزيل القائمة المعروضة حالياً كملف CSV يفتح في Excel — ستحتوي على كل الحسابات بعد تطبيق البحث والفلاتر"
                 />
-                <AdmButton
+                {/* التحديدُ لا يخدم إلّا التعليقَ والاسترجاع. */}
+                {canEdit && <AdmButton
                     variant={selectionMode ? 'primary' : 'secondary'}
                     onClick={() => (selectionMode ? exitSelection() : setSelectionMode(true))}
                     title={selectionMode ? 'إلغاء وضع التحديد' : 'تحديد عدة حسابات لإجراء جماعي'}
                 >
                     {selectionMode ? '✕ خروج من التحديد' : '☑ تحديد متعدد'}
-                </AdmButton>
+                </AdmButton>}
             </div>
 
-            {/* ── الأرقام ─────────────────────────────────────────────────── */}
-            <div>
+            {/* ── الأرقام — ما لم يُقرأ لا يُعدّ صفراً ─────────────────────── */}
+            {!failed && <div>
                 <AdmStatGrid cols={3}>
                     <AdmStat
                         icon="🛒"
@@ -872,7 +892,7 @@ const AdminBuyers: React.FC = () => {
                     هذه الثلاثة تُحسب من الصفوف المعروضة أمامك وحدها (حتى ٥٠ صفّاً في الصفحة)، لا من كل المنصّة —
                     الأعداد الكاملة في شاشة «الرئيسية».
                 </p>
-            </div>
+            </div>}
 
             {/* ── البحث والمرشّحات ────────────────────────────────────────── */}
             <AdmCard>
@@ -974,12 +994,14 @@ const AdminBuyers: React.FC = () => {
                 desc={
                     selectionMode
                         ? 'اضغط أي صفّ لتحديده أو إلغاء تحديده، ثم اختر الإجراء من الشريط أعلاه.'
-                        : 'اضغط أي صفّ لفتح بطاقته وتعديل بياناته. ☆ تُثبّت المشتري في أعلى القائمة على هذا الجهاز.'
+                        : `اضغط أي صفّ لفتح بطاقته${canEdit ? ' وتعديل بياناته' : ''}. ☆ تُثبّت المشتري في أعلى القائمة على هذا الجهاز.`
                 }
-                badge={loading ? undefined : { text: admCount(filteredUsers.length, ROWS), tone: 'neutral' }}
+                badge={loading || failed ? undefined : { text: admCount(filteredUsers.length, ROWS), tone: 'neutral' }}
             >
                 {loading ? (
                     <AdmSkeleton rows={6} height={56} />
+                ) : failed ? (
+                    <AdmError message="تعذّر تحميل قائمة المشترين." onRetry={fetchUsers} />
                 ) : filteredUsers.length === 0 ? (
                     <AdmEmpty {...emptyState()} />
                 ) : (

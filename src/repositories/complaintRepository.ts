@@ -16,7 +16,7 @@ import { supabase } from '../services/supabaseClient';
 // v15.53 — الرمزُ الآليّ انتقل إلى `hint` (P0001 وحدها تعبر PostgREST).
 import { isPgCode } from '../utils/pgError';
 import { logger } from '../utils/logger';
-import { extOf } from '../utils/attachments';
+import { extOf, uploadQuotaReached, type Uploaded } from '../utils/attachments';
 
 export type ComplaintCategory =
     | 'app_issue'    // مشكلة في التطبيق
@@ -117,7 +117,7 @@ export const complaintRepository = {
      * والحجمُ والصيغةُ يُسأل عنهما عند الاختيار (`attachmentProblem`) ويفرضهما المستودع.
      * @returns المسارُ إن رُفع، و`null` إن تعذّر.
      */
-    uploadAttachment: async (userId: string, complaintId: string, file: File): Promise<string | null> => {
+    uploadAttachment: async (userId: string, complaintId: string, file: File): Promise<Uploaded> => {
         const name = `${userId}/${complaintId}/${crypto.randomUUID()}.${extOf(file)}`;
         const { error } = await supabase.storage.from(BUCKET).upload(name, file, {
             cacheControl: '3600',
@@ -126,9 +126,9 @@ export const complaintRepository = {
         });
         if (error) {
             logger.warn('complaint attachment upload:', error.message);
-            return null;
+            return { path: null, full: uploadQuotaReached(error) };
         }
-        return name;
+        return { path: name, full: false };
     },
 
     /** يربط المسارات المرفوعة بالشكوى (يتحقّق الخادم أنها داخل مجلّد صاحبها). */

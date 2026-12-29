@@ -29,21 +29,26 @@ const Contests: React.FC = () => {
     const t = createT(isRTL);
     const [contests, setContests] = useState<Contest[]>([]);
     const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
     const [selected, setSelected] = useState<Contest | null>(null);
 
     useEffect(() => {
         let alive = true;
+        setLoading(true);
         contestRepository.list().then((list) => {
             if (!alive) return;
+            setFailed(!list);
+            setLoading(false);
+            if (!list) return;
             // Hide contests scheduled to start later — even if «مُفعّلة» — until
             // their start time passes. Then: active first, drawn (results), closed.
             const visible = list.filter(isContestPubliclyVisible);
             const order: Record<string, number> = { active: 0, drawn: 1, closed: 2, draft: 9 };
             setContests([...visible].sort((a, b) => (order[a.status] ?? 5) - (order[b.status] ?? 5)));
-            setLoading(false);
         });
         return () => { alive = false; };
-    }, []);
+    }, [attempt]);
 
     // Only show contests that target this user's type (buyers / sellers / all).
     // 🪤 ويُحسب **قبل** الخروج المبكّر أدناه: أيُّ خطّافٍ بعد `return` يُسقط
@@ -75,6 +80,13 @@ const Contests: React.FC = () => {
 
             {loading ? (
                 <div className="space-y-3">{[0, 1].map((i) => <div key={i} className="h-32 bg-[var(--gray-100)] rounded-2xl animate-pulse" />)}</div>
+            ) : failed ? (
+                <div role="alert" className="text-center text-[var(--text-secondary)] py-16">
+                    <div className="font-bold">{t('تعذّر تحميل المسابقات.', 'The contests could not be loaded.')}</div>
+                    <button onClick={() => setAttempt((n) => n + 1)} className="mt-4 px-5 py-2.5 rounded-xl text-sm font-extrabold text-white bg-purple-600 active:scale-95">
+                        {t('إعادة المحاولة', 'Try again')}
+                    </button>
+                </div>
             ) : shown.length === 0 ? (
                 <div className="text-center text-[var(--text-secondary)] py-16">
                     {t('لا توجد مسابقات متاحة حالياً. تابعنا قريباً 👀', 'No contests available right now. Check back soon 👀')}

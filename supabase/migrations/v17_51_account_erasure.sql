@@ -76,7 +76,7 @@ COMMENT ON TABLE taki_internal.invoice_customers IS 'المشتري في فوا�
 ALTER TABLE taki_internal.invoice_customers ENABLE ROW LEVEL SECURITY;
 
 -- ما رفعه حسابٌ بنفسه: مرّةً لكلّ حسابٍ يُمحى، فلا يُقرأ لها المستودعُ كلُّه.
-CREATE INDEX IF NOT EXISTS taki_objects_owner ON storage.objects (owner, bucket_id);
+CREATE INDEX IF NOT EXISTS taki_objects_owner ON storage.objects (owner, bucket_id, created_at);
 
 -- جوالُ المشارك يُفرَّغ عند المحو، والقيدُ كان يقبل فارغاً واحداً في كلّ مسابقة ⇒ ثاني من يُمحى من مشاركيها يسقط محوُه كلُّه. التفرّدُ للجوال المكتوب وحده.
 ALTER TABLE public.contest_entries DROP CONSTRAINT IF EXISTS contest_entries_contest_id_phone_key;

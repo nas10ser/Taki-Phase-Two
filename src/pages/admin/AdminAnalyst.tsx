@@ -43,6 +43,7 @@ import { adminService } from '../../services/adminService';
 import { useApp } from '../../context/AppContext';
 import { daysLeft, endsSoon, isEnded, leftText } from '../../components/admin/analystSeller';
 import { subscriptionRepository } from '../../repositories/subscriptionRepository';
+import { permLabel } from '../../data/adminPermissions';
 import { analystTemplates } from '../../components/admin/analystTemplates';
 import { CATEGORIES } from '../../data/mock';
 import {
@@ -607,7 +608,8 @@ const SellerPanel: React.FC<{
     s: SellerRow; report: any | null; competitors: any | null; loading: boolean;
     draft: string; onDraft: (v: string) => void;
     email: boolean; onEmail: (v: boolean) => void;
-    sending: boolean; onSend: () => void; onRetry: () => void;
+    /** بلا `onSend` = لا صلاحيّةَ للإرسال، فلا مسوّدةَ ولا زرّ. */
+    sending: boolean; onSend?: () => void; onRetry: () => void;
 }> = ({ s, report, competitors, loading, draft, onDraft, email, onEmail, sending, onSend, onRetry }) => {
     if (loading) return <AdmSkeleton rows={2} height={46} />;
     if (!report) return <AdmError message="تعذّر تحميل تقرير هذا التاجر." onRetry={onRetry} />;
@@ -634,7 +636,7 @@ const SellerPanel: React.FC<{
                     <MiniRow key={c.id} label={c.shop}
                         value={`📦 ${admNum(c.bookings_30)}/٣٠ي • 🏷 ${admNum(c.active_deals)} • ⭐ ${c.rating_avg ?? '—'} • 👁 ${admNum(c.views_30)}`} />
                 ))}
-                <p style={noteStyle}>إن كان أضعف منهم فالتوصية أدناه هي الفرق.</p>
+                {onSend && <p style={noteStyle}>إن كان أضعف منهم فالتوصية أدناه هي الفرق.</p>}
             </div>
 
             {report.top_deal?.item_name && (
@@ -644,7 +646,7 @@ const SellerPanel: React.FC<{
                 </div>
             )}
 
-            <div>
+            {onSend && <div>
                 <div style={panelTitleStyle}>📨 التوصية المقترحة — عدّلها كما تريد، ولن تُرسل إلا بضغطتك</div>
                 <textarea value={draft} onChange={(e) => onDraft(e.target.value)} rows={7}
                     className="adm-focusable" style={areaStyle} aria-label={`نص التوصية لـ${s.shop}`} />
@@ -658,7 +660,7 @@ const SellerPanel: React.FC<{
                         {sending ? '⏳ جاري الإرسال…' : `📨 إرسال التوصية لـ«${s.shop}»`}
                     </AdmButton>
                 </div>
-            </div>
+            </div>}
         </>
     );
 };
@@ -667,7 +669,8 @@ const SellerPanel: React.FC<{
 // المكوّن الرئيسي
 // ═══════════════════════════════════════════════════════════════════════════
 const AdminAnalyst: React.FC = () => {
-    const { customAlert, customConfirm } = useApp();
+    const { customAlert, customConfirm, hasPermission } = useApp();
+    const canSend = hasPermission('action_manage_campaigns');
     const [days, setDays] = useState(30);
     const [data, setData] = useState<any | null>(null);
     const [loading, setLoading] = useState(true);
@@ -1083,7 +1086,7 @@ const AdminAnalyst: React.FC = () => {
                                                 s={s} report={report} competitors={competitors} loading={reportLoading}
                                                 draft={tipDraft} onDraft={setTipDraft}
                                                 email={tipEmail} onEmail={setTipEmail}
-                                                sending={sending} onSend={() => sendTip(s)} onRetry={() => openReport(s)}
+                                                sending={sending} onSend={canSend ? () => sendTip(s) : undefined} onRetry={() => openReport(s)}
                                             />
                                         </div>
                                     )}
@@ -1095,7 +1098,8 @@ const AdminAnalyst: React.FC = () => {
             </AdmSection>
 
             {/* ── ٤) الإرسال المستهدف ───────────────────────────────────────── */}
-            <AdmSection title="إرسال مستهدف للتجار" icon="📣" collapsible defaultOpen={false}
+            {!canSend && <p style={noteStyle}>إرسال الرسائل للتجار من هذه الشاشة يحتاج صلاحية «{permLabel('action_manage_campaigns')}».</p>}
+            {canSend && <AdmSection title="إرسال مستهدف للتجار" icon="📣" collapsible defaultOpen={false}
                 badge={{ text: wholeAudience ? 'كل التجار' : admCount(filteredSellers.length, MERCHANTS), tone: wholeAudience ? 'warn' : 'info' }}
                 desc="المستقبِلون هم نتيجة مرشّحات «صحة التجار» أعلاه. لا شيء يُرسل إلا بتأكيدك.">
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
@@ -1123,7 +1127,7 @@ const AdminAnalyst: React.FC = () => {
                         : 'مع مرشّح = إرسالٌ لكل تاجر في الشريحة على حدة، لأن البثّ الجماعي لا يفهم المرشّحات.'}
                     {' '}تصل الرسالة إشعاراً داخل الموقع وإلى بوت التاجر المرتبط.
                 </p>
-            </AdmSection>
+            </AdmSection>}
 
             {/* ── ٥) أين الفرصة؟ — لوحةٌ واحدة بثلاثة محاور ووسمٍ واحد ──────── */}
             <AdmSection title="أين الفرصة؟" icon="⚡"
@@ -1559,7 +1563,7 @@ const AdminAnalyst: React.FC = () => {
             <AdmCard>
                 <p style={{ margin: 0, fontSize: '.78rem', lineHeight: 1.9, color: 'var(--adm-fg-2)' }}>
                     🤖 يعمل المحلل آلياً بالكامل: يفحص المنصّة كل أحدٍ صباحاً ويرسل لك إشعاراً إن بدأ عزوفُ تجارٍ أو حدثت قفزة انضمام — بلا أي تدخّل.
-                    والذي يبقى بيدك وحدك هو إرسال التوصيات للتجار.
+                    {canSend && ' والذي يبقى بيدك وحدك هو إرسال التوصيات للتجار.'}
                 </p>
             </AdmCard>
         </div>

@@ -46,7 +46,7 @@ const world = (patched, rows, tax) => {
         stubs: {
             supabaseClient: { supabase: {} }, 'services/supabaseClient': { supabase: { from: (t) => query(t === 'subscription_payments' ? rows : []), rpc: async () => ({ data: null, error: null }) } },
             'services/adminService': { adminService: { getPlatformSetting: async () => ({ ok: true, value: tax }) } },
-            'context/AppContext': { useApp: () => ({ customAlert() {}, customConfirm() {} }) },
+            'context/AppContext': { useApp: () => ({ customAlert() {}, customConfirm() {}, hasPermission: () => true, isSuperAdmin: true }) },
             'components/admin/ui': ui, 'components/admin/ExportButton': { ExportButton: ({ rows: data, filenameStem }) => h('data', { value: filenameStem, rows: data }) },
             fetchPlatformSetting: { fetchPlatformSetting: async () => tax },
             qrcode: { __esModule: true, default: { toDataURL: async (text) => { codes.push(text); return 'data:,'; } }, toDataURL: async (text) => { codes.push(text); return 'data:,'; } },

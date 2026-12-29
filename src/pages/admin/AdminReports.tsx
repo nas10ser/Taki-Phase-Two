@@ -30,7 +30,7 @@
  *  - المعالجة يدوية بالكامل — لا تقييد تلقائي.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useHistory } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import useHideDeal from '../../components/admin/useHideDeal';
@@ -47,12 +47,13 @@ import { supabase } from '../../services/supabaseClient';
 import {
     AdmSection,
     AdmStat, AdmStatGrid,
-    AdmPill, AdmEmpty, AdmSkeleton, AdmButton,
+    AdmPill, AdmEmpty, AdmError, AdmSkeleton, AdmButton,
     admNum, toneFg, toneBg,
     admCount, DAYS, ROWS, SHOWN_M, FILED_REPORTS, RECEIVED_REPORTS, REPORTERS, REPLIES, OPEN_SESSIONS,
     AdmNumber,
 } from '../../components/admin/ui';
 import type { Tone } from '../../components/admin/ui';
+import { permLabel } from '../../data/adminPermissions';
 import ComplaintSlaCard from '../../components/admin/ComplaintSlaCard';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -227,6 +228,7 @@ const AdminReports: React.FC = () => {
     const { customConfirm, customAlert, customPrompt, hasPermission } = useApp();
     const hideDeal = useHideDeal();
     const mayHide = hasPermission('action_delete_deals');
+    const mayManage = hasPermission('action_manage_users');
     const history = useHistory();
 
     const [view, setView] = useState<ViewId>('reports');
@@ -251,8 +253,12 @@ const AdminReports: React.FC = () => {
     // كل تغيير في المرشِّحات يُعيد العدّ من أوّله — وإلا بقي «عرض المزيد» يقيس قائمةً أخرى.
     useEffect(() => { setShown(PAGE); }, [view, q, status, rtype, days, role, warnMin]);
 
+    const [failed, setFailed] = useState(false);
+    const turn = useRef(0);
     const load = useCallback(async () => {
+        const mine = ++turn.current;
         setLoading(true);
+        let show: (() => void) | null = null;
         if (view === 'reports') {
             // صفٌّ زائد: به نعرف «هل بعدها المزيد» بلا نداء عدٍّ ثانٍ.
             const rows = await adminService.listReports({
@@ -260,32 +266,37 @@ const AdminReports: React.FC = () => {
                 reportedRole: (role || null) as any, days,
                 limit: shown + 1, offset: 0,
             });
-            setHasMore(rows.length > shown);
-            setReports(rows.slice(0, shown));
+            if (rows) show = () => { setHasMore(rows.length > shown); setReports(rows.slice(0, shown)); };
         } else if (view === 'complaints') {
             const rows = await adminService.listComplaints({
                 query: q, status: status || null, limit: shown + 1, offset: 0,
             });
-            setHasMore(rows.length > shown);
-            setComplaints(rows.slice(0, shown));
+            if (rows) show = () => { setHasMore(rows.length > shown); setComplaints(rows.slice(0, shown)); };
         } else if (view === 'suspended') {
-            const { data } = await supabase.rpc('admin_suspended_accounts');
-            setSuspended(Array.isArray(data) ? data : []);
+            const { data, error } = await supabase.rpc('admin_suspended_accounts');
+            if (!error) show = () => setSuspended(Array.isArray(data) ? data : []);
         } else {
             const rows = await adminService.listWarnedUsers({ role: role || null, minCount: warnMin, search: q });
-            setWarned(rows);
+            if (rows) show = () => setWarned(rows);
         }
+        // جوابٌ لقسمٍ أو مرشِّحٍ تغيّر بعده لا يُكتب فوق الأحدث.
+        if (mine !== turn.current) return;
+        show?.();
+        setFailed(!show);
         setLoading(false);
     }, [view, q, status, rtype, days, role, warnMin, shown]);
 
-    useEffect(() => { load(); }, [load]);
+    /** حفظٌ تأخّر جوابُه يُعيد قراءةَ القسم المفتوح الآن، لا القسمِ الذي ضُغط فيه. */
+    const open = useRef(load);
+    useEffect(() => { open.current = load; load(); }, [load]);
+    const refresh = () => { open.current(); };
 
     const changeReportStatus = async (id: string, next: string) => {
         const labelNext = STATUS_META[next]?.label ?? next;
         const ok = await customConfirm(`تغيير حالة البلاغ إلى «${labelNext}»؟`);
         if (!ok) return;
         const r = await adminService.setReportStatus(id, next);
-        if (r.success) load();
+        if (r.success) refresh();
         else customAlert('❌ تعذّر تحديث الحالة');
     };
     const changeComplaintStatus = async (id: string, next: string) => {
@@ -293,7 +304,7 @@ const AdminReports: React.FC = () => {
         const ok = await customConfirm(`تغيير حالة الشكوى إلى «${labelNext}»؟`);
         if (!ok) return;
         const r = await adminService.setComplaintStatus(id, next);
-        if (r.success) load();
+        if (r.success) refresh();
         else customAlert('❌ تعذّر تحديث الحالة');
     };
 
@@ -310,7 +321,7 @@ const AdminReports: React.FC = () => {
             + (current ? `\n\nالملاحظة الحالية:\n${current}` : ''));
         if (note == null) return;
         const r = await adminService.setComplaintStatus(id, 'reviewing', String(note));
-        if (r.success) { await customAlert('✅ حُفظت الملاحظة.'); load(); }
+        if (r.success) { await customAlert('✅ حُفظت الملاحظة.'); refresh(); }
         else await customAlert('❌ تعذّر حفظ الملاحظة.');
     };
 
@@ -326,13 +337,13 @@ const AdminReports: React.FC = () => {
             const r = await adminService.suspendAccount(userId, true, txt);
             if (!r.success) { customAlert('❌ تعذّر تنفيذ الإجراء'); return; }
             await customAlert(`⛔ أُوقف الحساب.\n• مُنع من تسجيل الدخول\n• أُنهيت ${admCount(r.sessionsKilled || 0, OPEN_SESSIONS)}\n• وصله إشعار بالسبب`);
-            load();
+            refresh();
             return;
         }
         const ok = await customConfirm(`رفع الإيقاف عن حساب «${name}»؟ سيعود الدخول والعروض كما كانت.`);
         if (!ok) return;
         const r = await adminService.suspendAccount(userId, false);
-        if (r.success) { await customAlert('✅ رُفع الإيقاف وعاد الحساب للعمل'); load(); }
+        if (r.success) { await customAlert('✅ رُفع الإيقاف وعاد الحساب للعمل'); refresh(); }
         else customAlert('❌ تعذّر تنفيذ الإجراء');
     };
 
@@ -363,6 +374,8 @@ const AdminReports: React.FC = () => {
         if (partyRole === 'seller') history.push(`/store/${id}`);
         else history.push(`/admin?tab=buyers&q=${encodeURIComponent(name || id)}`);
     };
+    /** حسابُ المشتري يُفتح في شاشة «المشترون»، فلا يُضغط لمن لا يدخلها. */
+    const mayOpen = (partyRole: string) => partyRole === 'seller' || hasPermission('tab_buyers');
 
     // v14.33 — البطاقات كانت تعدّ **الصفوف المحمّلة** وتكتب تحتها «الإجمالي»،
     // ومع سقف ١٠٠ صفّاً كان «الإجمالي» يتجمّد عند ١٠٠ إلى الأبد وقرارات الرقابة
@@ -485,6 +498,8 @@ const AdminReports: React.FC = () => {
     let body: React.ReactNode;
     if (loading) {
         body = <AdmSkeleton rows={4} height={104} />;
+    } else if (failed) {
+        body = <AdmError message="تعذّر تحميل القائمة." onRetry={load} />;
     } else if (view === 'reports') {
         body = reports.length === 0 ? (
             <AdmEmpty
@@ -498,7 +513,7 @@ const AdminReports: React.FC = () => {
         ) : (
             <div style={{ display: 'grid', gap: 10 }}>
                 {reports.map((r) => (
-                    <ReportCard key={r.id} report={r} onOpenAccount={openAccount} onStatusChange={changeReportStatus}
+                    <ReportCard key={r.id} report={r} onOpenAccount={openAccount} mayOpen={mayOpen} onStatusChange={changeReportStatus}
                         onHideDeal={mayHide ? (id, name) => void hideDeal(id, name) : undefined} />
                 ))}
                 {hasMore && (
@@ -531,7 +546,7 @@ const AdminReports: React.FC = () => {
         ) : (
             <div style={{ display: 'grid', gap: 10 }}>
                 {complaints.map((c) => (
-                    <ComplaintCard key={c.id} complaint={c} onOpenAccount={openAccount} onStatusChange={changeComplaintStatus} onReplied={load} onInternalNote={setInternalNote} />
+                    <ComplaintCard key={c.id} complaint={c} onOpenAccount={openAccount} mayOpen={mayOpen} onStatusChange={changeComplaintStatus} onReplied={refresh} onInternalNote={setInternalNote} />
                 ))}
                 {hasMore && (
                     <AdmButton full onClick={() => setShown((n) => n + PAGE)} disabled={loading}>
@@ -553,7 +568,7 @@ const AdminReports: React.FC = () => {
         ) : (
             <div style={{ display: 'grid', gap: 10 }}>
                 {suspended.map((u: any) => (
-                    <SuspendedCard key={u.user_id} row={u} onLift={toggleSuspend} />
+                    <SuspendedCard key={u.user_id} row={u} onLift={mayManage ? toggleSuspend : undefined} />
                 ))}
             </div>
         );
@@ -573,7 +588,7 @@ const AdminReports: React.FC = () => {
                     <WarnedUserCard
                         key={w.user_id}
                         user={w}
-                        onSuspendToggle={toggleSuspend}
+                        onSuspendToggle={mayManage ? toggleSuspend : undefined}
                         onBookingBan={bookingBan}
                         onBookingBanLift={bookingBanLift}
                     />
@@ -638,7 +653,7 @@ const AdminReports: React.FC = () => {
                    بطاقات الأرقام على كلّ تبويب — وتُطوى فلا تزاحم القوائم. */}
             <ComplaintSlaCard />
 
-            {stats}
+            {!failed && stats}
 
             {/* المرشِّحات — قسمٌ يُطوى فلا يزاحم القائمة على شاشة الجوال */}
             {showListFilters && (
@@ -740,7 +755,7 @@ const AdminReports: React.FC = () => {
                 icon={cur.icon}
                 title={cur.label}
                 desc={cur.desc}
-                badge={loading ? undefined : { text: admCount(shownCount, SHOWN_M), tone: 'neutral' }}
+                badge={loading || failed ? undefined : { text: admCount(shownCount, SHOWN_M), tone: 'neutral' }}
             >
                 {body}
             </AdmSection>
@@ -755,12 +770,13 @@ const AdminReports: React.FC = () => {
 interface ReportCardProps {
     report: AdminReportRow;
     onOpenAccount: (id: string, role: string, name?: string) => void;
+    mayOpen?: (role: string) => boolean;
     onStatusChange: (id: string, status: string) => void;
     /** غائبٌ = لا صلاحيّةَ لإخفاء العروض. */
     onHideDeal?: (dealId: string, name: string) => void;
 }
 
-const ReportCard: React.FC<ReportCardProps> = ({ report: r, onOpenAccount, onStatusChange, onHideDeal }) => {
+const ReportCard: React.FC<ReportCardProps> = ({ report: r, onOpenAccount, mayOpen, onStatusChange, onHideDeal }) => {
     const typeLabel = REPORT_TYPES.find((t) => t.value === r.report_type);
     const tone = STATUS_META[r.status]?.tone ?? 'neutral';
 
@@ -788,7 +804,7 @@ const ReportCard: React.FC<ReportCardProps> = ({ report: r, onOpenAccount, onSta
                     role={r.reporter_role}
                     extra={admCount(r.reporter_filed_count, FILED_REPORTS)}
                     extraTooltip="عدد البلاغات التي قدّمها هذا المستخدم — كثرة الأرقام = مُبلِّغ كيدي محتمل"
-                    onClick={() => onOpenAccount(r.reporter_id, r.reporter_role, r.reporter_name)}
+                    onClick={mayOpen?.(r.reporter_role) === false ? undefined : () => onOpenAccount(r.reporter_id, r.reporter_role, r.reporter_name)}
                     icon="👤"
                 />
                 <span aria-hidden="true" style={{ color: 'var(--adm-fg-3)', fontWeight: 800 }}>←</span>
@@ -798,7 +814,7 @@ const ReportCard: React.FC<ReportCardProps> = ({ report: r, onOpenAccount, onSta
                     role={r.reported_role}
                     extra={`${admCount(r.reported_received_count, RECEIVED_REPORTS)} · ${admCount(r.reported_distinct_reporters, REPORTERS)}/14ي`}
                     extraTooltip="إذا تجاوز عدد المبلِّغين المختلفين 3 خلال 14 يوماً، النظام يحوّل الحساب تلقائياً لتحت المراجعة"
-                    onClick={() => onOpenAccount(r.reported_id, r.reported_role, r.reported_name)}
+                    onClick={mayOpen?.(r.reported_role) === false ? undefined : () => onOpenAccount(r.reported_id, r.reported_role, r.reported_name)}
                     icon="🎯"
                     danger
                 />
@@ -850,6 +866,7 @@ const ReportCard: React.FC<ReportCardProps> = ({ report: r, onOpenAccount, onSta
 interface ComplaintCardProps {
     complaint: AdminComplaintRow;
     onOpenAccount: (id: string, role: string, name?: string) => void;
+    mayOpen?: (role: string) => boolean;
     onStatusChange: (id: string, status: string) => void;
     /** بعد إرسال ردّ — نُعيد تحميل القائمة فتظهر العدّادات الجديدة. */
     onReplied: () => void;
@@ -857,7 +874,7 @@ interface ComplaintCardProps {
     onInternalNote: (id: string, current: string | null) => void;
 }
 
-const ComplaintCard: React.FC<ComplaintCardProps> = ({ complaint: c, onOpenAccount, onStatusChange, onReplied, onInternalNote }) => {
+const ComplaintCard: React.FC<ComplaintCardProps> = ({ complaint: c, onOpenAccount, mayOpen, onStatusChange, onReplied, onInternalNote }) => {
     const tone = STATUS_META[c.status]?.tone ?? 'neutral';
     return (
         <div style={rowCard(tone)}>
@@ -876,7 +893,7 @@ const ComplaintCard: React.FC<ComplaintCardProps> = ({ complaint: c, onOpenAccou
                     label="من"
                     name={c.user_name}
                     role={c.user_type || '—'}
-                    onClick={() => onOpenAccount(c.user_id, c.user_type === 'seller' ? 'seller' : 'buyer', c.user_name)}
+                    onClick={mayOpen?.(c.user_type ?? '') === false ? undefined : () => onOpenAccount(c.user_id, c.user_type === 'seller' ? 'seller' : 'buyer', c.user_name)}
                     icon="👤"
                 />
                 {c.user_phone && (
@@ -1073,7 +1090,8 @@ const PartyButton: React.FC<{
     extraTooltip?: string;
     icon: string;
     danger?: boolean;
-    onClick: () => void;
+    /** غائبٌ = الاسمُ للقراءة: لا صلاحيّةَ لفتح شاشته. */
+    onClick?: () => void;
 }> = ({ label, name, role, extra, extraTooltip, icon, danger, onClick }) => {
     const tone: Tone = danger ? 'bad' : 'info';
     return (
@@ -1081,11 +1099,12 @@ const PartyButton: React.FC<{
             <button
                 type="button"
                 onClick={onClick}
+                disabled={!onClick}
                 className="adm-focusable"
                 style={{
                     display: 'inline-flex', alignItems: 'center', gap: 6,
                     padding: '6px 11px', borderRadius: 'var(--adm-r-sm)',
-                    fontSize: '.78rem', fontWeight: 800, cursor: 'pointer',
+                    fontSize: '.78rem', fontWeight: 800, cursor: onClick ? 'pointer' : 'default',
                     border: '1px solid transparent',
                     background: toneBg(tone), color: toneFg(tone),
                 }}
@@ -1094,7 +1113,7 @@ const PartyButton: React.FC<{
                 <span style={{ fontSize: '.68rem', opacity: .8 }}>{label}:</span>
                 <span>{name}</span>
                 <span style={{ fontSize: '.68rem', opacity: .75 }}>({roleName(role)})</span>
-                <span aria-hidden="true" style={{ opacity: .55 }}>→</span>
+                {onClick && <span aria-hidden="true" style={{ opacity: .55 }}>→</span>}
             </button>
             {extra && (
                 extraTooltip ? (
@@ -1122,7 +1141,8 @@ const PartyButton: React.FC<{
 
 const SuspendedCard: React.FC<{
     row: any;
-    onLift: (id: string, suspend: boolean, name: string) => void;
+    /** غائبٌ = لا صلاحيّةَ لتعديل الحسابات. */
+    onLift?: (id: string, suspend: boolean, name: string) => void;
 }> = ({ row: u, onLift }) => (
     <div style={rowCard('bad')}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 9, flexWrap: 'wrap' }}>
@@ -1137,9 +1157,9 @@ const SuspendedCard: React.FC<{
                     {u.phone ? ` · ${u.phone}` : ''}
                 </div>
             </div>
-            <ToneButton tone="ok" onClick={() => onLift(u.user_id, false, u.name || '')} title="يعود الدخول والعروض كما كانت">
+            {onLift && <ToneButton tone="ok" onClick={() => onLift(u.user_id, false, u.name || '')} title="يعود الدخول والعروض كما كانت">
                 ✅ رفع الإيقاف
-            </ToneButton>
+            </ToneButton>}
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 11 }}>
@@ -1190,21 +1210,29 @@ const SuspendedCard: React.FC<{
 
 const WarnedUserCard: React.FC<{
     user: WarnedUser;
-    onSuspendToggle: (id: string, suspend: boolean, name: string) => void;
+    /** غائبٌ = لا صلاحيّةَ لتعديل الحسابات، فلا إيقافَ ولا تعليقَ حجز. */
+    onSuspendToggle?: (id: string, suspend: boolean, name: string) => void;
     onBookingBan: (id: string, name: string) => void;
     onBookingBanLift: (id: string, name: string) => void;
 }> = ({ user: w, onSuspendToggle, onBookingBan, onBookingBanLift }) => {
     const { customConfirm, customAlert } = useApp();
     const [open, setOpen] = useState(false);
     const [warnings, setWarnings] = useState<UserWarning[] | null>(null);
+    const [unread, setUnread] = useState(false);
     const danger = w.warn_count >= 3;
     const tone: Tone = danger ? 'bad' : w.warn_count === 2 ? 'warn' : 'neutral';
     const roleLabel = roleName(w.user_type);
 
+    const read = async () => {
+        setUnread(false);
+        const rows = await adminService.getUserWarnings(w.user_id);
+        setWarnings(rows);
+        setUnread(!rows);
+    };
     const toggle = async () => {
         const next = !open;
         setOpen(next);
-        if (next && warnings === null) setWarnings(await adminService.getUserWarnings(w.user_id));
+        if (next && warnings === null) await read();
     };
 
     // v12.53 — حذف يدوي: يزيل الإنذار من السجل، وإن كان إشعاره المؤجل لم يصل
@@ -1241,7 +1269,8 @@ const WarnedUserCard: React.FC<{
                         fontSize: '.76rem', fontWeight: 700,
                     }}
                 >
-                    ⚠️ 3 إنذارات أو أكثر — يُنصح باتخاذ إجراء (إيقاف الحساب).
+                    {onSuspendToggle ? '⚠️ 3 إنذارات أو أكثر — يُنصح باتخاذ إجراء (إيقاف الحساب).'
+                        : `⚠️ 3 إنذارات أو أكثر. إيقاف الحساب يحتاج صلاحية «${permLabel('action_manage_users')}».`}
                 </div>
             )}
 
@@ -1249,7 +1278,7 @@ const WarnedUserCard: React.FC<{
                 <AdmButton size="sm" onClick={toggle}>
                     {open ? '▲ إخفاء التفاصيل' : '📄 اقرأ الإنذارات والرسائل'}
                 </AdmButton>
-                {w.is_suspended ? (
+                {onSuspendToggle && <>{w.is_suspended ? (
                     <ToneButton tone="ok" onClick={() => onSuspendToggle(w.user_id, false, w.name || '')} title="يعود الدخول والعروض كما كانت">
                         ✅ رفع الإيقاف
                     </ToneButton>
@@ -1264,12 +1293,14 @@ const WarnedUserCard: React.FC<{
                 </ToneButton>
                 <AdmButton size="sm" onClick={() => onBookingBanLift(w.user_id, w.name || '')}>
                     ▶️ رفع تعليق الحجز
-                </AdmButton>
+                </AdmButton></>}
             </div>
 
             {open && (
                 <div style={{ marginTop: 11, display: 'grid', gap: 8 }}>
-                    {warnings === null ? (
+                    {unread ? (
+                        <AdmError message="تعذّر تحميل تفاصيل الإنذارات." onRetry={read} />
+                    ) : warnings === null ? (
                         <AdmSkeleton rows={2} height={56} />
                     ) : warnings.length === 0 ? (
                         <AdmEmpty

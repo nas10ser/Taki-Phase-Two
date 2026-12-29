@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Deal, Booking, CATEGORIES, Category } from '../../data/mock';
+import { CATEGORIES, Category } from '../../data/mock';
 import { arCount, DAYS, ORDERS, PIECES } from '../../utils/arPlural';
 import { toCityRows, toDealCityRows, cityTabsOf, isPickValid, filterByCity } from '../../utils/sellerCityStats';
 import { FeedbackCard } from './FeedbackCard';
@@ -31,9 +31,9 @@ const riyadhParts = (ts: number) => {
 type RangeDays = 7 | 30 | 90;
 
 interface Props {
-    myDeals: Deal[];
-    myOrders: Booking[];
     isRTL: boolean;
+    /** في لوحة المدير وحدها: المتجرُ الذي تُطلب أرقامُه. وبدونه الأرقامُ لصاحب الجلسة. */
+    storeId?: string;
 }
 
 const C = {
@@ -47,28 +47,39 @@ const C = {
     slate: '#64748b',
 };
 
-const SellerAnalytics: React.FC<Props> = ({ myDeals, myOrders, isRTL }) => {
+const SellerAnalytics: React.FC<Props> = ({ isRTL, storeId }) => {
     const [range, setRange] = useState<RangeDays>(30);
     const t = (ar: string, en: string) => (isRTL ? ar : en);
     const nf = (n: number) => Math.round(n).toLocaleString(isRTL ? 'ar-EG' : 'en-US');
     const money = (n: number) => `${nf(n)} ${t('ر.س', 'SAR')}`;
 
     // ═══ v13.28 — كل التجميع صار على القاعدة ═══
-    // بعد ترقيم الطلبات صارت `myOrders` صفحةً واحدة، فلو بقي الحساب محلياً
+    // بعد ترقيم الطلبات صار ما في المتصفّح صفحةً واحدة، فلو بقي الحساب محلياً
     // لصارت هذه اللوحة «إحصاءات آخر ٢٠ طلباً» وهي تدّعي أنها إجمالية — وهذا
     // أسوأ من البطء الذي عالجناه. الآن رقم واحد يأتي من القاعدة كاملةً.
-    const [stats, setStats] = useState<any>(null);
-    const [statsLoading, setStatsLoading] = useState(true);
+    /** آخرُ جوابٍ ومدّتُه: يُرسم بمدّته هو، ولو اختيرت غيرُها ولم يصل جوابُها بعد. */
+    const [got, setGot] = useState<{ range: RangeDays; stats: any } | null>(null);
+    const [failed, setFailed] = useState(false);
+    const [retry, setRetry] = useState(0);
+    const stats = got?.stats;
+    const shownRange = got?.range ?? range;
+
     useEffect(() => {
         let alive = true;
-        setStatsLoading(true);
+        setFailed(false);
         import('../../services/supabaseClient')
-            .then(({ supabase }) => supabase.rpc('seller_order_stats', { p_days: range }))
-            .then(({ data }) => { if (alive) setStats(data || null); })
-            .catch(() => { if (alive) setStats(null); })
-            .finally(() => { if (alive) setStatsLoading(false); });
+            .then(({ supabase }) => (storeId
+                ? supabase.rpc('admin_store_order_stats', { p_store_id: storeId, p_days: range })
+                : supabase.rpc('seller_order_stats', { p_days: range })))
+            // نداءٌ تعذّر ليس «صفر مبيعات»: يُقال، ويُعاد بضغطة. وجوابٌ بلا أرقامٍ (جلسةٌ انتهت) مثلُه.
+            .then(({ data, error }) => {
+                if (!alive) return;
+                if (error || !data?.lifetime) setFailed(true);
+                else setGot({ range, stats: data });
+            })
+            .catch(() => { if (alive) setFailed(true); });
         return () => { alive = false; };
-    }, [range]);
+    }, [range, storeId, retry]);
 
     const life = stats?.lifetime || {};
     const dealAgg = stats?.deals || {};
@@ -91,7 +102,7 @@ const SellerAnalytics: React.FC<Props> = ({ myDeals, myOrders, isRTL }) => {
     const trend = useMemo(() => {
         const days: { key: string; label: string }[] = [];
         const now = Date.now();
-        for (let i = range - 1; i >= 0; i--) {
+        for (let i = shownRange - 1; i >= 0; i--) {
             const ts = now - i * 86400000;
             const { key } = riyadhParts(ts);
             const d = new Date(ts + RIYADH_OFFSET_MS);
@@ -111,7 +122,7 @@ const SellerAnalytics: React.FC<Props> = ({ myDeals, myOrders, isRTL }) => {
             periodBookings: bookingsPerDay.reduce((a: number, b: number) => a + b, 0),
             periodRevenue: revenuePerDay.reduce((a: number, b: number) => a + b, 0),
         };
-    }, [stats, range]);
+    }, [stats, shownRange]);
 
     const hours = useMemo(() => {
         const h = new Array(24).fill(0);
@@ -179,11 +190,27 @@ const SellerAnalytics: React.FC<Props> = ({ myDeals, myOrders, isRTL }) => {
     ] as any[]).filter(s => s.value > 0), [stats, isRTL]);
 
     // ===================== Render =====================
-    if (myDeals.length === 0) {
+    const failedBox = (
+        <div role="alert" style={{ textAlign: 'center', padding: got ? 24 : 40 }}>
+            <div style={{ fontWeight: 800, color: 'var(--text-primary)', marginBottom: 14 }}>{t('تعذّر تحميل الأرقام.', 'Could not load the numbers.')}</div>
+            <button type="button" onClick={() => setRetry(n => n + 1)}
+                style={{ minHeight: 44, padding: '10px 20px', borderRadius: 14, border: 'none', background: 'var(--primary)', color: '#fff', fontWeight: 800, fontSize: '0.88rem', cursor: 'pointer' }}>
+                {t('إعادة المحاولة', 'Try again')}
+            </button>
+        </div>
+    );
+    if (!got) {
+        return failed ? failedBox : (
+            <div role="status" style={{ textAlign: 'center', padding: 50, fontWeight: 800, color: 'var(--text-secondary)' }}>
+                {t('⏳ جاري التحميل…', '⏳ Loading…')}
+            </div>
+        );
+    }
+    if (!Number(stats.deals?.total) && !Number(life.all_orders)) {
         return (
             <div style={{ textAlign: 'center', padding: 50, opacity: 0.55 }}>
                 <div style={{ fontSize: '3rem', marginBottom: 10 }}>📊</div>
-                <div style={{ fontWeight: 800 }}>{t('أضف أول عرض لتبدأ التحليلات', 'Add your first deal to unlock analytics')}</div>
+                <div style={{ fontWeight: 800 }}>{storeId ? t('لا عروض لهذا المتجر بعد', 'This store has no deals yet') : t('أضف أول عرض لتبدأ التحليلات', 'Add your first deal to unlock analytics')}</div>
             </div>
         );
     }
@@ -192,7 +219,7 @@ const SellerAnalytics: React.FC<Props> = ({ myDeals, myOrders, isRTL }) => {
         <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {/* v16.93 — رأيُ المشترين: نسبتُه مقابل متوسّط المنصّة + أكثرُ سببٍ
                 يتكرّر. يُخفي نفسَه عند صفرِ آراء، ولا يراه المشترون أبداً. */}
-            <FeedbackCard isRTL={isRTL} />
+            <FeedbackCard isRTL={isRTL} given={storeId ? stats.feedback ?? null : undefined} />
             {/* KPI grid — كل مؤشر معه شرح مبسّط بلغة التاجر (طلب ناصر v12.15) */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
                 <Kpi emoji="👁️" value={nf(totals.views)} label={t('المشاهدات', 'Views')} accent={C.blue}
@@ -230,11 +257,15 @@ const SellerAnalytics: React.FC<Props> = ({ myDeals, myOrders, isRTL }) => {
                         </button>
                     ))}
                 </div>
+                {failed ? failedBox : (
+                <div aria-busy={shownRange !== range} style={{ opacity: shownRange === range ? 1 : 0.4 }}>
                 <div style={{ display: 'flex', gap: 16, marginBottom: 10 }}>
                     <MiniStat value={nf(trend.periodBookings)} label={t('حجوزات الفترة', 'Bookings')} />
                     <MiniStat value={money(trend.periodRevenue)} label={t('مبيعات الفترة', 'Revenue')} />
                 </div>
                 <AreaChart values={trend.bookingsPerDay} labels={trend.days.map(d => d.label)} isRTL={isRTL} />
+                </div>
+                )}
             </Section>
 
             {/* Peak hours */}

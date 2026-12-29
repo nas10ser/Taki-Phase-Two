@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
 import { complaintRepository, ComplaintCategory } from '../repositories/complaintRepository';
 import { COMPLAINT_CATEGORIES, complaintSendError, myComplaintsPlace } from '../data/complaints';
-import { attachmentProblem } from '../utils/attachments';
+import { attachmentProblem, uploadQuotaText } from '../utils/attachments';
 import { arCount, enCount, FILES } from '../utils/arPlural';
 import { useEscClose } from '../hooks/useEscClose';
 // v15.51 — زرُّ الرجوع في الجهاز يُغلق الطبقة كما يفعل Esc على الحاسوب.
@@ -98,13 +98,14 @@ const ComplaintDialog: React.FC<Props> = ({ isRTL, onClose }) => {
         // 🔴 وما تعذّر يُعرض رفعُه من جديدٍ هنا: لا شاشةَ بعدها تُرفق ملفّاً بشكوى قائمة. (حتى v17.41 كان النصُّ
         //    العربيُّ يَعِد بـ«أرسلها في ردٍّ لاحق» — والردُّ لا يقبل مرفقاً — والإنجليزيُّ لا يقول إن شيئاً تعذّر.)
         let left = files;
+        let full = false;
         const paths: string[] = [];
         while (res.ok && res.id && left.length) {
             const failed: File[] = [];
             const fresh: string[] = [];
             for (const f of left) {
-                const p = await complaintRepository.uploadAttachment(user.id, res.id, f);
-                if (p) fresh.push(p); else failed.push(f);
+                const up = await complaintRepository.uploadAttachment(user.id, res.id, f);
+                if (up.path) fresh.push(up.path); else { failed.push(f); full = full || up.full; }
             }
             // الربطُ قبل السؤال: من أغلق الصفحةَ عنده يبقى له ما رُفع. وما رُفع ولم يُربط لم يصل.
             if (fresh.length) {
@@ -112,6 +113,7 @@ const ComplaintDialog: React.FC<Props> = ({ isRTL, onClose }) => {
                 else failed.splice(0, failed.length, ...left);
             }
             left = failed;
+            if (full) break;
             if (left.length && !(await customConfirm(isRTL
                 ? `✅ وصلت شكواك، لكن تعذّر إرفاق ${arCount(left.length, FILES, true)}.\n\nهل نحاول رفع ما تعذّر مرّةً أخرى؟`
                 : `✅ Your complaint was received, but we could not attach ${enCount(left.length, 'file', 'files')}.\n\nTry uploading again?`))) break;
@@ -121,11 +123,12 @@ const ComplaintDialog: React.FC<Props> = ({ isRTL, onClose }) => {
         if (res.ok) {
             onClose();
             const sent = paths.length;
+            const why = full ? `\n${uploadQuotaText(isRTL)}` : '';
             customAlert(isRTL
                 ? `✅ وصلت شكواك.${sent ? ` (المرفقات: ${sent})` : ''}\nيصلك الردّ إشعاراً — وتتابعها من ${myComplaintsPlace(true)}.`
-                  + (left.length ? `\n\n⚠️ ولم يصلنا معها ${arCount(left.length, FILES)}.` : '')
+                  + (left.length ? `\n\n⚠️ ولم يصلنا معها ${arCount(left.length, FILES)}.${why}` : '')
                 : `✅ Your complaint was received.${sent ? ` (Attachments: ${sent})` : ''}\nYou'll get a notification with the reply, and you can follow it from ${myComplaintsPlace(false)}.`
-                  + (left.length ? `\n\n⚠️ We did not receive ${enCount(left.length, 'file', 'files')} with it.` : ''));
+                  + (left.length ? `\n\n⚠️ We did not receive ${enCount(left.length, 'file', 'files')} with it.${why}` : ''));
         } else {
             customAlert(complaintSendError(res.tooMany, isRTL));
         }

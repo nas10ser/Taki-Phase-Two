@@ -5,7 +5,7 @@
  * نظامُ الاشتراك للمنصّة كلِّها، وباقاتُ المواقع وأسعارُها، ومنحُ باقةٍ أو أيامٍ مجانيّةٍ لعدّة متاجر معاً.
  */
 
-import React, { useEffect, useState, useCallback, useMemo, memo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef, memo } from 'react';
 import { StoreNameRequests } from '../../components/admin/StoreNameRequests';
 import { adminService, AdminUserRow } from '../../services/adminService';
 import { useApp } from '../../context/AppContext';
@@ -20,7 +20,7 @@ import { admNum } from '../../components/admin/ui';
 import { admCount, DAYS, ACTIVE_M, SHOWN_M } from '../../components/admin/ui';
 import {
     AdmSection, AdmStat, AdmStatGrid, AdmPill,
-    AdmEmpty, AdmSkeleton, AdmButton, toneFg,
+    AdmEmpty, AdmSkeleton, AdmError, AdmButton, toneFg,
 } from '../../components/admin/ui';
 import type { Tone } from '../../components/admin/ui';
 import PackagePricingPanel from '../../components/admin/PackagePricingPanel';
@@ -164,14 +164,16 @@ const SponsorsBox: React.FC<{
 }> = ({ refreshKey, onManage }) => {
     const [rows, setRows] = useState<AdminSponsorRow[]>([]);
     const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
+    const [retry, setRetry] = useState(0);
     const [q, setQ] = useState('');
 
     useEffect(() => {
         let alive = true;
         setLoading(true);
-        sponsorRepository.listAll().then((r) => { if (alive) { setRows(r); setLoading(false); } });
+        sponsorRepository.listAll().then((r) => { if (alive) { setRows(r ?? []); setFailed(!r); setLoading(false); } });
         return () => { alive = false; };
-    }, [refreshKey]);
+    }, [refreshKey, retry]);
 
     const filtered = useMemo(() => {
         const term = q.trim().toLowerCase();
@@ -189,7 +191,7 @@ const SponsorsBox: React.FC<{
             desc="المتاجر التي تظهر عروضها بإطار ذهبي. «إدارة» تفتح بطاقة اشتراك المتجر نفسه، فالرعاية تُضبط من هناك."
             collapsible
             defaultOpen={false}
-            badge={{ text: admCount(activeCount, ACTIVE_M), tone: activeCount > 0 ? 'ok' : 'neutral' }}
+            badge={failed ? undefined : { text: admCount(activeCount, ACTIVE_M), tone: activeCount > 0 ? 'ok' : 'neutral' }}
         >
             <div className="space-y-2">
                 <input
@@ -203,6 +205,8 @@ const SponsorsBox: React.FC<{
                 />
                 {loading ? (
                     <AdmSkeleton rows={3} height={58} />
+                ) : failed ? (
+                    <AdmError message="تعذّر تحميل قائمة الرعاة." onRetry={() => setRetry((n) => n + 1)} />
                 ) : filtered.length === 0 ? (
                     <AdmEmpty
                         icon="🌟"
@@ -246,6 +250,9 @@ const AdminSellers: React.FC = () => {
     // v14.38 — الأرقام المالية تُخفى عمّن لا يملك «💰 الأمور المالية».
     const { hasPermission: hasPerm } = useApp();
     const canSeeFinanceMain = hasPerm('action_view_finance');
+    const canSponsor = hasPerm('action_manage_sponsors');
+    // ترتيبُ الظهور إعدادٌ في `platform_settings`، والكتابةُ فيها لأصحاب هذه الشاشات الثلاث.
+    const canWriteSettings = hasPerm('tab_tools') || hasPerm('tab_launch') || hasPerm('tab_reports');
     const { customAlert } = useApp();
     const [query, setQuery] = useState('');
     const [boxesRefresh, setBoxesRefresh] = useState(0);
@@ -254,6 +261,7 @@ const AdminSellers: React.FC = () => {
     const [smartFilter, setSmartFilter] = useState<SellerSmartFilter | null>(null);
     const [sellers, setSellers] = useState<AdminUserRow[]>([]);
     const [loading, setLoading] = useState(true);
+    const [failed, setFailed] = useState(false);
     const [editing, setEditing] = useState<AdminUserRow | null>(null);
     const pins = useLocalStringList('taki:admin:sellers:pins', { maxItems: 100 });
     const { push: pushRecent } = useAdminRecents();
@@ -276,9 +284,15 @@ const AdminSellers: React.FC = () => {
         return () => clearTimeout(t);
     }, [query]);
 
+    /** آخرُ سؤال: جوابُ بحثٍ تُرك لا يُكتب فوق ما بعده. */
+    const turn = useRef(0);
     const fetchSellers = useCallback(async () => {
+        const mine = ++turn.current;
         setLoading(true);
-        const data = await adminService.searchUsers(debouncedQuery, 'seller', LOADED_CAP, 0);
+        const found = await adminService.searchUsers(debouncedQuery, 'seller', LOADED_CAP, 0);
+        if (mine !== turn.current) return;
+        const data = found ?? [];
+        setFailed(!found);
         setSellers(canSeeFinanceMain ? data : data.map(withoutMoney));
         setLoading(false);
     }, [debouncedQuery, canSeeFinanceMain]);
@@ -337,7 +351,7 @@ const AdminSellers: React.FC = () => {
         const found = sellers.find((s) => s.id === storeId);
         if (found) { setEditing(found); return; }
         const rows = await adminService.searchUsers(name || '', 'seller', 20, 0);
-        const match = rows.find((r) => r.id === storeId) || (rows.length === 1 ? rows[0] : undefined);
+        const match = rows?.find((r) => r.id === storeId) || (rows?.length === 1 ? rows[0] : undefined);
         if (match) setEditing(match);
         else await customAlert('تعذّر فتح حساب هذا المتجر تلقائياً. ابحث عنه بالأسفل بالاسم.');
     }, [sellers, customAlert]);
@@ -391,11 +405,10 @@ const AdminSellers: React.FC = () => {
 
             {/* Dedicated boxes so sponsors & admins are distinguishable among
                 thousands of ordinary accounts (each with its own search). */}
-            <SponsorsBox refreshKey={boxesRefresh} onManage={manageSponsor} />
+            {canSponsor && <SponsorsBox refreshKey={boxesRefresh} onManage={manageSponsor} />}
             {/* v12.50 — تحكم يدوي كامل بنمط ظهور الرعاة/المعلنين في القوائم.
-                نفس شرط ظهور تبويب البائعين (tab_sellers) يكفي هنا — الحفظ نفسه
-                محمي في القاعدة بصلاحية الأدمن على platform_settings. */}
-            <SponsorLayoutPanel />
+                قائمتُه تحتاج صلاحية الرعاة، وحفظُه صلاحيةَ الكتابة في الإعدادات. */}
+            {canSponsor && canWriteSettings && <SponsorLayoutPanel />}
 
             <SubscriptionModeCard onChanged={fetchSellers} />
             <SubscriptionPayCard />
@@ -405,7 +418,7 @@ const AdminSellers: React.FC = () => {
 
 
             {hasPerm('action_manage_users') && (
-                <SubscriptionBulkPanel sellers={sellers} showMoney={canSeeFinanceMain} onApplied={fetchSellers} />
+                <SubscriptionBulkPanel sellers={sellers} failed={failed} showMoney={canSeeFinanceMain} onApplied={fetchSellers} />
             )}
 
             {/* القائمة — عمل هذه الشاشة الأساسي، فهي وحدها المفتوحة دائماً. */}
@@ -413,7 +426,7 @@ const AdminSellers: React.FC = () => {
                 icon="🏪"
                 title="قائمة المتاجر"
                 desc="البحث يسأل الخادم فيصل إلى ما هو خارج الصفحة؛ والمرشّحان أدناه يعملان على المحمّل. اضغط أي متجر لفتح اشتراكه."
-                badge={{ text: admCount(filtered.length, SHOWN_M), tone: 'info' }}
+                badge={failed ? undefined : { text: admCount(filtered.length, SHOWN_M), tone: 'info' }}
             >
                 <div className="space-y-3">
                     <input
@@ -465,6 +478,8 @@ const AdminSellers: React.FC = () => {
 
                     {loading ? (
                         <AdmSkeleton rows={5} height={76} />
+                    ) : failed ? (
+                        <AdmError message="تعذّر تحميل قائمة المتاجر." onRetry={fetchSellers} />
                     ) : filtered.length === 0 ? (
                         <AdmEmpty
                             icon={smartFilter === 'pinned' ? '★' : '🔍'}

@@ -15,6 +15,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { AdmSection, AdmButton, AdmPill, AdmSwitch, AdmSettingRow } from '../ui';
+import { permLabel } from '../../../data/adminPermissions';
 import { wathqRepository } from '../../../repositories/verificationRepository';
 import type { WathqState } from '../../../repositories/verificationRepository';
 
@@ -35,7 +36,8 @@ const ERRORS: Record<string, string> = {
     SECRET_WRITE_FAILED: '🔴 قالت الخزنةُ «حُفظ» ولم تُقرأ القيمةُ بعدها — لم يُحفظ شيء. أعِد المحاولة.',
 };
 
-export const WathqCard: React.FC = () => {
+/** `canSet=false`: الحالةُ تُقرأ، والمفتاحُ والخياراتُ يرفضها الخادمُ لغير صاحب «البانرات والحملات». */
+export const WathqCard: React.FC<{ canSet?: boolean }> = ({ canSet = true }) => {
     const [st, setSt] = useState<WathqState | null>(null);
     const [key, setKey] = useState('');
     const [env, setEnv] = useState<'production' | 'sandbox'>('production');
@@ -93,14 +95,17 @@ export const WathqCard: React.FC = () => {
                         فحصُ السجلّات التجارية آلياً موقوفٌ حتى يُسجَّل اشتراك واثق. وهذا
                         <strong> لا يمنع التوثيق</strong>: المراجعةُ تمضي يدوياً، والاستعلامُ
                         الحكوميُّ المجّانيّ متاحٌ من زرّ «افتح السجل الرسمي» في كل طلب.
+                        {canSet && <>
                         <br />
                         الخطوة: سجّل في <span dir="ltr">developer.wathq.sa</span> (تسجيلٌ
                         شخصيٌّ بهويّتك)، خُذ الباقة التجريبية المجّانية (١٠٠ استعلام /
                         ٣٠ يوماً، <strong>ولا تتكرّر</strong>)، ثمّ الصق المفتاح هنا.
+                        </>}
                     </div>
                 )}
 
-                <div style={{ display: 'grid', gap: 6 }}>
+                {!canSet && <div style={note}>ضبط واثق يحتاج صلاحية «{permLabel('tab_tools')}».</div>}
+                {canSet && <div style={{ display: 'grid', gap: 6 }}>
                     <label htmlFor="wathq-key" style={{ fontSize: '.72rem', fontWeight: 800, color: 'var(--adm-fg-3)' }}>
                         مفتاحُ واثق {st?.subscribed && '(الصقْ مفتاحاً جديداً ليُستبدل)'}
                     </label>
@@ -126,7 +131,7 @@ export const WathqCard: React.FC = () => {
                         ℹ️ بيئةُ الاختبار <strong>لا تحوي</strong> نداءَ تحويل رقم السجل إلى
                         الرقم الوطنيّ، فهي ليست تمريناً كاملاً على مسار الإنتاج.
                     </div>
-                </div>
+                </div>}
 
                 {msg && <div style={{ ...note, color: 'var(--adm-fg)' }}>{msg}</div>}
 
@@ -136,7 +141,7 @@ export const WathqCard: React.FC = () => {
                             icon="🔁" title="حوّل رقم السجل تلقائياً"
                             desc="الإنتاجُ يطلب الرقم الوطنيّ الموحّد (٧٠٠…)، والتاجرُ يعرف رقمَه العشَريّ."
                             note="٢ ريال مرّةً واحدةً لكلّ تاجر — وبدونه لا يعمل الفحصُ على الإنتاج إطلاقاً."
-                            right={<AdmSwitch on={st.convertCr} disabled={busy}
+                            right={!canSet ? <AdmPill>{st.convertCr ? 'مفعّل' : 'مطفأ'}</AdmPill> : <AdmSwitch on={st.convertCr} disabled={busy}
                                               onToggle={() => opt({ convertCr: !st.convertCr })}
                                               label="تحويل رقم السجل" />}
                         />
@@ -145,13 +150,13 @@ export const WathqCard: React.FC = () => {
                             icon="👤" title="افحص مُلّاك السجل"
                             desc="يُظهر أسماء المُلّاك لمقارنتها بالاسم المُدّعى."
                             note="٥ ريالات للنداء — قرينةٌ قويّة، وليست إثباتَ هويّة. مطفأٌ افتراضاً لأنه الوحيدُ الغالي."
-                            right={<AdmSwitch on={st.checkOwners} disabled={busy}
+                            right={!canSet ? <AdmPill>{st.checkOwners ? 'مفعّل' : 'مطفأ'}</AdmPill> : <AdmSwitch on={st.checkOwners} disabled={busy}
                                               onToggle={() => opt({ checkOwners: !st.checkOwners })}
                                               label="فحص المُلّاك" />}
                         />
 
                         <div style={{ display: 'grid', gap: 6 }}>
-                            <label htmlFor="wathq-cap" style={{ fontSize: '.72rem', fontWeight: 800, color: 'var(--adm-fg-3)' }}>
+                            {canSet && <><label htmlFor="wathq-cap" style={{ fontSize: '.72rem', fontWeight: 800, color: 'var(--adm-fg-3)' }}>
                                 سقفُ الصرف الشهريّ (ريال)
                             </label>
                             <input
@@ -161,7 +166,7 @@ export const WathqCard: React.FC = () => {
                                     const n = Number(e.target.value);
                                     if (Number.isFinite(n) && n !== st.monthlyCapSar) void opt({ monthlyCap: n });
                                 }}
-                            />
+                            /></>}
                             <div style={note}>
                                 صُرف هذا الشهر <strong>{st.spentThisMonthSar.toFixed(2)}</strong> ريال من{' '}
                                 {st.monthlyCapSar.toFixed(2)}. وعند بلوغ السقف يتوقّف الطابورُ

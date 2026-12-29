@@ -52,7 +52,8 @@ type ActionCommand = {
     keywords: string;
     subtitle?: string;
     run: () => void;
-    perm?: AdminPermission;
+    /** تلزم كلُّها: الشاشةُ التي يفتحها الإجراء، ثمّ الإجراءُ نفسُه. */
+    perm?: AdminPermission[];
 };
 type UserCommand = {
     kind: 'user';
@@ -89,11 +90,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     const [userMatches, setUserMatches] = useState<AdminUserRow[]>([]);
     const [selectedIdx, setSelectedIdx] = useState(0);
     const [searching, setSearching] = useState(false);
+    const [searchFailed, setSearchFailed] = useState(false);
     const history = useHistory();
     const inputRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLDivElement>(null);
     const { recents } = useAdminRecents();
     const { hasPermission } = useApp();
+    // المشتري يُفتح في شاشة «المشترون»، والتاجرُ في صفحة متجره.
+    const mayBuyers = hasPermission('tab_buyers');
+    const maySellers = mayBuyers || hasPermission('tab_sellers');
 
     // Static nav + action commands. Memoized so identity is stable for
     // dependency arrays.
@@ -119,6 +124,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         {
             kind: 'action', id: 'act-new-banner', icon: '🖼️',
             label: 'إضافة بانر إعلاني',
+            perm: ['tab_tools', 'action_manage_banners'],
             subtitle: 'يفتح أدوات الإدارة → بانر جديد',
             keywords: 'banner add new بانر اضافة جديد اعلان',
             run: () => { setQuickIntent('new-banner'); onQuickAction?.('new-banner'); onNavigate('tools'); onClose(); },
@@ -126,6 +132,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         {
             kind: 'action', id: 'act-new-campaign', icon: '📢',
             label: 'إنشاء حملة ترويجية',
+            perm: ['tab_tools', 'action_manage_campaigns'],
             subtitle: 'يفتح أدوات الإدارة → حملة جديدة',
             keywords: 'campaign promotion new حملة ترويج جديد اعلان',
             run: () => { setQuickIntent('new-campaign'); onQuickAction?.('new-campaign'); onNavigate('tools'); onClose(); },
@@ -133,6 +140,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         {
             kind: 'action', id: 'act-view-reports', icon: '🚩',
             label: 'البلاغات المفتوحة',
+            perm: ['tab_reports'],
             subtitle: 'انتقل لتاب البلاغات لمراجعتها',
             keywords: 'open reports complaints بلاغ مفتوح شكوى',
             run: () => { onNavigate('reports'); onClose(); },
@@ -140,6 +148,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         {
             kind: 'action', id: 'act-live-stats', icon: '⚡',
             label: 'الإحصائيات اللحظية',
+            perm: ['tab_analytics'],
             subtitle: 'انتقل لتاب التحليلات',
             keywords: 'live stats real-time إحصائيات لحظية حية',
             run: () => { onNavigate('analytics'); onClose(); },
@@ -166,7 +175,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     // Debounced user search (buyers + sellers). Triggers at 2+ chars to
     // avoid hammering the RPC on every keystroke.
     useEffect(() => {
-        if (!open || query.trim().length < 2) {
+        setSearchFailed(false);
+        if (!open || query.trim().length < 2 || !maySellers) {
             setUserMatches([]);
             return;
         }
@@ -175,17 +185,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         const t = window.setTimeout(async () => {
             try {
                 const [buyers, sellers] = await Promise.all([
-                    adminService.searchUsers(query, 'buyer', 4, 0),
+                    mayBuyers ? adminService.searchUsers(query, 'buyer', 4, 0) : [],
                     adminService.searchUsers(query, 'seller', 4, 0),
                 ]);
                 if (!alive) return;
-                setUserMatches([...sellers, ...buyers]);
+                setUserMatches([...(sellers ?? []), ...(buyers ?? [])]);
+                setSearchFailed(!sellers || !buyers);
             } finally {
                 if (alive) setSearching(false);
             }
         }, 250);
         return () => { alive = false; window.clearTimeout(t); };
-    }, [query, open]);
+    }, [query, open, mayBuyers, maySellers]);
 
     // Filtered nav/action by query.
     const q = query.trim().toLowerCase();
@@ -196,7 +207,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     // والضريبة» و«فواتير الموقع» و«إدارة البائعين» — عكس ما تَعِد به لوحة
     // الصلاحيات تماماً («كل مسؤول يرى فقط التبويبات والأزرار المسموح بها له»).
     // الإخفاء هنا لا التعطيل، مطابقةً لنهج التبويبات.
-    const allowed = (c: { perm?: AdminPermission }) => !c.perm || hasPermission(c.perm);
+    const allowed = (c: { perm?: AdminPermission | AdminPermission[] }) => !c.perm || [c.perm].flat().every((p) => hasPermission(p));
     const filteredNav = navCommands.filter(c => allowed(c) && matchesQ(c));
     const filteredActions = actionCommands.filter(c => allowed(c) && matchesQ(c));
 
@@ -310,7 +321,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     <input
                         ref={inputRef}
                         type="text"
-                        placeholder="اكتب أي شيء... صفحة، تاجر، مشتري، إجراء"
+                        placeholder={mayBuyers ? 'اكتب أي شيء... صفحة، تاجر، مشتري، إجراء' : maySellers ? 'اكتب أي شيء... صفحة، تاجر، إجراء' : 'اكتب أي شيء... صفحة، إجراء'}
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         className="flex-1 bg-transparent outline-none text-base font-bold text-[var(--text-primary)] placeholder:text-[var(--gray-400)]"
@@ -330,9 +341,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     ref={listRef}
                     className="max-h-[60vh] overflow-y-auto p-2 space-y-1"
                 >
+                    {q && searchFailed && items.length > 0 && (
+                        <div role="status" className="px-3 py-2 text-[11px] text-[var(--gray-500)] font-bold">
+                            تعذّر البحث في بعض الحسابات، فقد تنقص النتائج. أعد المحاولة بعد قليل.
+                        </div>
+                    )}
                     {items.length === 0 ? (
                         <div className="text-center py-14 text-sm text-[var(--gray-400)] font-bold">
-                            {q ? `لا نتائج لـ "${query}"` : 'ابدأ بالكتابة للبحث...'}
+                            {q && searchFailed ? 'تعذّر البحث في الحسابات. أعد المحاولة بعد قليل.' : q ? `لا نتائج لـ "${query}"` : 'ابدأ بالكتابة للبحث...'}
                         </div>
                     ) : (
                         <>

@@ -35,6 +35,7 @@ import { useHistory } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { normalizeArabicNumerals } from '../../utils/helpers';
 import { holdLabelGen, hoursOrDaysGen } from '../../utils/bookingHold';
+import { uploadQuotaText } from '../../utils/attachments';
 import {
     verificationRepository, DOC_KINDS, docKindInfo, rejectReason, submitErrorText,
     DocKind, MyVerification,
@@ -246,7 +247,8 @@ const VerificationCard: React.FC = () => {
                 docFailed = true;
                 // 🪤 ويُقال له ما **تملكه الشاشةُ فعلاً**: حالةُ «قيد المراجعة»
                 //    لا تعرض النموذجَ، فزرُّ السحب هو المخرجُ الوحيد الموجود.
-                setErr(t('وصل طلبُك، لكن تعذّر رفعُ الصورة — اسحب الطلب وأرسله من جديد مع الصورة.',
+                setErr(up.full ? `${uploadQuotaText(isRTL)} ${t('وصل طلبُك بلا الصورة: اسحبه وأرسله من جديد معها حين يعود الرفع.', 'Your request arrived without the image: withdraw it and send it again with the image once uploads resume.')}`
+                    : t('وصل طلبُك، لكن تعذّر رفعُ الصورة — اسحب الطلب وأرسله من جديد مع الصورة.',
                          'Your request arrived, but the image could not upload — withdraw it and send again with the image.'));
             } else {
                 const link = await verificationRepository.setDoc(up.path);

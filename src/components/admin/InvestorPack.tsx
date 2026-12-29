@@ -31,6 +31,8 @@ import React, {
     memo,
 } from 'react';
 import { adminService } from '../../services/adminService';
+import { useApp } from '../../context/AppContext';
+import { permLabel } from '../../data/adminPermissions';
 import { CsvColumn, downloadCsv } from '../../utils/csvExport';
 import {
     AdmCard, AdmSection, AdmStat, AdmStatGrid,
@@ -673,12 +675,15 @@ PeriodPicker.displayName = 'PeriodPicker';
 // الحاوية
 // ═══════════════════════════════════════════════════════════════════════════
 export const InvestorPack: React.FC = () => {
+    const { hasPermission } = useApp();
+    const canMoney = hasPermission('action_view_finance');
     const [period, setPeriod] = useState<Period>(30);
     const [kpis, setKpis] = useState<InvestorKpis | null>(null);
     const [gmv, setGmv] = useState<GmvMonth[]>([]);
     const [loading, setLoading] = useState(true);
 
     const refresh = useCallback(async () => {
+        if (!canMoney) { setLoading(false); return; }
         setLoading(true);
         const [k, g] = await Promise.all([
             adminService.getInvestorKpis(period),
@@ -687,7 +692,7 @@ export const InvestorPack: React.FC = () => {
         setKpis(k);
         setGmv(g);
         setLoading(false);
-    }, [period]);
+    }, [period, canMoney]);
 
     useEffect(() => { refresh(); }, [refresh]);
 
@@ -734,7 +739,14 @@ export const InvestorPack: React.FC = () => {
         <div style={{ display: 'grid', gap: 14 }} dir="rtl">
 
             {/* ── شريط الفترة والإجراءات ──────────────────────────────────── */}
-            <AdmCard>
+            {!canMoney && (
+                <AdmCard>
+                    <p style={{ margin: 0, fontSize: '.8rem', lineHeight: 1.8, color: 'var(--adm-fg-2)' }}>
+                        أرقام المبيعات والحجوزات والمستخدمين في لمحة الأعمال تحتاج صلاحية «{permLabel('action_view_finance')}».
+                    </p>
+                </AdmCard>
+            )}
+            {canMoney && <AdmCard>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                     <div style={{ flex: 1, minWidth: 200 }}>
                         <div style={{ fontSize: '.88rem', fontWeight: 800, color: 'var(--adm-fg)' }}>فترة لمحة الأعمال</div>
@@ -752,15 +764,17 @@ export const InvestorPack: React.FC = () => {
                         </AdmButton>
                     </div>
                 </div>
-            </AdmCard>
+            </AdmCard>}
 
             {loading ? (
                 <AdmCard><AdmSkeleton rows={4} height={76} /></AdmCard>
             ) : (
                 <>
-                    <MoneySection kpis={kpis} period={period} />
-                    <PeopleSection kpis={kpis} period={period} />
-                    <GmvMonthlySection data={gmv} />
+                    {canMoney && <>
+                        <MoneySection kpis={kpis} period={period} />
+                        <PeopleSection kpis={kpis} period={period} />
+                        <GmvMonthlySection data={gmv} />
+                    </>}
                     <DateLookupSection />
 
                     {/* 🪤 إحالة بدل تكرار: الجغرافيا كلّها في شاشةٍ واحدة. */}

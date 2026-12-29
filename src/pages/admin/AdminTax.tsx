@@ -24,6 +24,7 @@ import useListSearch from '../../hooks/useListSearch';
 import { arCount } from '../../utils/arPlural';
 import { supabase } from '../../services/supabaseClient';
 import { adminService } from '../../services/adminService';
+import { permLabel } from '../../data/adminPermissions';
 import { ExportButton } from '../../components/admin/ExportButton';
 import { CsvColumn } from '../../utils/csvExport';
 import { buildInvoiceHtml, invoiceAmounts, invoiceDocument, invoiceDisplayNo, invoiceIsPaid, InvoiceCustomer, esc } from '../../utils/invoice';
@@ -126,7 +127,8 @@ function lastQuarters(): Quarter[] {
  * والنسبة رقمٌ واحد يقرؤه الموقع والبوتان والقاعدة معاً من هذه البطاقة.
  */
 const MerchantVatCard: React.FC = () => {
-    const { customAlert } = useApp();
+    // النسبةُ مفتاحٌ محميّ يكتبه المديرُ الأعلى وحده، وعددُ الفواتير لأصحاب «الأمور المالية».
+    const { customAlert, hasPermission, isSuperAdmin } = useApp();
     const [rate, setRate] = useState('15');
     const [saved, setSaved] = useState('15');
     const [busy, setBusy] = useState(false);
@@ -182,17 +184,18 @@ const MerchantVatCard: React.FC = () => {
                     <span className="text-[10px] font-bold text-[var(--text-secondary)] block mb-1">نسبة الضريبة ٪</span>
                     <input
                         type="number" min={0} max={100} step={0.5} inputMode="decimal" dir="ltr"
-                        value={rate}
+                        value={rate} disabled={!isSuperAdmin}
                         onChange={e => setRate(normalizeArabicNumerals(e.target.value))}
                         className="w-28 px-3 py-2 bg-[var(--body-bg)] border border-[var(--border-color)] rounded-xl text-sm font-extrabold text-[var(--text-primary)] text-center outline-none focus:border-teal-500"
                     />
                 </label>
-                <button onClick={save} disabled={busy || !dirty}
+                {!isSuperAdmin && <span className="text-[11px] font-bold text-[var(--text-secondary)]">تغيير النسبة للمدير الأعلى وحده.</span>}
+                {isSuperAdmin && <button onClick={save} disabled={busy || !dirty}
                     className="px-5 py-2 rounded-xl text-xs font-extrabold text-white disabled:opacity-40"
                     style={{ background: 'linear-gradient(135deg,#0d9488,#0f766e)' }}>
                     {busy ? 'جاري الحفظ…' : dirty ? '💾 حفظ النسبة' : '✓ محفوظة'}
-                </button>
-                {stats && (
+                </button>}
+                {stats && hasPermission('action_view_finance') && (
                     <div className="text-[11px] font-bold text-[var(--text-secondary)]">
                         الفواتير: <b className="text-[var(--text-primary)]">{stats.invoices.toLocaleString('en-US')}</b>
                         {' · '}عليها ضريبة: <b className="text-[var(--text-primary)]">{stats.taxed.toLocaleString('en-US')}</b>
@@ -258,7 +261,9 @@ const VatStatusPanel: React.FC = () => {
 
 // ─── المكوّن ─────────────────────────────────────────────────────────────────
 const AdminTax: React.FC = () => {
-    const { customAlert, customConfirm, user } = useApp();
+    const { customAlert, customConfirm, user, hasPermission, isSuperAdmin } = useApp();
+    // بلا هذه الصلاحية تعود دفعاتُ الاشتراك صفرَ صفوفٍ بلا خطأ: فلا يُعرض ما يُحسب منها.
+    const canMoney = hasPermission('action_view_finance');
     const [settings, setSettings] = useState<TaxSettings>(DEFAULT_SETTINGS);
     const [payments, setPayments] = useState<PaymentRow[]>([]);
     const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
@@ -518,12 +523,15 @@ const AdminTax: React.FC = () => {
             {/* 🪤 v14.89 — حُذف العنوان المحلّي: قشرة اللوحة تطبع اسم الشاشة
                 ووصفها من `src/data/adminNav.ts`، فكان يظهر مرّتين. */}
             <section className={card}>
-                <p className="text-xs leading-relaxed" style={{ color: 'var(--adm-fg-2)' }}>
+                {!canMoney && <p className="text-xs leading-relaxed" style={{ color: 'var(--adm-fg-2)' }}>
+                    الإقرار الضريبي والجدول الشهري وفواتير العملاء تحتاج صلاحية «{permLabel('action_view_finance')}».
+                </p>}
+                {canMoney && <p className="text-xs leading-relaxed" style={{ color: 'var(--adm-fg-2)' }}>
                     مبيعاتك تُحتسب تلقائياً من الاشتراكات، وأنت تضيف <b>فواتير مشترياتك</b> فقط — والنظام يجهّز
                     <b> الإقرار الضريبي بزر واحد</b> (ويحسب <b>الاسترداد</b> إذا كانت ضريبة مشترياتك أعلى)، ويطبع
                     <b> كل فواتير العملاء دفعة واحدة</b>. الربط الآلي API مع بوابة «فاتورة» يتطلب تسجيلاً ضريبياً سارياً —
                     كل بياناتك هنا مخزّنة بالصيغة الصحيحة بحيث يكون الربط لاحقاً تشغيلاً لا إعادة بناء.
-                </p>
+                </p>}
             </section>
 
             {/* متى أسجل؟ */}
@@ -535,7 +543,7 @@ const AdminTax: React.FC = () => {
                     <b>ضريبة القيمة المضافة (١٥٪):</b> التسجيل <b>إلزامي</b> عند تجاوز {fmt(VAT_MANDATORY)} ر.س خلال ١٢ شهراً، و<b>اختياري</b> من {fmt(VAT_VOLUNTARY)} ر.س
                     (التسجيل الاختياري مفيد إذا كانت مشترياتك كبيرة — يتيح لك استرداد ضريبتها).
                 </div>
-                <div className="mt-3">
+                {canMoney && <div className="mt-3">
                     <div className="flex justify-between text-[11px] font-bold text-[var(--text-secondary)] mb-1">
                         <span>إيراد آخر ١٢ شهراً: {fmt(rev12m)} ر.س</span>
                         <span>حد الإلزام: {fmt(VAT_MANDATORY)} ر.س</span>
@@ -548,12 +556,12 @@ const AdminTax: React.FC = () => {
                         {meterState === 'mid' && '🟠 تجاوزت حد التسجيل الاختياري — يمكنك التسجيل الآن لاسترداد ضريبة مشترياتك، والإلزام عند ٣٧٥ ألف.'}
                         {meterState === 'under' && '🟢 أنت تحت حدود التسجيل — لا يلزمك تسجيل حالياً، والعدّاد يتابع تلقائياً.'}
                     </div>
-                </div>
+                </div>}
             </section>
             </AdmSection>
 
             {/* ⚖️ الإقرار بزر واحد */}
-            <section className={card} style={{ borderTop: '3px solid #6366f1' }}>
+            {canMoney && <section className={card} style={{ borderTop: '3px solid #6366f1' }}>
                 <h3 className="font-extrabold text-sm text-[var(--text-primary)] mb-2">⚖️ الإقرار الضريبي والاسترداد — بزر واحد</h3>
                 <div className="flex flex-wrap gap-2 mb-3">
                     {quarters.map(q => (
@@ -594,7 +602,7 @@ const AdminTax: React.FC = () => {
                 <p className="text-[10px] text-[var(--text-secondary)] font-bold mt-2 leading-relaxed">
                     💡 «الاسترداد» يعني: إذا كانت ضريبة مشترياتك أعلى من ضريبة مبيعاتك في الربع، الفرق يرجع لك من الهيئة (أو يُرحَّل للربع التالي) — لذلك سجِّل كل فاتورة مشتريات أدناه ولا تضيّع ريالاً.
                 </p>
-            </section>
+            </section>}
 
             {/* 🛒 فواتير المشتريات (المدخلات) */}
             <AdmSection title="فواتير مشترياتك (ضريبة المدخلات)" icon="🛒" desc="تُدخلها أنت لتُخصم من ضريبة مبيعاتك عند الإقرار. تُراجَع مرّةً كل ربع." collapsible defaultOpen={false}>
@@ -673,6 +681,8 @@ const AdminTax: React.FC = () => {
                     هذه الإعدادات تخصّ <b>فواتير اشتراكات التجار في تاكي</b> وحدها: هويّة منشأتك، ورقمك الضريبي،
                     وهل تُضاف الضريبة فوق سعر الباقة. <b>لا تمسّ فواتير طلبات المشترين إطلاقاً</b> — تلك في البطاقة أعلاه.
                 </p>
+                {!isSuperAdmin && <p className="text-[11px] font-bold text-[var(--text-secondary)] mb-3">التغيير هنا للمدير الأعلى وحده.</p>}
+                <fieldset disabled={!isSuperAdmin} style={{ display: 'contents' }}>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     <label className="block"><span className={lbl}>اسم المنشأة (يظهر على الفاتورة)</span>
                         <input className={inputCls} value={settings.entity_name} onChange={e => upd({ entity_name: e.target.value })} /></label>
@@ -692,13 +702,14 @@ const AdminTax: React.FC = () => {
                         className={`px-3 py-2 rounded-xl text-xs font-extrabold ${settings.prices_include_vat ? 'bg-blue-600 text-white' : 'bg-[var(--gray-100)] text-[var(--text-secondary)]'}`}>
                         {settings.prices_include_vat ? 'أسعار الباقات شاملة الضريبة' : 'الضريبة تُضاف فوق سعر الباقة'}
                     </button>
-                    <button onClick={saveSettings} disabled={saving || !dirty}
+                    {isSuperAdmin && <button onClick={saveSettings} disabled={saving || !dirty}
                         className="px-5 py-2 rounded-xl text-xs font-extrabold text-white disabled:opacity-40" style={{ background: 'linear-gradient(135deg,#0d9488,#0f766e)' }}>
                         {saving ? 'جاري الحفظ…' : dirty ? '💾 حفظ الإعدادات' : '✓ محفوظة'}
-                    </button>
+                    </button>}
                 </div>
+                </fieldset>
                 {settings.vat_enabled && !settings.vat_number && (
-                    <div className="text-[11px] font-bold text-amber-600 mt-2">⚠️ الضريبة مفعّلة بلا رقم ضريبي، فلا تُحصَّل على الاشتراكات ولا تُكتب في فواتيرها. أدخل الرقم لتبدأ.</div>
+                    <div className="text-[11px] font-bold text-amber-600 mt-2">⚠️ الضريبة مفعّلة بلا رقم ضريبي، فلا تُحصَّل على الاشتراكات ولا تُكتب في فواتيرها. {isSuperAdmin && 'أدخل الرقم لتبدأ.'}</div>
                 )}
                 {/* v13.30 — فحص صيغة الرقم الضريبي حسب معيار الهيئة: ١٥ رقماً يبدأ
                     وينتهي بـ«3». رقم بصيغة خاطئة = فواتير مرفوضة عند التدقيق. */}
@@ -708,7 +719,7 @@ const AdminTax: React.FC = () => {
             </section>
 
             {/* الجدول الشهري */}
-            <section className={card}>
+            {canMoney && <section className={card}>
                 <div className="flex items-center justify-between mb-3">
                     <h3 className="font-extrabold text-sm text-[var(--text-primary)]">📅 الجدول الشهري (آخر ١٢ شهراً)</h3>
                     <ExportButton rows={monthly} columns={csvMonthly} filenameStem="taki-tax-monthly" label="تصدير CSV" tooltip="تنزيل الجدول الشهري كملف CSV جاهز للمحاسب" />
@@ -745,10 +756,10 @@ const AdminTax: React.FC = () => {
                 {totals.count === 0 && (
                     <div className="text-[11px] text-[var(--text-secondary)] font-bold mt-2">لا توجد مدفوعات مسجلة بعد — الجدول يمتلئ تلقائياً فور تفعيل بوابة الدفع الحقيقية.</div>
                 )}
-            </section>
+            </section>}
 
             {/* الزكاة */}
-            <AdmSection title="حاسبة الوعاء الزكوي" icon="🕌" desc="رأس المال والأرباح ناقص الأصول الثابتة — تُحفظ في الإعدادات." collapsible defaultOpen={false}>
+            <AdmSection title="حاسبة الوعاء الزكوي" icon="🕌" desc={isSuperAdmin ? 'رأس المال والأرباح ناقص الأصول الثابتة — تُحفظ في الإعدادات.' : 'رأس المال والأرباح ناقص الأصول الثابتة. ما تكتبه هنا للحساب ولا يُحفظ.'} collapsible defaultOpen={false}>
                 <section className={card} style={{ borderTop: '3px solid #f59e0b' }}>
                 <h3 className="font-extrabold text-sm text-[var(--text-primary)] mb-2">🕌 الزكاة — حاسبة الوعاء الزكوي</h3>
                 <div className="grid grid-cols-3 gap-2 mb-2">
@@ -765,14 +776,14 @@ const AdminTax: React.FC = () => {
                 </div>
                 <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed mt-1">
                     الوعاء = رأس المال + صافي الربح − الأصول الثابتة، والزكاة {settings.zakat_rate}٪ (سنة هجرية).
-                    وللمقارنة السريعة: {settings.zakat_rate}٪ من صافي إيرادات آخر ١٢ شهراً = <b>{fmt(zakatQuick)} ر.س</b>.
-                    الوعاء النظامي الدقيق يعتمده محاسبك من قائمة المركز المالي في الإقرار السنوي.
+                    {canMoney && <>{' '}وللمقارنة السريعة: {settings.zakat_rate}٪ من صافي إيرادات آخر ١٢ شهراً = <b>{fmt(zakatQuick)} ر.س</b>.</>}
+                    {' '}الوعاء النظامي الدقيق يعتمده محاسبك من قائمة المركز المالي في الإقرار السنوي.
                 </p>
             </section>
             </AdmSection>
 
             {/* الفواتير */}
-            <AdmSection title="فواتير العملاء" icon="📄" desc="أحدث ٥٠ دفعة اشتراكٍ دفعها التجّار لتاكي — للطباعة أو الأرشيف." collapsible defaultOpen={false}>
+            {canMoney && <AdmSection title="فواتير العملاء" icon="📄" desc="أحدث ٥٠ دفعة اشتراكٍ دفعها التجّار لتاكي — للطباعة أو الأرشيف." collapsible defaultOpen={false}>
                 <section className={card}>
                 <h3 className="font-extrabold text-sm text-[var(--text-primary)] mb-3">📄 فواتير العملاء (أحدث ٥٠ دفعة)</h3>
                 {payments.length === 0 ? (
@@ -802,7 +813,7 @@ const AdminTax: React.FC = () => {
                     </div>
                 )}
             </section>
-            </AdmSection>
+            </AdmSection>}
         </div>
     );
 };

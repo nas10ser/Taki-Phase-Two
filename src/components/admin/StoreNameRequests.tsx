@@ -11,15 +11,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { supabase } from '../../services/supabaseClient';
+import { AdmError } from './ui';
 
 export const StoreNameRequests: React.FC = () => {
     const { customAlert, customConfirm, customPrompt, language } = useApp();
     const isRTL = language === 'ar';
     const [rows, setRows] = useState<any[]>([]);
     const [busy, setBusy] = useState<string | null>(null);
+    const [failed, setFailed] = useState(false);
 
     const load = useCallback(async () => {
-        const { data } = await supabase.rpc('admin_list_store_name_requests', { p_status: 'requested' });
+        const { data, error } = await supabase.rpc('admin_list_store_name_requests', { p_status: 'requested' });
+        setFailed(!!error);
         setRows(Array.isArray((data as any)?.rows) ? (data as any).rows : []);
     }, []);
     useEffect(() => { load(); }, [load]);
@@ -51,6 +54,7 @@ export const StoreNameRequests: React.FC = () => {
     };
 
     // لا شيء معلّق ⇒ لا نشغل مساحة في اللوحة.
+    if (failed) return <AdmError message="تعذّر تحميل طلبات تغيير اسم المتجر." onRetry={load} />;
     if (!rows.length) return null;
 
     return (

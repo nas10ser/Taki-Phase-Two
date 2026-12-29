@@ -20,6 +20,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
     AdmSearch, AdmSection, AdmStat, AdmStatGrid, AdmPill, AdmEmpty, AdmSkeleton, AdmButton, AdmError, admNum,
 } from '../../components/admin/ui';
+import { useApp } from '../../context/AppContext';
+import { permLabel } from '../../data/adminPermissions';
 import { VerificationPill } from '../../components/admin/verification/VerificationPill';
 import { VerificationPolicyCard } from '../../components/admin/verification/VerificationPolicyCard';
 import { DupAttemptsCard } from '../../components/admin/verification/DupAttemptsCard';
@@ -69,6 +71,9 @@ const rowCard: React.CSSProperties = {
 };
 
 const AdminVerification: React.FC = () => {
+    const { hasPermission } = useApp();
+    // السياسةُ إعدادٌ في `platform_settings`، والكتابةُ فيها لأصحاب هذه الشاشات الثلاث لا لصاحب «التوثيق».
+    const canSetPolicy = hasPermission('tab_tools') || hasPermission('tab_launch') || hasPermission('tab_reports');
     const [status, setStatus] = useState<VerificationStatus | null>('submitted');
     const [rows, setRows] = useState<AdminVerificationRow[]>([]);
     const [next, setNext] = useState<string | null>(null);
@@ -184,7 +189,7 @@ const AdminVerification: React.FC = () => {
                 title={status === 'submitted' ? 'لا طلب ينتظر قرارك' : `لا طلب في حالة «${m?.label || 'الكل'}»`}
                 hint={
                     stats && stats.mode === 'off'
-                        ? 'وضع التوثيق «مُطفأ» الآن — بطاقة التوثيق لا تظهر للتاجر أصلاً، فلن يصل طلبٌ حتى تنقله إلى «نصيحة» من بطاقة سياسة التوثيق.'
+                        ? 'وضع التوثيق «مُطفأ» الآن — بطاقة التوثيق لا تظهر للتاجر أصلاً، فلن يصل طلبٌ ' + (canSetPolicy ? 'حتى تنقله إلى «نصيحة» من بطاقة سياسة التوثيق.' : 'ما دام كذلك.')
                         : status === 'submitted'
                             ? 'كل ما وصل بُتّ فيه. الطلب الجديد يظهر هنا فور إرسال التاجر له من لوحته — وتذكيرُك به مسؤوليّة هذه الشاشة وحدها.'
                             : 'جرّب حالةً أخرى من المرشِّح فوق، أو «الكل» لترى السجلّ كاملاً.'
@@ -277,7 +282,7 @@ const AdminVerification: React.FC = () => {
                         </AdmPill>
                     )}
                     <span style={{ fontSize: '.72rem', fontWeight: 700, color: 'var(--adm-fg-3)' }}>
-                        يُضبط من بطاقة «سياسة التوثيق» أدناه — وبقيّةُ هذه الشاشة للمراجعة وحدها.
+                        {canSetPolicy ? 'يُضبط من بطاقة «سياسة التوثيق» أدناه — وبقيّةُ هذه الشاشة للمراجعة وحدها.' : 'هذه الشاشة للمراجعة.'}
                     </span>
                 </div>
             )}
@@ -287,8 +292,9 @@ const AdminVerification: React.FC = () => {
                 ووثيقةٌ تَعِد بما لا يُنفَّذ أسوأ من وثيقةٍ لا تَعِد (v14.82). */}
             <DupAttemptsCard />
 
-            <VerificationPolicyCard />
-            <WathqCard />
+            <VerificationPolicyCard locked={canSetPolicy ? undefined
+                : `تغيير السياسة يحتاج إحدى هذه الصلاحيات: «${permLabel('tab_tools')}» أو «${permLabel('tab_launch')}» أو «${permLabel('tab_reports')}».`} />
+            <WathqCard canSet={hasPermission('tab_tools')} />
 
             {statsBlock}
 

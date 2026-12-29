@@ -32,18 +32,22 @@ interface Summary {
 
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 
-export const FeedbackCard: React.FC<{ isRTL: boolean }> = ({ isRTL }) => {
-    const [d, setD] = useState<Summary | null>(null);
+/** `given`: في لوحة المدير يصل رأيُ المتجر المختار مع أرقامه. وبدونه تسأل البطاقةُ عن صاحب الجلسة. */
+export const FeedbackCard: React.FC<{ isRTL: boolean; given?: Summary | null }> = ({ isRTL, given }) => {
+    const [own, setOwn] = useState<Summary | null>(null);
+    const ask = given === undefined;
     useEffect(() => {
+        if (!ask) return undefined;
         let alive = true;
         (async () => {
             const { data, error } = await supabase.rpc('merchant_feedback_summary');
             if (!alive || error || !data || (data as any).ok !== true) return;
-            setD(data as Summary);
+            setOwn(data as Summary);
         })();
         return () => { alive = false; };
-    }, []);
+    }, [ask]);
 
+    const d = ask ? own : given?.ok === true ? given : null;
     if (!d || d.total <= 0) return null;
 
     const mine = pct(d.liked, d.total);

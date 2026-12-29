@@ -29,6 +29,7 @@ import {
     AdmSection, AdmStat, AdmStatGrid, AdmPill, AdmEmpty, AdmSkeleton,
     AdmButton, AdmError, AdmSearch, admNum, admMoney,
 } from '../../components/admin/ui';
+import { useApp } from '../../context/AppContext';
 import { StuckRefunds } from '../../components/admin/StuckRefunds';
 import { CopyButton } from '../../components/admin/CopyButton';
 import {
@@ -78,6 +79,7 @@ const codeStyle: React.CSSProperties = {
 };
 
 const AdminOperations: React.FC = () => {
+    const { hasPermission } = useApp();
     const [rows, setRows] = useState<OperationRow[]>([]);
     const [stats, setStats] = useState<OperationStats | null>(null);
     const [action, setAction] = useState<string | null>(null);
@@ -259,7 +261,7 @@ const AdminOperations: React.FC = () => {
         <div dir="rtl" style={{ display: 'grid', gap: 14 }}>
             {/* v15.00 — يسبق كلَّ شيء لأنه الوحيد الذي فيه مالٌ معلَّق وتاجرٌ
                 ينتظر. ولا يُرسم إطلاقاً حين لا استردادَ عالقاً. */}
-            <StuckRefunds />
+            {(hasPermission('action_view_finance') || hasPermission('tab_launch')) && <StuckRefunds />}
             <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
                 <p style={{ flex: '1 1 260px', margin: 0, fontSize: '.85rem', lineHeight: 1.8, color: 'var(--adm-fg-2)' }}>
                     كل عمليةٍ تجري على المنصّة تُسجَّل هنا برقم مرجعها — وهو رقم الطلب نفسه الذي

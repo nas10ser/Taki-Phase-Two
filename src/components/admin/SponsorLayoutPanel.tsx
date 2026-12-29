@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../services/supabaseClient';
 import { adminService } from '../../services/adminService';
+import { AdmError } from './ui';
 import { sponsorRepository, AdminSponsorRow } from '../../repositories/sponsorRepository';
 import { SponsorLabel, SponsorLayout, DEFAULT_SPONSOR_LAYOUT, parseSponsorLayout, isSponsorActive } from '../../utils/helpers';
 
@@ -26,17 +27,23 @@ const SponsorLayoutPanel: React.FC = () => {
     const [layout, setLayout] = useState<SponsorLayout>(DEFAULT_SPONSOR_LAYOUT);
     const [sponsors, setSponsors] = useState<AdminSponsorRow[]>([]);
     const [loaded, setLoaded] = useState(false);
+    // تعذّرُ القراءة لا يفتح البطاقة: أوّلُ ضغطةٍ تحفظ النمطَ كلَّه، فيُكتب الافتراضُ فوق المحفوظ.
+    const [failed, setFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+    const [listFailed, setListFailed] = useState(false);
     const [saveState, setSaveState] = useState<'' | 'saving' | 'saved' | 'error'>('');
 
     useEffect(() => {
         if (!open || loaded) return;
         let alive = true;
         (async () => {
-            const [{ data }, all] = await Promise.all([
+            setFailed(false);
+            const [{ data, error }, all] = await Promise.all([
                 supabase.from('platform_settings').select('value').eq('key', 'sponsor_layout').maybeSingle(),
-                sponsorRepository.listAll().catch(() => [] as AdminSponsorRow[]),
+                sponsorRepository.listAll().catch(() => null),
             ]);
             if (!alive) return;
+            if (error) { setFailed(true); return; }
             const parsed = parseSponsorLayout(data?.value);
             const active = (all || []).filter(s => isSponsorActive(s));
             // القائمة المعروضة = ترتيب المالك المحفوظ أولاً ثم البقية حسب priority.
@@ -51,11 +58,12 @@ const SponsorLayoutPanel: React.FC = () => {
                 return (b.priority ?? 0) - (a.priority ?? 0);
             });
             setSponsors(active);
+            setListFailed(!all);
             setLayout(parsed);
             setLoaded(true);
         })();
         return () => { alive = false; };
-    }, [open, loaded]);
+    }, [open, loaded, attempt]);
 
     const save = async (next: SponsorLayout) => {
         setLayout(next);
@@ -120,7 +128,9 @@ const SponsorLayoutPanel: React.FC = () => {
 
             {open && (
                 <div className="px-4 pb-4 space-y-4">
-                    {!loaded ? (
+                    {failed ? (
+                        <AdmError message="تعذّرت قراءة النمط المحفوظ." onRetry={() => setAttempt(n => n + 1)} />
+                    ) : !loaded ? (
                         <div className="text-sm text-amber-700 font-bold py-4 text-center">⏳ جاري التحميل...</div>
                     ) : (
                         <>
@@ -220,7 +230,7 @@ const SponsorLayoutPanel: React.FC = () => {
                                 </div>
                                 {sponsors.length === 0 ? (
                                     <div className="text-xs text-[var(--text-secondary)] font-bold py-2 text-center">
-                                        لا يوجد رعاة نشطون حالياً — فعّل الرعاية لمتجر من صندوق «الرعاة» بالأعلى.
+                                        {listFailed ? 'تعذّر تحميل قائمة الرعاة.' : 'لا يوجد رعاة نشطون حالياً — فعّل الرعاية لمتجر من صندوق «الرعاة» بالأعلى.'}
                                     </div>
                                 ) : (
                                     <div className="space-y-1.5">
