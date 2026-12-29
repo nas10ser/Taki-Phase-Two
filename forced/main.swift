@@ -43,7 +43,8 @@ final class Lab: UIViewController {
     private func make(_ standalone: Bool, _ frame: CGRect) async -> WKWebView {
         let c = WKWebViewConfiguration(); c.websiteDataStore = .nonPersistent()
         let js = """
-        try { localStorage.setItem('taki_initialized_v8', 'true'); } catch (e) {}
+        try { localStorage.setItem('taki_initialized_v8', 'true'); localStorage.setItem('taki_live_loc_dismissed', '1');
+              localStorage.setItem('taki_home_city', JSON.stringify({ cityId: 'riyadh', name: 'الرياض', nameEn: 'Riyadh' })); } catch (e) {}
         Object.defineProperty(navigator, 'standalone', { get: function () { return \(standalone); } });
         window.__calls = 0; (function () { var r = window.scrollTo.bind(window); window.scrollTo = function () { window.__calls++; return r.apply(null, arguments); }; })();
         """
@@ -69,7 +70,12 @@ final class Lab: UIViewController {
     private func read(_ v: WKWebView, _ name: String) async {
         let s = await ask(v, probe) as? String ?? "-"
         say("READ \(name) screen=\(Int(view.bounds.height)) top=\(Int(v.frame.minY)) offset=\(v.scrollView.contentOffset.y) inset=\(v.scrollView.adjustedContentInset.top) \(s)")
-        say("SHOT \(name)"); await nap(4)
+        // الصورةُ تنتظر حتى تُلتقط: صورةٌ متأخّرةٌ تُري حالاً غيرَ التي قيست
+        let ack = LOG.deletingLastPathComponent().appendingPathComponent("ack-\(name)")
+        say("SHOT \(name)")
+        for _ in 0..<160 { if FileManager.default.fileExists(atPath: ack.path) { break }; await nap(0.25) }
+        let after = await ask(v, "Math.round(window.scrollY)") as? Int ?? 999
+        say("KEPT \(name) shot=\(FileManager.default.fileExists(atPath: ack.path)) y=\(after) offset=\(v.scrollView.contentOffset.y)")
     }
     private func push(_ v: WKWebView) { v.scrollView.setContentOffset(CGPoint(x: 0, y: -47), animated: false) }
 

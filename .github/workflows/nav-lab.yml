@@ -14,6 +14,7 @@ jobs:
       matrix:
         include:
           - { tag: f27, runner: xcode-27, xcode: '' }
+          - { tag: f26, runner: macos-15, xcode: Xcode_26.3.app }
     name: ${{ matrix.tag }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 70
@@ -63,14 +64,14 @@ jobs:
           xcrun simctl launch "$UDID" net.lab.forced 2>&1 | tail -3
           DATA="$(xcrun simctl get_app_container "$UDID" net.lab.forced data 2>&1 | tail -1)"; F="${DATA}/Documents/log.txt"
           done_lines=0
-          for tick in $(seq 1 420); do
-            sleep 1
+          for tick in $(seq 1 900); do
+            sleep 0.5
             [ -f "$F" ] || continue
             total=$(wc -l < "$F" | tr -d ' ')
             while [ "$done_lines" -lt "$total" ]; do
               done_lines=$((done_lines + 1)); line="$(sed -n "${done_lines}p" "$F")"
               case "$line" in
-                *"SHOT "*) xcrun simctl io "$UDID" screenshot --type=png "$OUT/${line##*SHOT }.png" > /dev/null 2>&1 ;;
+                *"SHOT "*) n="${line##*SHOT }"; xcrun simctl io "$UDID" screenshot --type=png "$OUT/$n.png" > /dev/null 2>&1; touch "${DATA}/Documents/ack-$n" ;;
                 *) printf '%s\n' "$line" ;;
               esac
             done
