@@ -2,7 +2,14 @@ import UIKit
 import WebKit
 
 /// يُجبر الحالَ التي يقع فيها عيبُ الشريط السفليّ على WebKit حقيقيّ وموقعٍ حيّ، ثمّ يقيس الشريطَ بالعلاج وبدونه.
-func say(_ s: String) { FileHandle.standardError.write(Data("TAKI_FORCED \(s)\n".utf8)) }
+let LOG = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("log.txt")
+func say(_ s: String) {
+    let line = Data("TAKI_FORCED \(s)\n".utf8)
+    FileHandle.standardError.write(line)
+    // يُقرأ السجلُّ من مجلّد التطبيق: وصلةُ الطرفيّة صمتت على iOS 27
+    if !FileManager.default.fileExists(atPath: LOG.path) { FileManager.default.createFile(atPath: LOG.path, contents: nil) }
+    if let h = try? FileHandle(forWritingTo: LOG) { h.seekToEndOfFile(); h.write(line); try? h.close() }
+}
 let SITE = URL(string: "https://www.takisa.net/")!
 
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -27,6 +34,7 @@ final class Lab: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         if started { return }; started = true; view.backgroundColor = .white
+        say("START \(UIDevice.current.systemVersion)")
         Task { await run() }
     }
     private func nap(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1_000_000_000)) }
