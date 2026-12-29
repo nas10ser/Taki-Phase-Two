@@ -29,7 +29,7 @@
  * ولا تغيير في السلوك: نفس النداءات ونفس الصلاحية (`action_delete_deals`).
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../../services/supabaseClient';
 import { useApp } from '../../context/AppContext';
 import { CATEGORIES } from '../../data/mock';
@@ -179,7 +179,10 @@ const AdminModeration: React.FC = () => {
     const [savingCa, setSavingCa] = useState(false);
 
     const [failed, setFailed] = useState(false);
+    /** آخرُ سؤال: جوابُ مرشِّحٍ تُرك لا يُكتب فوق ما بعده. */
+    const turn = useRef(0);
     const load = useCallback(async () => {
+        const mine = ++turn.current;
         setLoading(true);
         const [ovRes, flRes, tRes, msRes, caRes] = await Promise.all([
             supabase.rpc('admin_moderation_overview', { p_limit: 200 }),
@@ -192,6 +195,7 @@ const AdminModeration: React.FC = () => {
             supabase.from('platform_settings').select('value').eq('key', 'moderation_settings').maybeSingle(),
             supabase.from('platform_settings').select('value').eq('key', 'cancel_abuse_settings').maybeSingle(),
         ]);
+        if (mine !== turn.current) return;
         // ما لم يُقرأ لا يُعرض: الفارغُ يُقرأ «المنصّةُ نظيفة»، وبطاقتا الإعدادات تحفظان ما يظهر فيهما.
         const down = [ovRes, flRes, tRes, msRes, caRes].some((r) => r.error);
         setFailed(down);

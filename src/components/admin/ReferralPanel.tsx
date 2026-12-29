@@ -10,10 +10,10 @@
  * البيانات عبر admin_referral_stats (SECURITY DEFINER + is_admin).
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../../services/supabaseClient';
 // v16.36 — حقلٌ رقميٌّ يُمسح ويقبل العربية (كان `Number(v)||1` يمنع المسح).
-import { AdmNumber , AdmCustomRange } from './ui';
+import { AdmCustomRange, AdmError, AdmNumber } from './ui';
 import { REGIONS, CITIES, LOCATIONS } from '../../data/mock';
 
 interface StoreRow { store_id: string; shop: string | null; code: string | null; refs: number; seller_refs: number; }
@@ -61,7 +61,10 @@ export const ReferralPanel: React.FC = () => {
         return { from: new Date(Date.now() - Number(preset) * 864e5).toISOString(), to: null };
     }, [preset, days, from, to]);
 
+    /** آخرُ سؤال: جوابُ مرشِّحٍ تُرك لا يُكتب فوق ما بعده. */
+    const turn = useRef(0);
     const load = useCallback(async () => {
+        const mine = ++turn.current;
         setLoading(true);
         const { data, error } = await supabase.rpc('admin_referral_stats', {
             p_from: range.from,
@@ -71,7 +74,8 @@ export const ReferralPanel: React.FC = () => {
             p_city: city || null,
             p_location: locationId || null,
         });
-        if (!error && data) setStats(data as unknown as Stats);
+        if (mine !== turn.current) return;
+        setStats(error ? null : (data as unknown as Stats | null) ?? null);
         setLoading(false);
     }, [range, limit, region, city, locationId]);
     useEffect(() => { load(); }, [load]);
@@ -152,7 +156,7 @@ export const ReferralPanel: React.FC = () => {
             {loading ? (
                 <div className="h-28 bg-[var(--gray-100)] rounded-xl animate-pulse" />
             ) : !stats ? (
-                <div className="text-sm text-[var(--gray-400)] text-center py-6">تعذّر تحميل البيانات.</div>
+                <AdmError message="تعذّر تحميل الإحالات." onRetry={load} />
             ) : (
                 <>
                     {/* 1) من أين سمعوا عنا؟ */}

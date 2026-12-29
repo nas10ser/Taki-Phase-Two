@@ -419,26 +419,6 @@ export const adminService = {
     // Top performers — optional [from, to) booking window (null = all-time) and a
     // caller-chosen count. The window filters which bookings count toward the
     // ranking; deal counts stay all-time. (v11.46)
-    async getTopSellers(limit = 20, from: Date | null = null, to: Date | null = null) {
-        const { data, error } = await supabase.rpc('admin_top_sellers', {
-            p_limit: limit,
-            p_from: from ? from.toISOString() : null,
-            p_to: to ? to.toISOString() : null,
-        });
-        if (error) { console.error('[adminService.getTopSellers]', error); return []; }
-        return data ?? [];
-    },
-
-    async getTopBuyers(limit = 20, from: Date | null = null, to: Date | null = null) {
-        const { data, error } = await supabase.rpc('admin_top_buyers', {
-            p_limit: limit,
-            p_from: from ? from.toISOString() : null,
-            p_to: to ? to.toISOString() : null,
-        });
-        if (error) { console.error('[adminService.getTopBuyers]', error); return []; }
-        return data ?? [];
-    },
-
     /**
      * Custom-period totals between two calendar dates [from, to). Powers the
      * «تقرير فترة مخصّصة» card so the owner can read exact counts (new buyers /
@@ -707,7 +687,7 @@ export const adminService = {
 
     async getMrrMonthly(months = 12) {
         const { data, error } = await supabase.rpc('admin_mrr_monthly', { p_months: months });
-        if (error) { console.error('[adminService.getMrrMonthly]', error); return []; }
+        if (error) { console.error('[adminService.getMrrMonthly]', error); return null; }
         return (data ?? []) as Array<{
             month_key: string; month_label: string;
             paid_amount: number; paid_count: number; refunded_amount: number;
@@ -758,23 +738,17 @@ export const adminService = {
 
     async getSubscriptionLifecycle() {
         const { data, error } = await supabase.rpc('admin_subscription_lifecycle');
-        if (error) { console.error('[adminService.getSubscriptionLifecycle]', error); return []; }
+        if (error) { console.error('[adminService.getSubscriptionLifecycle]', error); return null; }
         return (data ?? []) as Array<{ status: string; cnt: number }>;
     },
 
     async getSubscriptionGrowth(months = 12) {
         const { data, error } = await supabase.rpc('admin_subscription_growth', { p_months: months });
-        if (error) { console.error('[adminService.getSubscriptionGrowth]', error); return []; }
+        if (error) { console.error('[adminService.getSubscriptionGrowth]', error); return null; }
         return (data ?? []) as Array<{
             month_key: string; month_label: string;
             new_subs: number; churned_subs: number; net_change: number;
         }>;
-    },
-
-    async getActivityHeatmap(days = 30) {
-        const { data, error } = await supabase.rpc('admin_activity_heatmap', { p_days: days });
-        if (error) { console.error('[adminService.getActivityHeatmap]', error); return []; }
-        return (data ?? []) as Array<{ dow: number; hour: number; cnt: number }>;
     },
 
     async getBookingFunnel(days = 30) {
@@ -790,7 +764,7 @@ export const adminService = {
 
     async getBrowseNoBook(days = 14, limit = 50) {
         const { data, error } = await supabase.rpc('admin_browse_no_book', { p_days: days, p_limit: limit });
-        if (error) { console.error('[adminService.getBrowseNoBook]', error); return []; }
+        if (error) { console.error('[adminService.getBrowseNoBook]', error); return null; }
         return (data ?? []) as Array<{
             user_id: string; name: string; phone: string | null;
             views_count: number; last_viewed_at: string; deals_seen: number;
@@ -811,7 +785,7 @@ export const adminService = {
 
     async getChurnedSubscribers(days = 90, limit = 100) {
         const { data, error } = await supabase.rpc('admin_churned_subscribers', { p_days: days, p_limit: limit });
-        if (error) { console.error('[adminService.getChurnedSubscribers]', error); return []; }
+        if (error) { console.error('[adminService.getChurnedSubscribers]', error); return null; }
         return (data ?? []) as Array<{
             store_id: string; name: string; shop: string | null;
             phone: string | null; plan: string | null;
@@ -821,7 +795,7 @@ export const adminService = {
 
     async getSubscriptionTimeline(limit = 200) {
         const { data, error } = await supabase.rpc('admin_subscription_timeline', { p_limit: limit });
-        if (error) { console.error('[adminService.getSubscriptionTimeline]', error); return []; }
+        if (error) { console.error('[adminService.getSubscriptionTimeline]', error); return null; }
         return (data ?? []) as Array<{
             store_id: string; name: string; shop: string | null; phone: string | null;
             plan: string; started_at: string | null; expires_at: string | null;
@@ -832,7 +806,7 @@ export const adminService = {
 
     async getUserCohorts(months = 6) {
         const { data, error } = await supabase.rpc('admin_user_cohorts', { p_months: months });
-        if (error) { console.error('[adminService.getUserCohorts]', error); return []; }
+        if (error) { console.error('[adminService.getUserCohorts]', error); return null; }
         return (data ?? []) as Array<{
             cohort_key: string; cohort_label: string;
             registered: number; active_now: number; booked_ever: number;
@@ -842,7 +816,7 @@ export const adminService = {
 
     async getDailyMetrics(days = 30) {
         const { data, error } = await supabase.rpc('admin_daily_metrics', { p_days: days });
-        if (error) { console.error('[adminService.getDailyMetrics]', error); return []; }
+        if (error) { console.error('[adminService.getDailyMetrics]', error); return null; }
         return (data ?? []) as Array<{
             day_key: string; day_label: string;
             events: number; bookings: number; new_users: number;
@@ -852,7 +826,7 @@ export const adminService = {
 
     async getCategoryFunnel(days = 30, limit = 12) {
         const { data, error } = await supabase.rpc('admin_category_funnel', { p_days: days, p_limit: limit });
-        if (error) { console.error('[adminService.getCategoryFunnel]', error); return []; }
+        if (error) { console.error('[adminService.getCategoryFunnel]', error); return null; }
         return (data ?? []) as Array<{
             category: string; views: number; bookings: number; conversion_pct: number;
         }>;
@@ -920,19 +894,9 @@ export const adminService = {
         } | null;
     },
 
-    async getGeographicBreakdown(days = 30, limit = 20) {
-        const { data, error } = await supabase.rpc('admin_geographic_breakdown', { p_days: days, p_limit: limit });
-        if (error) { console.error('[adminService.getGeographicBreakdown]', error); return []; }
-        return (data ?? []) as Array<{
-            city: string; region: string;
-            bookings_count: number; completed_bookings: number;
-            gmv: number; unique_buyers: number; active_stores: number;
-        }>;
-    },
-
     async getRetentionCurve(monthsBack = 6) {
         const { data, error } = await supabase.rpc('admin_retention_curve', { p_months_back: monthsBack });
-        if (error) { console.error('[adminService.getRetentionCurve]', error); return []; }
+        if (error) { console.error('[adminService.getRetentionCurve]', error); return null; }
         return (data ?? []) as Array<{
             cohort_month: string; cohort_label: string; cohort_size: number;
             d1_pct: number; d7_pct: number; d30_pct: number; d60_pct: number;
@@ -941,7 +905,7 @@ export const adminService = {
 
     async getGmvMonthly(months = 12) {
         const { data, error } = await supabase.rpc('admin_gmv_monthly', { p_months: months });
-        if (error) { console.error('[adminService.getGmvMonthly]', error); return []; }
+        if (error) { console.error('[adminService.getGmvMonthly]', error); return null; }
         return (data ?? []) as Array<{
             month_key: string; month_label: string;
             gmv: number; completed_gmv: number;
@@ -968,17 +932,9 @@ export const adminService = {
         } | null;
     },
 
-    async listPlatformSettings() {
-        const { data, error } = await supabase.rpc('admin_list_platform_settings');
-        if (error) { console.error('[adminService.listPlatformSettings]', error); return []; }
-        return (data ?? []) as Array<{
-            key: string; value: any; description: string | null; updated_at: string;
-        }>;
-    },
-
     async listPaymentAttempts(days = 30, limit = 100) {
         const { data, error } = await supabase.rpc('admin_list_payment_attempts', { p_days: days, p_limit: limit });
-        if (error) { console.error('[adminService.listPaymentAttempts]', error); return []; }
+        if (error) { console.error('[adminService.listPaymentAttempts]', error); return null; }
         return (data ?? []) as Array<{
             id: string; merchant_id: string; merchant_name: string | null; merchant_shop: string | null;
             gateway: string; amount: number; currency: string; status: string;

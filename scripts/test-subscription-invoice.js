@@ -33,6 +33,16 @@ const NOW = Date.parse('2026-12-25T10:00:00Z');
 class FixedDate extends Date { constructor(...a) { if (a.length) super(...a); else super(NOW); } static now() { return NOW; } }
 const pay = (id, amount, tax, at = '2026-12-20T10:00:00Z', over = {}) => ({ id, merchant_id: 'm1', plan_id: '1', amount, status: 'paid', paid_at: at, created_at: at, invoice_no: 7, period_start: null, period_end: null, tax, ...over });
 
+/** سطرُ الرقم الضريبيّ كما تُطبعه «فواتيري» بجواب القاعدة هذا. */
+const CUSTOMER = 'src/repositories/invoiceCustomer.ts';
+const vatRow = async (patched, answer) => {
+    const load = makeLoader({ patched, globals: { window: { addEventListener() {}, removeEventListener() {} }, Date: FixedDate }, stubs: {
+        'services/supabaseClient': { supabase: { rpc: answer } }, zatcaTlv: { zatcaTlvBase64: () => 'AQID' } } });
+    const customer = await load(CUSTOMER).fetchInvoiceCustomer('m1');
+    const paper = load(INVOICE).buildInvoiceHtml(pay('a', 199.99, THEN), TODAY, 'متجر الورد', false, { customer });
+    return (/<td>الرقم الضريبي<\/td><td>(.*?)<\/td>/.exec(paper) || ['', ''])[1].replace(/<[^>]+>/g, '');
+};
+
 const h = React.createElement;
 const kit = makeLoader()('src/components/admin/ui/index.ts');
 const ui = { ...kit, AdmSection: ({ title, children }) => h('section', null, h('h2', null, title), children) };
@@ -91,6 +101,12 @@ const run = async (patched = {}) => {
     R.list = /• ٢٢٩٫٩٩ ر\.س/.test(t);
     const mine = live(world(patched, [pay('a', 199.99, THEN)], TODAY).load(MINE).default, { userId: 'm1', merchantName: 'متجر الورد', isRTL: true }); await mine.settle();
     R.mine = /229\.99 ر\.س/.test(mine.text()) && !/199\.99/.test(mine.text());
+    // عميلٌ بلا رقمٍ ضريبيٍّ غيرُ عميلٍ تعذّر جلبُ بياناته
+    const LOST = 'تعذّر جلبه. أغلق الفاتورة وافتحها من جديد قبل طباعتها.';
+    R.known = await vatRow(patched, async () => ({ data: { name: 'متجر الورد', vat: '311111111111113' }, error: null })) === '311111111111113';
+    R.none = await vatRow(patched, async () => ({ data: { name: 'متجر الورد', vat: null }, error: null })) === 'غير مسجّل ضريبياً';
+    R.lost = await vatRow(patched, async () => ({ data: null, error: { message: 'down' } })) === LOST && await vatRow(patched, async () => { throw new Error('down'); }) === LOST
+        && await vatRow(patched, async () => ({ data: null, error: null })) === LOST;
     return R;
 };
 
@@ -98,7 +114,7 @@ const run = async (patched = {}) => {
     const R = await run();
     for (const [k, v] of Object.entries(R)) check(k, v === true);
     const own = byHand(); check('الضريبةُ تُحسب في مكانٍ واحد', own.length === 0, own.join(' · '));
-    check('عددُ الحالات', Object.keys(R).length === 14, String(Object.keys(R).length));
+    check('عددُ الحالات', Object.keys(R).length === 17, String(Object.keys(R).length));
     const br = makeBreakOf(check);
     const B = (name, file, from, to, must, keep) => br(name, read(file), from, to, (s) => run({ [file]: s }), must, keep);
     await Promise.all([
@@ -113,6 +129,8 @@ const run = async (patched = {}) => {
         B('الإقرارُ لكلّ ما دُفع', TAX, 'paid.filter((p) => inQ(new Date(p.paid_at || p.created_at).getTime()))', 'paid', ['quarter'], ['monthly']),
         B('دفعةٌ فشلت تُحسب', TAX, 'payments.filter(isPaid)', 'payments', ['quarter', 'monthly'], ['sum']),
         B('قائمةُ المدير بالسعر', TAX, 'fmt(invoiceAmounts(p, settings).total)', 'fmt(Number(p.amount))', ['list'], ['monthly']),
+        B('بياناتٌ لم تُجلب تُقرأ «غير مسجّل»', INVOICE, "opts?.customer ? 'غير مسجّل ضريبياً'", "true ? 'غير مسجّل ضريبياً'", ['lost'], ['none', 'known']),
+        B('خطأُ القاعدة لا يُلتقط', CUSTOMER, 'return error ? null : (data as InvoiceCustomer | null);', 'return (data as InvoiceCustomer | null) || {};', ['lost'], ['none', 'known']),
         B('قائمةُ التاجر بالسعر', MINE, 'fmtSAR(invoiceAmounts(p, taxSettings).total)', 'fmtSAR(Number(p.amount))', ['mine'], ['list']),
     ].map((go) => go()));
     console.log(`فاتورةُ الاشتراك وإقرارُها: نجح ${pass} · فشل ${fail}`);

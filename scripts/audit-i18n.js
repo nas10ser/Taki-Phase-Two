@@ -129,7 +129,7 @@ const ON_PURPOSE = {
     'src/utils/arPlural.ts': [95, 'جداولُ الجمع العربيّ — والإنجليزيُّ له `enCount`'],
     'src/repositories/operationsRepository.ts': [28, 'شاشاتُ الإدارة وحدها'],
     'src/repositories/outageCreditRepository.ts': [16, 'شاشاتُ الإدارة وحدها'],
-    'src/utils/invoice.ts': [17, 'الفاتورةُ الضريبيّة لاشتراك تاكي — مستندٌ عربيٌّ بنظامه'],
+    'src/utils/invoice.ts': [18, 'الفاتورةُ الضريبيّة لاشتراك تاكي — مستندٌ عربيٌّ بنظامه'],
     'src/context/AppContext.tsx': [14, 'تصفّحُ المدير بحساب غيره (١٣) · والاسمُ المحفوظ «مستخدم» يُترجَم عند العرض بـ`shownName`'],
     'src/repositories/contestRepository.ts': [11, 'أخطاءُ شاشة المسابقات في الإدارة'],
     'src/pages/AdminDashboard.tsx': [9, 'لوحةُ الإدارة'],

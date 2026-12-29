@@ -1,26 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { fetchPlatformSetting } from '../context/platformSettings';
 import useListSearch from '../hooks/useListSearch';
+import { fetchInvoiceCustomer } from '../repositories/invoiceCustomer';
 import { supabase } from '../services/supabaseClient';
 import { arCount, LOCATIONS } from '../utils/arPlural';
 import { createT } from '../utils/helpers';
-import { buildInvoiceHtml, invoiceDocument, invoiceDisplayNo, invoiceIsPaid, invoiceAmounts, InvoicePayment, InvoiceTaxSettings, InvoiceCustomer } from '../utils/invoice';
+import { buildInvoiceHtml, invoiceDocument, invoiceDisplayNo, invoiceIsPaid, invoiceAmounts, InvoicePayment, InvoiceTaxSettings } from '../utils/invoice';
 import { openPrintOverlay, prepared } from '../utils/printOverlay';
 import { subDay } from '../utils/subscription';
 import { invoiceQrForPayment } from '../utils/zatcaQr';
 import { fmtSAR } from '../utils/vat';
 import ListSearchRow from './ListSearchRow';
-
-/**
- * v13.37 — بيانات العميل الضريبية للفاتورة القياسية. Supabase builder كائن
- * thenable لا Promise حقيقي، فلا يملك .catch — نلفّه بـPromise.resolve.
- */
-const fetchInvoiceCustomer = async (merchantId: string): Promise<InvoiceCustomer | null> => {
-    try {
-        const { data } = await supabase.rpc('invoice_customer_details', { p_merchant_id: merchantId });
-        return (data as InvoiceCustomer) || null;
-    } catch { return null; }
-};
 
 /** حالةُ الدفعة كما تُقال لصاحبها — لا كلمةُ القاعدة (`gifted` · `refunded`). */
 export const paymentLabel = (p: InvoicePayment, isRTL: boolean): { text: string; done: boolean } => {

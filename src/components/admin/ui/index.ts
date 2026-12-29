@@ -11,6 +11,7 @@ export {
     admNum, admMoney,
 } from './AdminKit';
 export type { Tone } from './AdminKit';
+export { arrivedOr } from './arrivedOr';
 
 export {
     AdmTable, AdmSearch, AdmSelect, AdmToolbar,

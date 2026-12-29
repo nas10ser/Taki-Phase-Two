@@ -17,7 +17,7 @@ import { useApp } from '../../context/AppContext';
 import type { AdminPermission } from '../../services/authService';
 import { permLabel } from '../../data/adminPermissions';
 import { CopyButton } from './CopyButton';
-import { admCount, POINTS, EVENTS } from './ui';
+import { admCount, AdmError, POINTS, EVENTS } from './ui';
 
 // ============================================================
 // Health Check Runner — ~30 checks, one click, color-coded report
@@ -894,6 +894,7 @@ const PaymentAttemptsTable: React.FC = () => {
             </section>
         );
     }
+    if (attempts === null) return <AdmError message="تعذّر تحميل محاولات الدفع." onRetry={load} />;
     if (attempts.length === 0) {
         return (
             <section className="bg-[var(--card-bg)] rounded-2xl p-5 border border-[var(--border-color)] shadow-sm">

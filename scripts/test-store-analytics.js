@@ -15,7 +15,7 @@ const { sqlCode } = require('./lib/migrationText');
 let pass = 0, fail = 0;
 const check = (name, ok, detail) => { if (ok) pass++; else fail++; console.log(`${ok ? '  ✓' : '  ✗'} ${name}${!ok && detail ? ` — ${detail}` : ''}`); };
 
-const VIEW = 'src/components/seller/SellerAnalytics.tsx', CARD = 'src/components/seller/FeedbackCard.tsx', PAGE = 'src/pages/admin/AdminSellerAnalytics.tsx', SQL = 'supabase/migrations/v17_52b_helper_permissions.sql';
+const DASH = 'src/pages/SellerDashboard.tsx', VIEW = 'src/components/seller/SellerAnalytics.tsx', CARD = 'src/components/seller/FeedbackCard.tsx', PAGE = 'src/pages/admin/AdminSellerAnalytics.tsx', SQL = 'supabase/migrations/v17_52b_helper_permissions.sql';
 const FEED = (liked) => ({ ok: true, liked, total: 100, platform_liked: 50, platform_total: 100, reasons: [], weak: [], min_votes: 1, min_pct: 10 });
 /** لكلٍّ رقمُ مشاهداتٍ لا يشبه غيرَه، ولا تكتبه تواريخُ الرسم («30/11» ثمّ «15/12» فيها «111»). */
 const VIEWS = { me: 770, s1: 880, s2: 990 }, LIKED = { me: 71, s1: 72, s2: 73 };
@@ -124,6 +124,7 @@ const cases = async (t) => {
         named: nameless.says('📊 Salem') && !nameless.says('📊 undefined') && !nameless.says('📊 null'), refused: noFeed.says('Revenue') && !noFeed.says('NaN') && !noFeed.says('undefined'),
         page: one.includes('880') && !one.includes('990') && two.includes('990') && !two.includes('880') && page.tables.length === 0 && page.names() === 'admin_store_order_stats admin_store_order_stats',
         fresh: between.includes('Loading') && !between.includes('880'),
+        dash: ['SellerAnalytics', 'MerchantComplaints'].every((c) => t.dash.includes(`<${c} key={user?.id} isRTL={isRTL} />`)),
         gate: at('PERFORM public._admin_require_ctx();') > 0 && at('PERFORM public._admin_require_ctx();') < at("set_config('request.jwt.claims', jsonb_build_object('sub', p_store_id")
             && /IF auth\.uid\(\)::text IS DISTINCT FROM p_store_id THEN RAISE EXCEPTION/.test(fn) && at('public.seller_order_stats(p_days)') < at("PERFORM set_config('request.jwt.claims', v_mine, true);")
             && /v_out := public\.seller_order_stats\(p_days\) \|\| jsonb_build_object\('feedback', public\.merchant_feedback_summary\(\)\);/.test(fn)
@@ -132,6 +133,7 @@ const cases = async (t) => {
     };
 };
 const NAMES = {
+    dash: 'لوحةُ التاجر: حسابٌ تبدّل في مكانه يُعيد تركيبَ أرقامه وشكاواه',
     own: 'التاجرُ في لوحته يسأل عن نفسه، ويقرأ رأيَ مشتريه', store: 'والمديرُ يسأل عن المتجر الذي اختاره ويقرأ أرقامَه', feed: 'ورأيُ مشتري ذلك المتجر لا رأيَ مشتري المدير',
     waits: 'وقبل وصول الجواب «جاري التحميل» لا أصفار', failed: 'نداءٌ تعذّر يُقال بلغة الشاشة، لا «صفر مبيعات»', gone: 'وجوابٌ بلا أرقامٍ (جلسةٌ انتهت) تعذّرٌ لا صفر',
     retry: 'والإعادةُ بضغطة، ولا أصفارَ أثناءها', range: 'ومدّةٌ تعذّرت لا تُخفي أزرارَ المدّة ولا ما وصل قبلها، والعودةُ إلى الأولى تعمل',
@@ -144,7 +146,7 @@ const NAMES = {
 };
 
 (async () => {
-    const text = { view: read(VIEW), card: read(CARD), page: read(PAGE), sql: read(SQL) };
+    const text = { view: read(VIEW), card: read(CARD), page: read(PAGE), sql: read(SQL), dash: read(DASH) };
     const now = await cases(text);
     console.log('\nأرقامُ المتجر عند المدير');
     for (const k of Object.keys(NAMES)) check(NAMES[k], now[k] === true);
@@ -174,6 +176,8 @@ const NAMES = {
     await b('ومن حذف عروضَه لا يرى أرقامَه', 'view', "if (!Number(stats.deals?.total) && !Number(life.all_orders)) {", "if (!Number(stats.deals?.total)) {", 'empty');
     await b('الشاشةُ لا تُسمّي المتجر', 'page', 'storeId={picked.id} ', '', 'page');
     await b('والمتجرُ الثاني يرث أرقامَ الأوّل', 'page', 'key={picked.id} ', '', 'fresh');
+    await b('وحسابٌ حلّ محلّ غيره يرى أرقامَه', 'dash', '<SellerAnalytics key={user?.id} ', '<SellerAnalytics ', 'dash');
+    await b('أو شكاواه', 'dash', '<MerchantComplaints key={user?.id} ', '<MerchantComplaints ', 'dash');
     await b('الدالّةُ بلا سؤال الصلاحيّة', 'sql', "BEGIN\n  PERFORM public._admin_require_ctx();\n  IF NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_store_id", "BEGIN\n  IF NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_store_id", 'gate');
     await b('والهويّةُ لا تعود', 'sql', "  PERFORM set_config('request.jwt.claims', v_mine, true);\n", '', 'gate');
     await b('والأرقامُ بلا رأي المشترين', 'sql', " || jsonb_build_object('feedback', public.merchant_feedback_summary())", '', 'gate');

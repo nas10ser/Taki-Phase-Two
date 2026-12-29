@@ -14,6 +14,7 @@ import { buyerNoteFromNotes } from './buyerNote';
 import { code128SVG } from './barcode128';
 import { KSA_VAT_RATE, fmtSAR } from './vat';
 import { qrFromTlv, isValidSaudiVat } from './zatcaQr';
+import { orderTaxState, orderTaxText } from '../../shared/orderTax';
 import { esc } from './invoice';
 import { supabase } from '../services/supabaseClient';
 import { arCount, MINUTES } from './arPlural';
@@ -93,6 +94,8 @@ export interface InvoiceData {
     vatRate?: number | null;
     vatBase?: number | null;
     vatAmount?: number | null;
+    /** v17.53 — تعذّر جلبُ اللقطة: يُقال ذلك، ولا يُقال عن المتجر إنه غيرُ مسجّل. */
+    taxFailed?: boolean;
     /** v14.68 — رمز زاتكا **مُرمَّزاً في القاعدة** (لا يُحسب هنا). */
     zatcaTlv?: string | null;
     sellerAddress?: string | null;
@@ -237,6 +240,11 @@ export const buildHtml = (d: InvoiceData): string => {
     const rtl = d.isRTL;
     const dir = rtl ? 'rtl' : 'ltr';
     const L = (ar: string, en: string) => (rtl ? ar : en);
+    const tax = orderTaxState({
+        known: d.vatAmount !== undefined, failed: d.taxFailed, registered: isValidSaudiVat(d.sellerVatNumber),
+        invoiceNo: d.invoiceNo, vatBase: d.vatBase, vatAmount: d.vatAmount, status: d.status,
+    });
+    const taxText = orderTaxText(tax, rtl);
     // v14.06 — أرقام لاتينية في التاريخ: بقية الفاتورة (الأسعار، الكمية،
     // الباركود) لاتينية، وكان التاريخ وحده بأرقام هندية فيبدو مستنداً آخر —
     // ونسخة البوت PDF تستعمل نفس التنسيق حرفياً فلا يختلف المستندان.
@@ -363,7 +371,7 @@ export const buildHtml = (d: InvoiceData): string => {
         // v14.22 — الشرط **صدور رقم الفاتورة** لا وجود اللقطة. اللقطة تُكتب لحظة
         // الحجز، فطلبٌ أُلغي أو انتهت مهلته كان يُطبع «فاتورة ضريبية مبسطة» برمز
         // زاتكا عن بيعٍ لم يقع — مستندٌ ضريبيّ لمعاملة غير موجودة.
-        if (d.invoiceNo && d.vatAmount != null && isValidSaudiVat(d.sellerVatNumber)) {
+        if (tax === 'invoice') {
             return `<div class="sub"><b>${L('فاتورة ضريبية مبسطة', 'Simplified Tax Invoice')}</b><br>${L('الرقم الضريبي', 'VAT No')}: ${esc(String(d.sellerVatNumber))}${d.sellerAddress ? `<br>${esc(String(d.sellerAddress))}` : ''}</div>`;
         }
         return `<div class="sub">${L('فاتورة / سند طلب', 'Order receipt')}</div>`;
@@ -408,10 +416,10 @@ export const buildHtml = (d: InvoiceData): string => {
         }
         const cur = L('ر.س', 'SAR');
         // v14.17 — لا حساب هنا إطلاقاً: الأساس والضريبة رقمان مجمّدان في الفاتورة.
-        if (!d.invoiceNo || d.vatAmount == null || d.vatBase == null) {
+        if (tax !== 'invoice') {
             return `
     <div class="total"><span>${L('الإجمالي', 'Total')}</span><span>${fmtSAR(Number(d.totalAmount))} ${cur}</span></div>
-    <div class="note" style="text-align:center">${L('المتجر غير مسجّل في ضريبة القيمة المضافة — لم تُحصَّل ضريبة على هذا الطلب.', 'Store not VAT-registered — no VAT was charged.')}</div>`;
+    ${taxText.note ? `<div class="note" style="text-align:center">${taxText.note}</div>` : ''}`;
         }
         const rate = d.vatRate ?? KSA_VAT_RATE;
         return `
@@ -467,9 +475,7 @@ export const buildHtml = (d: InvoiceData): string => {
       <div class="box">${L('توقيع/ختم التاجر', 'Merchant stamp')}</div>
       <div class="box">${L('استلمت الطلب', 'Received')}</div>
     </div>
-    <div class="foot">${isValidSaudiVat(d.sellerVatNumber)
-        ? L('فاتورة ضريبية مبسطة صادرة إلكترونياً عبر منصة تاكي نيابةً عن المتجر (المرحلة الأولى من الفوترة الإلكترونية).', 'Simplified tax invoice issued electronically via TAKI on behalf of the store.')
-        : L('صادرة عبر منصة تاكي — سند تشغيلي وليس فاتورة ضريبية. الفاتورة الضريبية (زاتكا) تصدر من نظام التاجر.', 'Issued via TAKI — operational receipt, not a tax invoice.')}<br>www.takisa.net</div>
+    <div class="foot">${taxText.foot}<br>www.takisa.net</div>
   </div>
 </body>
 </html>`;
@@ -509,7 +515,8 @@ export const printOrderInvoice = async (data: InvoiceData): Promise<void> => {
     // تتغيّر أرقامها كلّما عدّل التاجر بياناته.
     try {
         if (data.barcode && data.vatAmount === undefined) {
-            const { data: inv } = await supabase.rpc('get_order_invoice', { p_barcode: data.barcode });
+            const { data: inv, error } = await supabase.rpc('get_order_invoice', { p_barcode: data.barcode });
+            data.taxFailed = !!error;
             const v: any = inv || null;
             if (v) {
                 data.invoiceNo = v.invoice_no ?? null;

@@ -8,10 +8,10 @@
  * الكل / مشترون / تجار. البيانات عبر admin_first_members (is_admin).
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../../services/supabaseClient';
 // v16.36 — حقلٌ رقميٌّ يُمسح ويقبل العربية (كان `Number(v)||1` يمنع المسح).
-import { AdmNumber , AdmCustomRange } from './ui';
+import { AdmCustomRange, AdmError, AdmNumber } from './ui';
 import { telHref } from '../../utils/telHref';
 
 interface MemberRow {
@@ -61,7 +61,11 @@ export const FirstMembersPanel: React.FC = () => {
         };
     }, [mode, preset, days, from, to]);
 
+    const [failed, setFailed] = useState(false);
+    /** آخرُ سؤال: جوابُ مرشِّحٍ تُرك لا يُكتب فوق ما بعده. */
+    const turn = useRef(0);
     const load = useCallback(async () => {
+        const mine = ++turn.current;
         setLoading(true);
         const { data, error } = await supabase.rpc('admin_first_members', {
             p_kind: kind,
@@ -69,7 +73,9 @@ export const FirstMembersPanel: React.FC = () => {
             p_to: range.to,
             p_limit: Math.max(1, Math.min(limit || 100, 20000)),
         });
-        if (!error && Array.isArray(data)) setRows(data as MemberRow[]);
+        if (mine !== turn.current) return;
+        setFailed(!!error);
+        setRows(Array.isArray(data) ? data as MemberRow[] : []);
         setLoading(false);
     }, [kind, range, limit]);
     useEffect(() => { load(); }, [load]);
@@ -145,6 +151,8 @@ export const FirstMembersPanel: React.FC = () => {
 
             {loading ? (
                 <div className="h-28 bg-[var(--gray-100)] rounded-xl animate-pulse" />
+            ) : failed ? (
+                <AdmError message="تعذّر تحميل أوائل المشتركين." onRetry={load} />
             ) : rows.length === 0 ? (
                 <div className="text-sm text-[var(--gray-400)] text-center py-6">لا مسجّلين مطابقين.</div>
             ) : (

@@ -68,6 +68,7 @@ const F = {
 //   • ورمز زاتكا **يأتي جاهزاً من القاعدة** في `v.zatca_tlv` (لا يُرمَّز هنا)
 const { encode128B, modulesCount } = require('../../shared/code128');
 const { splitVat } = require('../../shared/vatMath');
+const { orderTaxState, orderTaxText } = require('../../shared/orderTax');
 
 /** صيغة الرقم الضريبي السعودي: ١٥ رقماً يبدأ وينتهي بـ«3» — نفس zatcaQr.ts. */
 const isValidSaudiVat = (v) => /^3\d{13}3$/.test(String(v == null ? '' : v).trim());
@@ -344,7 +345,12 @@ async function planInvoice(v, lang, maxItemBarcodes, maxItemLines) {
     // 🪤 كانت الورقة تُعنون نفسها «فاتورة ضريبية مبسطة» في أعلاها ثم تقول في
     // أسفلها «المتجر غير مسجّل ولم تُحصَّل ضريبة» — مستندٌ يناقض نفسه.
     // v14.22 — الشرط صدورُ رقم الفاتورة: لا مستند ضريبيّ لبيعٍ لم يقع.
-    const vatOk = !!v.invoice_no && isValidSaudiVat(v.vat_number) && v.vat_amount != null;
+    const tax = orderTaxState({
+        known: v.total_source === 'invoice', registered: isValidSaudiVat(v.vat_number),   // وصلت لقطةُ الطلب، لا إجماليٌّ من غيرها
+        invoiceNo: v.invoice_no, vatBase: v.vat_base, vatAmount: v.vat_amount, status: v.status,
+    });
+    const taxText = orderTaxText(tax, rtl);
+    const vatOk = tax === 'invoice';
     const paid = !!v.paid;
     const delivery = v.fulfillment === 'delivery';
     const addr = (delivery && v.delivery && typeof v.delivery === 'object') ? v.delivery : null;
@@ -474,7 +480,7 @@ async function planInvoice(v, lang, maxItemBarcodes, maxItemLines) {
         space(6);
     };
     if (totalAmount != null) {
-        if (vatOk && v.vat_base != null) {
+        if (vatOk) {
             // v14.17 — الأرقام كما جُمِّدت في الفاتورة لحظة البيع.
             // 🪤 كان هذا الملفّ **يتجاهل** vat_base/vat_amount القادمين من القاعدة
             // ويعيد القسمة محلّياً، فيطبع على الطلب الواحد أرقاماً تخالف ما تقوله
@@ -486,7 +492,7 @@ async function planInvoice(v, lang, maxItemBarcodes, maxItemLines) {
         } else {
             solidTotalRule();
             row(L('الإجمالي', 'Total'), `${fmtSAR(totalAmount)} ${cur}`, { size: F.total, keyColor: C.text });
-            note(L('المتجر غير مسجّل في ضريبة القيمة المضافة — لم تُحصَّل ضريبة على هذا الطلب.', 'Store not VAT-registered — no VAT was charged.'), 'center');
+            if (taxText.note) note(taxText.note, 'center');
         }
         if (v.total_source === 'estimate') {
             text(L('الإجمالي محسوب من سعر العرض وقد لا يشمل إضافات اتُّفق عليها مع التاجر.', 'Total is derived from the deal price and may exclude extras agreed with the merchant.'),
@@ -583,9 +589,7 @@ async function planInvoice(v, lang, maxItemBarcodes, maxItemLines) {
 
     // ── .foot — التذييل النظامي ───────────────────────────────────────────
     space(6);
-    text(vatOk
-        ? L('فاتورة ضريبية مبسطة صادرة إلكترونياً عبر منصة تاكي نيابةً عن المتجر (المرحلة الأولى من الفوترة الإلكترونية).', 'Simplified tax invoice issued electronically via TAKI on behalf of the store.')
-        : L('صادرة عبر منصة تاكي — سند تشغيلي وليس فاتورة ضريبية. الفاتورة الضريبية (زاتكا) تصدر من نظام التاجر.', 'Issued via TAKI — operational receipt, not a tax invoice.'),
+    text(taxText.foot,
         { size: F.foot, color: C.foot, align: 'center', lineHeight: 1.6, gap: 1 });
     text('www.takisa.net', { size: F.foot, color: C.foot, align: 'center', gap: 0 });
     y += MARGIN;

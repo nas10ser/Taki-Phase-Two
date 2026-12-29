@@ -1273,6 +1273,7 @@ const CustomDrawBox: React.FC = () => {
             from: r.from, to: r.to,
         });
         setDrawing(false);
+        if (!preview) { await customAlert('❌ تعذّر تحميل المشاركين. أعد المحاولة.'); return; }
         if (preview.pool === 0) {
             await customAlert('⚠️ لا يوجد أي مشارك مطابق في هذه الفترة.');
             return;

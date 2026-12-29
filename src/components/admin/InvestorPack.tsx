@@ -27,6 +27,7 @@ import React, {
     useCallback,
     useEffect,
     useMemo,
+    useRef,
     useState,
     memo,
 } from 'react';
@@ -36,7 +37,7 @@ import { permLabel } from '../../data/adminPermissions';
 import { CsvColumn, downloadCsv } from '../../utils/csvExport';
 import {
     AdmCard, AdmSection, AdmStat, AdmStatGrid,
-    AdmEmpty, AdmSkeleton, AdmButton,
+    AdmEmpty, AdmError, AdmSkeleton, AdmButton, arrivedOr,
     admNum, admMoney,
     admCount, COMPLETED, CANCELLED, UNIQUE_USERS, BOOKINGS, VIEWS, NEW_BUYERS, NEW_MERCHANTS,
 } from './ui';
@@ -380,20 +381,19 @@ const DateLookupSection: React.FC = () => {
     const [mo, setMo] = useState<MonthLookup | null>(null);
     const [yr, setYr] = useState<YearLookup | null>(null);
 
+    const [failed, setFailed] = useState(false);
+    /** آخرُ سؤال: جوابُ يومٍ أو شهرٍ تُرك لا يُكتب تحت غيره. */
+    const turn = useRef(0);
     const run = useCallback(async () => {
+        const mine = ++turn.current;
         setLoading(true);
-        try {
-            if (mode === 'day') {
-                const d = await adminService.lookupByDate(date);
-                setDay(d); setMo(null); setYr(null);
-            } else if (mode === 'month') {
-                const m = await adminService.lookupByMonth(year, month);
-                setMo(m); setDay(null); setYr(null);
-            } else {
-                const y = await adminService.lookupByYear(year);
-                setYr(y); setDay(null); setMo(null);
-            }
-        } finally { setLoading(false); }
+        const d = mode === 'day' ? await adminService.lookupByDate(date) : null;
+        const m = mode === 'month' ? await adminService.lookupByMonth(year, month) : null;
+        const y = mode === 'year' ? await adminService.lookupByYear(year) : null;
+        if (mine !== turn.current) return;
+        setDay(d); setMo(m); setYr(y);
+        setFailed((mode === 'day' ? d : mode === 'month' ? m : y) === null);
+        setLoading(false);
     }, [mode, date, year, month]);
 
     // يعمل عند أوّل فتحٍ وعند كل تغيير في المُدخلات.
@@ -559,7 +559,8 @@ const DateLookupSection: React.FC = () => {
                 </>
             )}
 
-            {!loading && !day && !mo && !yr && (
+            {!loading && failed && <AdmError message="تعذّر تحميل أرقام هذه الفترة." onRetry={run} />}
+            {!loading && !failed && !day && !mo && !yr && (
                 <AdmEmpty icon="📅" title="لا أرقام لهذه الفترة" hint="جرّب تاريخاً آخر — أو تأكّد أن المنصّة كانت تعمل حينها." />
             )}
         </AdmSection>
@@ -679,22 +680,28 @@ export const InvestorPack: React.FC = () => {
     const canMoney = hasPermission('action_view_finance');
     const [period, setPeriod] = useState<Period>(30);
     const [kpis, setKpis] = useState<InvestorKpis | null>(null);
-    const [gmv, setGmv] = useState<GmvMonth[]>([]);
+    const [gmv, setGmv] = useState<GmvMonth[] | null>([]);
     const [loading, setLoading] = useState(true);
+    /** آخرُ سؤال: جوابُ فترةٍ تُركت لا يُكتب فوق ما بعدها. */
+    const turn = useRef(0);
 
     const refresh = useCallback(async () => {
         if (!canMoney) { setLoading(false); return; }
+        const mine = ++turn.current;
         setLoading(true);
         const [k, g] = await Promise.all([
             adminService.getInvestorKpis(period),
             adminService.getGmvMonthly(12),
         ]);
+        if (mine !== turn.current) return;
         setKpis(k);
         setGmv(g);
         setLoading(false);
     }, [period, canMoney]);
 
     useEffect(() => { refresh(); }, [refresh]);
+
+    const part = arrivedOr(refresh);
 
     /** كل الأرقام في ملفّ CSV واحد — بنفس التسمية المعروضة، لا باسمٍ آخر. */
     const packRows = useMemo(() => {
@@ -771,9 +778,8 @@ export const InvestorPack: React.FC = () => {
             ) : (
                 <>
                     {canMoney && <>
-                        <MoneySection kpis={kpis} period={period} />
-                        <PeopleSection kpis={kpis} period={period} />
-                        <GmvMonthlySection data={gmv} />
+                        {part(kpis, 'أرقام المبيعات والناس', (k) => <><MoneySection kpis={k} period={period} /><PeopleSection kpis={k} period={period} /></>)}
+                        {part(gmv, 'قيمة مبيعات التجّار بالشهر', (g) => <GmvMonthlySection data={g} />)}
                     </>}
                     <DateLookupSection />
 

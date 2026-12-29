@@ -153,7 +153,7 @@ export function buildInvoiceHtml(p: InvoicePayment, today: InvoiceTaxSettings, m
     const custRows = isTax ? `
  <table style="margin-top:6px"><tr><th colspan="2" style="text-align:center">بيانات العميل (المشتري)</th></tr>
   <tr><td>الاسم</td><td>${esc(custName)}</td></tr>
-  <tr><td>الرقم الضريبي</td><td>${custVat ? esc(custVat) : '<span style="color:#b45309">غير مسجّل ضريبياً</span>'}</td></tr>
+  <tr><td>الرقم الضريبي</td><td>${custVat ? esc(custVat) : `<span style="color:#b45309">${opts?.customer ? 'غير مسجّل ضريبياً' : 'تعذّر جلبه. أغلق الفاتورة وافتحها من جديد قبل طباعتها.'}</span>`}</td></tr>
   ${c.cr ? `<tr><td>السجل التجاري</td><td>${esc(c.cr)}</td></tr>` : ''}
   ${c.address ? `<tr><td>العنوان</td><td>${esc(c.address)}</td></tr>` : ''}
  </table>` : '';

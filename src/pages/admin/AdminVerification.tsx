@@ -16,7 +16,7 @@
  * 🪤 والترقيم بمؤشّر `submitted_at` لا بـOFFSET — فلا يسقط طلبٌ بين صفحتين
  *    حين يصل طلبٌ جديد أثناء التصفّح (قاعدة «لا يسقط شيء»، v14.28).
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
     AdmSearch, AdmSection, AdmStat, AdmStatGrid, AdmPill, AdmEmpty, AdmSkeleton, AdmButton, AdmError, admNum,
 } from '../../components/admin/ui';
@@ -96,7 +96,10 @@ const AdminVerification: React.FC = () => {
         return () => window.clearTimeout(t);
     }, [qInput]);
 
+    /** آخرُ سؤال: جوابُ مرشِّحٍ تُرك لا يُكتب فوق ما بعده. */
+    const turn = useRef(0);
     const load = useCallback(async () => {
+        const mine = ++turn.current;
         setLoading(true); setErr('');
         // 🪤 سُمّي `page` لا `q`: المتغيّرُ المحلّيُّ القديم كان يُظلّل نصَّ
         //    البحث فيُمرّر نفسَه إلى نفسِه (أمسكه المترجم).
@@ -104,6 +107,7 @@ const AdminVerification: React.FC = () => {
             verificationRepository.adminList(status, PAGE, null, q || null),
             verificationRepository.adminStats(),
         ]);
+        if (mine !== turn.current) return;
         if (!page.ok) { setErr(page.msg || 'تعذّر جلب الطابور من الخادم.'); setRows([]); setNext(null); }
         else { setRows(page.rows || []); setNext(page.nextCursor || null); setOpen(null); }
         if (s.ok && s.stats) setStats(s.stats);
@@ -114,9 +118,11 @@ const AdminVerification: React.FC = () => {
 
     const loadMore = async () => {
         if (!next || more) return;
+        const mine = turn.current;
         setMore(true);
         const more2 = await verificationRepository.adminList(status, PAGE, next, q || null);
         setMore(false);
+        if (mine !== turn.current) return;
         if (!more2.ok) { setErr(more2.msg || 'تعذّر جلب بقيّة الطابور.'); return; }
         // 🪤 المؤشّر زمنيّ، وطلبان في الثانية نفسها واردان — فالدمج بالهويّة
         //    لا بالإلحاق الأعمى، وإلا ظهر صفٌّ مرّتين وبدا الطابور أطول مما هو.

@@ -72,7 +72,7 @@ check('`myOrders` يبقى على القائمتين غيرِ المُرشَّح
     /const myOrders = activeOrders\.concat\(pastOrders\);/.test(seller),
     'ربطُه بقائمة البحث يُبدّل أرقامَ التحليلات والعدّادات أثناء الكتابة');
 check('ونتائجُ البحث لا تدخل `SellerAnalytics`',
-    /<SellerAnalytics isRTL=\{isRTL\} \/>/.test(seller),
+    /<SellerAnalytics key=\{user\?\.id\} isRTL=\{isRTL\} \/>/.test(seller),
     'تمريرُ القائمة المعروضة يجعل التحليلاتِ تتبع مربّعَ البحث');
 
 // ── ④ فراغُ البحث ليس فراغَ الحساب ────────────────────────────────────────

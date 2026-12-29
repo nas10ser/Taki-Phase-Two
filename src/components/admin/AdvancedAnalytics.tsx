@@ -29,6 +29,7 @@ import React, {
     useCallback,
     useEffect,
     useMemo,
+    useRef,
     useState,
     memo,
 } from 'react';
@@ -41,7 +42,7 @@ import { ExportButton } from './ExportButton';
 import { CsvColumn } from '../../utils/csvExport';
 import {
     AdmCard, AdmSection, AdmStat, AdmStatGrid, AdmPill,
-    AdmEmpty, AdmSkeleton, AdmButton, AdmTable,
+    AdmEmpty, AdmSkeleton, AdmButton, AdmTable, arrivedOr,
     admNum, admMoney,
     admCount, DAYS, PAYMENTS, STORES,
     UNIQUE_USERS, COMPLETED, CANCELLED, MERCHANTS,
@@ -1065,19 +1066,22 @@ export const AdvancedAnalytics: React.FC = () => {
 
     const [forecast, setForecast] = useState<ForecastData | null>(null);
     const [funnel, setFunnel] = useState<FunnelData | null>(null);
-    const [daily, setDaily] = useState<DailyPoint[]>([]);
-    const [mrr, setMrr] = useState<MrrPoint[]>([]);
-    const [growth, setGrowth] = useState<GrowthPoint[]>([]);
-    const [lifecycle, setLifecycle] = useState<Array<{ status: string; cnt: number }>>([]);
-    const [cohorts, setCohorts] = useState<CohortRow[]>([]);
-    const [retention, setRetention] = useState<RetentionRow[]>([]);
-    const [timeline, setTimeline] = useState<SubTimelineRow[]>([]);
-    const [churned, setChurned] = useState<ChurnedRow[]>([]);
-    const [noBook, setNoBook] = useState<NoBookRow[]>([]);
-    const [categories, setCategories] = useState<Array<{ category: string; views: number; bookings: number; conversion_pct: number }>>([]);
+    const [daily, setDaily] = useState<DailyPoint[] | null>([]);
+    const [mrr, setMrr] = useState<MrrPoint[] | null>([]);
+    const [growth, setGrowth] = useState<GrowthPoint[] | null>([]);
+    const [lifecycle, setLifecycle] = useState<Array<{ status: string; cnt: number }> | null>([]);
+    const [cohorts, setCohorts] = useState<CohortRow[] | null>([]);
+    const [retention, setRetention] = useState<RetentionRow[] | null>([]);
+    const [timeline, setTimeline] = useState<SubTimelineRow[] | null>([]);
+    const [churned, setChurned] = useState<ChurnedRow[] | null>([]);
+    const [noBook, setNoBook] = useState<NoBookRow[] | null>([]);
+    const [categories, setCategories] = useState<Array<{ category: string; views: number; bookings: number; conversion_pct: number }> | null>([]);
     const [loading, setLoading] = useState(true);
+    /** آخرُ سؤال: جوابُ فترةٍ تُركت لا يُكتب فوق ما بعدها. */
+    const turn = useRef(0);
 
     const refresh = useCallback(async () => {
+        const mine = ++turn.current;
         setLoading(true);
         const [
             f, fn, dm, m, g, lc, ch, rc, tl, cs, nb, cf,
@@ -1095,6 +1099,7 @@ export const AdvancedAnalytics: React.FC = () => {
             adminService.getBrowseNoBook(period, 50),
             adminService.getCategoryFunnel(period, 12),
         ]);
+        if (mine !== turn.current) return;
         setForecast(f);
         setFunnel(fn);
         setDaily(dm);
@@ -1111,6 +1116,10 @@ export const AdvancedAnalytics: React.FC = () => {
     }, [period, canMoney]);
 
     useEffect(() => { refresh(); }, [refresh]);
+
+    const part = arrivedOr(refresh);
+    const subs = forecast === null || mrr === null || growth === null || lifecycle === null ? null : { forecast, mrr, growth, lifecycle };
+    const people = cohorts === null || retention === null ? null : { cohorts, retention };
 
     const openSeller = useCallback((id: string) => {
         history.push(`/store/${id}`);
@@ -1141,21 +1150,21 @@ export const AdvancedAnalytics: React.FC = () => {
                 <AdmCard><AdmSkeleton rows={5} height={70} /></AdmCard>
             ) : (
                 <>
-                    <SubscriptionsSection forecast={forecast} mrr={mrr} growth={growth} lifecycle={lifecycle} moneyHidden={!canMoney} />
+                    {part(subs, 'اشتراكات التجّار في تاكي', (d) => <SubscriptionsSection {...d} moneyHidden={!canMoney} />)}
 
-                    <FunnelSection data={funnel} period={period} />
+                    {part(funnel, 'قمع التحويل', (d) => <FunnelSection data={d} period={period} />)}
 
-                    <DailySection data={daily} period={period} />
+                    {part(daily, 'الحركة اليومية', (d) => <DailySection data={d} period={period} />)}
 
-                    <CategoryFunnelSection data={categories} period={period} />
+                    {part(categories, 'أداء التصنيفات', (d) => <CategoryFunnelSection data={d} period={period} />)}
 
-                    <CohortRetentionSection cohorts={cohorts} retention={retention} />
+                    {part(people, 'الأفواج والاستبقاء', (d) => <CohortRetentionSection {...d} />)}
 
-                    <SubscriptionTimelineSection data={timeline} onOpenSeller={openSeller} />
+                    {part(timeline, 'جدول الاشتراكات', (d) => <SubscriptionTimelineSection data={d} onOpenSeller={openSeller} />)}
 
-                    <ChurnedSection data={churned} onOpenSeller={openSeller} />
+                    {part(churned, 'المتاجر التي انتهت مدتها', (d) => <ChurnedSection data={d} onOpenSeller={openSeller} />)}
 
-                    <BrowseNoBookSection data={noBook} period={period} />
+                    {part(noBook, 'من شاهدوا ولم يحجزوا', (d) => <BrowseNoBookSection data={d} period={period} />)}
 
                     {/* 🪤 إحالتان بدل تكرارَين: ما كان هنا موجودٌ أغنى في شاشتَيه. */}
                     <RefLine

@@ -405,14 +405,14 @@ export const contestRepository = {
     async drawPreview(params: {
         source: DrawSource; role: DrawRole;
         from: string | null; to: string | null;
-    }): Promise<{ pool: number; sample: { id: string; name: string; phone: string }[] }> {
+    }): Promise<{ pool: number; sample: { id: string; name: string; phone: string }[] } | null> {
         const { data, error } = await supabase.rpc('admin_custom_draw_preview', {
             p_source: params.source,
             p_role: params.role,
             p_from: params.from,
             p_to: params.to,
         });
-        if (error) return { pool: 0, sample: [] };
+        if (error) return null;   // تعذّر السؤال: ليس «لا أحدَ في هذه الفترة»
         const d = data as any;
         return { pool: Number(d?.pool) || 0, sample: Array.isArray(d?.sample) ? d.sample : [] };
     },

@@ -15,7 +15,7 @@
  *    شاشةٍ قد يراها أدمنٌ فرعيّ تسريبٌ لا داعيَ له. يُعرض مقنَّعاً، والمراجعُ
  *    يقارن الطرفين بالاسم والمتجر — وهو ما يحتاجه ليقرّر.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../../../context/AppContext';
 import { AdmSection, AdmButton, AdmPill, AdmEmpty, AdmError, AdmSkeleton } from '../ui';
 import { admCount } from '../ui/adminForms';
@@ -53,9 +53,13 @@ export const DupAttemptsCard: React.FC = () => {
     const [err, setErr] = useState('');
     const [busy, setBusy] = useState('');
 
+    /** آخرُ سؤال: جوابُ مرشِّحٍ تُرك لا يُكتب فوق ما بعده. */
+    const turn = useRef(0);
     const load = useCallback(async () => {
+        const mine = ++turn.current;
         setErr('');
         const r = await verificationRepository.adminDupAttempts(tab);
+        if (mine !== turn.current) return;
         if (!r.ok) { setErr(r.msg || 'تعذّرت قراءة الخانة.'); setRows(null); return; }
         setRows(r.rows || []);
         setOpenCount(r.open || 0);

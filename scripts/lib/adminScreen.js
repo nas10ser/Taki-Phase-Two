@@ -29,7 +29,11 @@ const PERSON = { id: 'u1', name: 'سالم', phone: '0551112233', email: 's@exam
 const SHOP = { ...PERSON, id: 's1', name: 'خالد', shop: 'متجر الورد', user_type: 'seller', is_suspended: false, sub_state: 'paid', sub_ends_at: null };
 /** جوابٌ بهذه القيمة = نداءٌ تعذّر، بحسب ما سُئل عنه (`answers: { fn: (args) => … DOWN }`). */
 const DOWN = Symbol('تعذّر');
+/** دوالُّ `RETURNS TABLE`: بلا صفوفٍ تجيب `[]` لا `null` — و`null` عندنا نداءٌ تعذّر. */
+const TABLES = ['admin_revenue_forecast', 'admin_subscription_growth', 'admin_subscription_lifecycle', 'admin_booking_funnel', 'admin_daily_metrics', 'admin_category_funnel', 'admin_user_cohorts',
+    'admin_retention_curve', 'admin_subscription_timeline', 'admin_churned_subscribers', 'admin_browse_no_book', 'admin_lookup_by_date', 'admin_lookup_by_month', 'admin_lookup_by_year', 'admin_list_payment_attempts'];
 const ANSWERS = {
+    ...Object.fromEntries(TABLES.map((fn) => [fn, []])),
     admin_search_users: ({ p_user_type: t }) => (t === 'seller' ? [SHOP] : [PERSON]), admin_store_list: [{ id: 's1', shop: 'متجر الورد', name: 'خالد', is_suspended: false }],
     admin_suspended_accounts: [{ user_id: 'u9', name: 'ماجد', user_type: 'buyer', warnings: [], recent_flags: [] }],
     admin_list_warned_users: [{ user_id: 'u8', name: 'فهد', user_type: 'buyer', warn_count: 3, is_suspended: false, last_warned_at: '2026-01-02T00:00:00Z' }],

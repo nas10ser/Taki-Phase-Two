@@ -24,6 +24,7 @@ import useListSearch from '../../hooks/useListSearch';
 import { arCount } from '../../utils/arPlural';
 import { supabase } from '../../services/supabaseClient';
 import { adminService } from '../../services/adminService';
+import { fetchInvoiceCustomer } from '../../repositories/invoiceCustomer';
 import { permLabel } from '../../data/adminPermissions';
 import { ExportButton } from '../../components/admin/ExportButton';
 import { CsvColumn } from '../../utils/csvExport';
@@ -84,15 +85,6 @@ const EXPENSE_CATS = [
     { id: 'equipment', label: '💻 أجهزة ومعدات' }, { id: 'services', label: '🤝 خدمات مهنية' },
     { id: 'other', label: '📦 أخرى' },
 ];
-
-// v13.37 — بيانات العميل الضريبية للفاتورة القياسية (B2B). builder الخاص
-// بـSupabase كائن thenable لا Promise، فلا .catch عليه — نلفّه هنا.
-const fetchInvoiceCustomer = async (merchantId: string): Promise<InvoiceCustomer | null> => {
-    try {
-        const { data } = await supabase.rpc('invoice_customer_details', { p_merchant_id: merchantId });
-        return (data as InvoiceCustomer) || null;
-    } catch { return null; }
-};
 
 const isPaid = invoiceIsPaid;   // المصدر الموحّد في utils/invoice (v12.17)
 const fmt = (n: number): string => n.toLocaleString('ar-SA', { maximumFractionDigits: 2 });
@@ -452,7 +444,7 @@ const AdminTax: React.FC = () => {
         const [qrs, custs] = await prepared(
             Promise.all([
                 Promise.all(inQ.map(p => invoiceQrForPayment(p, settings))),
-                // v13.37 — بيانات كل عميل مرة واحدة (طباعة جماعية = فواتير قياسية)
+                // v13.37 — بيانات العميل على كل فاتورة (طباعة جماعية = فواتير قياسية)
                 Promise.all(inQ.map(p => fetchInvoiceCustomer(p.merchant_id))),
             ]),
             [[] as string[], [] as (InvoiceCustomer | null)[]],

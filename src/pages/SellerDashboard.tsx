@@ -4877,9 +4877,9 @@ const SellerDashboard: React.FC = () => {
                             </button>
                         )}
                     </div>
-                ) : view === 'complaints' ? (<MerchantComplaints isRTL={isRTL} />
+                ) : view === 'complaints' ? (<MerchantComplaints key={user?.id} isRTL={isRTL} />
                 ) : view === 'insights' ? (
-                    <SellerAnalytics isRTL={isRTL} />
+                    <SellerAnalytics key={user?.id} isRTL={isRTL} />
                 ) : view === 'reviews' ? (
                     // Reviews tab — aggregates every rating across this
                     // seller's deals into one feed with an inline

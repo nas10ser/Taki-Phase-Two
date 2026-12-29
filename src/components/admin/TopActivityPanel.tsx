@@ -8,10 +8,10 @@
  * خصومات/جوائز أو يسحب عليهم من قسم المسابقات.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../../services/supabaseClient';
 // v16.36 — حقلٌ رقميٌّ يُمسح ويقبل العربية (كان `Number(v)||1` يمنع المسح).
-import { AdmNumber , AdmCustomRange } from './ui';
+import { AdmCustomRange, AdmError, AdmNumber } from './ui';
 import { telHref } from '../../utils/telHref';
 import { ExportButton } from './ExportButton';
 
@@ -57,7 +57,11 @@ export const TopActivityPanel: React.FC = () => {
         return { from: new Date(Date.now() - Number(preset) * 864e5).toISOString(), to: null };
     }, [preset, days, from, to]);
 
+    const [failed, setFailed] = useState(false);
+    /** آخرُ سؤال: جوابُ مرشِّحٍ تُرك لا يُكتب فوق ما بعده. */
+    const turn = useRef(0);
     const load = useCallback(async () => {
+        const mine = ++turn.current;
         setLoading(true);
         const { data, error } = await supabase.rpc('admin_top_activity', {
             p_kind: kind,
@@ -65,17 +69,17 @@ export const TopActivityPanel: React.FC = () => {
             p_to: range.to,
             p_limit: Math.max(1, Math.min(limit || 10, 2000)),
         });
-        if (!error && Array.isArray(data)) {
-            setRows((data as any[]).map(r => ({
-                id: r.id,
-                label: r.label || r.id,
-                phone: r.phone ?? null,
-                bookings: Number(r.bookings) || 0,
-                completed: Number(r.completed) || 0,
-                qty: Number(r.qty) || 0,
-                revenue: Number(r.revenue) || 0,
-            })));
-        }
+        if (mine !== turn.current) return;
+        setFailed(!!error);
+        setRows((Array.isArray(data) ? data as any[] : []).map(r => ({
+            id: r.id,
+            label: r.label || r.id,
+            phone: r.phone ?? null,
+            bookings: Number(r.bookings) || 0,
+            completed: Number(r.completed) || 0,
+            qty: Number(r.qty) || 0,
+            revenue: Number(r.revenue) || 0,
+        })));
         setLoading(false);
     }, [kind, range, limit]);
     useEffect(() => { load(); }, [load]);
@@ -157,6 +161,8 @@ export const TopActivityPanel: React.FC = () => {
 
             {loading ? (
                 <div className="h-28 bg-[var(--gray-100)] rounded-xl animate-pulse" />
+            ) : failed ? (
+                <AdmError message="تعذّر تحميل قائمة الأعلى مبيعاً." onRetry={load} />
             ) : rows.length === 0 ? (
                 <div className="text-sm text-[var(--gray-400)] text-center py-6">لا يوجد نشاط في هذه الفترة.</div>
             ) : (

@@ -24,7 +24,7 @@
  *    على اليوم التالي.
  * 🪤 والتاريخ بـ`-u-ca-gregory` إلزاماً: `ar-SA` وحدها تُخرجه هجرياً.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     AdmSection, AdmStat, AdmStatGrid, AdmPill, AdmEmpty, AdmSkeleton,
     AdmButton, AdmError, AdmSearch, admNum, admMoney,
@@ -96,9 +96,13 @@ const AdminOperations: React.FC = () => {
         return () => window.clearTimeout(t);
     }, [qInput]);
 
+    /** آخرُ سؤال: جوابُ مرشِّحٍ تُرك لا يُكتب فوق ما بعده. */
+    const turn = useRef(0);
     const load = useCallback(async () => {
+        const mine = ++turn.current;
         setLoading(true); setErr('');
         const res = await operationsRepository.list({ limit: PAGE, action, q });
+        if (mine !== turn.current) return;
         if (!res.ok) {
             setErr(res.msg || 'تعذّر جلب سجلّ العمليات من الخادم.');
             setRows([]); setCursor(null);
@@ -116,11 +120,13 @@ const AdminOperations: React.FC = () => {
 
     const loadMore = async () => {
         if (!cursor || more) return;
+        const mine = turn.current;
         setMore(true);
         const res = await operationsRepository.list({
             limit: PAGE, action, q, cursor: cursor.at, cursorId: cursor.id,
         });
         setMore(false);
+        if (mine !== turn.current) return;
         if (!res.ok) { setErr(res.msg || 'تعذّر جلب بقيّة السجلّ.'); return; }
         // 🪤 الدمجُ بالهويّة لا بالإلحاق الأعمى: مؤشّرٌ على لحظةٍ مشتركة قد
         //    يُعيد صفّاً رأيناه، فيبدو السجلّ أطول مما هو.

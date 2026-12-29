@@ -12,10 +12,10 @@
  * محجوبة بسياسة «صاحب الصوت فقط»، فالأدمن يمرّ عبر الدالة).
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../../services/supabaseClient';
 // v16.36 — حقلٌ رقميٌّ يُمسح ويقبل العربية (كان `Number(v)||1` يمنع المسح).
-import { AdmNumber , AdmCustomRange } from './ui';
+import { AdmCustomRange, AdmError, AdmNumber } from './ui';
 
 interface CaseRow { deal_id?: string; store_id: string; shop: string | null; item_name?: string | null; deal_status?: string | null; votes: number; real: number; fake: number; }
 interface Stats { total: number; real: number; fake: number; deals: CaseRow[]; stores: CaseRow[]; }
@@ -59,14 +59,20 @@ export const AuthenticityPanel: React.FC = () => {
         return { from: new Date(Date.now() - Number(preset) * 864e5).toISOString(), to: null };
     }, [preset, from, to]);
 
+    const [failed, setFailed] = useState(false);
+    /** آخرُ سؤال: جوابُ مرشِّحٍ تُرك لا يُكتب فوق ما بعده. */
+    const turn = useRef(0);
     const load = useCallback(async () => {
+        const mine = ++turn.current;
         setLoading(true);
         const { data, error } = await supabase.rpc('admin_authenticity_stats', {
             p_from: range.from, p_to: range.to,
             p_limit: Math.max(1, Math.min(limit || 20, 2000)),
             p_sort: sort,
         });
-        if (!error && data) setStats(data as unknown as Stats);
+        if (mine !== turn.current) return;
+        setFailed(!!error);
+        setStats((data as unknown as Stats | null) ?? null);
         setLoading(false);
     }, [range, sort, limit]);
     useEffect(() => { load(); }, [load]);
@@ -122,6 +128,8 @@ export const AuthenticityPanel: React.FC = () => {
 
             {loading ? (
                 <div className="h-28 bg-[var(--gray-100)] rounded-xl animate-pulse" />
+            ) : failed ? (
+                <AdmError message="تعذّر تحميل رأي المشترين." onRetry={load} />
             ) : !stats || stats.total === 0 ? (
                 <div className="text-sm text-[var(--gray-400)] text-center py-6">لا توجد تصويتات في هذه الفترة.</div>
             ) : (
