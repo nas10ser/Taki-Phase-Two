@@ -20,7 +20,7 @@
 
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { LEGAL_VERSION } from '../../data/legalVersion';
+import { LEGAL_UPDATED } from '../../data/legalVersion';
 import { LegalLayout, Section, Paragraph, Bullets } from './LegalLayout';
 import { useApp } from '../../context/AppContext';
 import OperatorIdentityBlock from '../../components/OperatorIdentityBlock';
@@ -42,7 +42,7 @@ const DeleteAccount: React.FC = () => {
         <LegalLayout
             title={isRTL ? 'حذف الحساب' : 'Delete your account'}
             subtitle={isRTL ? 'طلبُ حذف الحساب والبيانات · TAKI' : 'Account & data deletion request · TAKI'}
-            lastUpdated={LEGAL_VERSION}
+            lastUpdated={LEGAL_UPDATED}
         >
             <Paragraph>
                 {isRTL
@@ -66,19 +66,19 @@ const DeleteAccount: React.FC = () => {
                 <Bullets items={isRTL ? [
                     <><strong>فوراً:</strong> يُعطَّل حسابُك وتُخفى عروضُك إن كنت تاجراً، ويُسجَّل خروجُك من كل الأجهزة.</>,
                     <><strong>خلال مهلة التراجع:</strong> إن سجّلت الدخول مرّةً أخرى فستُعرض عليك استعادةُ الحساب. المهلةُ منصوصةٌ في <Link to="/privacy" className="underline font-bold">سياسة الخصوصية</Link> (القسم ٧).</>,
-                    <><strong>بعد المهلة:</strong> تُمحى بياناتُك الشخصية محواً لا رجعةَ فيه — الاسمُ والبريدُ والجوّالُ والعناوينُ وإحداثياتُها واسمُك تحت تقييماتك، وصفُّ المصادقة وجلساتُه. ويُحذف <strong>سجلُّ مصادقة الدخول</strong> (وهو سجلُّ أوقاتِ الدخول وطلباتِ استعادة كلمة المرور) في مدّته المنشورة في <Link to="/privacy" className="underline font-bold">سياسة الخصوصية</Link> (القسم ٧).</>,
+                    <><strong>بعد المهلة:</strong> تُمحى بياناتُك الشخصية محواً لا رجعةَ فيه — الاسمُ والبريدُ والجوّالُ والصورةُ والعناوينُ وإحداثياتُها، ورسائلُك ومرفقاتُها، واسمُك تحت تقييماتك، وصفُّ المصادقة وجلساتُه و<strong>سجلُّ الدخول</strong> (أوقاتُ الدخول وطلباتُ استعادة كلمة المرور). وإن كنت تاجراً: وثائقُ التوثيق، وبياناتُ الفروع، ومفاتيحُ بوّابة الدفع والربط، والعروضُ التي لم يحجزها أحد.</>,
                 ] : [
                     <><strong>Immediately:</strong> your account is deactivated, your deals are hidden if you are a merchant, and you are signed out of every device.</>,
                     <><strong>During the undo window:</strong> signing in again offers to restore the account. The window is stated in the <Link to="/privacy" className="underline font-bold">Privacy Policy</Link> (section 7).</>,
-                    <><strong>After the window:</strong> your personal data is irreversibly erased — name, email, phone, saved addresses and their coordinates, your name under your reviews, and your authentication record and sessions. The <strong>sign-in audit log</strong> (the record of sign-in times and password-recovery requests) is deleted within the period published in the <Link to="/privacy" className="underline font-bold">Privacy Policy</Link> (section 7).</>,
+                    <><strong>After the window:</strong> your personal data is irreversibly erased — name, email, phone, photo, saved addresses and their coordinates, your messages and their attachments, your name under your reviews, and your authentication record, sessions and <strong>sign-in audit log</strong> (sign-in times and password-recovery requests). If you are a merchant: your verification documents, branch details, payment-gateway and integration keys, and every deal nobody booked.</>,
                 ]} />
             </Section>
 
             <Section n={3} title={isRTL ? 'ما يبقى — ولماذا' : 'What remains — and why'}>
                 <Paragraph>
                     {isRTL
-                        ? <>الطلباتُ والفواتيرُ الضريبية التي أصدرها تاجرٌ لا تُمحى: هي <strong>دفاترُه</strong> التي يُلزمه النظام بحفظها، ومحوُها يُحدث فجوةً في تسلسلٍ ضريبيٍّ يُفترض ألّا فجوةَ فيه. وتبقى <strong>بلا هويّتك</strong> — بلا اسمٍ ولا بريدٍ ولا جوّالٍ ولا عنوان. والتفاصيلُ في <Link to="/privacy" className="underline font-bold">سياسة الخصوصية</Link>.</>
-                        : <>Orders and tax invoices a merchant has issued are not erased: they are <strong>that merchant’s statutory books</strong>, and erasing them would leave a gap in an invoice sequence that must have none. They remain <strong>stripped of your identity</strong> — no name, email, phone or address. Details are in the <Link to="/privacy" className="underline font-bold">Privacy Policy</Link>.</>}
+                        ? <>الطلباتُ والفواتيرُ الضريبية التي أصدرها تاجرٌ لا تُمحى: هي <strong>دفاترُه</strong> التي يُلزمه النظام بحفظها، ومحوُها يُحدث فجوةً في تسلسلٍ ضريبيٍّ يُفترض ألّا فجوةَ فيه. وتبقى <strong>بلا هويّتك</strong> — بلا اسمٍ ولا بريدٍ ولا جوّالٍ ولا عنوان. وإن كنت التاجرَ فاسمُ متجرك وعنوانُه ورقماه الضريبيُّ والتجاريُّ باقيةٌ على فواتيرَ أصدرتَها وعلى فواتير اشتراكك التي أصدرتها لك تاكي، فهي جزءٌ منها. والعرضُ الذي حجزه غيرُك يبقى بصوره في طلبه. والنسخُ الاحتياطية تُستبدل تباعاً فتزول منها بياناتُك بعد محوها. والتفاصيلُ في <Link to="/privacy" className="underline font-bold">سياسة الخصوصية</Link>.</>
+                        : <>Orders and tax invoices a merchant has issued are not erased: they are <strong>that merchant’s statutory books</strong>, and erasing them would leave a gap in an invoice sequence that must have none. They remain <strong>stripped of your identity</strong> — no name, email, phone or address. If you are the merchant, your store’s name, address, and VAT and registration numbers stay on the invoices you issued and on the subscription invoices Taki issued to you, because they are part of them. A deal someone else booked stays in their order, with its photos. Backups are replaced in rotation, so your data leaves them after it is erased. Details are in the <Link to="/privacy" className="underline font-bold">Privacy Policy</Link>.</>}
                 </Paragraph>
             </Section>
 

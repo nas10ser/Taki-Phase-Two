@@ -3,7 +3,7 @@
  */
 
 import React from 'react';
-import { LEGAL_VERSION } from '../../data/legalVersion';
+import { LEGAL_UPDATED } from '../../data/legalVersion';
 import { sendComplaintPlace } from '../../data/complaints';
 import { LegalLayout, Section, Paragraph, Bullets } from './LegalLayout';
 import { useApp } from '../../context/AppContext';
@@ -19,7 +19,7 @@ const About: React.FC = () => {
         <LegalLayout
             title={isRTL ? 'من نحن' : 'About Us'}
             subtitle={isRTL ? 'About TAKI' : 'About TAKI'}
-            lastUpdated={LEGAL_VERSION}
+            lastUpdated={LEGAL_UPDATED}
             draftNotice={false}
         >
             <Paragraph>

@@ -8,7 +8,7 @@
 import ChatWindowHours from '../../components/ChatWindowHours';
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { LEGAL_VERSION } from '../../data/legalVersion';
+import { LEGAL_UPDATED } from '../../data/legalVersion';
 import { sendComplaintPlace } from '../../data/complaints';
 import { LegalLayout, Section } from './LegalLayout';
 import { useApp } from '../../context/AppContext';
@@ -705,7 +705,7 @@ const FAQ: React.FC = () => {
         <LegalLayout
             title={isRTL ? 'الأسئلة الشائعة' : 'Frequently Asked Questions'}
             subtitle={isRTL ? 'Frequently Asked Questions · TAKI' : 'الأسئلة الشائعة · TAKI'}
-            lastUpdated={LEGAL_VERSION}
+            lastUpdated={LEGAL_UPDATED}
             draftNotice={false}
         >
             <p className="text-sm text-[var(--text-secondary)] leading-relaxed">

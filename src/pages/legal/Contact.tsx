@@ -7,7 +7,7 @@
  */
 
 import React from 'react';
-import { LEGAL_VERSION } from '../../data/legalVersion';
+import { LEGAL_UPDATED } from '../../data/legalVersion';
 import { sendComplaintPlace } from '../../data/complaints';
 import { LegalLayout, Section, Paragraph } from './LegalLayout';
 import { useApp } from '../../context/AppContext';
@@ -21,7 +21,7 @@ const Contact: React.FC = () => {
         <LegalLayout
             title={isRTL ? 'اتصل بنا' : 'Contact Us'}
             subtitle={isRTL ? 'Contact TAKI' : 'Contact TAKI'}
-            lastUpdated={LEGAL_VERSION}
+            lastUpdated={LEGAL_UPDATED}
             draftNotice={false}
         >
             <Paragraph>

@@ -160,7 +160,7 @@ check('ومسارٌ خارج القائمة يوقف العودة',
 //    ودالّةٌ تُضاف أو تُحذف تُفشل البناءَ حتى يُراجعها إنسان — فسطحُ المال
 //    والأسرار هنا، لا في `src`.
 const ALLOWED = [
-    'admin-impersonate', 'bot-chat-attachment', 'bot-upload-image',
+    'account-files', 'admin-impersonate', 'bot-chat-attachment', 'bot-upload-image',
     'geo-reverse', 'iap-notify', 'iap-verify', 'merchant-otp', 'merchant-pay', 'phone-login',
     'send-push', 'stock-oauth', 'stock-webhook', 'telegram-auth',
 ];

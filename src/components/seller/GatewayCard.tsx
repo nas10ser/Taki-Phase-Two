@@ -326,7 +326,7 @@ const GatewayCard: React.FC<{ userId: string; isRTL: boolean; onAlert: (msg: str
                             {!configured && enabledIds.length === 0 ? (
                                 <div style={{ background: 'var(--body-bg)', border: '1px dashed var(--border-color)', borderRadius: 14, padding: '18px 16px', textAlign: 'center' }}>
                                     <div style={{ fontSize: '1.6rem', marginBottom: 6 }}>⏳</div>
-                                    <div style={{ fontWeight: 900, fontSize: '0.85rem', color: 'var(--text-primary)' }}>{t('خدمة الدفع الإلكتروني قادمة قريباً', 'Online payments are coming soon')}</div>
+                                    <div style={{ fontWeight: 900, fontSize: '0.85rem', color: 'var(--text-primary)' }}>{t('الدفع الإلكتروني من عملائك غير مفتوح حالياً', 'Online payment from your customers is not open right now')}</div>
                                     <p style={{ margin: '6px 0 0', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', lineHeight: 1.7 }}>
                                         {t('الإدارة لم تفتح بوابات الدفع بعد. عند فتحها ستربط حساب بوابتك الخاص هنا وتستقبل مدفوعات عملائك في حسابك مباشرة — دون أي عمولة من تاكي.',
                                            'Payment gateways are not open yet. Once they are, you will connect your own gateway account here and receive your customers’ payments directly — with no commission from TAKI.')}

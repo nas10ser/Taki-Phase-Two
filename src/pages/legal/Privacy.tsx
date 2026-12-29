@@ -11,7 +11,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import AnalyticsToggleRow from '../../components/AnalyticsToggleRow';
 import PromoPushToggleRow from '../../components/PromoPushToggleRow';
-import { LEGAL_VERSION } from '../../data/legalVersion';
+import { LEGAL_UPDATED } from '../../data/legalVersion';
 import { sendComplaintPlace } from '../../data/complaints';
 import { LegalLayout, Section, Paragraph, Bullets } from './LegalLayout';
 import { useApp } from '../../context/AppContext';
@@ -57,7 +57,7 @@ const Privacy: React.FC = () => {
         <LegalLayout
             title={isRTL ? 'سياسة الخصوصية' : 'Privacy Policy'}
             subtitle={isRTL ? 'Privacy Policy · TAKI' : 'Privacy Policy · TAKI'}
-            lastUpdated={LEGAL_VERSION}
+            lastUpdated={LEGAL_UPDATED}
         >
             <Paragraph>
                 {isRTL ? (
@@ -379,14 +379,14 @@ const Privacy: React.FC = () => {
                     <><strong>عناوينك المحفوظة</strong> في حسابك: تبقى حتى تحذفها بنفسك أو تحذف حسابك.</>,
                     <><strong>الطلبات والفواتير:</strong> تبقى في سجلّ التاجر — هي دفاتره التي يُلزمه النظام بحفظها. وعند حذف حسابك تبقى <strong>بلا هويّتك</strong>.</>,
                     <><strong>سجلّ النشاط:</strong> ٩٠ يوماً · <strong>جلسات الدخول:</strong> ٣٠ يوماً · <strong>قياسات المتاجر:</strong> ٩٠ يوماً · <strong>أحداث فتح التطبيق:</strong> ١٨٠ يوماً · <strong>اشتراكات الإشعارات غير المستعملة:</strong> ٩٠ يوماً · <strong>سجلّ مصادقة الدخول:</strong> ٩٠ يوماً · <strong>الإشعارات:</strong> ٩٠ يوماً.</>,
-                    <><strong>الحساب المحذوف:</strong> تعطيلٌ فوريّ وإمكانية تراجع خلال <strong>٣٠ يوماً</strong>، ثم محوٌ نهائي للبيانات الشخصية. والطلبُ من <Link to="/delete-account" className="underline font-bold">صفحة حذف الحساب</Link>.</>,
+                    <><strong>الحساب المحذوف:</strong> تعطيلٌ فوريّ وإمكانية تراجع خلال <strong>٣٠ يوماً</strong>، ثم محوٌ نهائي للبيانات الشخصية والملفّات المرفوعة وسجلّ الدخول. والنسخُ الاحتياطية تُستبدل تباعاً فتزول منها بعد ذلك. والطلبُ من <Link to="/delete-account" className="underline font-bold">صفحة حذف الحساب</Link>.</>,
                 ] : [
                     ...(deliveryOn ? [<><strong>Courier location tracking:</strong> shown to that order’s buyer only and only while in transit; the position is erased the moment the order closes, and the whole tracking record is deleted <strong>one hour</strong> after closure.</>] : []),
                     <><strong>{deliveryOn ? 'The delivery address inside an order:' : 'A handover address inside an earlier order:'}</strong> kept for as long as the order exists — it is part of its record and its invoice, both parties need it in any dispute, and tax law requires invoices to be kept.</>,
                     <><strong>Addresses saved</strong> in your account: kept until you delete them or delete your account.</>,
                     <><strong>Orders and invoices:</strong> kept in the merchant’s records — they are the books the law requires them to keep. If you delete your account they remain <strong>without your identity</strong>.</>,
                     <><strong>Activity log:</strong> 90 days · <strong>sign-in sessions:</strong> 30 days · <strong>store analytics:</strong> 90 days · <strong>app-open events:</strong> 180 days · <strong>unused notification subscriptions:</strong> 90 days · <strong>sign-in audit log:</strong> 90 days · <strong>notifications:</strong> 90 days.</>,
-                    <><strong>A deleted account:</strong> deactivated immediately with a <strong>30-day</strong> window to undo, then personal data is permanently erased. Request it from the <Link to="/delete-account" className="underline font-bold">account deletion page</Link>.</>,
+                    <><strong>A deleted account:</strong> deactivated immediately with a <strong>30-day</strong> window to undo, then personal data, uploaded files and the sign-in audit log are permanently erased. Backups are replaced in rotation, so the data leaves them afterwards. Request it from the <Link to="/delete-account" className="underline font-bold">account deletion page</Link>.</>,
                 ]} />
             </Section>
 

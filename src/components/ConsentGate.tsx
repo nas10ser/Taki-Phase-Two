@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { supabase } from '../services/supabaseClient';
-import { LEGAL_VERSION } from '../data/legalVersion';
+import { LEGAL_VERSION, consentCovers } from '../data/legalVersion';
 import { authService, MIN_AGE, CONSENT_EVENT, consentRecordedFor } from '../services/authService';
 import { isPasswordRecovery } from '../utils/passwordRecovery';
 import { getPromoPushOptIn, setPromoPushOptIn, promoNotSavedText } from '../services/promoPushConsent';
@@ -107,7 +107,7 @@ const ConsentGate: React.FC = () => {
             }
 
             const ok = !!data
-                && data.consent_terms_version === LEGAL_VERSION
+                && consentCovers(data.consent_terms_version)
                 && data.consent_age_confirmed === true;
             if (ok) { setNeeded(false); return; }
 

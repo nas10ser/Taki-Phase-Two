@@ -158,6 +158,12 @@ const gateCases = async (src = read(GATE)) => {
     // وما كان صحيحاً قبلها: لا تُعرض لزائر · لمديرٍ يتصفّح بحساب غيره · في استعادة كلمة المرور · حين أُطفئت
     const quiet = await Promise.all([open({ impersonating: true }), open({ recovering: true }), open({ gateOff: true }), open({ guest: true })]);
     out.quiet = quiet.every((v) => !v.up() && v.body.style.overflow === '');
+    // تطبيقُ الجوّال يحمل رقمَ الوثائق في حزمته ويتأخّر عن الموقع: موافقةٌ على نصٍّ أحدثَ تشمل الأقدم، والأقدمُ لا يشمل الأحدث.
+    const now = quiet[0].load('src/data/legalVersion').LEGAL_VERSION, [day, nth = '0'] = now.split('.');
+    const asksFor = (v, age = true) => open({ rows: { A: { consent_terms_version: v, consent_age_confirmed: age } } }).then((x) => x.up());
+    const has = await Promise.all([now, `${Number(day.slice(0, 4)) + 1}-01-01`, `${day}.${Number(nth) + 10}`].map((v) => asksFor(v)));
+    const asked = await Promise.all([asksFor('2026-05-20'), asksFor(`${Number(day.slice(0, 4)) - 1}-12-31.99`), asksFor(null), asksFor(now, false), nth === '0' || asksFor(day)]);
+    out.newerCovers = has.every((up) => up === false); out.olderAsks = asked.every((up) => up === true);
     w = await open({ lang: 'en' });
     out.english = w.up() && !/[\u0600-\u06FF]/.test(w.ui.text().replace(/المادة 7/g, '')) && w.ui.text().includes(ASK.en);
     return out;
@@ -262,6 +268,7 @@ process.on('beforeExit', () => { if (!done) { console.error('❌ توقّف ال
     check('🔴 حسابٌ آخر حلّ محلّه: يبدأ من جديد ولا يُكتب له اختيارُ غيره', g.startsFresh && g.notForAnother, said(g));
     check('ولا تُعرض لزائر · لمديرٍ يتصفّح بحساب غيره · أثناء استعادة كلمة المرور · حين تُطفأ', g.quiet);
     check('وبالإنجليزيّة كلُّها إنجليزيّة', g.english);
+    check('🔴 من وافق على نصٍّ أحدثَ في الموقع لا يُسأل في تطبيقٍ أقدم، ومن وافق على الأقدم يُسأل', g.newerCovers && g.olderAsks, said(g));
 
     const r = await registerCases();
     console.log('\n② التسجيل');
@@ -295,6 +302,8 @@ process.on('beforeExit', () => { if (!done) { console.error('❌ توقّف ال
         gate('العروضُ تُكتب قبل الشروط', "        const r = await authService.recordConsent(LEGAL_VERSION);", "        if (promo !== null) await setPromoPushOptIn(promo);\n        const r = await authService.recordConsent(LEGAL_VERSION);", ['consentFirst', 'chosen'], ['untouched', 'readable']),
         gate('اختيارُه يُكتب لمن حلّ محلّه', ' && authService.getUser()?.id === uid', '', ['notForAnother'], ['chosen', 'startsFresh']),
         gate('والثاني يرث إجاباته', "useEffect(() => { setChecked(false); setErr(''); setPromo(null); }, [needed, uid]);", '', ['startsFresh'], ['chosen', 'untouched']),
+        gate('التطبيقُ والموقعُ يتناوبان السؤال', 'consentCovers(data.consent_terms_version)', 'data.consent_terms_version === LEGAL_VERSION', ['newerCovers'], ['asks', 'olderAsks']),
+        gate('والموافقةُ القديمةُ تكفي', 'consentCovers(data.consent_terms_version)', 'data.consent_terms_version', ['olderAsks'], ['newerCovers']),
         gate('وتظهر في استعادة كلمة المرور', ' || isPasswordRecovery()', '', ['quiet'], ['asks', 'chosen']),
         breakOf('التسجيلُ يبدأ والمربّعُ مؤشَّر', read(REG), 'const [promoPush, setPromoPush] = useState(false);', 'const [promoPush, setPromoPush] = useState(true);', registerCases, ['startsNo'], ['oneAnswer']),
         breakOf('ويُكتب لمن لم يؤشّر', read(REG), 'if (promoPush && !(await setPromoPushOptIn(true)))', 'if (!(await setPromoPushOptIn(promoPush)))', registerCases, ['oneAnswer'], ['startsNo', 'rendered']),

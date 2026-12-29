@@ -12,7 +12,7 @@
 
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { LEGAL_VERSION } from '../../data/legalVersion';
+import { LEGAL_UPDATED } from '../../data/legalVersion';
 import { sendComplaintPlace } from '../../data/complaints';
 import { LegalLayout, Section, Paragraph, Bullets } from './LegalLayout';
 import { useApp } from '../../context/AppContext';
@@ -49,7 +49,7 @@ const Terms: React.FC = () => {
         <LegalLayout
             title={isRTL ? 'شروط الاستخدام' : 'Terms of Service'}
             subtitle={isRTL ? 'Terms of Service · TAKI' : 'Terms of Service · TAKI'}
-            lastUpdated={LEGAL_VERSION}
+            lastUpdated={LEGAL_UPDATED}
         >
             <Paragraph>
                 {isRTL ? (
