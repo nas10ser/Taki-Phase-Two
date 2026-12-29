@@ -215,7 +215,7 @@ class Box {
         if (/^SELECT CASE WHEN EXISTS \(SELECT 1 FROM public\.platform_settings WHERE key = 'merchant_phone_otp' AND value -> 'enabled' = 'true'::jsonb\) THEN 'on' ELSE 'off' END$/.test(q)) return { out: `${this.on() ? 'on' : 'off'}\n` };
         const sw = /^INSERT INTO public\.platform_settings AS p \(key, value, description\)\s+VALUES \('merchant_phone_otp', '\{"enabled": (true|false)\}', '[^']+'\)\s+ON CONFLICT \(key\) DO UPDATE SET value = CASE jsonb_typeof\(p\.value\) WHEN 'object' THEN p\.value ELSE '\{\}'::jsonb END \|\| excluded\.value, updated_at = now\(\)\s+RETURNING value -> 'enabled' = '\1'::jsonb$/.exec(q);
         if (sw) { this.db.setting = { ...this.db.setting, enabled: sw[1] === 'true' }; this.did.push(sw[1] === 'true' ? 'on' : 'off'); return { out: 't\n' }; }
-        if (is('to_regprocedure', 'merchant_otp_reserve(uuid,text,text,text,text,text,boolean)', 'merchant_otp_verify(uuid,text,text,boolean)', 'taki_guard_merchant_phone', 'platform_settings_select', 'taki_prune_merchant_otps')) return { out: this.migrated ? 't\n' : 'f\n' };
+        if (is('to_regprocedure', 'merchant_otp_reserve(uuid,text,text,text,text,text,boolean)', 'merchant_otp_verify(uuid,text,text,text,boolean)', 'taki_guard_merchant_phone', 'platform_settings_select', 'taki_prune_merchant_otps')) return { out: this.migrated ? 't\n' : 'f\n' };
         if (is('FROM public.merchant_phone_otps', "FILTER (WHERE delivery = 'sent')", "interval '1 day'")) return { out: `أُرسلت ${this.db.rows.length} · رُفضت 0 · بلا جواب 0\n` };
         throw new Error('استعلامٌ غيرُ معروف');
     }

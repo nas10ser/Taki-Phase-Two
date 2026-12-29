@@ -98,6 +98,8 @@ async function passCaptcha(token: string, xff: string): Promise<void> {
     if (why !== 'invalid_credentials') throw new Refusal('SEND_FAILED');
 }
 
+/** بصمةُ عنوان الجهاز تُحسب بمفتاحٍ مشتقٍّ لا بمفتاح الخدمة. */
+const ipKey = () => hmacSha256Hex(SERVICE_KEY, 'merchant-otp:ip');
 const codeHash = (id: string, phone: string, purpose: string, code: string) => hmacSha256Hex(SERVICE_KEY, `${id}:${phone}:${purpose}:${code}`);
 
 async function send(db: Db, purpose: string, phone: string, user: string | null, trial = false) {
@@ -105,7 +107,7 @@ async function send(db: Db, purpose: string, phone: string, user: string | null,
     const code = newCode();
     const got = await ask(db, 'merchant_otp_reserve', {
         p_id: id, p_purpose: purpose, p_phone: phone, p_hash: await codeHash(id, phone, purpose, code),
-        p_ip_key: await hmacSha256Hex(SERVICE_KEY, 'merchant-otp:ip'), p_user: user, p_trial: trial,
+        p_ip_key: await ipKey(), p_user: user, p_trial: trial,
     }, 'SEND_FAILED');
     const delivery = await sendSms(Deno.env.get('OTP_API_KEY') ?? '', Deno.env.get('OTP_TEMPLATE_ID') ?? '', phone, code);
     // ما لم يُكتب يبقى «نودي المزوّد»: يُحسب كأنه أُرسل، والرمزُ صالح.
@@ -118,7 +120,9 @@ async function send(db: Db, purpose: string, phone: string, user: string | null,
 async function verify(db: Db, purpose: string, phone: string, code: string, user: string | null, trial = false) {
     const open = await ask(db, 'merchant_otp_open', { p_purpose: purpose, p_phone: phone, p_user: user, p_trial: trial }, 'BUSY');
     const id = String(open.id);
-    const got = await ask(db, 'merchant_otp_verify', { p_id: id, p_hash: await codeHash(id, phone, purpose, code), p_user: user, p_trial: trial }, 'BUSY');
+    const got = await ask(db, 'merchant_otp_verify', {
+        p_id: id, p_hash: await codeHash(id, phone, purpose, code), p_ip_key: await ipKey(), p_user: user, p_trial: trial,
+    }, 'BUSY');
     return { ok: true, verified: true, ...(got.proof ? { proof: got.proof } : {}) };
 }
 

@@ -106,8 +106,8 @@ function world(src, opts = {}) {
         createClient: db.createClient, fetch: fetchFake, imports: { './helpers.ts': helpers }, globals: shared, label: 'merchant-otp',
     });
     /** نداءٌ واحد. كلُّ جوابٍ يُحفظ نصُّه، وكلُّ رفضٍ يُفحص شكلُه: حالتُه في العقد، ولا حقلَ غيرَ ما فيه. */
-    w.call = async (body, { as = ANON, method = 'POST', raw } = {}) => {
-        const res = await handler(new Request('http://edge.test/merchant-otp', { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${as}`, 'x-forwarded-for': IP }, ...(method === 'POST' ? { body: raw ?? JSON.stringify(body) } : {}) }));
+    w.call = async (body, { as = ANON, method = 'POST', raw, ip = IP } = {}) => {
+        const res = await handler(new Request('http://edge.test/merchant-otp', { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${as}`, 'x-forwarded-for': ip }, ...(method === 'POST' ? { body: raw ?? JSON.stringify(body) } : {}) }));
         const text = await res.text();
         w.said.push(text);
         let b = null;
@@ -232,6 +232,17 @@ const CASES = {
             && left.slice(0, 4).every((r, i) => is(r, 'WRONG_CODE', { attempts_left: 4 - i })) && is(left[4], 'TOO_MANY_ATTEMPTS') && is(closed, 'TOO_MANY_ATTEMPTS')
             && stale && newest.ok && spaced.ok && arabic.ok && is(await e.verify(e.last()), 'EXPIRED');
     }],
+    stray: ['غريبٌ يعرف الرقمَ يُخطئ حتّى يُغلق عليه وحده، وصاحبُ الطلب بمحاولاته كلِّها، ومن تغيّرت شبكتُه يُقبل رمزُه', async (src) => {
+        const w = world(src), far = { ip: '198.51.100.9' }, left = [];
+        await w.send();
+        const code = w.last();
+        for (let i = 0; i < 5; i++) left.push(await w.verify(wrongFor(code), {}, far));
+        const shut = await w.verify(code, {}, far), slip = await w.verify(wrongFor(code)), mine = await w.verify(code);
+        const m = world(src);
+        await m.send();
+        return left.slice(0, 4).every((r, i) => is(r, 'WRONG_CODE', { attempts_left: 4 - i })) && is(left[4], 'TOO_MANY_ATTEMPTS') && is(shut, 'TOO_MANY_ATTEMPTS')
+            && is(slip, 'WRONG_CODE', { attempts_left: 4 }) && !!mine.proof && !!(await m.verify(m.last(), {}, far)).proof;
+    }],
     ops: ['أمرُ التشغيل بمفتاح الخدمة وحده: الرصيدُ وتجربةٌ والإعدادُ مطفأ، ولا إثباتَ يخرج منها', async (src) => {
         const o = { as: SERVICE }, w = world(src, { setting: undefined }), ops = (op, more = {}, by = o) => w.call({ op, phone: LOCAL, ...more }, by);
         const strangers = await all(['ops_balance', 'ops_send', 'ops_verify'].flatMap((op) => [ANON, 's', ''].map(async (as) => is(await ops(op, { code: '123456' }, { as }), 'BAD_REQUEST'))));
@@ -287,7 +298,7 @@ const run = async (src) => Object.fromEntries(await Promise.all(Object.entries(C
         brk('الرقمُ يُقرأ بأرقامه اللاتينيّة وحدها', 'helpers', ".replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))", '', ['phones', 'verify']),
         brk('زائرٌ يصل إلى تغيير الرقم', 'index', "if (purpose === 'change_phone' && !user) throw new Refusal('AUTH_REQUIRED');", '', ['changeWho']),
         brk('خدمةُ دخولٍ متعطّلة تصير «سجّل دخولك»', 'index', 'if (status < 400 || status === 429 || status >= 500) throw new Refusal(trouble);', '', ['authDown']),
-        brk('التحقّقُ لا يُربط بصاحبه', 'index', "p_ip_key: await hmacSha256Hex(SERVICE_KEY, 'merchant-otp:ip'), p_user: user,", "p_ip_key: await hmacSha256Hex(SERVICE_KEY, 'merchant-otp:ip'), p_user: null,", ['change', 'changeWho', 'google']),
+        brk('التحقّقُ لا يُربط بصاحبه', 'index', '\n        p_ip_key: await ipKey(), p_user: user,', '\n        p_ip_key: await ipKey(), p_user: null,', ['change', 'changeWho', 'google']),
         brk('الرسالةُ قبل إذن القاعدة', 'index', 'const code = newCode();', "const code = newCode();\n    await sendSms(Deno.env.get('OTP_API_KEY') ?? '', '', phone, code);", ['register', 'limits', 'changeWho', 'captcha', 'waits', 'shape', 'code']),
         brk('رفضُ المزوّد يُقال عنه «أُرسلت»', 'index', "if (delivery === 'failed') throw", 'if (false) throw', ['refused']),
         brk('ما لم يُجب عنه المزوّدُ يُعدّ مرفوضاً', 'helpers', "return neverLeft(e) ? 'failed' : 'unknown';", "return 'failed';", ['late']),
@@ -295,11 +306,12 @@ const run = async (src) => Object.fromEntries(await Promise.all(Object.entries(C
         brk('طلبٌ لم يخرج يُقال إنه قد يصل', 'helpers', "return neverLeft(e) ? 'failed' : 'unknown';", "return 'unknown';", ['refused']),
         brk('كلامُ المزوّد يُكتب كما هو', 'helpers', "String(s ?? '').replace(/[\\d٠-٩۰-۹]/g, '#')", "String(s ?? '')", ['refused']),
         brk('الرمزُ يعود في الجواب', 'index', 'return { ok: true, resend_in: got.resend_in,', 'return { ok: true, code, resend_in: got.resend_in,', ['register', 'change', 'late', 'ops']),
-        brk('الرمزُ يصل القاعدة', 'index', 'p_id: id, p_purpose: purpose, p_phone: phone, p_hash: await codeHash(id, phone, purpose, code),', 'p_id: id, p_purpose: purpose, p_phone: phone, p_hash: await codeHash(id, phone, purpose, code), p_code: code,', ['register', 'phones', 'captcha', 'change', 'changeWho', 'google', 'limits', 'refused', 'late', 'verify', 'ops', 'waits', 'code']),
+        brk('الرمزُ يصل القاعدة', 'index', 'p_id: id, p_purpose: purpose, p_phone: phone, p_hash: await codeHash(id, phone, purpose, code),', 'p_id: id, p_purpose: purpose, p_phone: phone, p_hash: await codeHash(id, phone, purpose, code), p_code: code,', ['register', 'phones', 'captcha', 'change', 'changeWho', 'google', 'limits', 'refused', 'late', 'verify', 'stray', 'ops', 'waits', 'code']),
         brk('البصمةُ بلا الغرض', 'index', '`${id}:${phone}:${purpose}:${code}`', '`${id}:${phone}:${code}`', ['register']),
         brk('رمزٌ من خمس خاناتٍ يحرق محاولة', 'index', "if (op === 'verify' && !code) throw new Refusal('BAD_REQUEST');", '', ['verify']),
         brk('أوامرُ التشغيل لكلّ أحد', 'index', "op.startsWith('ops_') && timingSafeEqual(bearer, SERVICE_KEY)", "op.startsWith('ops_')", ['ops']),
-        brk('عنوانُ الجهاز لا يُمرَّر', 'index', "xff ? { 'x-forwarded-for': xff } : {} },\n});", '{} },\n});', ['ip']),
+        brk('عنوانُ الجهاز لا يُمرَّر', 'index', "xff ? { 'x-forwarded-for': xff } : {} },\n});", '{} },\n});', ['ip', 'stray']),
+        brk('الإدخالُ يُبصم بغير مفتاح الطلب', 'index', 'purpose, code), p_ip_key: await ipKey(),', "purpose, code), p_ip_key: SERVICE_KEY.padEnd(32, '.'),", ['stray']),
         brk('انتظارٌ أطولُ من صبر الشاشة', 'helpers', 'SMS_WAIT_MS = 10_000', 'SMS_WAIT_MS = 15_000', ['waits']),
         brk('الأرقامُ الأولى أرجح', 'helpers', 'while (box[0] >= top)', 'while (false)', ['code']),
         brk('رقمُ القالب نصّ', 'helpers', 'template_id: Number(template)', 'template_id: template', ['code']),

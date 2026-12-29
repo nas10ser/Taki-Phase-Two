@@ -10,9 +10,9 @@
  * فاجتماعُ «ارتفاعِ الشاشة كاملاً» و«حافّةٍ علويّةٍ صفر» في الوضع الطوليّ هو العطلُ بعينه، وعلاجُه أن يُحسب ما ضاع حافّةً
  * سفليّة: `--taki-lost` يدخل في `--taki-safe-bottom` (`styles.css`)، ومنها يقرأ كلُّ ما يلتصق بالأسفل.
  *
- * والصورةُ الثانيةُ من العطل (قِيست على محاكي iOS 27 بالأيقونة نفسِها): الحافّةُ العلويّةُ صحيحة، والصفحةُ واقفةٌ **فوق أوّلها**
- * بطول شريط الحالة (`scrollY` ‏= ‎-٤٧)، فينزل ما يلتصق بالأسفل بمثله حتّى يمرّر المستخدم. فتُعاد إلى أوّلها حين تسكن؛
- * وإن أبى النظامُ رُفع ما في الأسفل بقدر ما نزل.
+ * والصورةُ الثانيةُ من العطل (محاكي iOS 27 بالأيقونة نفسِها): الحافّةُ العلويّةُ صحيحة، والصفحةُ واقفةٌ **فوق أوّلها** بطول شريط
+ * الحالة (`scrollY` ‏= ‎-٤٧)، فينزل رأسُها وما تحته ويبقى فوقه فراغ. فتُعاد إلى أوّلها حين تسكن.
+ * 🪤 والشريطُ السفليُّ فيها **في مكانه على الشاشة** وإن قال `getBoundingClientRect` إنه نازلٌ ٤٧ (قِيس بصورةٍ في لحظة القراءة) ⇒ لا يُرفع.
  *
  * 🪤 العطلُ من WebKit (‏301994)، وقد يأتي ويذهب والصفحةُ مفتوحة ⇒ يُقاس عند كلّ تغيّرٍ لا عند الفتح وحده.
  * 🪤 وتطبيقُ أبل لا يمرّ من هنا إطلاقاً: `navigator.standalone` صحيحةٌ لأيقونة Safari وحدها.
@@ -48,7 +48,7 @@ const px = (v: string): number => parseFloat(v) || 0;
 
 /** سكونٌ بلا تمريرٍ هذه المدّةَ يعني أنّ ارتدادَ السحب انتهى. */
 const REST_MS = 120;
-/** محاولاتٌ لا تتكرّر بلا حدّ: نظامٌ يردّ الصفحةَ كلَّ مرّةٍ يُترك، ويُرفع الشريطُ بدلاً منها. */
+/** محاولاتٌ لا تتكرّر بلا حدّ: نظامٌ يردّ الصفحةَ كلَّ مرّةٍ يُترك. */
 const TRIES = 3;
 
 /** يُنادى مرّةً قبل الرسم. لا يفعل شيئاً في متصفّحٍ ولا في تطبيقٍ من المتجر. */
@@ -59,30 +59,23 @@ export const watchLostViewport = (): void => {
     probe.style.cssText = 'position:fixed;top:0;bottom:0;left:0;width:0;visibility:hidden;pointer-events:none;'
         + 'padding-top:var(--taki-safe-top);padding-bottom:env(safe-area-inset-bottom,0px)';
     document.body.appendChild(probe);
-    let timer = 0, held = false, tries = 0, sunk = 0;
+    let timer = 0, held = false, tries = 0;
     const measure = () => {
         const edge = getComputedStyle(probe);
         const top = px(edge.paddingTop);
-        const lost = lostBelow({
+        document.documentElement.style.setProperty('--taki-lost', `${lostBelow({
             standalone: true, screenW: window.screen.width, screenH: window.screen.height,
             pageW: window.innerWidth, pageH: probe.getBoundingClientRect().height,
             top, bottom: px(edge.paddingBottom),
-        });
-        document.documentElement.style.setProperty('--taki-lost', `${Math.max(lost, sunk)}px`);
+        })}px`);
         return top;
     };
     const settle = () => {
-        if (held) return;
-        const above = Math.max(0, -window.scrollY);
         // حافّةٌ علويّةٌ صفرٌ: رأسُ الصفحة لم يحجز لشريط الحالة مكاناً، فإعادتُها تضعه تحت الساعة.
-        if (above > 0 && tries < TRIES && measure() > 0) {
-            tries += 1;
-            window.scrollTo(0, 0);
-            later();
-            return;
-        }
-        sunk = above;
-        measure();
+        if (held || window.scrollY >= 0 || tries >= TRIES || measure() <= 0) return;
+        tries += 1;
+        window.scrollTo(0, 0);
+        later();
     };
     const later = () => {
         window.clearTimeout(timer);

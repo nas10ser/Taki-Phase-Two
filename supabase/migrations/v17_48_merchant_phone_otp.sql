@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS public.merchant_phone_otps (
   code_hash   text        NOT NULL CHECK (code_hash ~ '^[0-9a-f]{64}$'),
   expires_at  timestamptz NOT NULL,
   attempts    smallint    NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 5),
+  strays      smallint    NOT NULL DEFAULT 0 CHECK (strays BETWEEN 0 AND 5),
   verified_at timestamptz,
   created_at  timestamptz NOT NULL DEFAULT now(),
   ip_hash     text        NOT NULL,
@@ -89,6 +90,7 @@ CREATE TABLE IF NOT EXISTS public.merchant_phone_otps (
 COMMENT ON TABLE  public.merchant_phone_otps IS 'رموزُ التحقّق من جوّال التاجر. يكتبها الخادمُ وحده، وتُمحى بعد يوم (taki_prune_merchant_otps) ومع محو الحساب.';
 COMMENT ON COLUMN public.merchant_phone_otps.merchant_id IS 'صاحبُ الحساب. فارغٌ لمن لم يُنشئ حسابَه بعد، ويُكتب حين يستعمل تحقّقَه.';
 COMMENT ON COLUMN public.merchant_phone_otps.ip_hash  IS 'بصمةُ عنوان الجهاز بسرٍّ ليس في القاعدة: يُعدّ بها ولا يُعرف منها العنوان.';
+COMMENT ON COLUMN public.merchant_phone_otps.strays   IS 'محاولاتٌ خاطئةٌ من جهازٍ غير الذي طلب الرمز: تُعدّ وحدها، فلا يُنفق غريبٌ يعرف الرقمَ محاولاتِ صاحبه.';
 COMMENT ON COLUMN public.merchant_phone_otps.delivery IS 'pending نودي المزوّدُ ولم يُكتب جوابُه · sent قَبِلها · unknown لم يُجب فقد تصل · failed رفضها فلا رمزَ عند أحد.';
 COMMENT ON COLUMN public.merchant_phone_otps.used_at  IS 'التحقّقُ يُستعمل مرّةً واحدة: حسابٌ واحد، أو تغييرٌ واحد.';
 CREATE INDEX IF NOT EXISTS merchant_phone_otps_phone_idx ON public.merchant_phone_otps (phone, created_at DESC);
@@ -125,6 +127,19 @@ STABLE
 SET search_path TO 'public', 'pg_temp'
 AS $fn$
   SELECT COALESCE((SELECT s.value -> 'enabled' = 'true'::jsonb FROM public.platform_settings s WHERE s.key = 'merchant_phone_otp'), false)
+$fn$;
+
+-- بصمةُ عنوان الجهاز الذي ينادي الآن، بسرٍّ ليس في القاعدة: يُعدّ بها عند الطلب، ويُعرف بها طالبُ الرمز عند الإدخال.
+CREATE OR REPLACE FUNCTION taki_internal.merchant_otp_ip(p_key text)
+RETURNS text
+LANGUAGE plpgsql
+STABLE
+SET search_path TO 'public', 'pg_temp'
+AS $fn$
+BEGIN
+  IF p_key IS NULL OR length(p_key) < 32 THEN RAISE EXCEPTION 'BAD_ARGUMENT' USING ERRCODE = '22023'; END IF;
+  RETURN encode(sha256(convert_to(p_key || ':' || COALESCE(public._taki_client_ip(), 'noip'), 'UTF8')), 'hex');
+END
 $fn$;
 
 -- الرقمُ عند حسابٍ آخر، بأيّ كتابة. والمحذوفُ الذي لم يُمحَ بعد يُحسب: قيدُ التفرّد يرفض رقمَه.
@@ -175,12 +190,12 @@ DECLARE
   c_hour constant interval := '1 hour';
   c_life constant interval := '5 minutes';
   v_now  timestamptz;
-  v_ip   text;
+  v_ip   constant text := taki_internal.merchant_otp_ip(p_ip_key);
   v_free timestamptz;
   u      record;
 BEGIN
   IF p_id IS NULL OR p_purpose IS NULL OR p_purpose NOT IN ('register', 'change_phone') OR p_phone IS NULL OR p_phone !~ '^9665[0-9]{8}$'
-     OR p_hash IS NULL OR p_hash !~ '^[0-9a-f]{64}$' OR p_ip_key IS NULL OR length(p_ip_key) < 32 THEN
+     OR p_hash IS NULL OR p_hash !~ '^[0-9a-f]{64}$' THEN
     RAISE EXCEPTION 'BAD_ARGUMENT' USING ERRCODE = '22023';
   END IF;
 
@@ -199,7 +214,6 @@ BEGIN
   -- `now()` وقتُ بداية الطلب، ومن انتظر القفلَ بدأ قبل أن يُكتب الصفُّ الذي انتظره.
   PERFORM pg_advisory_xact_lock(hashtextextended('merchant_phone_otps', 0));
   v_now := clock_timestamp();
-  v_ip  := encode(sha256(convert_to(p_ip_key || ':' || COALESCE(public._taki_client_ip(), 'noip'), 'UTF8')), 'hex');
 
   -- ما رفضه المزوّدُ لم يُنفَق عليه شيء: لا يُحسب في الساعة. وبين كلّ محاولتين دقيقةٌ ولو رُفضت الأولى.
   SELECT max(t.free_at) INTO v_free FROM (
@@ -256,7 +270,7 @@ END
 $fn$;
 
 -- الحكم. الصفُّ يُقفل أوّلاً: عشرُ محاولاتٍ معاً تُعدّ عشراً، وخمسٌ تكفي ليُغلق.
-CREATE OR REPLACE FUNCTION public.merchant_otp_verify(p_id uuid, p_hash text, p_user text DEFAULT NULL, p_trial boolean DEFAULT false)
+CREATE OR REPLACE FUNCTION public.merchant_otp_verify(p_id uuid, p_hash text, p_ip_key text, p_user text DEFAULT NULL, p_trial boolean DEFAULT false)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -264,6 +278,9 @@ SET search_path TO 'public', 'pg_temp'
 AS $fn$
 DECLARE
   c_tries constant integer := 5;
+  v_ip    constant text := taki_internal.merchant_otp_ip(p_ip_key);
+  v_own   boolean;
+  v_spent integer;
   o       public.merchant_phone_otps%ROWTYPE;
   u       record;
   v_now   timestamptz;
@@ -282,11 +299,14 @@ BEGIN
      OR (CASE WHEN o.verified_at IS NULL THEN o.expires_at ELSE o.verified_at + interval '1 hour' END) <= v_now THEN
     RETURN taki_internal.merchant_otp_no('EXPIRED');
   END IF;
-  IF o.attempts >= c_tries THEN RETURN taki_internal.merchant_otp_no('TOO_MANY_ATTEMPTS'); END IF;
+  -- في التسجيل لا يُعرف من يُدخل الرمزَ إلّا بجهازه: خطأُ جهازٍ آخر يُعدّ وحده. وتغييرُ الجوّال لا يُدخله إلّا صاحبُ الحساب.
+  v_own   := o.purpose = 'change_phone' OR o.ip_hash = v_ip;
+  v_spent := CASE WHEN v_own THEN o.attempts ELSE o.strays END;
+  IF v_spent >= c_tries THEN RETURN taki_internal.merchant_otp_no('TOO_MANY_ATTEMPTS'); END IF;
   IF o.code_hash IS DISTINCT FROM p_hash THEN
-    UPDATE public.merchant_phone_otps SET attempts = attempts + 1 WHERE id = o.id;
-    IF o.attempts + 1 >= c_tries THEN RETURN taki_internal.merchant_otp_no('TOO_MANY_ATTEMPTS'); END IF;
-    RETURN taki_internal.merchant_otp_no('WRONG_CODE') || jsonb_build_object('attempts_left', c_tries - o.attempts - 1);
+    UPDATE public.merchant_phone_otps SET attempts = attempts + v_own::int, strays = strays + (NOT v_own)::int WHERE id = o.id;
+    IF v_spent + 1 >= c_tries THEN RETURN taki_internal.merchant_otp_no('TOO_MANY_ATTEMPTS'); END IF;
+    RETURN taki_internal.merchant_otp_no('WRONG_CODE') || jsonb_build_object('attempts_left', c_tries - v_spent - 1);
   END IF;
 
   -- الرمزُ صحيح. وإن كان قد قُبل من قبل فالجوابُ الأوّل ضاع في الطريق: يُعاد كما كان، ولا رسالةَ جديدة.
@@ -608,7 +628,7 @@ DECLARE
   r record; v_n integer := 0;
   c_service constant text[] := ARRAY['merchant_otp_reserve', 'merchant_otp_delivery', 'merchant_otp_open', 'merchant_otp_verify'];
   c_own     constant text[] := ARRAY['taki_guard_merchant_phone', 'taki_prune_merchant_otps'];
-  c_inner   constant text[] := ARRAY['sa_mobile', 'auth_id', 'merchant_otp_on', 'merchant_phone_taken', 'merchant_otp_no'];
+  c_inner   constant text[] := ARRAY['sa_mobile', 'auth_id', 'merchant_otp_on', 'merchant_otp_ip', 'merchant_phone_taken', 'merchant_otp_no'];
 BEGIN
   FOR r IN SELECT p.oid::regprocedure AS obj, n.nspname, p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
             WHERE (n.nspname = 'taki_internal' AND p.proname = ANY (c_inner)) OR (n.nspname = 'public' AND p.proname = ANY (c_service || c_own))
@@ -618,7 +638,7 @@ BEGIN
     IF r.nspname = 'public' AND r.proname = ANY (c_service) THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', r.obj); END IF;
     v_n := v_n + 1;
   END LOOP;
-  IF v_n <> 11 THEN RAISE EXCEPTION '🔴 v17.48: عددُ الدوالّ الجديدة % والمنتظَر 11', v_n; END IF;
+  IF v_n <> 12 THEN RAISE EXCEPTION '🔴 v17.48: عددُ الدوالّ الجديدة % والمنتظَر 12', v_n; END IF;
 END
 $grants$;
 
@@ -658,7 +678,7 @@ BEGIN
   SELECT string_agg(p.proname, ' · ') INTO v_bad FROM pg_proc p
    WHERE p.pronamespace IN ('public'::regnamespace, 'taki_internal'::regnamespace)
      AND p.proname IN ('merchant_otp_reserve', 'merchant_otp_delivery', 'merchant_otp_open', 'merchant_otp_verify', 'taki_guard_merchant_phone', 'taki_prune_merchant_otps',
-                       'sa_mobile', 'auth_id', 'merchant_otp_on', 'merchant_phone_taken', 'merchant_otp_no')
+                       'sa_mobile', 'auth_id', 'merchant_otp_on', 'merchant_otp_ip', 'merchant_phone_taken', 'merchant_otp_no')
      AND (has_function_privilege('anon', p.oid, 'EXECUTE') OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
           OR has_function_privilege('service_role', p.oid, 'EXECUTE') <> (p.proname ~ '^merchant_otp_(reserve|delivery|open|verify)$'));
   IF v_bad IS NOT NULL THEN RAISE EXCEPTION '🔴 v17.48: صلاحيّةٌ في غير موضعها: %', v_bad; END IF;
@@ -693,6 +713,23 @@ BEGIN
     RAISE EXCEPTION '🔴 v17.48: عمودا الموافقة لا يطابقان سجلَّها';
   END IF;
 
+  -- غريبٌ يعرف الرقمَ يُخطئ حتى يُغلق عليه، وصاحبُ الطلب بمحاولاته الخمس. ثمّ يتراجع كلُّ شيء.
+  BEGIN
+    INSERT INTO public.merchant_phone_otps (id, phone, purpose, code_hash, expires_at, created_at, ip_hash, delivery)
+    VALUES (c, '966500000000', 'register', repeat('a', 64), clock_timestamp() + interval '5 minutes', clock_timestamp() + interval '1 second',
+            taki_internal.merchant_otp_ip(repeat('b', 64)), 'sent');
+    FOR n IN 1..6 LOOP v := public.merchant_otp_verify(c, repeat('c', 64), repeat('d', 64), NULL, true); END LOOP;
+    IF v ->> 'code' IS DISTINCT FROM 'TOO_MANY_ATTEMPTS' OR NOT EXISTS (SELECT 1 FROM public.merchant_phone_otps o WHERE o.id = c AND o.strays = 5 AND o.attempts = 0) THEN
+      RAISE EXCEPTION '🔴 v17.48: محاولاتُ الغريب: %', v;
+    END IF;
+    v := public.merchant_otp_verify(c, repeat('c', 64), repeat('b', 64), NULL, true);
+    IF v IS DISTINCT FROM '{"ok": false, "code": "WRONG_CODE", "attempts_left": 4}'::jsonb THEN RAISE EXCEPTION '🔴 v17.48: محاولاتُ صاحب الطلب: %', v; END IF;
+    v := public.merchant_otp_verify(c, repeat('a', 64), repeat('b', 64), NULL, true);
+    IF v IS DISTINCT FROM '{"ok": true, "verified": true}'::jsonb THEN RAISE EXCEPTION '🔴 v17.48: صاحبُ الطلب لم يُقبل رمزُه: %', v; END IF;
+    RAISE EXCEPTION USING ERRCODE = 'T1748', MESSAGE = 'تراجع';
+  EXCEPTION WHEN SQLSTATE 'T1748' THEN NULL;
+  END;
+
   -- رحلةٌ كاملةٌ على تاجرٍ حقيقيّ برقمٍ لا يملكه أحد: تُرفض بلا رمز، وتُحفظ به، ثمّ يتراجع كلُّ شيء.
   SELECT u.id INTO v_id FROM public.users u JOIN auth.users a ON a.id = taki_internal.auth_id(u.id)
    WHERE u.user_type = 'seller' AND u.deleted_at IS NULL AND NOT COALESCE(u.is_suspended, false) AND NULLIF(u.phone, '') IS NOT NULL ORDER BY u.created_at LIMIT 1;
@@ -718,9 +755,10 @@ BEGIN
         v_try := 'رُفض الرقمُ بلا رمز. ولم يُجرَّب الرمزُ: سقفُ الساعة ممتلئٌ الآن';
       ELSE
         IF v ->> 'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION '🔴 v17.48: لم يُؤذن بالإرسال (%)', v; END IF;
-        v := public.merchant_otp_verify(c, repeat('c', 64), v_id);
-        IF v IS DISTINCT FROM '{"ok": false, "code": "WRONG_CODE", "attempts_left": 4}'::jsonb THEN RAISE EXCEPTION '🔴 v17.48: رمزٌ خطأ: %', v; END IF;
-        v := public.merchant_otp_verify(c, repeat('a', 64), v_id);
+        -- ومحاولاتُ صاحب الحساب واحدةٌ من أيّ جهاز.
+        v := public.merchant_otp_verify(c, repeat('c', 64), repeat('d', 64), v_id) || jsonb_build_object('next', public.merchant_otp_verify(c, repeat('c', 64), repeat('b', 64), v_id) -> 'attempts_left');
+        IF v IS DISTINCT FROM '{"ok": false, "code": "WRONG_CODE", "attempts_left": 4, "next": 3}'::jsonb THEN RAISE EXCEPTION '🔴 v17.48: رمزٌ خطأ: %', v; END IF;
+        v := public.merchant_otp_verify(c, repeat('a', 64), repeat('b', 64), v_id);
         IF v ->> 'verified' IS DISTINCT FROM 'true' OR NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_id AND u.phone = '0' || substr(v_new, 4) AND u.phone_verified_at IS NOT NULL)
            OR NOT EXISTS (SELECT 1 FROM auth.users a WHERE a.id = taki_internal.auth_id(v_id) AND a.raw_user_meta_data ->> 'phone' = '0' || substr(v_new, 4)) THEN
           RAISE EXCEPTION '🔴 v17.48: لم يُحفظ الرقمُ بعد الرمز (%)', v;

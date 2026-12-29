@@ -24,7 +24,7 @@ const ROOT = path.join(__dirname, '..');
 const EDGE = 'supabase/functions/merchant-otp';
 const FILES = { sql: 'supabase/migrations/v17_48_merchant_phone_otp.sql', edge: `${EDGE}/index.ts`, ops: 'supabase/ops/set-otp-key.sh' };
 /** بصمةُ ما جُرِّب. تُحدَّث بعد إعادة التجربة — لا قبلها — ومعها مقارنةُ `lib/merchantOtpDb.js` بدوالّها. */
-const REHEARSED = 'd3b20cbc7a7b3bfce366de5a9fbf70705669c0e639f20b2d77b4180f0f2c9e1f';
+const REHEARSED = '011f6971f69c16018d8b22d208471d4873e281d7ea89b19f35bd7a900b1d2449';
 /** العقدُ بين الشاشة والدالّة. */
 const CODES = ['OFF', 'BAD_REQUEST', 'BAD_PHONE', 'AUTH_REQUIRED', 'NOT_A_MERCHANT', 'PHONE_TAKEN', 'SAME_PHONE', 'CAPTCHA', 'WAIT', 'HOURLY_LIMIT', 'BUSY', 'SEND_FAILED', 'NO_CODE', 'EXPIRED', 'WRONG_CODE', 'TOO_MANY_ATTEMPTS'];
 
@@ -97,7 +97,8 @@ console.log('\n🔨 كسرات');
 breakIt('الهجرةُ تُكمل بعد خطأ', 'sql', '\\set ON_ERROR_STOP on\n', '', ['basics', 'bytes']);
 breakIt('شيءٌ بعد التثبيت', 'sql', '\nCOMMIT;', '\nCOMMIT;\nSELECT 1;', ['basics', 'bytes']);
 breakIt('لا تُعاد قراءةُ التوقيعات', 'sql', "NOTIFY pgrst, 'reload schema';", '', ['bytes', 'reload']);
-breakIt('الدالّةُ تكتب معاملاً بغير اسمه', 'edge', 'p_ip_key: await', 'p_ip: await', ['calls']);
+breakIt('الدالّةُ تكتب معاملاً بغير اسمه', 'edge', '\n        p_ip_key: await', '\n        p_ip: await', ['calls']);
+breakIt('والإدخالُ بلا بصمة العنوان', 'edge', 'purpose, code), p_ip_key: await ipKey(),', 'purpose, code),', ['calls']);
 breakIt('الدالّةُ تنادي ما ليس في الهجرة', 'edge', "db.rpc('merchant_otp_delivery'", "db.rpc('merchant_otp_sent'", ['calls']);
 breakIt('رفضٌ من القاعدة بلا حالة', 'edge', 'NO_CODE: 409, ', '', ['codes']);
 breakIt('رفضٌ يعود بحالة نجاح', 'edge', 'WAIT: 429', 'WAIT: 200', ['codes']);

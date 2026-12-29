@@ -44,9 +44,16 @@ function otpDb({ now, setting, users = [], sessions = {}, serviceKey }) {
     const taken = (phone, except) => users.some((u) => spellings(phone).includes(u.phone) && u.id !== except);
     const recent = (rows, span, t) => rows.filter((o) => o.created_at > t - span).sort((a, b) => b.created_at - a.created_at);
 
+    /** `taki_internal.merchant_otp_ip`: بصمةُ عنوان الجهاز الذي ينادي. */
+    const ipHash = (key, ip) => {
+        if ((key ?? '').length < 32) throw new SqlError('22023', 'BAD_ARGUMENT');
+        return crypto.createHash('sha256').update(`${key}:${ip || 'noip'}`).digest('hex');
+    };
+
     const fns = {
         merchant_otp_reserve({ p_id, p_purpose, p_phone, p_hash, p_ip_key, p_user = null, p_trial = false }, ip) {
-            if (!p_id || !['register', 'change_phone'].includes(p_purpose) || !/^9665\d{8}$/.test(p_phone ?? '') || !/^[0-9a-f]{64}$/.test(p_hash ?? '') || (p_ip_key ?? '').length < 32) throw new SqlError('22023', 'BAD_ARGUMENT');
+            const ip_hash = ipHash(p_ip_key, ip);
+            if (!p_id || !['register', 'change_phone'].includes(p_purpose) || !/^9665\d{8}$/.test(p_phone ?? '') || !/^[0-9a-f]{64}$/.test(p_hash ?? '')) throw new SqlError('22023', 'BAD_ARGUMENT');
             if (!p_trial) {
                 if (!on()) return no('OFF');
                 if (p_purpose === 'change_phone') {
@@ -57,7 +64,7 @@ function otpDb({ now, setting, users = [], sessions = {}, serviceKey }) {
                 }
                 if (taken(p_phone, p_user)) return no('PHONE_TAKEN');
             }
-            const t = now(), ip_hash = crypto.createHash('sha256').update(`${p_ip_key}:${ip || 'noip'}`).digest('hex');
+            const t = now();
             const spent = recent(db.rows.filter((o) => o.delivery !== 'failed'), HOUR, t);
             const full = [spent.filter((o) => o.phone === p_phone), spent.filter((o) => o.ip_hash === ip_hash)]
                 .filter((l) => l.length >= PER_HOUR).map((l) => l[PER_HOUR - 1].created_at + HOUR);
@@ -67,7 +74,7 @@ function otpDb({ now, setting, users = [], sessions = {}, serviceKey }) {
             if (spent.length >= ALL_PER_HOUR) return no('BUSY', spent[ALL_PER_HOUR - 1].created_at + HOUR, t);
             if (p_purpose === 'change_phone' && p_user === null) throw new SqlError('23514', 'merchant_phone_otps_owner');
             if (db.rows.some((o) => o.id === p_id)) throw new SqlError('23505', 'merchant_phone_otps_pkey');
-            db.rows.push({ id: p_id, phone: p_phone, purpose: p_purpose, merchant_id: p_user, code_hash: p_hash, expires_at: t + LIFE, attempts: 0, verified_at: null, created_at: t, ip_hash, delivery: 'pending', used_at: null });
+            db.rows.push({ id: p_id, phone: p_phone, purpose: p_purpose, merchant_id: p_user, code_hash: p_hash, expires_at: t + LIFE, attempts: 0, strays: 0, verified_at: null, created_at: t, ip_hash, delivery: 'pending', used_at: null });
             return { ok: true, resend_in: GAP / SEC, expires_in: LIFE / SEC };
         },
         merchant_otp_delivery({ p_id, p_delivery }) {
@@ -81,17 +88,19 @@ function otpDb({ now, setting, users = [], sessions = {}, serviceKey }) {
             const [o] = recent(db.rows.filter((x) => x.phone === p_phone && x.purpose === p_purpose && x.delivery !== 'failed'), Infinity, 0);
             return !o || (p_purpose === 'change_phone' && o.merchant_id !== p_user) ? no('NO_CODE') : { ok: true, id: o.id };
         },
-        merchant_otp_verify({ p_id, p_hash, p_user = null, p_trial = false }) {
+        merchant_otp_verify({ p_id, p_hash, p_ip_key, p_user = null, p_trial = false }, ip) {
+            const mine = ipHash(p_ip_key, ip);
             if (!p_trial && !on()) return no('OFF');
             const o = db.rows.find((x) => x.id === p_id);
             if (!o || o.delivery === 'failed' || (o.purpose === 'change_phone' && o.merchant_id !== p_user)) return no('NO_CODE');
             const t = now();
             if (db.rows.some((x) => x.phone === o.phone && x.purpose === o.purpose && x.delivery !== 'failed' && x.created_at > o.created_at)
                 || (o.verified_at === null ? o.expires_at : o.verified_at + HOUR) <= t) return no('EXPIRED');
-            if (o.attempts >= TRIES) return no('TOO_MANY_ATTEMPTS');
+            const count = o.purpose === 'change_phone' || o.ip_hash === mine ? 'attempts' : 'strays';
+            if (o[count] >= TRIES) return no('TOO_MANY_ATTEMPTS');
             if (o.code_hash !== p_hash) {
-                o.attempts++;
-                return o.attempts >= TRIES ? no('TOO_MANY_ATTEMPTS') : { ...no('WRONG_CODE'), attempts_left: TRIES - o.attempts };
+                o[count]++;
+                return o[count] >= TRIES ? no('TOO_MANY_ATTEMPTS') : { ...no('WRONG_CODE'), attempts_left: TRIES - o[count] };
             }
             const yes = { ok: true, verified: true };
             if (o.purpose === 'register') {

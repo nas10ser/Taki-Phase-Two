@@ -205,7 +205,7 @@ main() {
 
     # الهجرة: كلُّ قِطعها موجودة ⇒ لا تُعاد. وقاعدةٌ مشغولةٌ تُنتظر: الهجرةُ تراجعت بلا أثر.
     if [ "$(one "SELECT to_regprocedure('public.merchant_otp_reserve(uuid,text,text,text,text,text,boolean)') IS NOT NULL
-         AND to_regprocedure('public.merchant_otp_verify(uuid,text,text,boolean)') IS NOT NULL
+         AND to_regprocedure('public.merchant_otp_verify(uuid,text,text,text,boolean)') IS NOT NULL
          AND (SELECT count(*) FROM pg_trigger WHERE tgfoid = to_regproc('public.taki_guard_merchant_phone') AND tgenabled = 'O') = 3
          AND EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'platform_settings' AND policyname = 'platform_settings_select' AND qual ~ 'merchant_phone_otp')
          AND EXISTS (SELECT 1 FROM cron.job WHERE command ~ 'taki_prune_merchant_otps')")" = t ]; then
