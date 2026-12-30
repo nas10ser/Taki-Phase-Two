@@ -1,0 +1,176 @@
+# فرعُ القياس وحده: قراءةُ صورة السجل داخل التطبيق نفسِه على المحاكي (`touchprobe/reader.ts`). بلا أسرار.
+name: lab-app-reader
+
+on:
+  push:
+    branches: [claude/ios-touch-lab]
+    paths: ['.github/workflows/lab-app-reader.yml', 'touchprobe/reader*', 'touchprobe/inject-reader.js']
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: macos-26
+    timeout-minutes: 75
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # يختار Xcode ٢٦ فأعلى **يملك منصّةَ المحاكي ونظامَ iOS مثبّتاً للمحاكي**
+      # (نفسُ درس `build-ios.yml`: الرقمُ وحده لا يكفي).
+      - name: اختيارُ Xcode بمحاكي iOS
+        run: |
+          set -euo pipefail
+          PICKED=""
+          for app in $(ls -d /Applications/Xcode*.app 2>/dev/null | sort -r); do
+            V=$(/usr/bin/defaults read "${app}/Contents/Info" CFBundleShortVersionString 2>/dev/null | cut -d. -f1) || continue
+            case "${V}" in ''|*[!0-9]*) continue;; esac
+            [ "${V}" -ge 26 ] || continue
+            sudo xcode-select -s "${app}/Contents/Developer"
+            if xcodebuild -showsdks 2>/dev/null | grep -qi 'iphonesimulator' \
+               && xcrun simctl list runtimes available 2>/dev/null | grep -q '^iOS '; then
+              PICKED="${app}"; echo "::notice title=smoke::اختيرت ${app} (الكبرى ${V})."
+              break
+            fi
+          done
+          [ -n "${PICKED}" ] || { echo "::error title=smoke::لا Xcode ٢٦ فأعلى بمحاكي iOS على هذه المنصّة."; exit 1; }
+          xcodebuild -version
+          xcrun simctl list runtimes available
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: تثبيتُ الاعتماديّات
+        run: npm ci
+
+      # مطابقٌ لـ`build-ios.yml` (والسببُ مشروحٌ هناك: المتغيّرُ الفارغ يُنتج حزمةً بلا قاعدة).
+      - name: بناءُ الواجهة
+        env:
+          TAKI_NATIVE_BUILD: '1'
+          V_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          V_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "${V_SUPABASE_URL:-}" ];      then export SUPABASE_URL="${V_SUPABASE_URL}"; fi
+          if [ -n "${V_SUPABASE_ANON_KEY:-}" ]; then export SUPABASE_ANON_KEY="${V_SUPABASE_ANON_KEY}"; fi
+          node scripts/native-env.js
+          node printprobe/build-web.js > "${RUNNER_TEMP}/web.log" 2>&1 || { tail -40 "${RUNNER_TEMP}/web.log"; exit 1; }
+
+      - name: مزامنةٌ وترقيعُ سياسة التطبيق
+        run: node scripts/native-sync.js
+
+      - name: تسجيلُ ملفّات المتجر في مشروع Xcode
+        run: node scripts/ios-project-patch.js
+
+      # 🔴 v17.31 — المُصغِّرُ يحذف `</body>` و`</html>` (وسمان اختياريّان في HTML5):
+      #    قِيس `dist/index.html` في v17.30 بلا أيّهما، فسقطت هذه الخطوةُ في أوّل تشغيلٍ
+      #    للسير ولم يُبنَ التطبيق. ⇒ قبل `</body>` إن وُجد، وإلّا في آخر المستند — وكلاهما
+      #    داخل الجسم عند المحلّل. والمسبارُ ينتظر `load` فموضعُه لا يغيّر ما يقيس.
+      - name: حقنُ المسبار في نسخة المحاكي وحدها
+        run: |
+          set -euo pipefail
+          PUB=ios/App/App/public
+          cp scripts/ios-smoke-probe.js "${PUB}/ios-smoke-probe.js"
+          node -e '
+            const fs = require("fs"); const f = process.argv[1];
+            const s = fs.readFileSync(f, "utf8");
+            if (!/<body[\s>]/i.test(s)) { console.error("لا <body> في " + f); process.exit(1); }
+            const tag = "<script src=\"/ios-smoke-probe.js\"></script>";
+            fs.writeFileSync(f, s.includes("</body>") ? s.replace("</body>", tag + "</body>") : s.replace(/\s*$/, "\n" + tag + "\n"));
+          ' "${PUB}/index.html"
+          grep -c 'ios-smoke-probe.js' "${PUB}/index.html"
+          ls "${PUB}"/models/ocr/*/ | grep -c 'worker.min.js\|tesseract-core-simd-lstm\|arabic_lite\|digits.bin'
+          node touchprobe/inject-reader.js "${PUB}"
+
+      - name: اختيارُ آيفون بنتوء وتشغيلُه
+        id: sim
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available -j > "${RUNNER_TEMP}/devices.json"
+          PICK=$(node -e '
+            const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            const devs = [];
+            for (const [rt, list] of Object.entries(j.devices)) {
+              const m = /iOS-(\d+)-(\d+)/.exec(rt); if (!m) continue;
+              for (const d of list) if (d.isAvailable && /^iPhone/.test(d.name)) devs.push({ ...d, v: +m[1] * 100 + +m[2] });
+            }
+            // أحدثُ نظامٍ أوّلاً (تأثيرُ الحافّة في iOS 26)، ثمّ آيفون بنتوءٍ من القائمة.
+            const top = Math.max(...devs.map((x) => Math.floor(x.v / 100)));
+            const pool = devs.filter((x) => Math.floor(x.v / 100) === top).sort((a, b) => b.v - a.v);
+            const pref = ["iPhone 17 Pro", "iPhone 16 Pro", "iPhone 17", "iPhone 16", "iPhone 15 Pro"];
+            const d = pref.map((n) => pool.find((x) => x.name === n)).find(Boolean) || pool.find((x) => !/SE/.test(x.name));
+            if (!d) process.exit(1);
+            console.log(d.udid + "|" + d.name + " (iOS " + Math.floor(d.v / 100) + "." + (d.v % 100) + ")");
+          ' "${RUNNER_TEMP}/devices.json")
+          UDID="${PICK%%|*}"; NAME="${PICK#*|}"
+          echo "::notice title=smoke::الجهاز: ${NAME}"
+          echo "udid=${UDID}" >> "${GITHUB_OUTPUT}"
+          echo "name=${NAME}" >> "${GITHUB_OUTPUT}"
+          xcrun simctl boot "${UDID}" || true
+          xcrun simctl bootstatus "${UDID}" -b
+
+      - name: بناءُ التطبيق للمحاكي
+        run: |
+          set -euo pipefail
+          set -o pipefail
+          cd ios/App
+          xcodebuild -scheme App -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath "${RUNNER_TEMP}/dd" \
+            -skipPackagePluginValidation -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_ENTITLEMENTS="" \
+            build 2>&1 | tee "${RUNNER_TEMP}/xcodebuild.log" | tail -30
+
+      - name: تشغيلٌ وقياسٌ وصورتان
+        id: run
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          set -euo pipefail
+          OUT="${RUNNER_TEMP}/smoke"; mkdir -p "${OUT}"
+          APP=$(find "${RUNNER_TEMP}/dd/Build/Products" -maxdepth 2 -name 'App.app' -path '*iphonesimulator*' | head -1)
+          [ -n "${APP}" ] || { echo "::error title=smoke::لم يُنتج البناءُ App.app للمحاكي"; exit 1; }
+          xcrun simctl status_bar "${UDID}" override --time 9:41 --batteryState charged --batteryLevel 100 || true
+          xcrun simctl ui "${UDID}" appearance light
+          xcrun simctl install "${UDID}" "${APP}"
+          # 🪤 `--console-pty` لا `--stdout=<ملف>`: مخرجُ التطبيق إلى ملفٍّ مخزَّنٌ
+          #    كتلاً، فقد لا يُكتب سطرُ القياس قبل انتهاء الخطوة؛ وإلى طرفيّةٍ سطراً سطراً.
+          xcrun simctl launch --console-pty --terminate-running-process "${UDID}" net.takisa.app \
+            > "${OUT}/app-console.txt" 2>&1 &
+          LAUNCH_PID=$!
+          sleep 30
+          xcrun simctl io "${UDID}" screenshot "${OUT}/1-light.png"
+          xcrun simctl ui "${UDID}" appearance dark
+          sleep 12
+          xcrun simctl io "${UDID}" screenshot "${OUT}/2-dark.png"
+          xcrun simctl ui "${UDID}" appearance light
+          sleep 4
+          if xcrun simctl spawn "${UDID}" launchctl list | grep -q 'net.takisa.app'; then
+            echo "alive=yes" >> "${GITHUB_OUTPUT}"
+          else
+            echo "alive=no" >> "${GITHUB_OUTPUT}"
+          fi
+          kill "${LAUNCH_PID}" 2>/dev/null || true
+          tr -d '\r' < "${OUT}/app-console.txt" | grep 'TAKI_SMOKE ' | sed -E 's/^.*TAKI_SMOKE /TAKI_SMOKE /' > "${OUT}/probe.txt" || true
+          echo "عددُ القياسات: $(wc -l < "${OUT}/probe.txt")"
+          tr -d '\r' < "${OUT}/app-console.txt" | grep 'TAKI_READER ' | sed -E 's/^.*TAKI_READER /TAKI_READER /' > "${OUT}/reader.txt" || true
+          while IFS= read -r line; do echo "::notice title=reader::${line}"; done < "${OUT}/reader.txt"
+          [ -s "${OUT}/reader.txt" ] || { echo "── لا سطرَ من القارئ. ما قاله التطبيق:"; tr -d '\r' < "${OUT}/app-console.txt" | grep -ai 'error\|worker\|wasm\|reader' | cut -c1-300 | head -30; }
+          while IFS= read -r line; do echo "::notice title=smoke::${line}"; done < "${OUT}/probe.txt"
+
+      - name: آثارُ التشغيل
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-app-reader
+          path: |
+            ${{ runner.temp }}/smoke
+            ${{ runner.temp }}/devices.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: الحكم
+        run: grep -q '"ok":true' "${RUNNER_TEMP}/smoke/reader.txt" || { echo "::error title=reader::لم يقرأ الورقةَ داخل التطبيق"; exit 1; }
