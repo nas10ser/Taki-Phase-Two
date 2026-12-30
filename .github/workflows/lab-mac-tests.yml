@@ -1,22 +1,5 @@
 # فرعُ القياس وحده: كلُّ خطوات `npm test` على جهاز أبل، ولا تقف عند أوّل ساقطة. بلا أسرار.
 name: lab-mac-tests
 on:
-  push:
-    branches: [claude/ios-touch-lab]
-    paths: ['.github/workflows/lab-mac-tests.yml', 'scripts/**']
-permissions:
-  contents: read
-jobs:
-  tests:
-    runs-on: macos-26
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: '22', cache: npm }
-      - run: npm ci
-      - name: كلُّ الفحوص
-        run: |
-          set -euo pipefail
-          sw_vers; bash --version | head -1; which -a bash; sysctl -n hw.ncpu
-          node touchprobe/ptest.js 3 --root="${GITHUB_WORKSPACE}"
+  workflow_dispatch:
+

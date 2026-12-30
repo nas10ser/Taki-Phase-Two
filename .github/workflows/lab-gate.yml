@@ -1,23 +1,5 @@
 # فرعُ القياس وحده: هل يقرأ رمزُ العمل نتيجةَ بوّابة الجودة بهذه الصلاحيّات؟
 name: lab-gate
 on:
-  push:
-    branches: [claude/ios-touch-lab]
-    paths: ['.github/workflows/lab-gate.yml']
-permissions:
-  contents: read
-jobs:
-  gate:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-      - name: نجحت
-        env: { GH_TOKEN: '${{ github.token }}' }
-        run: node --version && node scripts/gate-passed.js f386e6e0c5ee3df8ba7d42aa276c6eb19cf61825
-      - name: أُلغيت
-        env: { GH_TOKEN: '${{ github.token }}' }
-        run: if node scripts/gate-passed.js 1e460651aa72e93e277097dffc4fddf0bf297e74; then exit 1; fi
+  workflow_dispatch:
+
