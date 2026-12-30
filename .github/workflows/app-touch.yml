@@ -93,7 +93,9 @@ jobs:
               for (const d of list) if (d.isAvailable && /^iPhone/.test(d.name)) all.push({ ...d, v: +m[1] * 100 + +m[2] });
             }
             all.sort((a, b) => b.v - a.v);
-            const one = ["iPhone 17e", "iPhone 16e", "iPhone 17", "iPhone 16", "iPhone 17 Pro"].map((n) => all.find((d) => d.name === n)).find(Boolean) || all[0];
+            // المحاكي بلا بطاقة رسوم: نظامُ ١٨ أخفُّ رسماً من ٢٦، فتصل اللمسةُ في وقتها
+            const light = all.filter((d) => d.v < 1900 && /^iPhone (16e?|15|14|SE)/.test(d.name));
+            const one = light[0] || ["iPhone 17e", "iPhone 16e", "iPhone 17", "iPhone 16", "iPhone 17 Pro"].map((n) => all.find((d) => d.name === n)).find(Boolean) || all[0];
             if (!one) { console.error("لا محاكيَ آيفون"); process.exit(1); }
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `id=${one.udid}\nname=${one.name} (iOS ${Math.floor(one.v / 100)}.${one.v % 100})\n`);
             console.log(one.name, one.v);
@@ -109,6 +111,7 @@ jobs:
           xcrun simctl boot "${PHONE}" 2>/dev/null || true
           xcrun simctl bootstatus "${PHONE}" -b > /dev/null
           # البناءُ مرّةً قبل القياس، ثمّ يُنتظر هدوءُ الجهاز: محاكٍ يُقاس ومعه مترجمٌ يعمل لا تُفتح صفحتُه
+          sudo mdutil -a -i off > /dev/null 2>&1 || true
           xcodebuild build-for-testing -project ios/PrintUITests/PrintUITests.xcodeproj -scheme PrintUITests -destination "id=${PHONE}" -derivedDataPath "${RUNNER_TEMP}/dd-touch" > "${RUNNER_TEMP}/build.log" 2>&1 || { grep -E 'error:' "${RUNNER_TEMP}/build.log" | head -20; exit 1; }
           for _ in $(seq 1 30); do L=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "${L}" -lt 5 ] && break; sleep 10; done; echo "حِملُ الجهاز قبل القياس: ${L}"
           BAD=0
@@ -122,7 +125,7 @@ jobs:
               -destination "id=${PHONE}" -derivedDataPath "${RUNNER_TEMP}/dd-touch" \
               -resultBundlePath "${RUNNER_TEMP}/touch-${kind}.xcresult" > "${RUNNER_TEMP}/touch-${kind}.log" 2>&1
             local rc=$?
-            head -60 "${RUNNER_TEMP}/serve-${kind}.log" | cut -c1-260
+            grep -v '\.\(js\|css\)$' "${RUNNER_TEMP}/serve-${kind}.log" | head -60 | cut -c1-420
             grep -E "TAKI_UI|error:|\*\* " "${RUNNER_TEMP}/touch-${kind}.log" | cut -c1-400 | awk '!seen[$0]++' | head -40
             [ "${rc}" -eq 0 ] || tail -20 "${RUNNER_TEMP}/touch-${kind}.log"
             grep "TAKI_UI" "${RUNNER_TEMP}/touch-${kind}.log" | awk '!seen[$0]++' | while IFS= read -r line; do echo "::notice title=touch ${kind} ${LABEL}::${line}"; done

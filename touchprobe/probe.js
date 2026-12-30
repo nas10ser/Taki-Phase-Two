@@ -16,8 +16,8 @@
     window.addEventListener('load', function () { tell('اكتملت ملفّاتُها'); });
     // زائرٌ سبق أن اختار مدينته: نافذةُ «وين مدينتك؟» تغطّي الشريطَ عن الإصبع (وأوّلُ فتحةٍ تمسح الذاكرة: `INIT_KEY` في index.tsx)
     try { localStorage.setItem('taki_initialized_v8', 'true'); localStorage.setItem('taki_home_city', '{"regionId":"riyadh","cityId":"riyadh_city"}'); } catch (e) { /* تصفّحٌ خاصّ */ }
-    var s = { n: 0, moved: 0, circle: 0, refresh: 0, from: 0, busy: false }, strip = null, mark, board;
-    var asked = 0;
+    var s = { n: 0, e: 0, moved: 0, circle: 0, refresh: 0, from: 0, busy: false }, strip = null, mark, board;
+    var asked = 0, frames = 0, now = null;
     var look = function () {
         if (strip && strip.isConnected) return strip;
         // البحثُ يمرّ على كلّ عنصرٍ بأنماطه: مرّتين في الثانية لا مع كلّ إطار، فالمحاكي بطيء
@@ -43,13 +43,14 @@
         var e = look();
         if (e) s.moved = Math.max(s.moved, Math.abs(Math.round(e.scrollLeft - s.from)));
         if (shown()) s.circle = 1;
+        frames++;
         var b = spins(); if (b && !s.busy) s.refresh++; s.busy = b;
         requestAnimationFrame(tick);
     };
     var write = function () {
         var e = look(), r = e && e.getBoundingClientRect();
         if (r) { mark.style.top = r.top + 'px'; mark.style.height = r.height + 'px'; mark.setAttribute('aria-label', 'TAKI_STRIP'); }
-        board.textContent = 'TAKI_TOUCH n=' + s.n + ' moved=' + s.moved + ' circle=' + s.circle + ' refresh=' + s.refresh + ' y=' + Math.round(scrollY) + ' left=' + (e ? Math.round(e.scrollLeft) : '-');
+        board.textContent = 'TAKI_TOUCH n=' + s.n + ' e=' + s.e + ' moved=' + s.moved + ' circle=' + s.circle + ' refresh=' + s.refresh + ' y=' + Math.round(scrollY) + ' left=' + (e ? Math.round(e.scrollLeft) : '-');
     };
     var start = function () {
         mark = document.createElement('div'); mark.setAttribute('role', 'img');
@@ -58,6 +59,13 @@
         board.style.cssText = 'position:fixed;left:0;top:45%;font:10px/12px monospace;color:#000;background:#ff0;pointer-events:none;z-index:99999;direction:ltr';
         document.body.appendChild(mark); document.body.appendChild(board);
         addEventListener('touchstart', function () { var e = look(); s.n++; s.moved = 0; s.circle = 0; s.from = e ? e.scrollLeft : 0; }, { capture: true, passive: true });
+        // كلُّ لمسةٍ بما وصل الصفحةَ منها: أين نزلت، وكم حركةً وصلت، ومن أوقفها — ليُعرف أصمتت الصفحةُ أم لم تصلها
+        addEventListener('touchstart', function (ev) { var t = ev.touches[0], el = ev.target; now = { on: el.tagName + '.' + String(el.className && el.className.baseVal !== undefined ? '' : el.className).slice(0, 24), inside: !!(strip && strip.contains(el)), x: Math.round(t.clientX), y: Math.round(t.clientY), m: 0, held: 0, dx: 0, dy: 0, t: ev.timeStamp, at: performance.now(), f: frames, free: ev.cancelable }; }, { capture: true, passive: true });
+        addEventListener('touchmove', function (ev) { if (!now) return; var t = ev.touches[0]; now.m++; now.dx = Math.round(t.clientX - now.x); now.dy = Math.round(t.clientY - now.y); if (ev.defaultPrevented) now.held++; }, { passive: true });
+        ['touchend', 'touchcancel'].forEach(function (k) { addEventListener(k, function (ev) {
+            if (!now) return; var g = now; now = null;
+            setTimeout(function () { s.e++; new Image().src = '/touch-log?' + encodeURIComponent('لمسةٌ ' + s.n + ' ' + k + ' على ' + g.on + (g.inside ? ' (في الشريط)' : '') + ' من ' + g.x + ',' + g.y + ' بـ' + g.dx + ',' + g.dy + ' · حركات ' + g.m + ' ممنوعة ' + g.held + ' · زمنُ الإصبع ' + Math.round(ev.timeStamp - g.t) + ' والصفحة ' + Math.round(performance.now() - g.at) + ' · إطارات ' + (frames - g.f) + ' · الشريط ' + s.moved); }, 900);
+        }, { capture: true, passive: true }); });
         requestAnimationFrame(tick); setInterval(write, 120);
     };
     if (document.body) start(); else addEventListener('DOMContentLoaded', start);

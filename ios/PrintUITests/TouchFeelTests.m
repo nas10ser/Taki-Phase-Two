@@ -20,7 +20,7 @@
 
 /// ساقٌ من حركة الإصبع: إزاحةٌ أفقيّةٌ ورأسيّةٌ في مدّةٍ بالمللي ثانية.
 typedef struct { double dx, dy, ms; } Leg;
-typedef struct { NSInteger n, moved, circle, refresh, y; BOOL ok; } Seen;
+typedef struct { NSInteger n, ended, moved, circle, refresh, y; BOOL ok; } Seen;
 
 @interface TouchFeelTests : XCTestCase
 @property (nonatomic) XCUIApplication *safari;
@@ -82,11 +82,11 @@ static void gather(id<XCUIElementSnapshot> node, NSMutableArray<NSString *> *see
     Seen s = { 0 };
     XCUIElement *e = [self labelled:@"TAKI_TOUCH"];
     if (!e.exists) return s;
-    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"n=(\\d+) moved=(\\d+) circle=(\\d+) refresh=(\\d+) y=(-?\\d+)" options:0 error:nil];
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"n=(\\d+) e=(\\d+) moved=(\\d+) circle=(\\d+) refresh=(\\d+) y=(-?\\d+)" options:0 error:nil];
     NSString *t = e.label; NSTextCheckingResult *m = [re firstMatchInString:t options:0 range:NSMakeRange(0, t.length)];
     if (!m) return s;
-    NSInteger v[5]; for (NSUInteger i = 0; i < 5; i++) v[i] = [t substringWithRange:[m rangeAtIndex:i + 1]].integerValue;
-    return (Seen){ v[0], v[1], v[2], v[3], v[4], YES };
+    NSInteger v[6]; for (NSUInteger i = 0; i < 6; i++) v[i] = [t substringWithRange:[m rangeAtIndex:i + 1]].integerValue;
+    return (Seen){ v[0], v[1], v[2], v[3], v[4], v[5], YES };
 }
 
 - (void)finger:(CGPoint)p legs:(const Leg *)legs count:(NSInteger)count {
@@ -126,30 +126,35 @@ static void gather(id<XCUIElementSnapshot> node, NSMutableArray<NSString *> *see
     note([NSString stringWithFormat:@"%@ · الشريط في %.0f,%.0f بعرض %.0f", old ? @"القديمة" : @"الجديدة", x, y, w]);
 
     // الصفحةُ من اليمين إلى اليسار: إصبعٌ إلى اليمين يكشف ما على يسار الشريط، ثمّ يعود به
-    struct { const char *name; double x, y; Leg legs[3]; NSInteger count; NSInteger strip, refresh; } all[] = {
-        { "ينزل ١٢ ثمّ يميل", x - 90, y, { { 1, 12, 50 }, { 200, 20, 260 } }, 2, 80, 0 },
-        { "يعود ونزولُه أربعون", x + 90, y, { { -200, 40, 260 } }, 1, 80, 0 },
-        { "بطيئةٌ مائلة", x - 80, y, { { 160, 26, 720 } }, 1, 80, 0 },
-        { "قوسٌ إلى أسفل", x + 90, y, { { -30, 14, 60 }, { -160, 34, 240 } }, 2, 80, 0 },
-        { "لمسةٌ قصيرةٌ إلى أسفل على الشريط", x, y, { { 2, 34, 130 } }, 1, -1, 0 },
-        { "لمسةٌ قصيرةٌ إلى أسفل فوق الصفحة", x, y + 190, { { 2, 34, 130 } }, 1, -1, 0 },
-        { "نقرةٌ سريعةٌ إلى أسفل", x, y + 120, { { 4, 180, 110 } }, 1, -1, 0 },
-        { "سحبةٌ طويلةٌ مقصودة", x, y + 90, { { 4, 260, 900 }, { 0, 2, 300 } }, 2, -1, 1 },
+    struct { NSString *name; double x, y; Leg legs[3]; NSInteger count; NSInteger strip, refresh; } all[] = {
+        // الضبط: مستقيمتان لا عيبَ فيهما في أيّ نسخة. سقوطُهما يقول إن أداةَ القياس لا تحرّك الشريط، لا الصفحة
+        { @"ضبطٌ: مستقيمةٌ سريعة", x - 90, y, { { 200, 0, 260 } }, 1, 80, 0 },
+        { @"ضبطٌ: مستقيمةٌ بطيئة", x + 90, y, { { -200, 0, 900 } }, 1, 80, 0 },
+        { @"ينزل ١٢ ثمّ يميل", x - 90, y, { { 1, 12, 50 }, { 200, 20, 260 } }, 2, 80, 0 },
+        { @"يعود ونزولُه أربعون", x + 90, y, { { -200, 40, 260 } }, 1, 80, 0 },
+        { @"بطيئةٌ مائلة", x - 80, y, { { 160, 26, 720 } }, 1, 80, 0 },
+        { @"قوسٌ إلى أسفل", x + 90, y, { { -30, 14, 60 }, { -160, 34, 240 } }, 2, 80, 0 },
+        { @"لمسةٌ قصيرةٌ إلى أسفل على الشريط", x, y, { { 2, 34, 130 } }, 1, -1, 0 },
+        { @"لمسةٌ قصيرةٌ إلى أسفل فوق الصفحة", x, y + 190, { { 2, 34, 130 } }, 1, -1, 0 },
+        { @"نقرةٌ سريعةٌ إلى أسفل", x, y + 120, { { 4, 180, 110 } }, 1, -1, 0 },
+        { @"سحبةٌ طويلةٌ مقصودة", x, y + 90, { { 4, 260, 900 }, { 0, 2, 300 } }, 2, -1, 1 },
     };
-    NSInteger bad = 0;
+    NSInteger bad = 0, tool = 0;
     for (NSUInteger k = 0; k < sizeof(all) / sizeof(all[0]); k++) {
         Seen a = [self read];
         [self finger:CGPointMake(all[k].x, all[k].y) legs:all[k].legs count:all[k].count];
-        [NSThread sleepForTimeInterval:2.2];
-        Seen b = [self read]; NSInteger again = b.refresh - a.refresh;
+        // محاكٍ بطيءٌ يوصل اللمسةَ إلى الصفحة متأخّرة: يُنتظر رفعُ الإصبع فيها، ثمّ ما يليه
+        Seen b = { 0 }; for (NSInteger t = 0; t < 24; t++) { [NSThread sleepForTimeInterval:0.5]; b = [self read]; if (b.ok && b.ended > a.ended) break; }
+        [NSThread sleepForTimeInterval:2]; b = [self read]; NSInteger again = b.refresh - a.refresh;
         BOOL ok = a.ok && b.ok && b.n > a.n && (all[k].strip < 0 || b.moved >= all[k].strip) && again == all[k].refresh;
-        note([NSString stringWithFormat:@"%@ %@ %s: الشريط=%ld · الدائرة=%ld · تحديث=%ld · الصفحة=%ld%@", ok ? @"✓" : @"✗", old ? @"القديمة" : @"الجديدة", all[k].name,
+        note([NSString stringWithFormat:@"%@ %@ %@: الشريط=%ld · الدائرة=%ld · تحديث=%ld · الصفحة=%ld%@", ok ? @"✓" : @"✗", old ? @"القديمة" : @"الجديدة", all[k].name,
               (long)b.moved, (long)b.circle, (long)again, (long)b.y, b.n > a.n ? @"" : @" · اللمسةُ لم تصل"]);
         [self keep:[NSString stringWithFormat:@"%@-%lu", old ? @"old" : @"new", (unsigned long)k + 1]];
-        if (!ok) bad++;
+        if (!ok) { bad++; if (k < 2) tool++; }
         if (all[k].refresh) [NSThread sleepForTimeInterval:4];
     }
     // القديمةُ يجب أن تسقط: قياسٌ لا يكشف العيبَ المعروف لا يشهد للجديدة
+    XCTAssertEqual(tool, 0, @"أداةُ القياس نفسُها لم تحرّك الشريط بحركةٍ مستقيمة");
     if (old) XCTAssertGreaterThan(bad, 0, @"القياسُ لا يكشف عيبَ النسخة القديمة");
     else XCTAssertEqual(bad, 0, @"لمساتٌ سقطت: %ld", (long)bad);
 }
