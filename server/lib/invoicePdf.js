@@ -382,6 +382,8 @@ async function planInvoice(v, lang, maxItemBarcodes, maxItemLines) {
     row(L('رقم الطلب', 'Order #'), String(v.barcode || ''));
     if (v.backup_code && v.backup_code !== v.barcode) row(L('كود احتياطي', 'Backup code'), String(v.backup_code));
     if (v.booked_at) row(L('التاريخ', 'Date'), fmtDate(v.booked_at, rtl));
+    // v17.59 — توأمُ `heldUntil` في ورقة الموقع: لطلبٍ قائمٍ يُستلم من المتجر ولم يُدفع
+    if (!paid && !delivery && ['pending', 'acknowledged'].includes(v.status) && Number(v.expiry_time) > Date.now()) row(L('محجوز حتى', 'Held until'), fmtDate(v.expiry_time, rtl));
     if (v.buyer_name) row(L('المشتري', 'Buyer'), clean(v.buyer_name) + (v.buyer_phone ? ` — ${clean(v.buyer_phone)}` : ''));
     row(L('الكمية', 'Qty'), String(v.quantity == null ? 1 : v.quantity));
     if (Number(v.unit_price) > 0) row(L('سعر القطعة', 'Unit price'), `${fmtSAR(v.unit_price)} ${cur}`);

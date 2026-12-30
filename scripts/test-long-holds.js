@@ -9,8 +9,9 @@
 const React = require('react');
 const { openApp, person, row, NOW } = require('./lib/appWorld');
 const { suite } = require('./lib/dealFormKit');
+const { whatsapp } = require('./lib/botWorld');
 const { open: shop, PAGE: SHOP } = require('./lib/dealFormWorld');
-const { makeLoader, read } = require('./lib/realModules');
+const { makeLoader } = require('./lib/realModules');
 const { mountScreen } = require('./lib/liveScreen');
 
 const REPO = 'src/repositories/bookingRepository.ts', APP = 'src/context/AppContext.tsx', PAGE = 'src/pages/ZzLong.tsx', LINK = 'src/hooks/useLinkedOrder.ts',
@@ -47,19 +48,6 @@ const open = async (o, bookings, more = {}) => {
 const first = (got, want) => (got === want ? '' : got);
 /** طلبٌ حُجز من أربعين يوماً وبعده `n` طلباً أُكملت: خارجَ قائمة البوت، وعلى الخادم. */
 const oldOne = (n, over) => { const at0 = Date.now(); return [{ barcode: '9000001', sort_at: at0 - 40 * DAY, ...over }, ...Array.from({ length: n }, (_, i) => ({ barcode: String(9100000 + i), status: 'completed', sort_at: at0 - i * HOUR }))].map((b) => ({ user_name: 'مشترٍ', user_phone: '05', deal_name: 'خبز', shop_name: 'متجر', quantity: 1, prep_time: '', fulfillment: 'pickup', expiry_time: at0 + 50 * DAY, ...b })); };
-/** بوتُ واتساب الحقيقيُّ فوق قاعدةٍ من طلباتٍ: يُضغط زرٌّ فيعود نصُّ ما أُرسل. قوائمُه تحمل أحدثَ عشرين (أو ثلاثين) كما على الخادم. */
-let phones = 0;      // جلساتُ البوت في وحدةٍ مشتركة: لكلّ بوتٍ هنا رقمٌ لا يعرفه غيرُه
-const whatsapp = (o, who, db) => {
-    const sent = [], from = String(966500000000 + ++phones), w = { down: false, asks: [] }; Object.assign(process.env, { WHATSAPP_PHONE_NUMBER_ID: '1', WHATSAPP_ACCESS_TOKEN: 'x' });
-    const list = (a, n) => (w.down ? null : db.filter((b) => a.p_scope !== 'current' || !past(b)).map((b) => ({ ...b, booked_at_ms: b.sort_at, ack_at_ms: null, hold_running: !past(b) })).sort((x, y) => y.sort_at - x.sort_at).slice(0, n));
-    const rpcs = { wa_bot_is_enabled: () => true, bot_get_user: () => ({ id: 'u1', user_type: who, name: 'اسم', shop: 'متجر', is_suspended: false }), bot_get_my_bookings: (a) => list(a, 20), bot_get_seller_bookings: (a) => list(a, 30), bot_lookup_booking: (a) => (w.down ? null : { success: true, booking: { ...db.find((b) => b.barcode === a.p_code) } }), bot_verify_booking: (a) => { const { barcode, deal_name, user_name, user_phone, quantity, status } = db.find((b) => b.barcode === a.p_barcode); return { success: true, barcode, deal_name, user_name, user_phone, quantity, status }; } };
-    // مكتبةُ تيليجرام اعتمادُ مجلّد الخادم وحدَه، ولا يستعملها واتساب
-    const load = makeLoader({ patched: { ...Object.fromEntries([WA, 'server/lib/catalog.js', 'server/lib/httpDeadline.js'].map((f) => [f, read(f)])), ...o.patched }, stubs: { telegraf: { Markup: {} }, 'lib/geoNames.json': JSON.parse(read('server/lib/geoNames.json')) }, globals: { fetch: async (_, x) => { sent.push(JSON.parse(x?.body || '{}')); return new globalThis.Response('{"ok":true}', { status: 200 }); } } });
-    const bot = load(WA).create({ rpc: async (fn, a) => { w.asks.push(fn); return rpcs[fn] ? rpcs[fn](a) : null; }, APP_URL: 'https://x', botBookedBarcodes: new Set(), SEASON: { active: async () => null, current: () => null } });
-    w.tap = async (id, text) => { sent.length = 0; w.asks.length = 0; await bot.handleMessage(from, text ? { type: 'text', text: { body: text } } : { type: 'interactive', interactive: { button_reply: { id } } }); return sent.map((m) => m.interactive?.body?.text || m.text?.body || '').join(' ').replace(/\s+/g, ' '); };
-    return w;
-};
-
 /** صفحةُ الطلبات كما تبنيها لوحةُ التاجر: القائمتان، ورابطُ الإشعار. */
 const LINKED = `import React from 'react'; import { useApp } from '../context/AppContext'; import { useBookingBrowse } from '../hooks/useBookingBrowse'; import { isOpenOrder, useLinkedOrder } from '../hooks/useLinkedOrder';
 export default function ZzLinked() {
@@ -287,7 +275,7 @@ suite('المهلةُ الطويلةُ بعد يوم الحجز', CASES, [
     ['ويُقال «لم نجده» قبل وصول القائمة', LINK, '        if (!ready) return;\n', '', ['half2'], ['books']],
     ['ووقتُ التأكيد لا يُعرف حتى تُعاد القراءة', APP, 'acknowledgedAt: b.acknowledgedAt ?? Date.now(), ', '', ['ack'], ['memory']],
     ['ويبقى بعد أن يُردّ التأكيد', APP, 'acknowledgedAt: target?.acknowledgedAt, ', '', ['ack'], ['memory']],
-    ['ولا يصل المشتريَ مع التحديث اللحظيّ', APP, 'acknowledgedAt: updated.acknowledged_at ? Date.parse(updated.acknowledged_at) : b.acknowledgedAt, ', '', ['ack'], ['memory']],
+    ['ولا يصل المشتريَ مع التحديث اللحظيّ', APP, '.filter(([, v]) => v != null)', ".filter(([k, v]) => v != null && k !== 'acknowledgedAt')", ['ack'], ['memory']],
     ['وبطاقةُ المشتري في واتساب من الذاكرة', WA, "لا بعد أيّامٍ من الحجز.\n        let b = all ? all.find((x) => x.barcode === bc) || null : was;", "\n        let b = bkVal(s, bc);", ['wa'], ['waold']],
     ['وبطاقةُ المتجر كذلك', WA, "تعذّر الخادم (v17.58).\n        let b = all ? all.find((x) => x.barcode === bc) || null : was;", "\n        let b = soVal(s, bc);", ['wa'], ['wapaid']],
     ['وانقطاعُ الخادم يُخفي الطلب', WA, 'const was = bkVal(s, bc);', 'const was = null;', ['wa'], ['waold']],

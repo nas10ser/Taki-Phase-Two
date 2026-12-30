@@ -13,7 +13,7 @@ import { userRepository, mapPublicSellerRow } from '../repositories/userReposito
 import { authService, dropImpersonationBackup, dropOrphanImpersonationBackup } from '../services/authService';
 import { dealService } from '../services/dealService';
 import { notificationRepository, notificationFromRow, type AppNotification } from '../repositories/notificationRepository';
-import { bookingRepository } from '../repositories/bookingRepository';
+import { bookingRepository, mapBookingRow } from '../repositories/bookingRepository';
 import { runStopImpersonating } from './stopImpersonating';
 import { LovedVote } from '../components/LovedVote';
 import { branchRepository, StoreBranch } from '../repositories/branchRepository';
@@ -2382,20 +2382,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     const isMine = n.user_id === user?.id || n.store_id === user?.id;
                     if (!isMine) return;
 
-                    const mapped: any = {
-                        barcode: n.barcode,
-                        backupCode: n.backup_code,
-                        deal: dealsRef.current.find(d => d.id === n.deal_id) || { id: n.deal_id, storeId: n.store_id, itemName: unnamedDeal() },
-                        userId: n.user_id,
-                        userName: n.user_name || undefined,
-                        userPhone: n.user_phone || undefined,
-                        bookedQuantity: n.booked_quantity,
-                        prepTime: n.prep_time,
-                        notes: n.notes,
-                        status: n.status as any,
-                        bookedAt: n.booked_at,
-                        expiryTime: n.expiry_time
-                    };
+                    const mapped: any = mapBookingRow(n, dealsRef.current.find(d => d.id === n.deal_id));
                     setBookings(prev => {
                         if (prev.find(b => b.barcode === mapped.barcode)) return prev;
                         return [mapped, ...prev];
@@ -2406,7 +2393,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                         const known = prev.find(b => b.barcode === updated.barcode);
                         if (known) {
                             return prev.map(b => b.barcode === updated.barcode
-                                ? { ...b, status: reconcileStatusRef.current(b.status, updated.status), notes: updated.notes || b.notes, expiryTime: updated.expiry_time ?? b.expiryTime, acknowledgedAt: updated.acknowledged_at ? Date.parse(updated.acknowledged_at) : b.acknowledgedAt, completedAt: updated.completed_at ? Date.parse(updated.completed_at) : b.completedAt }
+                                ? { ...b, ...Object.fromEntries(Object.entries(mapBookingRow(updated, b.deal)).filter(([, v]) => v != null)), status: reconcileStatusRef.current(b.status, updated.status) }      // v17.59 — الصفُّ كلُّه: الكميّةُ والإجماليُّ يتغيّران من البوت أيضاً
                                 : b);
                         }
                         return prev;

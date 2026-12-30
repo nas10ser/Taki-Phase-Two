@@ -19,6 +19,8 @@ import ReportDialog from '../components/ReportDialog';
 import DeliveryTrackMap from '../components/DeliveryTrackMap';
 import { supabase } from '../services/supabaseClient';
 import { printOrderInvoice, buildBookingInvoice } from '../utils/printInvoice';
+import { orderNotes } from '../utils/buyerNote';
+import { bookedPlace } from '../utils/bookedItem';
 import { thumbUrl, imgFallback, thumbSrcSet } from '../utils/thumb';
 import { clickable } from '../utils/clickable';
 import { refusalText } from '../utils/serverRefusal';
@@ -38,6 +40,7 @@ const FulfillmentStrip: React.FC<{ booking: any; isRTL: boolean }> = ({ booking,
     const delivery = booking?.fulfillment === 'delivery';
     const addr = booking?.deliveryAddress || null;
     const fee = Number(booking?.deliveryFee) > 0 ? Number(booking.deliveryFee) : 0;
+    const place = bookedPlace(booking, isRTL), open = ['pending', 'acknowledged'].includes(booking?.status);
     return (
         <div style={{
             display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14,
@@ -49,9 +52,9 @@ const FulfillmentStrip: React.FC<{ booking: any; isRTL: boolean }> = ({ booking,
             <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 900, fontSize: '0.88rem', color: delivery ? '#1e40af' : 'var(--text-primary)' }}>
                     {delivery ? (isRTL ? 'توصيل إلى عنوانك' : 'Delivery to your address')
-                              : (isRTL ? 'استلام من المتجر' : 'Pickup at store')}
+                              : (isRTL ? 'استلام من المتجر' : 'Pickup at store') + (place.name ? ` — ${place.name}` : '')}
                 </div>
-                <div style={{ fontWeight: 700, fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2, lineHeight: 1.6 }}>
+                {(delivery || open) && <div style={{ fontWeight: 700, fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2, lineHeight: 1.6 }}>
                     {delivery
                         ? [
                             addr?.label,
@@ -60,8 +63,15 @@ const FulfillmentStrip: React.FC<{ booking: any; isRTL: boolean }> = ({ booking,
                             fee > 0 ? (isRTL ? `رسوم التوصيل ${fee} ر.س` : `delivery fee ${fee} SAR`) : (isRTL ? 'توصيل مجاني' : 'free delivery'),
                           ].filter(Boolean).join(' · ')
                         : (isRTL ? 'أظهر رمز الطلب للبائع عند الاستلام' : 'Show the order code to the seller on pickup')}
-                </div>
+                </div>}
             </div>
+            {/* مكانُ ما حُجز، لا مكانُ العرض اليوم */}
+            {!delivery && open && place.map && (
+                <a href={place.map} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
+                    style={{ flexShrink: 0, background: '#0d9488', color: '#fff', borderRadius: 12, padding: '10px 12px', fontWeight: 900, fontSize: '0.78rem', textDecoration: 'none' }}>
+                    🧭 {isRTL ? 'الاتجاهات' : 'Directions'}
+                </a>
+            )}
         </div>
     );
 };
@@ -600,7 +610,7 @@ const Bookings: React.FC = () => {
                                                 <div style={{ fontWeight: 900, fontSize: '1rem', color: 'var(--text-primary)', marginBottom: 4 }}>{booking.deal?.itemName}</div>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 700 }}>
                                                     <span>{isRTL ? 'التاجر:' : 'Seller:'} {booking.deal?.shopName}</span>
-                                                    <span style={{ color: '#f59e0b' }}>★ {(booking.deal as any).rating || (isRTL ? 'جديد' : 'New')}</span>
+                                                    <span style={{ color: '#f59e0b' }}>★ {(booking.deal?.ratingCount ? Number(booking.deal.ratingAvg).toFixed(1) : (isRTL ? 'جديد' : 'New'))}</span>
                                                 </div>
                                                 {booking.deal?.storeId && (
                                                     <button
@@ -630,7 +640,7 @@ const Bookings: React.FC = () => {
                                                         💳 {isRTL ? 'مدفوع' : 'Paid'}
                                                     </div>
                                                 )}
-                                                <div style={{ fontSize: '1rem', fontWeight: 900, color: 'var(--primary)' }}>{booking.deal?.discountedPrice} {isRTL ? 'ر.س' : 'SAR'}</div>
+                                                <div style={{ fontSize: '1rem', fontWeight: 900, color: 'var(--primary)' }}>{booking.totalAmount ?? booking.deal?.discountedPrice} {isRTL ? 'ر.س' : 'SAR'}</div>
                                             </div>
                                         </div>
 
@@ -726,7 +736,7 @@ const Bookings: React.FC = () => {
                                                     {booking.notes && (
                                                         <div style={{ marginTop: 8, padding: 12, background: 'rgba(59, 130, 246, 0.08)', borderRadius: 12, borderRight: isRTL ? '3px solid #3b82f6' : 'none', borderLeft: !isRTL ? '3px solid #3b82f6' : 'none' }}>
                                                             <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#1e40af', marginBottom: 4 }}>📝 {isRTL ? 'ملاحظتك:' : 'Your note:'}</div>
-                                                            <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)', fontWeight: 600, whiteSpace: 'pre-line', lineHeight: 1.7 }}>{booking.notes}</div>
+                                                            <div style={{ fontSize: '0.85rem', color: 'var(--text-primary)', fontWeight: 600, whiteSpace: 'pre-line', lineHeight: 1.7 }}>{orderNotes(booking.notes, isRTL)}</div>
                                                         </div>
                                                     )}
                                                 </div>
@@ -838,7 +848,7 @@ const Bookings: React.FC = () => {
                                                 <BranchContactRow
                                                     branchPhone={booking.locationId ? branchPhones[booking.locationId] : null}
                                                     storePhone={storePhoneOf(booking)}
-                                                    branchName={booking.deal?.locations?.find((l: any) => l.id === booking.locationId)?.name || null}
+                                                    branchName={bookedPlace(booking, isRTL).name || null}
                                                     isRTL={isRTL}
                                                 />
 
@@ -949,7 +959,7 @@ const Bookings: React.FC = () => {
                                                 <div style={{ fontSize: '1rem', fontWeight: 900, color: 'var(--text-primary)', marginBottom: 2 }}>{booking.deal?.itemName}</div>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 700 }}>
                                                     <span>{new Date(booking.bookedAt).toLocaleDateString(isRTL ? 'ar-SA-u-ca-gregory' : 'en-US')}</span>
-                                                    <span style={{ color: '#f59e0b' }}>★ {(booking.deal as any).rating || (isRTL ? 'جديد' : 'New')}</span>
+                                                    <span style={{ color: '#f59e0b' }}>★ {(booking.deal?.ratingCount ? Number(booking.deal.ratingAvg).toFixed(1) : (isRTL ? 'جديد' : 'New'))}</span>
                                                 </div>
                                                 {booking.deal?.storeId && (
                                                     <button
@@ -1008,9 +1018,9 @@ const Bookings: React.FC = () => {
                                                     فقد الطريق إليها تماماً. ومدخلٌ دائمٌ على الطلب نفسه
                                                     يجعلها متاحةً متى شاء — وهو ما يَعِد به «الأسئلة
                                                     والأجوبة» نصّاً: «يظهر لك خيار تقييم المتجر». */}
-                                                {booking.status === 'completed' && booking.dealId && (
+                                                {booking.status === 'completed' && booking.deal?.id && (
                                                     <button
-                                                        onClick={(e) => { e.stopPropagation(); history.push(`/deal/${booking.dealId}`); }}
+                                                        onClick={(e) => { e.stopPropagation(); history.push(`/deal/${booking.deal.id}`); }}
                                                         style={{ width: '100%', padding: '12px', borderRadius: 16, background: 'var(--body-bg)', border: '1px dashed #f59e0b', color: '#b45309', fontWeight: 900, cursor: 'pointer', marginTop: 10 }}>
                                                         {isRTL ? '⭐ قيّم المنتج والمتجر' : '⭐ Rate the product & store'}
                                                     </button>

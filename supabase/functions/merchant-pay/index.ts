@@ -139,7 +139,8 @@ async function buildCtx(provider: string, booking: Record<string, unknown>, deal
     return {
         barcode,
         amountSar,
-        description: `TAKI ${String(deal?.item_name || 'booking')} — ${barcode}`.slice(0, 90),
+        // v17.59 — ما حُجز كما كان يوم الحجز: قد يصير العرضُ سلعةً أخرى والطلبُ قائم
+        description: `TAKI ${String((booking.booked_item as { item_name?: string } | null)?.item_name || deal?.item_name || 'booking')} — ${barcode}`.slice(0, 90),
         merchantId: m,
         buyerName: String(buyer?.name || 'TAKI Customer'),
         buyerEmail: String(buyer?.email || `${barcode.toLowerCase()}@taki-app.net`),

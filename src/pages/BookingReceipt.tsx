@@ -5,9 +5,12 @@ import { supabase } from '../services/supabaseClient';
 import Navbar from '../components/Navbar';
 import BottomNav from '../components/BottomNav';
 import { CATEGORIES, geoName, getCity, getRegion } from '../data/mock';
-import { toHijri } from '../utils/helpers';
+import { mapBookingRow } from '../repositories/bookingRepository';
+import { buildBookingInvoice } from '../utils/printInvoice';
+import { prepText } from '../utils/bookedItem';
+import { orderNotes, receiptNote } from '../utils/buyerNote';
 import { telHref } from '../utils/telHref';
-import { momentLabel } from '../utils/pickupWindow';
+import { hijriLabel, momentLabel } from '../utils/pickupWindow';
 
 /**
  * Universal Booking Receipt — /booking/:barcode
@@ -51,6 +54,11 @@ interface ReceiptData {
     store_id?: string | null;
     user_id?: string | null;
     /** v14.06 — طريقة الاستلام ولقطة العنوان والرسوم (يُرجعها get_booking_card) */
+    /** v17.59 — ما حُجز كما كان يوم الحجز، وما اختاره منه، وإجماليُّه المكتوب. خادمٌ أقدم لا يرسلها. */
+    booked_item?: Record<string, unknown> | null;
+    selected_options?: Array<{ g: string; c: string; qty?: number }> | null;
+    location_id?: string | null;
+    total_amount?: number | null;
     fulfillment?: 'pickup' | 'delivery';
     delivery_address?: { label?: string; details?: string; city?: string; phone?: string; lat?: number | string; lng?: number | string } | null;
     delivery_fee?: number | null;
@@ -164,26 +172,17 @@ const BookingReceipt: React.FC = () => {
     const si = statusInfo[data.status] || statusInfo.pending;
     const cat = CATEGORIES.find(c => c.id === data.category);
     const qty = data.booked_quantity || 1;
-    const unit = Number(data.discounted_price ?? 0);
-    const orig = Number(data.original_price ?? 0);
-    const total = unit * qty;
-    const saved = Math.max(0, (orig - unit) * qty);
+    // v17.59 — الصفحةُ تقول ما تقوله الورقة، بحسابها نفسِه: كان الإجماليُّ سعرَ العرض اليومَ × الكميّة، بلا نوعٍ ولا إضافةٍ ولا توصيل
+    const paper = buildBookingInvoice(mapBookingRow(data, { id: data.deal_id, itemName: data.item_name, shopName: data.shop_name, discountedPrice: Number(data.discounted_price) || 0 }), isRTL);
+    const picked = (paper.items || []).filter(l => l.kind !== 'main');
+    const note = data.booked_item ? receiptNote(data.notes, isRTL) : orderNotes(data.notes, isRTL);
     const money = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
-
-    const fmtDateTime = (ms?: number | string | null): { greg: string; hijri: string } | null => {
-        if (ms == null) return null;
-        const d = typeof ms === 'number' ? new Date(ms) : new Date(ms);
-        if (isNaN(d.getTime())) return null;
-        const greg = d.toLocaleString(isRTL ? 'ar-SA' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' });
-        const iso = d.toISOString().slice(0, 10);
-        return { greg, hijri: toHijri(iso) };
-    };
-    const booked = fmtDateTime(data.booked_at);
+    // بتوقيت الرياض أينما فُتحت، وبلغة الصفحة: كان الهجريُّ عربيّاً في الإنجليزيّة وبيوم غرينتش
+    const when = (ms?: number) => (ms ? `${momentLabel(ms, isRTL)} — ${hijriLabel(ms, isRTL)}` : '—');
     // v17.58 — لطلبٍ قائمٍ يُستلم من المتجر ولم يُدفع: المدفوعُ توقّفت مهلتُه، والتوصيلُ لا ينتظر حضورَه.
     const ends = Number(data.expiry_time);
     const held = !data.paid_at && data.fulfillment !== 'delivery' && ['pending', 'acknowledged'].includes(data.status) && ends > Date.now()
         ? momentLabel(ends, isRTL) : '';
-    const completed = fmtDateTime(data.completed_at);
 
     const row = (label: string, value: React.ReactNode) => (
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '11px 0', borderBottom: '1px dashed var(--border-color)' }}>
@@ -259,10 +258,11 @@ const BookingReceipt: React.FC = () => {
 
                 <div style={{ marginTop: 14 }}>
                     {row(t('الكمية', 'Quantity'), `×${qty}`)}
-                    {unit > 0 && row(t('سعر القطعة', 'Unit price'), `${money(unit)} ${t('ر.س', 'SAR')}`)}
-                    {unit > 0 && row(t('الإجمالي', 'Total'), <span style={{ color: GREEN, fontSize: '1.05rem' }}>{money(total)} {t('ر.س', 'SAR')}</span>)}
+                    {picked.map((l, i) => <React.Fragment key={i}>{row(l.label, `×${l.qty || 1}${paper.linePricesTrusted && l.price ? ` · ${money(l.price)} ${t('ر.س', 'SAR')}` : ''}`)}</React.Fragment>)}
+                    {!!paper.unitPrice && row(t('سعر القطعة', 'Unit price'), `${money(paper.unitPrice)} ${t('ر.س', 'SAR')}`)}
+                    {!!paper.totalAmount && row(t('الإجمالي', 'Total'), <span style={{ color: GREEN, fontSize: '1.05rem' }}>{money(paper.totalAmount)} {t('ر.س', 'SAR')}</span>)}
                     {/* v16.91 — أُسقط سطرُ «وفّرت»: ادّعاءُ توفيرٍ يقارن بسعرٍ سابق، والقرارُ القانونيّ سعرٌ واحدٌ بلا مقارنة. */}
-                    {data.prep_time && row(t('وقت التجهيز', 'Prep time'), data.prep_time)}
+                    {prepText(data.prep_time, isRTL) && row(t('وقت التجهيز / الوصول', 'Prep / ETA'), prepText(data.prep_time, isRTL))}
                 </div>
             </div>
 
@@ -280,19 +280,19 @@ const BookingReceipt: React.FC = () => {
                 {row(t('طريقة الاستلام', 'Fulfillment'),
                     data.fulfillment === 'delivery'
                         ? <span style={{ color: BLUE }}>🚚 {t('توصيل إلى العنوان', 'Home delivery')}</span>
-                        : <span>🏪 {t('استلام من المتجر', 'Pickup at store')}</span>)}
+                        : <span>🏪 {t('استلام من المتجر', 'Pickup at store')}{paper.branchName ? ` — ${paper.branchName}` : ''}</span>)}
                 {data.fulfillment === 'delivery' && data.delivery_address && row(
                     t('عنوان التوصيل', 'Delivery address'),
                     [data.delivery_address.label, data.delivery_address.details, data.delivery_address.city].filter(Boolean).join(' — ') || '—')}
                 {data.fulfillment === 'delivery' && Number(data.delivery_fee) > 0 && row(
                     t('رسوم التوصيل', 'Delivery fee'),
                     <span>{Number(data.delivery_fee)} {t('ر.س', 'SAR')}</span>)}
-                {booked && row(t('وقت الحجز', 'Booked at'), <span>{booked.greg}{booked.hijri ? ` — ${booked.hijri}` : ''}</span>)}
+                {row(t('وقت الحجز', 'Booked at'), when(paper.createdAt))}
                 {held && row(t('محجوز حتى', 'Held until'), <b>{held}</b>)}
-                {done && completed && row(t('وقت الاستلام', 'Completed at'), <span>{completed.greg}{completed.hijri ? ` — ${completed.hijri}` : ''}</span>)}
+                {done && row(t('وقت الاستلام', 'Completed at'), when(data.completed_at ? Date.parse(data.completed_at) : undefined))}
                 {(data.viewer_is_seller || data.viewer_is_admin) && data.buyer_name && row(t('العميل', 'Customer'), data.buyer_name)}
                 {(data.viewer_is_seller || data.viewer_is_admin) && data.buyer_phone && row(t('جوال العميل', 'Customer phone'), <a href={telHref(data.buyer_phone)} style={{ color: GREEN, textDecoration: 'none' }}>{data.buyer_phone}</a>)}
-                {data.notes && row(t('ملاحظة العميل', 'Customer note'), data.notes)}
+                {note && row(t('ملاحظة العميل', 'Customer note'), note)}
                 {data.merchant_note && row(t('ملاحظة التاجر', 'Seller note'), data.merchant_note)}
             </div>
 

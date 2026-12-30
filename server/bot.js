@@ -94,7 +94,7 @@ const APP_URL                  = (() => {
 })();
 const BOT_MODE                 = (process.env.BOT_MODE || 'webhook').toLowerCase();
 const PORT                     = process.env.PORT || 3000;
-const BOT_VERSION              = '17.58.0';
+const BOT_VERSION              = '17.59.0';
 
 // ── Clients ───────────────────────────────────────────────────────────────────
 // Attach the shared bot gateway secret to EVERY PostgREST/RPC request. The DB
@@ -1889,8 +1889,8 @@ async function execBooking(ctx) {
 // ── Buyer: my bookings (split: current vs previous) ───────────────────────────
 bot.command('bookings', ctx => buyerBookingsMenu(ctx));
 bot.action('buyer:bookings', async ctx => { await ctx.answerCbQuery(); buyerBookingsMenu(ctx); });
-bot.action('buyer:bk:current',  async ctx => { await ctx.answerCbQuery(); showBuyerBookings(ctx, 'current'); });
-bot.action('buyer:bk:previous', async ctx => { await ctx.answerCbQuery(); showBuyerBookings(ctx, 'previous'); });
+// v17.59 — `:from` صفحةٌ تالية: كان ما بعد العشرة الأحدث «غيرَ معروض» ولا طريقَ إليه، وهو الأقربُ إلى انتهاء موعده
+bot.action(/^buyer:bk:(current|previous)(?::(\d{1,4}))?$/, async ctx => { await ctx.answerCbQuery(); showBuyerBookings(ctx, ctx.match[1], Number(ctx.match[2]) || 0); });
 async function buyerBookingsMenu(ctx) {
     const s = getSession(tgId(ctx));
     if (!s.userId) return ctx.reply(tr('cm_login_first'), { parse_mode:'MarkdownV2', reply_markup: kbGuest().reply_markup });
@@ -1905,7 +1905,7 @@ async function buyerBookingsMenu(ctx) {
         ]).reply_markup });
 }
 // scope: 'current' (قيد الانتظار/مؤكد) | 'previous' (مكتمل/ملغي/منتهٍ)
-async function showBuyerBookings(ctx, scope='current') {
+async function showBuyerBookings(ctx, scope='current', from=0) {
     const s = getSession(tgId(ctx));
     if (!s.userId) return ctx.reply(tr('b1174_login_first'), { parse_mode:'MarkdownV2', reply_markup: kbGuest().reply_markup });
     const list = await rpc('bot_get_my_bookings', { p_telegram_id: tgId(ctx), p_scope: scope });
@@ -1919,18 +1919,18 @@ async function showBuyerBookings(ctx, scope='current') {
         ]).reply_markup });
     }
     const title = scope==='previous' ? tr('q1180_my_previous_bookings') : tr('q1180_my_current_bookings');
-    const shown = list.slice(0, 10);
-    const more  = list.length - shown.length;
+    if (from >= list.length) from = 0;
+    const shown = list.slice(from, from + 10), more = list.length - from - shown.length;
     // Cache current values so each edit prompt can show the OLD value first. v11.70
     s.temp.bkCache = s.temp.bkCache || {};
     for (const x of list) s.temp.bkCache[x.barcode] = { quantity:x.quantity, prep_time:x.prep_time, notes:x.notes, deal_name:x.deal_name };
     // Header, then ONE self-contained card per booking (buttons attached to it) —
     // so it's always clear which «محادثة/تعديل/قيّم» belongs to which booking. v11.70
-    await ctx.reply(`${title} \\(${list.length}${more>0?tr('w1186_latest_n', shown.length):''}\\)\n${DIV}\n${tr('w1186_each_booking_own_card')}`, { parse_mode:'MarkdownV2' });
+    await ctx.reply(`${title} \\(${list.length}${more>0||from>0?tr('bk_range', from + 1, from + shown.length):''}\\)\n${DIV}\n${tr('w1186_each_booking_own_card')}`, { parse_mode:'MarkdownV2' });
     for (let i=0;i<shown.length;i++){
         const b = shown[i];
         const active = b.status==='pending'||b.status==='acknowledged';
-        let m = `*${i+1}\\.* 🛍 *${md(b.deal_name)}*\n🏪 ${md(b.shop_name)}\n📋 \`${md(b.barcode)}\`\n📦 ${tr('w1190_quantity')}: *${b.quantity}*  •  ⏱ ${md(prepLabel(b.prep_time))}\n${statusLabel(b.status)}  •  📅 ${md(fmtDay(b.booked_at))}`;
+        let m = `*${from+i+1}\\.* 🛍 *${md(b.deal_name)}*\n🏪 ${md(b.shop_name)}\n📋 \`${md(b.barcode)}\`\n📦 ${tr('w1190_quantity')}: *${b.quantity}*  •  ⏱ ${md(prepLabel(b.prep_time))}\n${statusLabel(b.status)}  •  📅 ${md(fmtDay(b.booked_at))}`;
         const running = holdRunning(b);
         if (running && b.expiry_time) m += `\n⏰ *${tr('w1191_booking_expires')}:* ${md(fmtDate(b.expiry_time))}\n${countdownBlock(Number(b.expiry_time))}`;
         else if (active && b.paid) m += `\n${md(tr('hold_paid_no_deadline'))}`;
@@ -1969,7 +1969,7 @@ async function showBuyerBookings(ctx, scope='current') {
     // safeReplyMd so a single odd card can never abort before this footer — it
     // carries the «رجوع» button, which was vanishing when >10 bookings made the
     // footer text fail to parse (unescaped '.'). v11.77
-    await safeReplyMd(ctx, `${DIV}${more>0?tr('b1213_older_hidden', numEsc(more)):''}`, { reply_markup: Markup.inlineKeyboard([[Markup.button.callback(tr('b1213_refresh'),`buyer:bk:${scope}`), Markup.button.callback(tr('b1213_back'),'buyer:bookings')]]).reply_markup });
+    await safeReplyMd(ctx, `${DIV}${more>0?tr('b1213_older_hidden', numEsc(more)):''}`, { reply_markup: Markup.inlineKeyboard([...(more>0?[[Markup.button.callback(tr('bk_older'),`buyer:bk:${scope}:${from+10}`)]]:[]), [Markup.button.callback(tr('b1213_refresh'),`buyer:bk:${scope}`), Markup.button.callback(tr('b1213_back'),'buyer:bookings')]]).reply_markup });
 }
 bot.action(/^cancel:(.+)$/, async ctx => {
     await ctx.answerCbQuery();
@@ -2126,7 +2126,7 @@ async function renderOneBooking(ctx, barcode, roleCtx){
         // لا من ذاكرته: البثّ موقع إنسان، فإخفاء حالته ولو لحظةً غير مقبول.
         if (seller && s.temp.trackBarcode === b.barcode) m += `\n${tr('dlv_trk_on_line')}`;
     } else if (b.fulfillment === 'pickup') {
-        m += `\n${md(tr('dlv_pickup_line'))}`;
+        m += `\n${md(tr('dlv_pickup_line') + (b.location_name ? ` — ${b.location_name}` : ''))}`;
     }
     // v12.81 — الدفع المباشر: فحص خفيف خلف بوابة السر — «ادفع الآن» يظهر فقط
     // إن كان تاجر الحجز يستقبل الدفع الإلكتروني والحجز نشطاً غير مدفوع.
@@ -3119,8 +3119,8 @@ async function showSellerStats(ctx) {
 
 // ── Seller: bookings (split: active vs previous) ──────────────────────────────
 bot.action('seller:bookings', async ctx => { await ctx.answerCbQuery(); sellerBookingsMenu(ctx); });
-bot.action('seller:bk:current',  async ctx => { await ctx.answerCbQuery(); showSellerBookings(ctx, 'current'); });
-bot.action('seller:bk:previous', async ctx => { await ctx.answerCbQuery(); showSellerBookings(ctx, 'previous'); });
+// v17.59 — `:from` صفحةٌ تالية: كان ما بعد العشرة الأحدث «غيرَ معروض» ولا طريقَ إليه، وهو الأقربُ إلى انتهاء موعده
+bot.action(/^seller:bk:(current|previous)(?::(\d{1,4}))?$/, async ctx => { await ctx.answerCbQuery(); showSellerBookings(ctx, ctx.match[1], Number(ctx.match[2]) || 0); });
 async function sellerBookingsMenu(ctx) {
     const s = getSession(tgId(ctx));
     if (!s.userId || !ownsStore(s)) return;
@@ -3136,7 +3136,7 @@ async function sellerBookingsMenu(ctx) {
         ]).reply_markup });
 }
 // scope: 'current' (قيد الانتظار/مؤكد) | 'previous' (مكتمل/ملغي/منتهٍ)
-async function showSellerBookings(ctx, scope='current') {
+async function showSellerBookings(ctx, scope='current', from=0) {
     const s = getSession(tgId(ctx));
     if (!s.userId || !ownsStore(s)) return;
     const list = await rpc('bot_get_seller_bookings', { p_telegram_id: tgId(ctx), p_scope: scope });
@@ -3145,14 +3145,14 @@ async function showSellerBookings(ctx, scope='current') {
         return ctx.reply(empty, { parse_mode:'MarkdownV2', reply_markup: Markup.inlineKeyboard([[Markup.button.callback(tr('b1928_back'),'seller:bookings')]]).reply_markup });
     }
     const title = scope==='previous' ? tr('b1930_previous_bookings') : tr('b1930_active_bookings');
-    const shown = list.slice(0, 10);
-    const more  = list.length - shown.length;
+    if (from >= list.length) from = 0;
+    const shown = list.slice(from, from + 10), more = list.length - from - shown.length;
     // One self-contained card per booking — buttons attached, never detached. v11.70
-    await safeReplyMd(ctx, `${title} \\(${list.length}${more>0?tr('w1186_latest_n', shown.length):''}\\)\n${DIV}\n${tr('w1186_each_booking_own_card')}`);
+    await safeReplyMd(ctx, `${title} \\(${list.length}${more>0||from>0?tr('bk_range', from + 1, from + shown.length):''}\\)\n${DIV}\n${tr('w1186_each_booking_own_card')}`);
     for (let i=0;i<shown.length;i++){
         const b = shown[i];
         const active = b.status==='pending'||b.status==='acknowledged';
-        let m = `*${i+1}\\.* 📋 \`${md(b.barcode)}\`\n👤 *${md(b.user_name)}*  📞 ${md(b.user_phone)}\n🛍 ${md(b.deal_name)}  •  📦 ×${b.quantity}  •  ⏱ ${md(prepLabel(b.prep_time))}\n${statusLabel(b.status)}  •  📅 ${md(fmtDate(b.booked_at))}`;
+        let m = `*${from+i+1}\\.* 📋 \`${md(b.barcode)}\`\n👤 *${md(b.user_name)}*  📞 ${md(b.user_phone)}\n🛍 ${md(b.deal_name)}  •  📦 ×${b.quantity}  •  ⏱ ${md(prepLabel(b.prep_time))}\n${statusLabel(b.status)}  •  📅 ${md(fmtDate(b.booked_at))}`;
         if (active && b.expiry_time) m += `\n⏰ *${tr('w1191_booking_expires')}:* ${md(fmtDate(b.expiry_time))}\n${countdownBlock(Number(b.expiry_time))}`;
         // v14.35 — طريقة الدفع وحالة السداد على بطاقة التاجر (طلب ناصر ٧).
         // الدالة `bot_get_seller_bookings` تُرجع `payment_method` و`paid` منذ
@@ -3179,7 +3179,7 @@ async function showSellerBookings(ctx, scope='current') {
     // The «رجوع» footer was vanishing when a card failed MarkdownV2 and threw — now both
     // cards and footer use safeReplyMd, so the back button ALWAYS arrives (matches the
     // buyer-side v11.77 fix that the seller render had missed). v11.90
-    await safeReplyMd(ctx, `${DIV}${more>0?tr('b1952_older_hidden', numEsc(more)):''}`, { reply_markup: Markup.inlineKeyboard([[Markup.button.callback(tr('b1952_refresh'),`seller:bk:${scope}`), Markup.button.callback(tr('b1952_back'),'seller:bookings')]]).reply_markup });
+    await safeReplyMd(ctx, `${DIV}${more>0?tr('b1952_older_hidden', numEsc(more)):''}`, { reply_markup: Markup.inlineKeyboard([...(more>0?[[Markup.button.callback(tr('bk_older'),`seller:bk:${scope}:${from+10}`)]]:[]), [Markup.button.callback(tr('b1952_refresh'),`seller:bk:${scope}`), Markup.button.callback(tr('b1952_back'),'seller:bookings')]]).reply_markup });
 }
 bot.action(/^ack:(.+)$/, async ctx => {
     await ctx.answerCbQuery(tr('b1955_confirming_order'));

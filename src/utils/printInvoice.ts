@@ -17,7 +17,7 @@ import { qrFromTlv, isValidSaudiVat } from './zatcaQr';
 import { orderTaxState, orderTaxText } from '../../shared/orderTax';
 import { esc } from './invoice';
 import { supabase } from '../services/supabaseClient';
-import { arCount, MINUTES } from './arPlural';
+import { bookedPlace, prepText } from './bookedItem';
 import { openPrintOverlay } from './printOverlay';
 
 export interface InvoiceLineItem {
@@ -109,7 +109,7 @@ export interface InvoiceData {
     refundedAt?: string | null;
     /**
      * v16.98 — هل تتصالح أسعارُ الأسطر مع الإجمالي المجمَّد؟
-     * 🪤 أسعارُ الأسطر تُقرأ من **العرض الحيّ** بينما الإجماليُّ **مجمَّدٌ
+     * 🪤 أسعارُ الأسطر تُقرأ ممّا حُجز (v17.59، وقبلها من **العرض الحيّ**) بينما الإجماليُّ **مجمَّدٌ
      *    لحظةَ الحجز** (قاعدةُ v14.17: لا تُعاد فاتورةٌ حسابَها أبداً). فلو
      *    بدّل التاجرُ سعرَ نوعٍ بعد البيع لانحرف السطرُ عن الإجمالي — وطباعةُ
      *    رقمين متناقضين أسوأُ من طباعة واحدٍ فقط. ⇒ تُطبع أسعارُ الأسطر
@@ -208,9 +208,7 @@ export const buildBookingInvoice = (order: any, isRTL: boolean): InvoiceData => 
         buyerPhone: order?.userPhone,
         unitPrice,
         linePricesTrusted,
-        branchName: (Array.isArray(deal.locations) && order?.locationId)
-            ? (deal.locations.find((l: any) => l?.id === order.locationId)?.name || undefined)
-            : undefined,
+        branchName: bookedPlace(order, isRTL).name || undefined,
         fulfillment,
         deliveryFee,
         deliveryAddress: order?.deliveryAddress || null,
@@ -254,16 +252,11 @@ export const buildHtml = (d: InvoiceData): string => {
     // ونسخة البوت PDF تستعمل نفس التنسيق حرفياً فلا يختلف المستندان.
     const when = (ms?: number) => (ms
         ? new Date(ms).toLocaleString(rtl ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US', {
-            year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+            year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Riyadh',      // موعدُ الورقة ساعةُ المتجر أينما طُبعت
         })
         : '');
     const dateStr = when(d.createdAt), heldStr = when(d.heldUntil);
-    // v14.06 — كان `${d.prepTime} دقيقة` يطبع «30min دقيقة» لأن القيمة المخزّنة
-    // تحمل اللاحقة أصلاً (`20min`). نُجرّد الرقم ثم نضيف الوحدة مرة واحدة.
-    const prepMinutes = String(d.prepTime ?? '').replace(/[^\d]/g, '');
-    const prep = d.prepTime === 'arrival'
-        ? (rtl ? 'عند الوصول' : 'On arrival')
-        : (prepMinutes ? (rtl ? arCount(Number(prepMinutes), MINUTES) : `${prepMinutes} min`) : '');
+    const prep = prepText(d.prepTime, rtl);
     const delivery = d.fulfillment === 'delivery';
     const addr = d.deliveryAddress || null;
 

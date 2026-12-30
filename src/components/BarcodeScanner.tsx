@@ -391,7 +391,7 @@ const BarcodeScanner: React.FC<Props> = ({ isOpen, onClose }) => {
                                     <div style={{ fontWeight: 900, color: 'var(--dark)', marginBottom: 4 }}>{scanResult.deal.itemName}</div>
                                     <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 700 }}>{scanResult.deal.shopName}</div>
                                     <div style={{ color: 'var(--primary)', fontWeight: 900, marginTop: 4 }}>{isRTL ? 'الكمية:' : 'Qty:'} {scanResult.bookedQuantity || 1}</div>
-                                    {scanResult.deal.discountedPrice != null && <div style={{ color: 'var(--danger)', fontWeight: 900, marginTop: 4 }}>{scanResult.deal.discountedPrice} {isRTL ? 'ر.س' : 'SAR'}</div>}
+                                    {(scanResult.totalAmount ?? scanResult.deal.discountedPrice) != null && <div style={{ color: 'var(--danger)', fontWeight: 900, marginTop: 4 }}>{scanResult.totalAmount != null && (isRTL ? 'الإجمالي: ' : 'Total: ')}{scanResult.totalAmount ?? scanResult.deal.discountedPrice} {isRTL ? 'ر.س' : 'SAR'}</div>}
                                 </div>
                             </div>
 

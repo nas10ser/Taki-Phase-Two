@@ -26,10 +26,10 @@ const stripMd = t => String(t == null ? '' : t)
     .replace(/[*`]/g, '')
     .replace(/__/g, '').replace(/(^|[^_])_([^_]+)_/g, '$1$2');
 
-const _loc = () => lang() === 'en' ? 'en-GB' : 'ar-SA';   // date locale follows the user's language
-const fmtDate = d => { try { return new Date(d).toLocaleDateString(_loc(), { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { return String(d); } };
-const fmtDay  = d => { try { return new Date(d).toLocaleDateString(_loc(), { year: 'numeric', month: 'short', day: 'numeric' }); } catch { return String(d); } };
-const fmtTime = d => { try { return new Date(d).toLocaleTimeString(_loc(), { hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
+const _loc = () => lang() === 'en' ? 'en-GB' : 'ar-SA-u-ca-gregory-nu-latn';   // التقويمُ والأرقامُ كالموقع، ولا يتبدّلان بنسخة Node
+const fmtDate = d => { try { return new Date(d).toLocaleDateString(_loc(), { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Riyadh' }); } catch { return String(d); } };      // الخادمُ بغرينتش: كان الموعدُ ينقص ثلاث ساعات
+const fmtDay  = d => { try { return new Date(d).toLocaleDateString(_loc(), { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'Asia/Riyadh' }); } catch { return String(d); } };
+const fmtTime = d => { try { return new Date(d).toLocaleTimeString(_loc(), { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Riyadh' }); } catch { return ''; } };
 const money   = v => md(Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }));
 
 // prep_time مخزَّن متوافقاً مع الويب: 'arrival' أو 'NNmin'.

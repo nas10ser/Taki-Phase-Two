@@ -253,6 +253,7 @@ const ALLOWED = [
     ['src/utils/serverRefusal.ts', /الحد الأدنى لطلب التوصيل من هذا المتجر|This store’s delivery minimum is/, 'ردُّ القاعدة على طلبِ توصيل'],
     ['src/utils/printInvoice.ts', /box-sizing: border-box|justify-content: space-between|class="delivery"/, 'أسماءُ أصنافِ تنسيقٍ لا نصٌّ يُقرأ'],
     ['src/utils/printInvoice.ts', /رسوم التوصيل|Delivery fee/, 'سطرُ رسومٍ في فاتورةِ طلبٍ دُفعت فيه'],
+    ['src/utils/buyerNote.ts', /(?:^|')(?:توصيل|delivery)(?:'|$)/, 'كلمةٌ تُترجم داخل نصٍّ محفوظٍ لطلبِ توصيل: لا تظهر إن لم تكن فيه'],
     ['src/pages/Bookings.tsx', /وصل المندوب إلى عنوانك|The courier has arrived at your address/, 'مرحلةُ طلبِ توصيلٍ وحده (`st` فارغةٌ لغيره)'],
     ['src/utils/serverRefusal.ts', /نطاق التوصيل الذي حدّده هذا المتجر|outside this store’s delivery area/, 'ردُّ القاعدة على طلبِ توصيل'],
     ['src/utils/serverRefusal.ts', /لا يوجد عنوان توصيل محفوظ|No saved delivery address/, 'ردُّ القاعدة على طلبِ توصيل'],
