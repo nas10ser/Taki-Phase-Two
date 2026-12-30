@@ -64,8 +64,8 @@ jobs:
         # مكان — وأهمّه **داخل بناء Vercel**، فيمنع فشلُ اختبارٍ النشرَ فعلاً.
         run: npm ci
 
-      - name: ١ · فحص الأنواع
-        run: npm run typecheck
+      - name: ١ · الأنواع والتدقيق
+        run: npm run typecheck && npm run lint
 
       - name: ٢ · الاختبارات
         run: npm test
@@ -81,7 +81,8 @@ jobs:
           # وهميّتان مقصودتان — انظر الشرح في أعلى الملف.
           SUPABASE_URL: https://ci-placeholder.takisa.net
           SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6ImNpLXBsYWNlaG9sZGVyIiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjIwMDAwMDAwMDAsInJlZiI6ImNpIn0.ci_placeholder_signature_not_a_real_key_00
-        run: npm run build
+        # خطواتُ `npm run build` بلا الأنواع والتدقيق والاختبارات: شُغّلت كلُّها قبل سطور، وكانت تُعاد هنا فيطول انتظارُ رفع التطبيق
+        run: node scripts/build-web.js
 
       - name: ٥ · الإنتاج الحيّ يشير إلى القاعدة الصحيحة
         # ليست فحصاً على هذه الدفعة بل على ما هو منشورٌ الآن: بناءٌ أخضر

@@ -26,7 +26,7 @@ const gatePassed = async ({ sha, repo, token, get = fetch, sleep = (ms) => new P
     for (let waited = 0; waited <= LONGEST; waited += WAIT) {
         if (waited) await sleep(WAIT);
         const res = await get(`https://api.github.com/repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=50`, {
-            headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' }, signal: AbortSignal.timeout(20000),
+            headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' }, signal: globalThis.AbortSignal.timeout(20000),
         }).catch(() => null);
         const runs = res?.ok ? await res.json().then((b) => b.workflow_runs, () => null) : null;
         // صلاحيّةٌ ناقصةٌ لا تُصلحها ساعةُ انتظار؛ وتعثّرُ الشبكة أو GitHub يُعاد سؤالُه

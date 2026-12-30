@@ -47,7 +47,27 @@ permissions:
   contents: read
 
 jobs:
+  # ما يصل المتجرَ نجحت عليه «بوّابةُ الجودة» كاملةً، وهو الإيداعُ نفسُه. فلا تُعاد فحوصُها على جهاز أبل: فحصٌ يحتاج أداةً من لينكس
+  # أسقط رفعةً هناك والكودُ سليم (٣٠ ديسمبر). وتُنتظر على جهاز لينكس كي لا يُحجز جهازُ أبل بلا عمل. وبناءُ التحقّق لا رفعَ فيه فلا ينتظرها.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: هل نجحت بوّابةُ الجودة على هذا الإيداع نفسِه؟
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release || github.event_name == 'push' }}
+        run: |
+          set -euo pipefail
+          [ "${RELEASE}" = "true" ] || { echo "بناءُ تحقّقٍ بلا رفع: لا يُشترط."; exit 0; }
+          node scripts/gate-passed.js "${GITHUB_SHA}"
+
   build:
+    needs: gate
     # 🪤 `macos-26` صراحةً لا `macos-latest`: الأخيرةُ تتحرّك مع الزمن، وقد
     #    تنتقل يوماً إلى نسخةٍ لا تحمل Xcode المطلوب — فينكسر البناءُ بلا
     #    تغييرٍ منّا. والإصدارُ المثبَّت يُراجَع عمداً عند كلّ شرطٍ جديد من أبل.
@@ -145,7 +165,7 @@ jobs:
           if [ -n "${V_SUPABASE_URL:-}" ];      then export SUPABASE_URL="$V_SUPABASE_URL"; fi
           if [ -n "${V_SUPABASE_ANON_KEY:-}" ]; then export SUPABASE_ANON_KEY="$V_SUPABASE_ANON_KEY"; fi
           node scripts/native-env.js
-          npm run build
+          node scripts/build-web.js
 
       - name: مزامنةٌ وترقيعُ سياسة التطبيق
         run: node scripts/native-sync.js

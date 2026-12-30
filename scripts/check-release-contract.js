@@ -119,6 +119,17 @@ for (const wf of ['.github/workflows/build-ios.yml', '.github/workflows/build-an
     ]) {
         if (!ios.includes(needle)) problems.push(`build-ios.yml ناقصٌ «${needle}» — ${why}.`);
     }
+    // 🔴 v17.59b — البناءُ هنا بلا الفحوص ⇒ شرطُه نجاحُ بوّابة الجودة على الإيداع نفسِه، في عملٍ يسبقه.
+    const [, gate = '', build = ''] = /\n {2}gate:\n([\s\S]*?)\n {2}build:\n([\s\S]*)$/.exec(ios) || [];
+    if (!/^ {10}node scripts\/gate-passed\.js "\$\{GITHUB_SHA\}"$/m.test(gate) || !/^ {6}actions: read$/m.test(gate)
+        || !gate.includes("RELEASE: ${{ inputs.release || github.event_name == 'push' }}") || /continue-on-error/.test(gate)) {
+        problems.push('build-ios.yml: عملُ `gate` لا يسأل عن بوّابة الجودة على الإيداع نفسِه — يصل المتجرَ ما لم يُفحص.');
+    }
+    if (!/^ {4}needs: gate$/m.test(build) || /^ {4}if:/m.test(build.split('\n    steps:')[0])) problems.push('build-ios.yml: عملُ `build` لا ينتظر `gate` (أو له شرطٌ يتجاوزه).');
+    if (!/^ {10}node scripts\/build-web\.js$/m.test(build)) problems.push('build-ios.yml لا يبني بـ`scripts/build-web.js` — وفحوصُ `npm run build` منها ما هو لأدوات لينكس فيسقط على جهاز أبل.');
+    // وما يتخطّاه `build-web.js` تشغّله البوّابةُ نفسُها، وإلّا وصل المتجرَ ما لم يُفحص (v17.60)
+    const quality = stripYamlComments(read('.github/workflows/ci.yml')).split('\n').filter((l) => /^ +run: /.test(l)).map((l) => l.replace(/^ +run: /, '').split('&&').map((s) => s.trim())).flat();
+    for (const s of ['npm run lint', 'npm run typecheck', 'npm test', 'node scripts/build-web.js']) if (!quality.includes(s)) problems.push(`ci.yml لا يشغّل \`${s}\` — ورفعُ التطبيق يكتفي بنجاحه.`);
     // 🔴 وفحصُ الهويّات لا يجوز أن يعود إلى الصيغة التي لا تفشل:
     //    `find-identity | grep -c 'valid identities'` يعدّ سطرَ الخلاصة الذي
     //    تطبعه الأداةُ دائماً — فيطبع ١ على سلسلةٍ فارغة.
@@ -211,6 +222,16 @@ for (const wf of ['.github/workflows/build-ios.yml', '.github/workflows/build-an
     }
     if (testers < 2) problems.push(`وُجد ${testers} مساراً يشغّل npm test — تغيّرت البنيةُ فالحارسُ لا يحرس.`);
     else notes.push(`مساراتُ npm test: ${testers} وكلُّها بإصدار .nvmrc`);
+}
+
+// ── ٦) وكلُّ فحصٍ في `scripts` يشغّله شيء. هذا الملفُّ نفسُه كان مكتوباً ولا يشغّله شيء، فلم يحرس يوماً (v17.59b) ──
+{
+    const DIR = '.github/workflows';
+    const run = [...Object.values(JSON.parse(read('package.json')).scripts), ...fs.readdirSync(path.join(ROOT, DIR)).filter((n) => /\.ya?ml$/.test(n)).map((n) => stripYamlComments(read(`${DIR}/${n}`)))].join('\n');
+    const all = fs.readdirSync(path.join(ROOT, 'scripts')).filter((f) => /^(?:check|test)-.+\.(?:js|cjs|mjs)$/.test(f)), asleep = all.filter((f) => !run.includes(`scripts/${f}`));
+    if (all.length < 200) problems.push(`وُجد ${all.length} فحصاً في scripts — تغيّرت البنيةُ فالحارسُ لا يحرس.`);
+    if (asleep.length) problems.push(`فحوصٌ لا يشغّلها شيء: ${asleep.join(' · ')} — أضفها إلى \`npm test\` في package.json.`);
+    else notes.push(`الفحوص: ${all.length} وكلُّها موصولة`);
 }
 
 if (problems.length) {

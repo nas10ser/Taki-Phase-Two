@@ -17,6 +17,7 @@
  */
 'use strict';
 process.exitCode = 1;
+require('./lib/linuxOnly')('بوّابةُ الخادم');
 
 const fs = require('fs');
 const os = require('os');

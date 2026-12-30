@@ -15,6 +15,7 @@
  */
 /* global AbortSignal, DOMException, Response, Request */
 process.exitCode = 1;
+require('./lib/linuxOnly')('أمرُ رمز جوّال التاجر');
 const crypto = require('crypto');
 const fs = require('fs');
 const net = require('net');

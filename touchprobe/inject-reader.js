@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 /**
- * inject.js — يبني مسبارَ الطباعة ويحقنه في نسخة التطبيق المنقولة إلى المحاكي وحده (v17.41)
+ * inject-reader.js — يبني مسبارَ قراءة السجلّ ويحقنه في نسخة التطبيق المنقولة إلى المحاكي وحده (v17.60)
  *
  *   node touchprobe/inject-reader.js ios/App/App/public
- *   node touchprobe/inject-reader.js android/app/src/main/assets/public
  *
  * 🪤 المدخلُ صفحةٌ (`app.html`) لا ملفُّ كود: من ملفّ كودٍ يُخرج Parcel نصّاً تقليديّاً يبحث عن عنوانه بنمط
  *    `https?|file|ftp`، و`capacitor://localhost` ليس منها — فطُلبت ملفّاتُه من جذر التطبيق وسقط كلُّ نداءِ طباعةٍ على

@@ -51,7 +51,7 @@ jobs:
           if [ -n "${V_SUPABASE_URL:-}" ];      then export SUPABASE_URL="${V_SUPABASE_URL}"; fi
           if [ -n "${V_SUPABASE_ANON_KEY:-}" ]; then export SUPABASE_ANON_KEY="${V_SUPABASE_ANON_KEY}"; fi
           node scripts/native-env.js
-          node printprobe/build-web.js > "${RUNNER_TEMP}/web.log" 2>&1 || { tail -40 "${RUNNER_TEMP}/web.log"; exit 1; }
+          node scripts/build-web.js > "${RUNNER_TEMP}/web.log" 2>&1 || { tail -40 "${RUNNER_TEMP}/web.log"; exit 1; }
           ls dist | wc -l
 
       - uses: actions/upload-artifact@v4
@@ -113,7 +113,9 @@ jobs:
           # البناءُ مرّةً قبل القياس، ثمّ يُنتظر هدوءُ الجهاز: محاكٍ يُقاس ومعه مترجمٌ يعمل لا تُفتح صفحتُه
           sudo mdutil -a -i off > /dev/null 2>&1 || true
           xcodebuild build-for-testing -project ios/PrintUITests/PrintUITests.xcodeproj -scheme PrintUITests -destination "id=${PHONE}" -derivedDataPath "${RUNNER_TEMP}/dd-touch" > "${RUNNER_TEMP}/build.log" 2>&1 || { grep -E 'error:' "${RUNNER_TEMP}/build.log" | head -20; exit 1; }
-          for _ in $(seq 1 30); do L=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "${L}" -lt 5 ] && break; sleep 10; done; echo "حِملُ الجهاز قبل القياس: ${L}"
+          for _ in $(seq 1 60); do L=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "${L}" -lt 6 ] && break; sleep 10; done; echo "حِملُ الجهاز قبل القياس: ${L}"
+          # على حِمل ٦٨ لم تصل الصفحةَ ثلاثُ حركاتٍ أفقيّة، وكلُّها وصلت على ١٥ (٣٠ ديسمبر)
+          [ "${L}" -lt 30 ] || echo "::warning title=touch::الجهازُ مشغول (${L})، فقد تضيع حركةٌ لا ذنبَ للصفحة فيها. أعد التشغيل قبل الحكم."
           BAD=0
           one() {
             local kind="$1" port="$2" old="$3"
