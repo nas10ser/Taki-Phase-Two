@@ -26,12 +26,14 @@ export function useNotifList() {
             setShown(next);
         };
         /** أحدثُ مئةٍ من الخادم. جوابٌ سبقه جوابُ سؤالٍ أحدثَ منه، أو لحسابٍ خرج، لا يُرسم. (والسؤالُ الأحدثُ إن تعذّر لا يُسقط ما قبله.) */
-        const load = async (uid: string, isCurrent: () => boolean = () => true): Promise<void> => {
+        const load = async (uid: string, isCurrent: () => boolean = () => true): Promise<boolean> => {
             const mine = ++asked.current, at = askedNow(), had = new Set(now.current.rows.map(n => n.id));
             const p = await notificationRepository.browsePage(null, WINDOW);
-            if (!p.ok || mine < answered.current || !isCurrent()) return;
+            if (!p.ok) return false;
+            if (mine < answered.current || !isCurrent()) return true;
             answered.current = mine;
             put(fetched(uid, p.rows, p.unreadTotal, at, now.current.rows.filter(n => n.userId === uid && !had.has(n.id)), !p.hasMore));
+            return true;
         };
         return {
             load,

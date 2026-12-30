@@ -128,6 +128,7 @@ const load = (srv, mutations = {}) => {
     const stubs = {
         'services/supabaseClient': { supabase: srv.supabase },
         'services/authService': { authService: { setUser() {}, getUser() { return null; } } },
+        'services/realtimeService': { realtimeService: {} },
         'utils/helpers': { withTimeout: (p) => p },
         'utils/logger': { logger: { info() {}, log() {}, warn() {}, error() {} } },
         'repositories/branchRepository': { branchFromRow: (r) => r },

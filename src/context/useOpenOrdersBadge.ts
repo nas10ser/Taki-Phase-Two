@@ -26,41 +26,68 @@
  *      `lastBookingEvent.seq` الذي لا يزيد إلّا على حدثِ قاعدةٍ ملتزَم.
  * 🪤 وتنظيفُ الأثر (`alive = false`) يُبطل جوابَ القياس السابق، فلا يدهس
  *    جوابٌ متأخّرٌ جواباً أحدث منه حين يتوالى حدثان.
+ *
+ * 🔴 v17.56 — **بلاغُ ناصر الثالث في العلامة نفسِها** (٣٠ ديسمبر): «يعلق إلّا إذا أغلقت التطبيق وفتحته». وأُعيد في المتصفّح:
+ *    المشتري يؤكّد والتاجرُ خارج التطبيق ⇒ الحدثُ لا يصله، وعند عودته تُقرأ الطلباتُ (وفيها «مكتمل») ولا يُعاد **العدّ**،
+ *    فيبقى جوابُ ما قبل العودة، و`Math.max` تُثبّته. وكذا التاجرُ يغلقه بنفسه «بدون كود» والبثُّ مقطوع.
+ *    ⇒ ① كلُّ ما قد يكون فات يزيد العدّادَ أيضاً (`SYNC` في السياق)، فيُعاد السؤال.
+ *      ② وما رأيناه بأعيننا يُغلق **يُطرح من جواب الخادم** فوراً: فلا تنتظر العلامةُ شبكةً، ولا يُثبّتها عدٌّ لم يصل.
+ *      ③ وعدٌّ لم يصل ليس صفراً: يبقى آخرُ ما عُرف، ويُعاد السؤال.
+ * 🪤 وما **غاب** عن قائمتنا ليس «مغلقاً»: نافذتُها آخرُ مئتَي طلب، وطلبٌ قديمٌ مفتوحٌ يخرج منها بطلبٍ جديد. كان
+ *    يُطرح فتقلّ العلامةُ عن الصحيح. ⇒ يُطرح ما نراه فيها مغلقاً أو منتهياً وحده.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { bookingRepository } from '../repositories/bookingRepository';
-import { openOrdersFloor } from './ratingPrompts';
+import { openOrders } from './ratingPrompts';
+import { retryWhenSeen } from '../utils/retryWhenSeen';
+
+const RETRY_FIRST = 4_000, RETRY_MAX = 60_000;
+const LONGEST_TIMER = 2 ** 31 - 1;      // وما فوقه يُطلق المؤقّتَ فوراً
+/** جوابُ الخادم: لمن، وكم، وما رأيناه قائماً منذ سؤاله. */
+interface Answer { who: string; n: number; seen: Set<string> }
 
 export const useOpenOrdersBadge = (
     bookings: any[],
     userId: string | undefined,
     effectiveUserType: 'buyer' | 'seller' | 'admin',
-    /** عدّادُ أحداث الحجز من الريل‑تايم — يزيد **بعد الالتزام** وحده. */
+    /** يزيد مع كلّ حدثٍ **ملتزَم**، ومع كلّ «قد يكون فاتك شيء». */
     bookingEventSeq: number,
 ): number => {
-    const storeOpenLocal = useMemo(
-        () => openOrdersFloor(bookings, userId), [bookings, userId]);
-    const [storeOpenServer, setStoreOpenServer] = useState(0);
+    const [ended, setEnded] = useState(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `ended` يُعيد الحساب: طلبٌ مضت مهلتُه بلا تغيّرٍ في القائمة
+    const open = useMemo(() => openOrders(bookings, userId), [bookings, userId, ended]);
+    const openNow = useRef(open);
+    openNow.current = open;
+    const [answer, setAnswer] = useState<Answer | null>(null);
+    const who = userId && effectiveUserType !== 'buyer' ? userId : '';
+
+    useEffect(() => { open.forEach(b => answer?.seen.add(b)); }, [open, answer]);
+
+    // وما تنتهي مهلتُه ينزل في لحظته: لا حدثَ يقع حينها ولا قراءة
+    useEffect(() => {
+        const ends = bookings.filter(b => b.expiryTime && open.includes(b.barcode)).map(b => b.expiryTime - Date.now());
+        if (!ends.length) return undefined;
+        const t = setTimeout(() => setEnded(x => x + 1), Math.min(LONGEST_TIMER, Math.max(0, ...[Math.min(...ends)]) + 50));
+        return () => clearTimeout(t);
+    }, [bookings, open]);
 
     useEffect(() => {
-        if (!userId || (effectiveUserType !== 'seller' && effectiveUserType !== 'admin')) {
-            setStoreOpenServer(0);
-            return;
-        }
-        let alive = true;
-        void bookingRepository.countOpenForStore(userId)
-            .then(n => { if (alive) setStoreOpenServer(n); });
-        return () => { alive = false; };
-        // 🔴 v16.60 (بلاغ ناصر «التحديث ليس سريع») — `storeOpenLocal` **أُسقطت
-        //    من قائمة الاعتماد**. كانت تُطلق سؤالَ الخادم عند كلّ كتابةٍ
-        //    تفاؤليّة، أي **قبل** أن تصل الكتابةُ إلى القاعدة ⇒ يردّ الخادمُ
-        //    القيمةَ القديمة، و`Math.max` تُثبّتها حتى يصل حدثُ الريل‑تايم.
-        //    وهي نفسُ عائلةِ سباق v16.14، وبقي منها هذا الفرع.
-        //    والقياسُ الآن مربوطٌ بـ`bookingEventSeq` وحده — ولا يزيد إلّا
-        //    بعد التزامٍ في القاعدة. (والعدُّ المحلّيُّ يبقى أرضيّةً.)
-    }, [userId, effectiveUserType, bookingEventSeq]);
+        if (!who) return;
+        let alive = true, stop = () => {};
+        const asked = openNow.current;
+        const ask = (wait: number): Promise<void> => bookingRepository.countOpenForStore(who).then(n => {
+            if (!alive) return;
+            if (n === null) stop = retryWhenSeen(() => { void ask(Math.min(RETRY_MAX, wait * 2)); }, wait);
+            else setAnswer({ who, n, seen: new Set([...asked, ...openNow.current]) });
+        });
+        void ask(RETRY_FIRST);
+        return () => { alive = false; stop(); };
+    }, [who, bookingEventSeq]);
 
-    return Math.max(storeOpenServer, storeOpenLocal);
+    if (!who) return 0;
+    const still = new Set(open);
+    const closed = answer?.who === who ? bookings.filter(b => answer.seen.has(b.barcode) && !still.has(b.barcode)).length : 0;
+    return Math.max(open.length, answer?.who === who ? answer.n - closed : 0);
 };
 
 export default useOpenOrdersBadge;

@@ -33,13 +33,13 @@ export const orderSearchPlaceholder = (isRTL: boolean): string => isRTL
 /**
  * نصُّ القائمة الفارغة أثناء البحث. 🔴 لا يجوز أن تقول الشاشةُ «لا طلبات»
  * والبحثُ قائم: الطلباتُ موجودة، والبحثُ وحده لم يطابق — وفرقُ الجملتين هو
- * فرقُ «لا شيء عندك» عن «لم أجد ما تبحث عنه».
+ * فرقُ «لا شيء عندك» عن «لم أجد ما تبحث عنه». وقبل أن يصل الجوابُ لا يُقال أيُّهما (v17.56).
  */
 export const emptyOrdersLabel = (
     searching: boolean, loading: boolean, noOrders: string, isRTL: boolean,
-): string => !searching ? noOrders
-    : loading ? (isRTL ? '⏳ جارٍ البحث…' : '⏳ Searching…')
-    : (isRTL ? 'لا طلب يطابق بحثك' : 'No order matches your search');
+): string => loading ? (searching ? (isRTL ? '⏳ جارٍ البحث…' : '⏳ Searching…') : (isRTL ? '⏳ نقرأ الطلبات…' : '⏳ Loading orders…'))
+    : searching ? (isRTL ? 'لا طلب يطابق بحثك' : 'No order matches your search')
+    : noOrders;
 
 export const OrderSearchInput: React.FC<Props> = ({ value, onChange, isRTL, tone = 'surface' }) => (
     <SearchField

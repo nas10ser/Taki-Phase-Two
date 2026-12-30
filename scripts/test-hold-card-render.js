@@ -97,6 +97,7 @@ for (const rel of ['components/seller/HoldHoursCard.tsx', 'utils/bookingHold.ts'
 emit('context/AppContext.js', 'exports.useApp = () => globalThis.__takiHoldCardApp;');
 // والخادمُ يُوجَّه من كلّ حالة (⑦): التصييرُ الساكن لا يناديه أصلاً.
 emit('services/supabaseClient.js', 'exports.supabase = { rpc: async (fn, args) => globalThis.__takiRpc(fn, args) };');
+emit('services/realtimeService.js', 'exports.realtimeService = { rereadAccount() {} };');
 emit('utils/logger.js', 'exports.logger = new Proxy({}, { get: () => () => {} });');
 
 const React = require(path.join(root, 'node_modules', 'react'));

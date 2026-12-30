@@ -401,10 +401,10 @@ const NAME_CHECK = "                if (userType === 'seller') {\n"
     + '                        return;\n'
     + '                    }\n'
     + '                }\n';
-const ERASE_SD = "            if (phone.kind === 'erase' && !(await customConfirm(CONTACT_ERASE_CONFIRM[isRTL ? 0 : 1]))) return;\n";
+const ERASE_SD = "            if (phone.kind === 'erase' && !(await customConfirm(contactEraseConfirm(platformSettings)[isRTL ? 0 : 1]))) return;\n";
 const VALID_PRO = "                                            if (!valid) { await customAlert('⚠️ ' + CONTACT_INVALID_TEXT[isRTL ? 0 : 1]); return; }\n";
 const OWNER_PRO = "                                            const owner = user?.id ?? '';\n";
-const ERASE_PRO = "                                            if (kind === 'erase' && !(await customConfirm(CONTACT_ERASE_CONFIRM[isRTL ? 0 : 1]))) return;\n";
+const ERASE_PRO = "                                            if (kind === 'erase' && !(await customConfirm(contactEraseConfirm(platformSettings)[isRTL ? 0 : 1]))) return;\n";
 const SCREENS = [
     /* 0 */ [REG, '                renewCaptcha();\n\n                await customAlert(t(...loginErrorText(error)));\n            } else if (!result?.data?.user) {',
         'فشلُ الدخول يُقال بنصّ `loginErrorText` بلغة الواجهة (①)'],
@@ -536,7 +536,7 @@ const REGRESS = [
     [PRO, sub([VALID_PRO, '']), 19],
     [PRO, moveAfter(VALID_PRO, "catch (e: any) { await customAlert('⚠️ ' + (e?.message || (isRTL ? 'تعذّر الحفظ.' : 'Could not save.'))); return; }"), 19],   // يُفحص بعد الكتابة                                          // يُفحص بعد الكتابة
     [PRO, sub([OWNER_PRO + ERASE_PRO, ERASE_PRO + OWNER_PRO]), 20],                                  // صاحبُه يُقرأ بعد السؤال
-    [PRO, sub(['customConfirm(CONTACT_ERASE_CONFIRM[isRTL ? 0 : 1])', "customConfirm(isRTL ? 'سيُحذف رقم التواصل.' : 'Remove the contact number?')"]), 20],
+    [PRO, sub(['customConfirm(contactEraseConfirm(platformSettings)[isRTL ? 0 : 1])', "customConfirm(isRTL ? 'سيُحذف رقم التواصل.' : 'Remove the contact number?')"]), 20],
     [PRO, sub(['await updateProfile({ contactPhone: next }, owner);', 'await updateProfile({ contactPhone: next });']), 21],
     [PRO, sub(['                                            if (!contactSaved(next, owner)) return;\n', '']), 21],
     [PRO, sub(['if (!contactSaved(next, owner)) return;', 'contactSaved(next);']), 21],                            // SEG32-3

@@ -19,15 +19,17 @@ const { makeClock } = require('./lib/fakeClock');
 let pass = 0, fail = 0;
 const check = (name, ok, detail) => { console.log(`${ok ? '  ✓' : '  ✗'} ${name}`); if (!ok && detail) console.log('      ' + detail); ok ? pass++ : fail++; };
 const DOC = 'src/components/admin/verification/RegisterDoc.tsx', REPO = 'src/repositories/verificationRepository.ts', CARD = 'src/components/admin/verification/VerificationReview.tsx';
+/** v17.56 — التاجرُ لا يُخبَر بأن ملفَّه لا يُقرأ، فيُقال للمراجع ما يفعله: والسببُ باسمه كما يُرسم في قائمة الرفض. */
+const ASK = `، أو ارفض الطلب بسبب «${/code: 'other',\s+ar: '([^']+)'/.exec(read(REPO))[1]}» واكتب للتاجر أن يرفع صورة واضحة للسجل.`;
 /** رأسُ صورةٍ بمقاسها، ولا شيءَ بعده: منه يُعرف مقاسُها قبل فكّها. */
 const png = (w, h) => { const b = Buffer.alloc(41); Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13]).copy(b); b.write('IHDR', 12); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); b.write('IDAT', 37); return new Blob([b], { type: 'image/png' }); };
 /** صورةٌ سليمةٌ ١٢٠٠×١٦٠٠ كما يحفظها رفعُنا. */
 const JPG = () => new Blob([Buffer.from([0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8, 6, 64, 4, 176, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0])], { type: 'image/jpeg' });
 const webp = (flags) => { const b = Buffer.alloc(30); b.write('RIFF', 0); b.write('WEBPVP8X', 8); b[20] = flags; b.writeUIntLE(799, 24, 3); b.writeUIntLE(599, 27, 3); return new Blob([b], { type: 'image/webp' }); };
-const SIGNED = 'https://api.example/storage/v1/object/sign/verifications/S1/register.jpg?token=t';
+const SIGNED = 'https://api.example/storage/v1/object/sign/verifications/S1/register.jpg?token=t', SAVED = `${SIGNED}&download=`;
 
 /** العارضُ فوق مخزنٍ يجيب `answer(مرّةُ السؤال)`: بلا رابط `null`، أو ردٌّ، أو `'never'` لمن لا يجيب. */
-const open = (patched, { answer = () => new Response(JPG()), path = 'S1/register.jpg', pages = 0 } = {}) => {
+const open = (patched, { answer = () => new Response(JPG()), path = 'S1/register.jpg', pages = 0, waiting = true } = {}) => {
     const log = { read: [], asked: [], fetched: 0, drawn: 0, signal: null, made: 0, freed: [], windows: 0, at: null }, clock = makeClock();
     const load = makeLoader({
         patched,
@@ -50,7 +52,7 @@ const open = (patched, { answer = () => new Response(JPG()), path = 'S1/register
             },
         },
     });
-    const ui = mountScreen(load(DOC).RegisterDoc, { path, children: (picture) => { log.read.push(picture); return React.createElement('em', null, `يُقرأ:${picture.type}`); } });
+    const ui = mountScreen(load(DOC).RegisterDoc, { path, waiting, children: (picture) => { log.read.push(picture); return React.createElement('em', null, `يُقرأ:${picture.type}`); } });
     const press = async (label) => { const b = ui.buttons(label)[0]; if (b) ui.tap(b); await ui.settle(6); };
     const pictures = () => ui.all((n) => n.type === 'img');
     return { ui, log, clock, press, pictures, link: () => ui.all((n) => n.type === 'a')[0]?.props };
@@ -118,15 +120,19 @@ const cases = async (patched = {}) => {
     w = pdf(() => new Promise(() => {})); await w.press('اعرض ملف السجل'); const during = w.log.signal?.aborted === false; w.ui.close(); got.left = during && w.log.signal.aborted === true;
     const shot = async (blob) => { const x = open(patched, { answer: () => new Response(blob) }); await x.press(SHOW); return { x, seen: x.pictures().length, read: x.ui.has('يُقرأ:') }; };
     const vast = await shot(png(16000, 16000)), plain = await shot(png(1200, 1600)), moves = await shot(webp(2)), still = await shot(webp(0));
-    got.vast = !vast.seen && !vast.read && vast.x.ui.has('مقاس هذه الصورة كبير جدا فلم نعرضها') && !vast.x.ui.has('ملفها تالفا') && vast.x.link()?.href === SIGNED && plain.seen === 1 && plain.read;
+    got.vast = !vast.seen && !vast.read && vast.x.ui.has('مقاس هذه الصورة كبير جدا فلم نعرضها') && vast.x.ui.has(ASK) && !vast.x.ui.has('ملفها تالفا') && vast.x.link()?.href === SAVED && plain.seen === 1 && plain.read;
     // صيغةٌ أخرى باسم JPEG (رُفعت من خارج شاشتنا): لا مقاسَ يُعرف ولا حركة
     const odd = await shot(new Blob([Buffer.from('GIF89a')], { type: 'image/jpeg' })), heic = await shot(new Blob([Buffer.from([0, 0, 0, 24]), 'ftypheic'], { type: 'image/heic' }));
-    got.strange = [odd, heic].every(({ x, seen, read: got }) => !seen && !got && x.log.made === 0 && x.ui.has('نوع هذا الملف غير ما نقبله لصورة السجل') && !x.ui.has('مقاس هذه الصورة') && !x.ui.has('ملفها تالفا') && x.link()?.href === SIGNED);
+    got.strange = [odd, heic].every(({ x, seen, read: got }) => !seen && !got && x.log.made === 0 && x.ui.has('تعذّرت قراءة هذا الملف: ليس صورة نعرفها ولا ملف PDF') && x.ui.has(ASK) && !x.ui.has('مقاس هذه الصورة') && !x.ui.has('ملفها تالفا') && x.link()?.href === SAVED);
     got.moving = moves.seen === 1 && !moves.read && moves.x.ui.has('هذه صورة متحرّكة') && still.read && !still.x.ui.has('متحرّكة');
     w = open(patched, { path: 'S1/register.heic', answer: () => new Response(JPG()) });
     await w.press(SHOW);
     if (w.pictures()[0]) { w.pictures()[0].props.onError?.(); await w.ui.settle(3); }
-    got.unseen = w.pictures().length === 0 && !w.ui.has('يُقرأ:') && w.ui.has('تعذّر عرض هذه الصورة') && w.ui.has('اطلب من التاجر أن يرفعها من جديد') && w.link()?.href === SIGNED;
+    got.unseen = w.pictures().length === 0 && !w.ui.has('يُقرأ:') && w.ui.has('تعذّرت قراءة هذه الصورة، وقد يكون ملفها تالفا') && w.ui.has(ASK) && w.link()?.href === SAVED;
+    // طلبٌ بُتّ فيه يُفتح للنظر: لا يُقال «ارفض الطلب» لمن لا طلبَ أمامه
+    const past = await Promise.all([png(16000, 16000), new Blob([Buffer.from('GIF89a')], { type: 'image/jpeg' })].map(async (blob) => { const x = open(patched, { waiting: false, answer: () => new Response(blob) }); await x.press(SHOW); return x.ui; }));
+    past.push(await (async () => { const x = open(patched, { waiting: false }); await x.press(SHOW); x.pictures()[0]?.props.onError?.(); await x.ui.settle(3); return x.ui; })());
+    got.past = past.every((ui) => /نزّل(ها|ه) لت(راها|تأكد)\./.test(ui.text()) && !ui.has('ارفض الطلب'));
 
     // ضغطةٌ ثانيةٌ والملفُّ يُفتح لا تطلبه مرّتين، والزرُّ لا يُعطَّل فيضيع تركيزُه
     w = open(patched, { answer: () => 'never' });
@@ -135,7 +141,7 @@ const cases = async (patched = {}) => {
     got.twice = w.log.asked.length === 1 && !!busy && !busy.disabled && busy['aria-disabled'] === true;
 
     const card = patched[CARD] || read(CARD);
-    got.wired = /<RegisterDoc key=\{row\.docPath\} path=\{row\.docPath\}>\s*\{\(picture\) => row\.docKind === 'cr' && <RegisterReading\b/.test(card) && !/window\.open|openExternalUrl/.test(card);
+    got.wired = /<RegisterDoc key=\{row\.docPath\} path=\{row\.docPath\} waiting=\{!decided\}>\s*\{\(picture\) => row\.docKind === 'cr' && <RegisterReading\b/.test(card) && !/window\.open|openExternalUrl/.test(card);
     return got;
 };
 
@@ -159,7 +165,8 @@ const cases = async (patched = {}) => {
         read: 'وما يُرسم يُسلَّم لمن يقرأه، ما دام ظاهراً',
         dead: 'وقبل أن يموت رابطُه تُغلق المعاينة، وفتحُها يأتي برابطٍ جديد',
         twice: 'وضغطةٌ ثانيةٌ وهو يُفتح لا تطلبه مرّتين',
-        unseen: 'وصورةٌ لا تُعرض: يُقال ما يُفعل، ومعها رابطُها',
+        unseen: 'وصورةٌ لا تُعرض: يُقال ما يُفعل، ومعها زرٌّ يُنزّلها',
+        past: 'وطلبٌ بُتّ فيه: لا يُقال «ارفض الطلب»',
         redraw: 'وملفٌّ لم تُرسم صفحتُه تُعاد محاولتُه بإخفائه وفتحه',
         left: 'وإغلاقُ البطاقة يوقف رسمَه',
         vast: 'وصورةٌ بمقاسٍ هائلٍ في ملفٍّ صغير لا تُفكّ: يُقال ذلك، ومعها رابطُها',
@@ -188,7 +195,10 @@ const cases = async (patched = {}) => {
         br('وما يُرسم لا يُقرأ', DOC, '{doc.picture && !unseen && !doc.moving && children?.(doc.picture)}', '', ['read', 'page'], ['shown', 'pdf']),
         br('ويُقرأ ما لا يُعرض', DOC, '{doc.picture && !unseen && !doc.moving && children?.(doc.picture)}', '{doc.picture && !doc.moving && children?.(doc.picture)}', ['unseen'], ['shown', 'read']),
         br('ولا يُقال إن له صفحاتٍ أخرى', DOC, "doc.pages > 1 ? '. هذه", "doc.pages > 9 ? '. هذه", ['page'], ['shown', 'pdf']),
-        br('ورابطُه نسخةٌ في الذاكرة لا يفتحها التطبيق', DOC, 'href={doc.link}', 'href={doc.url}', ['pdf', 'unseen'], ['shown']),
+        br('ورابطُه نسخةٌ في الذاكرة لا يفتحها التطبيق', DOC, 'href={doc.pdf ? doc.link : asDownload(doc.link)}', 'href={doc.url}', ['pdf', 'unseen'], ['shown']),
+        br('وما لا يُرسم يُفتح صفحةً مكسورة (كما كان)', DOC, 'doc.pdf ? doc.link : asDownload(doc.link)', 'doc.link', ['unseen', 'vast', 'strange'], ['pdf']),
+        br('وPDF يُنزَّل بدل أن يُفتح', DOC, 'doc.pdf ? doc.link : asDownload(doc.link)', 'asDownload(doc.link)', ['pdf'], ['unseen']),
+        br('ويُطلب الرفضُ لطلبٍ بُتّ فيه', DOC, "waiting ? ASK_AGAIN : '.'", 'ASK_AGAIN', ['past'], ['unseen', 'vast']),
         br('وصيغةٌ لا تُعرض تبقى مربّعاً فارغاً', DOC, 'onError={() => setUnseen(true)}', '', ['unseen'], ['shown', 'pdf']),
         br('ورابطٌ مات يبقى أمامه', DOC, 'if (!linkUntil) return;', 'return;', ['dead'], ['shown', 'pdf']),
         br('ويُفتح من جديدٍ بالرابط الذي مات', DOC, ' && Date.now() < doc.until) {', ') {', ['dead'], ['shown', 'again']),
@@ -204,7 +214,7 @@ const cases = async (patched = {}) => {
         br('ويُقال عنه إنه كبير', DOC, "doc.hidden === 'vast' &&", 'doc.hidden &&', ['strange'], ['shown', 'vast']),
         br('وتبقى في الذاكرة إن أُغلقت قبل أن تُرسم (كما كان)', DOC, "if (shown) signal.addEventListener('abort', () => URL.revokeObjectURL(shown), { once: true });", '', ['handed'], ['shown', 'freed']),
         br('والمتحرّكةُ تُقرأ', DOC, '!doc.moving && children', 'children', ['moving'], ['shown', 'vast', 'read']),
-        br('والبطاقةُ بلا الصورة', CARD, '<RegisterDoc key={row.docPath} path={row.docPath}>', '<section>', ['wired'], ['shown']),
+        br('والبطاقةُ بلا الصورة', CARD, '<RegisterDoc key={row.docPath} path={row.docPath} waiting={!decided}>', '<section>', ['wired'], ['shown']),
     ]) await run();
 
     console.log(`\n${fail ? '❌' : '✅'} صورةُ السجل: ${pass} نجح · ${fail} فشل\n`);

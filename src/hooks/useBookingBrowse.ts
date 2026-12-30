@@ -5,9 +5,11 @@ import {
     BOOKINGS_PAGE_SIZE,
     type Booking,
     type BookingBrowseParams,
+    type BookingBrowseResult,
     type BookingCursor,
 } from '../repositories/bookingRepository';
 import { useApp } from '../context/AppContext';
+import { retryWhenSeen } from '../utils/retryWhenSeen';
 
 /**
  * v13.28 — قائمة طلبات مدفوعة من الخادم بترقيم keyset.
@@ -29,6 +31,10 @@ export interface BookingBrowseState {
 }
 
 const QUERY_DEBOUNCE_MS = 320;
+/** أكثرُ ما تُعيد القراءةُ الهادئةُ قراءتَه ممّا حُمِّل، وما يقبله الخادمُ في النداء. */
+const CATCH_UP_ROWS = 200, SERVER_PAGE = 50;
+/** قراءةٌ لم تصل تُعاد وحدها، بتباعدٍ يتضاعف حتى هذا الحدّ. */
+const RETRY_FIRST = 4_000, RETRY_MAX = 30_000;
 
 export const useBookingBrowse = (
     params: Omit<BookingBrowseParams, 'cursor'>,
@@ -61,6 +67,15 @@ export const useBookingBrowse = (
     const cursorRef = useRef<BookingCursor | null>(null);
     const genRef = useRef(0);
     const busyRef = useRef(false);
+    const loadingRef = useRef(false);
+    const missedRef = useRef(false);      // طُلبت قراءةٌ هادئةٌ وأخرى جارية: تُعاد بعدها
+    /** ما تعذّر يُعاد بعد `ms`. و`stop` قائمةٌ ما دامت إعادةٌ منتظَرة. */
+    const retry = useRef<{ stop: (() => void) | null; ms: number }>({ stop: null, ms: RETRY_FIRST });
+    const again = (run: () => void) => {
+        retry.current.stop?.();
+        retry.current.stop = retryWhenSeen(() => { retry.current.stop = null; run(); }, retry.current.ms);
+        retry.current.ms = Math.min(RETRY_MAX, retry.current.ms * 2);
+    };
 
     // 🔴 v17.54 — ومن تركها مفتوحةً ثمّ خرج ودخل غيرُه من لسانٍ آخر بقيت أمامه طلباتُ الأوّل وأرقامُ استلامها.
     const { lastBookingEvent, user } = useApp();
@@ -74,6 +89,10 @@ export const useBookingBrowse = (
     useEffect(() => {
         const gen = ++genRef.current;
         if (!mine) { setBookings([]); setTotal(0); setHasMore(false); setOwner(me); }
+        hush();                                         // هذه القراءةُ تغني عمّا كان ينتظر
+        missedRef.current = false;
+        loadingRef.current = enabled && !!me;
+        const heard = seenSeqRef.current;
         if (!enabled || !me) { setBookings([]); setLoading(enabled); return; }     // لم يُعرف صاحبُها بعد: يُنتظر، ولا يُقال «لا توجد حجوزات»
         cursorRef.current = null;
         busyRef.current = false;
@@ -81,15 +100,27 @@ export const useBookingBrowse = (
         bookingRepository.browse({ ...paramsRef.current, cursor: null, limit: pageSize })
             .then(res => {
                 if (gen !== genRef.current) return;
-                setBookings(res.bookings);
-                setTotal(res.total);
-                setTotalCapped(res.totalCapped);
-                setHasMore(res.hasMore);
-                cursorRef.current = res.cursor;
-            })
-            .finally(() => { if (gen === genRef.current) setLoading(false); });
+                // 🔴 v17.56 — لم يصل الجواب: تبقى «نقرأ» وتُعاد، ولا يُقال «لا طلبات» لقراءةٍ فشلت.
+                if (res.failed) {
+                    again(() => setReloadKey(k => k + 1));
+                    return;
+                }
+                retry.current.ms = RETRY_FIRST;
+                show(res.bookings, res, res);
+                loadingRef.current = false;
+                setLoading(false);
+                if (missedRef.current || heard !== seenSeqRef.current) later(0);      // وقع أثناءها ما قد لا يحمله جوابُها
+            });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [sig, reloadKey]);
+
+    const show = (rows: Booking[], first: BookingBrowseResult, last: BookingBrowseResult) => {
+        setBookings(rows);
+        setTotal(first.total);
+        setTotalCapped(first.totalCapped);
+        setHasMore(last.hasMore);
+        cursorRef.current = last.cursor;
+    };
 
     const loadMore = useCallback(async () => {
         if (busyRef.current || !cursorRef.current) return;
@@ -100,7 +131,7 @@ export const useBookingBrowse = (
             const res = await bookingRepository.browse({
                 ...paramsRef.current, cursor: cursorRef.current, limit: pageSize,
             });
-            if (gen !== genRef.current) return;
+            if (gen !== genRef.current || res.failed) return;       // ما حُمِّل يبقى، ومؤشّرُه مكانه: تُطلب من جديد
             setBookings(prev => {
                 const seen = new Set(prev.map(b => b.barcode));
                 return prev.concat(res.bookings.filter(b => !seen.has(b.barcode)));
@@ -110,10 +141,11 @@ export const useBookingBrowse = (
         } finally {
             busyRef.current = false;
             if (gen === genRef.current) setLoadingMore(false);
+            if (missedRef.current) later(0);
         }
     }, [pageSize]);
 
-    const reload = useCallback(() => setReloadKey(k => k + 1), []);
+    const reload = useCallback(() => later(0), []);
 
     // ─────────────────────────────────────────────────────────────
     // v13.80 — القائمة صارت حيّة (بلاغ ناصر: «الطلب اكتمل ووصلني الإشعار
@@ -128,23 +160,75 @@ export const useBookingBrowse = (
     //     ويُنقص العدّاد.
     //   • صفّ **دخل** هذه القائمة للتوّ (طلب جديد، أو انتقل إلى «السابقة») →
     //     إعادة تحميل مُجمَّعة، لأن الصفّ يحتاج بيانات العرض المرفقة من الخادم.
+    //   • v17.56 — `SYNC` (عاد من الخلفية، أو عاد البثُّ بعد انقطاع)، أو حدثٌ سبقه غيرُه ولم نره
+    //     (حدثان في رسمةٍ واحدة) → نفسُ الإعادة: ما فات لا يُعاد بثُّه.
     //
     // تعريف «الجارية/السابقة» هنا يطابق `browse_bookings` حرفياً:
     // مكتمل أو ملغى = سابق، وما عداه = جارٍ.
     // ─────────────────────────────────────────────────────────────
-    const listRef = useRef<Booking[]>(bookings);
+    const listRef = useRef<Booking[]>(bookings), moreRef = useRef(hasMore);
     listRef.current = bookings;
-    const seenSeqRef = useRef(0);
+    moreRef.current = hasMore;
+    const seenSeqRef = useRef(lastBookingEvent?.seq ?? 0);     // ما وقع قبل أن تُفتح تقرؤه قراءتُها الأولى
     const rtReloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    useEffect(() => () => { if (rtReloadTimer.current) clearTimeout(rtReloadTimer.current); }, []);
+    const hush = () => {
+        if (rtReloadTimer.current) clearTimeout(rtReloadTimer.current);
+        retry.current.stop?.();
+        rtReloadTimer.current = retry.current.stop = null;
+    };
+    useEffect(() => hush, []);
+
+    // تجميع نصف ثانية يمنع عاصفة نداءات حين تتغيّر عدة طلبات معاً.
+    const later = (ms = 500) => {
+        if (rtReloadTimer.current) clearTimeout(rtReloadTimer.current);
+        rtReloadTimer.current = setTimeout(() => { rtReloadTimer.current = null; void catchUp.current(); }, ms);
+    };
+
+    /**
+     * v17.56 — قراءةٌ هادئة: بعدد ما حُمِّل، وما على الشاشة يبقى حتى يصل بدلُه. وفشلُها لا يمسح شيئاً.
+     * 🪤 ولا تُزاحم قراءةً جارية (الأولى، أو «المزيد»): تنتظرها، وما حُمِّل أثناءها يُعيدها لا يضيع. والأولى إن فشلت وتنتظر
+     *    إعادتَها فليست جارية: تُعاد الآن، وكانت «نقرأ» تبقى وقد عاد الخادمُ وعادت العلامة.
+     */
+    const catchUp = useRef(async () => {});
+    catchUp.current = async () => {
+        if (!enabled || !me || !mine) return;
+        if (loadingRef.current && retry.current.stop) { setReloadKey(k => k + 1); return; }
+        missedRef.current = loadingRef.current || busyRef.current;
+        if (missedRef.current) return;
+        retry.current.stop?.();
+        retry.current.stop = null;
+        const gen = genRef.current, had = listRef.current.length, heard = seenSeqRef.current;
+        const want = Math.min(CATCH_UP_ROWS, Math.max(pageSize, had));
+        let rows: Booking[] = [], at: BookingCursor | null = null, first: BookingBrowseResult | null = null, last: BookingBrowseResult;
+        do {
+            last = await bookingRepository.browse({
+                ...paramsRef.current, cursor: at, limit: Math.min(SERVER_PAGE, want - rows.length),
+            });
+            if (gen !== genRef.current) return;
+            if (last.failed) { again(() => { void catchUp.current(); }); return; }
+            first = first || last;
+            rows = rows.concat(last.bookings);
+            at = last.cursor;
+        } while (at && rows.length < want);
+        // وصل حدثٌ أو حُمّلت صفحةٌ أثناءها: جوابُها قد يسبقهما، فلا يُعيد إلى «النشطة» طلباً أُغلق للتوّ
+        if (busyRef.current || heard !== seenSeqRef.current || listRef.current.length > had) { later(); return; }
+        retry.current.ms = RETRY_FIRST;
+        // ومن حمّل أكثرَ ممّا يُعاد يبقى له ما بعده، ومؤشّرُه مكانه: كانت قائمتُه تقصر وهو يقرؤها.
+        // 🪤 وما بعد آخرِ ما أُعيد وحدَه. ومن أُعيد كلُّ ما حمّله لا بقيّةَ له: طلبٌ أُغلق في الغيبة كان يبقى «نشطاً» في ذيلها.
+        const old = listRef.current, end = rows[rows.length - 1]?.barcode;
+        const met = last.cursor && had > want ? old.findIndex(b => b.barcode === end) : -1, rest = met < 0 ? [] : old.slice(met + 1);
+        show(rows.concat(rest), first, rest.length ? { ...last, hasMore: moreRef.current, cursor: cursorRef.current } : last);
+    };
 
     useEffect(() => {
-        if (!enabled || !lastBookingEvent) return;
-        if (lastBookingEvent.seq === seenSeqRef.current) return;
-        seenSeqRef.current = lastBookingEvent.seq;
+        if (!lastBookingEvent || lastBookingEvent.seq === seenSeqRef.current) return;
+        const { type, row, seq } = lastBookingEvent;
+        const skipped = seq - seenSeqRef.current > 1;
+        seenSeqRef.current = seq;
+        if (!enabled) return;
+        if (type === 'SYNC' || skipped) later(type === 'SYNC' ? 0 : 500);
 
-        const { type, row } = lastBookingEvent;
         const barcode = row?.barcode;
         if (!barcode) return;
 
@@ -180,10 +264,8 @@ export const useBookingBrowse = (
 
         if (belongs) {
             // دخل القائمة للتوّ — نحتاج صفّاً كاملاً من الخادم (مع العرض المرفق).
-            // تجميع نصف ثانية يمنع عاصفة نداءات حين تتغيّر عدة طلبات معاً.
-            if (rtReloadTimer.current) clearTimeout(rtReloadTimer.current);
-            rtReloadTimer.current = setTimeout(() => { rtReloadTimer.current = null; reload(); }, 500);
-        }
+            later();
+        } else if (state === 'active' && moreRef.current) later();      // أُغلق ما لم يُحمَّل بعد: العددُ فوق القائمة ينقص
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [lastBookingEvent?.seq, enabled, user?.id]);
 

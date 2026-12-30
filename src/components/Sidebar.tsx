@@ -100,15 +100,12 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     // sticky header on first paint.
     const translateX = isOpen ? '0' : (side === 'right' ? '110%' : '-110%');
 
-    // Render into <body> via a portal. The drawer is position:fixed, but
-    // Navbar (which mounts this) lives inside <PullToRefresh> on Home/
-    // Bookings, and PullToRefresh wraps its children in a
-    // `transform: translateY()` div. ANY non-none transform on an ancestor
-    // re-anchors position:fixed to that ancestor instead of the viewport,
-    // so the drawer scrolled/jittered with the page there — while
-    // Notifications (no PullToRefresh) was rock-stable. Portalling to
-    // document.body removes every transformed ancestor, so the drawer is
-    // viewport-fixed and stable on every page, exactly like Notifications.
+    // Render into <body> via a portal. The drawer is position:fixed, and ANY
+    // non-none transform on an ancestor re-anchors it to that ancestor instead
+    // of the viewport: it used to scroll and jitter with the page on Home and
+    // Bookings while pull-to-refresh moved the whole page. The page no longer
+    // moves (v17.56), and the portal keeps the drawer independent of whatever
+    // mounts it.
     return createPortal(
         <>
             <div

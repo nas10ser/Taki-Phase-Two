@@ -88,6 +88,9 @@ const readHomeCity = (): HomeCity | null => {
 // يصطدم بالآخر. التعريف الآن واحد، من المستودع.
 type Notification = AppNotification;
 
+/** خبرٌ لمن يعدّ الطلبات ويعرضها: صفٌّ تغيّر، أو `SYNC` — قد يكون فات شيء، فاقرأ من جديد. */
+export interface BookingNews { type: 'INSERT' | 'UPDATE' | 'DELETE' | 'SYNC'; row: any; seq: number }
+
 interface AppContextType {
     language: 'ar' | 'en';
     setLanguage: (lang: 'ar' | 'en') => void;
@@ -162,8 +165,8 @@ interface AppContextType {
      * «الجارية» إلى «السابقة» لحظة اكتماله — أياً كان مصدر التغيير: جهاز آخر،
      * أو البوت، أو الطرف الثاني في الطلب.
      */
-    lastBookingEvent: { type: 'INSERT' | 'UPDATE' | 'DELETE'; row: any; seq: number } | null;
-    refreshDeals: () => Promise<void>;
+    lastBookingEvent: BookingNews | null;
+    refreshDeals: () => Promise<unknown>;
     /** v13.22 — إدخال عروض مجلوبة باستعلام موجّه (متجر بعينه) إلى النافذة. */
     ingestDeals: (incoming: Deal[], under?: boolean) => void;
     /** جوابُ سؤالٍ له نطاق (متجرٌ بعينه، محفوظات): ما فيه يُدمج، وما شمله النطاقُ وغاب عنه حُذف — `utils/dealAnswers`. */
@@ -322,7 +325,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // v14.63 — الزائر يحفظ محلياً، فتظهر مفضلته من أول رسم بلا وميض.
     const { favorites, favoritesState, saved } = useFavorites(user?.id);   // تتبع الحسابَ الظاهر: تُحمَّل بدخوله وتُفرَّغ بخروجه
     const [bookings, setBookings] = useState<any[]>([]);
-    const [lastBookingEvent, setLastBookingEvent] = useState<{ type: 'INSERT' | 'UPDATE' | 'DELETE'; row: any; seq: number } | null>(null);
+    const [lastBookingEvent, setLastBookingEvent] = useState<BookingNews | null>(null);
     const [branches, setBranches] = useState<StoreBranch[]>([]);
 
     // Status progression rank for reconciliation — higher = more advanced.
@@ -349,6 +352,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const reconcileStatus = useCallback((localStatus: string, remoteStatus: string) => {
         return (STATUS_RANK[localStatus] || 0) >= (STATUS_RANK[remoteStatus] || 0) ? localStatus : remoteStatus;
+    }, []);
+
+    // v13.80 — عدّادٌ تسلسليّ يميّز به المستهلكُ حدثين متطابقين متتاليين (نفس الصفّ، نفس الحالة).
+    const bookingEventSeqRef = useRef(0);
+    /** آخرُ ما سُمع عن كلّ طلب: عند أيّ عدّة، وهل حُذف. */
+    const bookingNews = useRef(new Map<string, { seq: number; gone: boolean }>());
+    const tellBookings = useCallback((type: BookingNews['type'], row: any = null) => {
+        const seq = (bookingEventSeqRef.current += 1);
+        if (row?.barcode) bookingNews.current.set(row.barcode, { seq, gone: type === 'DELETE' });
+        setLastBookingEvent({ type, row, seq });
+    }, []);
+    /** طلباتٌ كتابتُها في الطريق: لا تُكتب مرّتين معاً (ماسحُ الكود يُطلق نقرتين)، ولا يدهسها جوابٌ سُئل قبلها. */
+    const bookingsInFlightRef = useRef<Set<string>>(new Set());
+    const bookingsNow = useRef<any[]>([]), bookingReads = useRef({ asked: 0, shown: 0, missed: false }), sellsRef = useRef(false);
+    /**
+     * نافذةُ الطلبات من الخادم إلى الشاشة، لكلّ من يقرؤها. (والاستعلامُ لا يحمل رسائلَ الطلب: ما قُرئ منها يبقى.)
+     * 🔴 v17.56 — وما سُمع عن طلبٍ **بعد السؤال** أحدثُ من جوابه: كان الجوابُ المتأخّرُ يُعيد «بانتظار التسليم» طلباً
+     *    أُغلق للتوّ (فتعود علامتُه)، ويُسقط طلباً جديداً وصل أثناءه (فتسكت نغمتُه).
+     */
+    const loadBookings = useCallback(async (uid: string, current = () => still(uid)) => {
+        const asked = bookingEventSeqRef.current, reads = bookingReads.current, mine = ++reads.asked;
+        const fresh = await bookingRepository.getByUser(uid, dealsRef.current);
+        if (!current()) return;
+        if (mine < reads.shown) return; reads.shown = mine;      // قراءةٌ سُئلت قبل المعروض ووصلت بعده تُترك
+        writeSnapshot('bk_' + uid, fresh);
+        const newer = (code: string) => bookingsInFlightRef.current.has(code) || (bookingNews.current.get(code)?.seq ?? 0) > asked;
+        setBookings(prev => {
+            const had = new Map(prev.map(b => [b.barcode, b])), got = new Set(fresh.map(b => b.barcode));
+            return [
+                ...prev.filter(b => newer(b.barcode) && !got.has(b.barcode)),
+                ...fresh.filter(b => !(newer(b.barcode) && bookingNews.current.get(b.barcode)?.gone)).map((b: any) => {
+                    const held = had.get(b.barcode);
+                    return { ...b, messages: held?.messages, status: held && newer(b.barcode) ? reconcileStatus(held.status, b.status) : b.status };
+                }),
+            ];
+        });
     }, []);
     
     // Custom Dialog State — v12.76: طابور FIFO بدل خانة واحدة. الخانة الواحدة
@@ -855,13 +894,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                             // not gate isAuthReady; pages render immediately.
                             Promise.allSettled([
                                 notifList.load(uid),
-                                import('../repositories/bookingRepository').then(({ bookingRepository }) =>
-                                    // Pass the deals we already have so getByUser
-                                    // does NOT re-fetch the entire deals + ratings
-                                    // tables (a duplicate Tokyo round-trip on the
-                                    // critical path).
-                                    bookingRepository.getByUser(uid, dealsRef.current).then(b => { if (!still(uid)) return; setBookings(b); writeSnapshot('bk_' + uid, b); })
-                                ),
+                                loadBookings(uid),
                                 // Sellers/admins use branches for the "📍 لوكيشن سابق"
                                 // chip picker. Buyers don't need them — skip the
                                 // round-trip for them.
@@ -987,7 +1020,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                         if (!isCurrent()) return;
                         // تحميلٌ في الخلفية لا يُنتظر — وكلُّ كتابةٍ تسأل أوّلاً: أما زال
                         // هذا الحساب؟ فجلبٌ متأخّرٌ لا يرسم قوائمَ حسابٍ خرج.
-                        bookingRepository.getByUser(uid, dealsRef.current).then(b => { if (isCurrent()) { setBookings(b); writeSnapshot('bk_' + uid, b); } }).catch(() => {});
+                        loadBookings(uid, isCurrent).catch(() => {});
                         void notifList.load(uid, isCurrent);
                         // 🔴 v17.32 — وأُسقطت قراءةٌ ثانيةٌ للمتابعات كانت تُعيد `[]` عند أيّ تعذّر فتُفرغ القائمة.
                         // الفروعُ لمنتقي «📍 لوكيشن سابق» — للتاجر والمدير وحدهما.
@@ -1995,10 +2028,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             status: 'pending' as const
         };
 
-        setBookings(prev => {
-            const updated = [booking, ...prev];
-            return updated;
-        });
+        bookingsInFlightRef.current.add(barcode);
+        setBookings(prev => [booking, ...prev]);
 
         // v13.14 — الخصم الحقيقي للمخزون يتم ذرّياً في القاعدة (تريغر
         // tr_booking_stock_reserve يقفل صف العرض ويرفض عند النفاد، ثم
@@ -2060,17 +2091,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     ? { ...d, quantity: d.quantity + quantity } : d));
             }
             reject(bookingRefusalText(e, language === 'ar'));   // كلُّ سببٍ بلغة القارئ: `utils/serverRefusal.ts`
-        });
+        }).finally(() => { bookingsInFlightRef.current.delete(barcode); });
 
         // كل مسار في `catch` أعلاه ينتهي بـ`reject(...)`، وفرع النجاح بـ`settle({ok:true})`.
         // فالوعد محسومٌ دائماً ولا يبقى الزرّ «جارٍ…» معلّقاً.
         return Object.assign(booking, { settled });
     }, [user, language]);
-
-    // In-flight tracker: prevents double-tap from a barcode scanner firing
-    // two simultaneous status transitions for the same booking. Each entry
-    // is cleared as soon as the RPC settles (success or failure).
-    const bookingsInFlightRef = useRef<Set<string>>(new Set());
 
     const cancelBooking = useCallback(async (barcode: string): Promise<boolean> => {
         const target = bookings.find(b => b.barcode === barcode);
@@ -2166,19 +2192,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const refreshBookings = useCallback(async () => {
         if (!user?.id) return;
         try {
-            const fresh = await bookingRepository.getByUser(user.id, dealsRef.current);
-            if (!still(user.id)) return;
-            writeSnapshot('bk_' + user.id, fresh);
-            setBookings(prev => {
-                // Preserve any messages we already fetched per booking — the
-                // bookings select doesn't include them.
-                const byBarcode: Record<string, any> = {};
-                prev.forEach(b => { byBarcode[b.barcode] = b; });
-                return fresh.map((b: any) => ({
-                    ...b,
-                    messages: byBarcode[b.barcode]?.messages,
-                }));
-            });
+            await loadBookings(user.id);
         } catch (e) {
             console.warn('refreshBookings failed:', e);
         }
@@ -2243,13 +2257,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // عنه وحده، وتُخرج ما حُذف. وإن تعذّرت بقي ما على الشاشة وما حُفظ من الزيارة السابقة.
     const refreshDeals = useCallback(async () => {
         const page = await dealRepository.getFeedPage();
-        if (!page.ok) return;
+        if (!page.ok) return false;
         const next = settleFeed(page);
         setDeals(prev => {
             const list = next(prev);
             writeSnapshot('deals', list.slice(0, DEALS_PAGE_SIZE * 2));
             return list;
-        });
+        }); return true;
     }, []);
 
     /**
@@ -2296,9 +2310,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const reconcileStatusRef = useRef(reconcileStatus);
     const refreshDealsRef = useRef(refreshDeals);
     useEffect(() => { refreshDealsRef.current = refreshDeals; }, [refreshDeals]);
-    // v13.80 — آخر حدث ريل‑تايم على `bookings` يخصّ هذا المستخدم، بعدّاد
-    // تسلسلي حتى يميّز المستهلك حدثين متطابقين متتاليين (نفس الصفّ، نفس الحالة).
-    const bookingEventSeqRef = useRef(0);
+    /** ما تحمله قناةُ الحساب، مقروءاً من الخادم: قد يكون فات منه شيء (عاد من الخلفية، أو عاد البثُّ بعد انقطاع). */
+    const catchUpAccount = async () => {
+        const uid = user?.id; if (!uid) return;
+        // 🪤 «قد يكون فاتك شيء» بعد الطلبات لا معها: ما أُغلق في الغيبة كان يُطرح من عدٍّ خلا منه أصلاً. وقراءاتٌ تفشل تباعاً تقولها مرّةً لا مع كلٍّ منها
+        const say = (ok: boolean) => { const r = bookingReads.current, news = ok || !r.missed; r.missed = !ok; if (news && still(uid)) tellBookings('SYNC'); return ok; };
+        const read = await Promise.all([loadBookings(uid).then(() => say(true), () => say(false)), notifList.load(uid).catch(() => false)]);
+        realtimeService.accountRead(!read.includes(false));
+    };
     useEffect(() => { addNotificationRef.current = addNotification; }, [addNotification]);
     useEffect(() => { reconcileStatusRef.current = reconcileStatus; }, [reconcileStatus]);
 
@@ -2352,18 +2371,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 // فأي إتمام/إلغاء يقع من جهاز آخر أو من البوت أو من الطرف
                 // الثاني كان لا يحرّك الصفّ حتى تحديث الصفحة يدوياً. (v13.71
                 // عالجت الأفعال المحلية فقط بإعادة تحميل بعد الفعل نفسه.)
-                const evRow = (payload.new || payload.old) as any;
+                const evRow = (payload.eventType === 'DELETE' ? payload.old : payload.new) as any;     // و`new` في الحذف `{}` لا فراغ
                 if (evRow?.barcode) {
-                    const touchesMe = payload.eventType === 'DELETE'
-                        || evRow.user_id === user?.id || evRow.store_id === user?.id;
-                    if (touchesMe) {
-                        bookingEventSeqRef.current += 1;
-                        setLastBookingEvent({
-                            type: payload.eventType as 'INSERT' | 'UPDATE' | 'DELETE',
-                            row: evRow,
-                            seq: bookingEventSeqRef.current,
-                        });
-                    }
+                    const touchesMe = payload.eventType === 'DELETE' ? bookingsNow.current.some(b => b.barcode === evRow.barcode)     // يصل كلَّ متّصل: لا يحمل إلا الرقم
+                        : evRow.user_id === user?.id || evRow.store_id === user?.id;
+                    if (touchesMe) tellBookings(payload.eventType as BookingNews['type'], evRow);
                 }
                 if (payload.eventType === 'INSERT') {
                     const n = payload.new as any;
@@ -2562,34 +2574,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 }
             },
             onFavoriteChange: saved.change,
+            onAccountBack: () => { void catchUpAccount(); }, awaitsOrders: () => sellsRef.current || !bookingReads.current.shown,
             onRefreshAll: async () => {
                 logger.info('🔄 Full Refresh Triggered');
                 // v14.06 — تقييمٌ فات صاحبه: كل عودة للواجهة تُعيد القياس، فلا
                 // يضيع تقييمٌ لأن الجوال كان في الجيب لحظة الاستلام.
                 checkRatingRef.current();
-                const ruid = user?.id;
-                await Promise.allSettled([
+                const [feed, favs] = await Promise.allSettled([
                     // v13.80 — الصفحة الأولى لا الكتالوج كله. كان التحديث الكامل
                     // (عودة من الخلفية، اتصال يعود، سحب للتحديث) ينزّل **كل**
                     // عروض المنصّة رغم أن الفتح نفسه صار مُرقّماً منذ v13.22 —
                     // تناقض كان سيصير قاتلاً مع مليون عرض. `refreshDeals` تجلب
                     // الصفحة الأولى وتدمجها مع المُحمَّل فلا يضيع تمرير المستخدم.
                     refreshDealsRef.current(),
-                    // Preserve previously-fetched per-booking chat messages — the
-                    // bookings select doesn't include them, so a naive setBookings(fresh)
-                    // would wipe `messages` on every focus/visibility refresh and force
-                    // every open BookingThread to re-fetch from scratch.
-                    ruid ? import('../repositories/bookingRepository').then(({ bookingRepository: br }) => br.getByUser(ruid, dealsRef.current).then(fresh => {
-                        if (!still(ruid)) return;
-                        writeSnapshot('bk_' + ruid, fresh);
-                        setBookings(prev => {
-                            const byBarcode: Record<string, any> = {};
-                            prev.forEach(b => { byBarcode[b.barcode] = b; });
-                            return fresh.map((b: any) => ({ ...b, messages: byBarcode[b.barcode]?.messages }));
-                        });
-                    })) : Promise.resolve(),
-                    ruid ? notifList.load(ruid) : Promise.resolve(),
                     saved.refresh(),
+                    catchUpAccount(),
                     // v13.80 — دمج لا استبدال: الاستبدال كان يمسح ملفات المتاجر
                     // التي جُلبت بالمعرّف (متجر خارج الصفحة المسقوفة) فتفقد
                     // بطاقاته اسمه وشعاره حتى تُجلب من جديد.
@@ -2601,7 +2600,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                             return merged;
                         });
                     }))
-                ]);
+                ]); return [feed, favs].every(r => r.status === 'fulfilled' && r.value);
             }
         });
 
@@ -2617,6 +2616,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // preview mode via setViewAs; non-admins always see their real role.
     const effectiveUserType: 'buyer' | 'seller' | 'admin' =
         (user?.userType === 'admin' && viewAs) ? viewAs : (user?.userType || 'buyer');
+    sellsRef.current = effectiveUserType !== 'buyer'; bookingsNow.current = bookings;
     // 🔔 شارةُ «لوحتي»: عددُ الطلبات التي تنتظر التاجر.
     //    المنطقُ ومعه درسُ السباق في `useOpenOrdersBadge.ts` (v16.14).
     const storeOpenOrders = useOpenOrdersBadge(

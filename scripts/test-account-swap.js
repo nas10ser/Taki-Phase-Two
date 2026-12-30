@@ -47,11 +47,13 @@ const CASES = {
         const got = [], two = [{ id: 'S1', name: 'واحد', shop: 'أ', user_type: 'seller' }, { id: 'S2', name: 'اثنان', shop: 'ب', user_type: 'seller' }];
         const tables = () => ({ users: two, ratings: [], deals: many(), bookings: [order({ user_id: 'x', store_id: 'S1' }), order({ user_id: 'y', store_id: 'S2' })], store_branches: [branch('b1', 'S1'), branch('b2', 'S2')] });
         const see = (w) => `${w.app.user?.id} ${(w.app.bookings || []).map((b) => b.barcode).join('+')} ${(w.app.branches || []).map((b) => b.nameAr).join('+')} ${[...w.disk.keys()].filter((k) => /bk_/.test(k)).join()}`;
-        // عند الفتح · «تحديث» من صفحة · عودةُ الإنترنت. (وأوّلُ قراءةٍ للطلبات في الأولى والثالثة لنغمة الطلب، لا لقائمتها)
-        for (const ask of [null, (w) => { void w.app.refreshBookings(); }, async (w) => { w.net = 'down'; await w.fire('offline'); await w.wait(8000); w.net = 'up'; await w.fire('online'); }]) {
-            const w = await openApp({ ...o, session: person('S1', 'seller'), tables: tables(), held: ask ? [] : ['bookings/read', 'bookings/read', 'store_branches/read'] });
-            await w.wait(3000); const late = ask ? [w.hold('bookings/read'), w.hold('bookings/read')] : Object.values(w.go); if (ask) { await ask(w); await w.wait(2500); }
-            await swap(w, person('S2', 'seller')); await w.wait(2000); for (const go of late) await go(); await w.wait(50); got.push(see(w)); w.ui.close();
+        // عند الفتح · «تحديث» من صفحة · عودةُ الإنترنت · وجوابُ من دخل أبطأُ من جواب من خرج.
+        for (const [ask, slow] of [[null], [(w) => { void w.app.refreshBookings(); }], [async (w) => { w.net = 'down'; await w.fire('offline'); await w.wait(8000); w.net = 'up'; await w.fire('online'); }], [(w) => { void w.app.refreshBookings(); }, true]]) {
+            const w = await openApp({ ...o, session: person('S1', 'seller'), tables: tables(), held: ask ? [] : ['bookings/read', 'store_branches/read'] });
+            await w.wait(3000); const late = ask ? [w.hold('bookings/read')] : Object.values(w.go); if (ask) { await ask(w); await w.wait(2500); }
+            const own = slow ? w.hold('bookings/read') : null;
+            await swap(w, person('S2', 'seller')); await w.wait(slow ? 50 : 2000); for (const go of late) await go(); await w.wait(50); if (own) { if (w.app.bookings.length) got.push(see(w)); await own(); await w.wait(50); }
+            got.push(see(w)); w.ui.close();
         }
         return got.every((x) => x === 'S2 CODE-y فرع S2 taki_snap_bk_S2') ? '' : got.join(' · ');
     }],
@@ -170,10 +172,8 @@ suite('السياقُ الحقيقيّ: تبدّلُ الحساب والجواب
     ['القائمةُ لا تتبع الحساب', BROWSE, 'const sig = [me, enabled,', 'const sig = [enabled,', ['orders'], []],
     ['ورسمةٌ واحدةٌ من طلبات من قبله', BROWSE, 'if (!mine) return { bookings: [],', 'if (false) return { bookings: [],', ['orders'], []],
     ['ويُسأل عن طلباتِ لا أحد', BROWSE, 'if (!enabled || !me) {', 'if (!enabled) {', ['orders'], []],
-    ['طلباتُ الفتح تُكتب لمن دخل بعده', APP, 'if (!still(uid)) return; setBookings(b);', 'setBookings(b);', ['lists'], ['orders']],
+    ['طلباتُ من خرج تُكتب لمن دخل بعده', APP, 'if (!current()) return;', '', ['lists'], ['orders']],
     ['وفروعُه كذلك', APP, 'if (still(uid)) setBranches(b);', 'setBranches(b);', ['lists'], ['orders']],
-    ['و«تحديث» الصفحة', APP, 'if (!still(user.id)) return;', '', ['lists'], ['orders']],
-    ['وعودةُ الإنترنت', APP, 'if (!still(ruid)) return;', '', ['lists'], ['orders']],
     ['النافذةُ لا تُغلق بتبدّل الحساب', APP, "        setRatingPrompt(null);\n        setDeals(prev => (prev.some(", '        setDeals(prev => (prev.some(', ['rating'], ['orders']],
     ['وتُفتح لمن لم يُسأل عنها', APP, 'if (!pick || userIdRef.current !== me) return;', 'if (!pick) return;', ['rating'], ['vote']],
     ['و«أعجبني» يبقى لمن بعده', APP, 'prev.map(d => ({ ...d, myAuthVote: null }))', 'prev', ['vote'], ['rating']],

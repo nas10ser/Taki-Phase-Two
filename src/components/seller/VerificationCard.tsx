@@ -36,9 +36,12 @@ import { useApp } from '../../context/AppContext';
 import { normalizeArabicNumerals } from '../../utils/helpers';
 import { holdLabelGen, hoursOrDaysGen } from '../../utils/bookingHold';
 import { uploadQuotaText } from '../../utils/attachments';
+import { isAnchorOnScreen, jumpToAnchor } from '../../utils/anchorJump';
+import { retryWhenSeen } from '../../utils/retryWhenSeen';
+import { readMyState, useVerificationNews } from '../../hooks/useVerificationNews';
 import {
-    verificationRepository, DOC_KINDS, docKindInfo, rejectReason, submitErrorText,
-    DocKind, MyVerification,
+    verificationRepository, DOC_KINDS, docKindInfo, rejectReason, sameRegister, submitErrorText,
+    DocKind, MySends, MyVerification, SentRegister,
 } from '../../repositories/verificationRepository';
 
 /**
@@ -106,6 +109,10 @@ const btn = (bg: string, off = false): React.CSSProperties => ({
     cursor: off ? 'default' : 'pointer', background: bg, opacity: off ? 0.5 : 1, fontFamily: 'inherit', minHeight: 42,
 });
 
+/** موضعُ البطاقة في الصفحة، في كلّ حالاتها. */
+const CARD_ID = 'taki-verification';
+const NOTHING_SENT: MySends = { open: null, refused: null, typed: null };
+
 const VerificationCard: React.FC = () => {
     const { user, language, platformSettings, platformSettingsReady } = useApp();
     const history = useHistory();
@@ -124,9 +131,15 @@ const VerificationCard: React.FC = () => {
     const [preparing, setPreparing] = useState(false);
     const docTurn = React.useRef(0);
     const [expiry, setExpiry] = useState('');
-    const [busy, setBusy] = useState(false);
+    const [doing, setDoing] = useState<'' | 'send' | 'attach' | 'withdraw'>('');
+    const busy = doing !== '', writing = React.useRef(false), turn = React.useRef(0);
     const [err, setErr] = useState('');
     const [note, setNote] = useState('');
+    const [sends, setSends] = useState<MySends | null>(null);   // طلباتُه عند الخادم؛ `null` = لم تُقرأ بعد
+    const [writes, setWrites] = useState(0);                    // وتُقرأ بعد كلّ ما يكتبه
+    const kept = React.useRef<SentRegister | null>(null);       // ما كتبه في هذه الزيارة ولم يقبله الخادم
+    const [asked, setAsked] = useState(false);   // أجاب الخادمُ (أو تعذّر) في هذه الزيارة: المعروضُ ليس لقطةً قديمة
+    const news = useVerificationNews();
 
     // الإعدادات مصدرُ الوضع والمهلة **ريثما** يُجيب الخادم؛ ثمّ ردُّه هو الحَكَم
     // (وهو وحده الذي طبّق أثر «السفر» على الوضع).
@@ -142,16 +155,43 @@ const VerificationCard: React.FC = () => {
     /** لا نجلب إلا حين لا نعلم يقيناً أنها مُطفأة — فإعداداتٌ لم تصل ليست «off». */
     const shouldLoad = !!userId && (!platformSettingsReady || setMode !== 'off');
 
-    const load = useCallback(async () => {
-        const res = await verificationRepository.myState();
-        setSettled(true);
-        if (!res.ok) return;                       // لم يُجب ⇐ تبقى آخر حالة معروفة
-        if (!res.state) { setNotMerchant(true); return; }
-        memCache.set(userId, res.state);
-        setSt(res.state);
-    }, [userId]);
+    const onScreen = React.useRef(st);
+    const show = useCallback((next: MyVerification) => { memCache.set(userId, next); onScreen.current = next; setSt(next); }, [userId]);
 
-    useEffect(() => { if (shouldLoad) load(); }, [shouldLoad, load]);
+    const retry = React.useRef({ stop: () => { /* لا موعدَ بعد */ }, ms: 5_000 }), here = React.useRef(true);
+    useEffect(() => { here.current = true; return () => { here.current = false; retry.current.stop(); }; }, []);
+
+    const load = useCallback(async function read(): Promise<void> {
+        if (writing.current) return;               // يقرأ `became` بعد ما يُكتب: وقراءةٌ في منتصف الرفع كانت تقلب النموذجَ «قيد المراجعة»
+        retry.current.stop();
+        const mine = ++turn.current, res = await readMyState();
+        if (mine !== turn.current) return;         // خرج قبل ما كُتب بعده: جوابُه القديم كان يُعيد الشاشةَ إلى ما قبل الضغطة
+        setSettled(true); setAsked(true);
+        if (!res.ok) {                             // لم يُجب ⇐ تبقى آخر حالة معروفة، ويُسأل ثانيةً ما دام ينظر إليها
+            const r = retry.current;
+            if (here.current) { r.stop = retryWhenSeen(() => { void read(); }, r.ms); r.ms = Math.min(60_000, r.ms * 2); }
+            return;
+        }
+        retry.current.ms = 5_000;
+        if (!res.state) { setNotMerchant(true); return; }
+        // قرارٌ وصل والبطاقةُ مفتوحة: ما قيل عن الطلب قبله («وصلنا طلبك» · «اسحبه وأرسله») انتهى
+        const was = onScreen.current, now = res.state;
+        if (was && (was.status !== now.status || was.decidedAt !== now.decidedAt)) { setErr(''); setNote(''); if (now.hasOpen) setOpen(false); }
+        show(now);
+    }, [show]);
+
+    // و`news`: القرارُ يصل إشعاراً، فتتبدّل البطاقةُ المفتوحةُ معه
+    useEffect(() => { if (shouldLoad) load(); }, [shouldLoad, load, news]);
+
+    // v17.56 — هل وصلت صورةُ طلبه، وهل رُدّ له تحديثٌ وهو موثّق: يُسأل مع كلّ تبدّلٍ في الحال
+    const known = st && st.status !== 'none' ? [st.status, st.submittedAt, st.decidedAt].join() : '';
+    useEffect(() => {
+        if (!known) return undefined;
+        let alive = true;
+        void verificationRepository.mySends(userId).then((r) => { if (alive) setSends((was) => r ?? was ?? NOTHING_SENT); });
+        return () => { alive = false; };
+    }, [userId, known, news, writes]);
+    const refused = sends?.refused;
 
     /**
      * v16.52 — حين لا يبقى إلا نوعٌ واحدٌ متاح يُختار وحده. ولو أطفأ الأدمنُ
@@ -171,39 +211,58 @@ const VerificationCard: React.FC = () => {
     const openForm = (from: MyVerification) => {
         // v16.52 — نوعُه السابق إن كان ما زال مفتوحاً، وإلّا الوحيدُ المتاح.
         const open = DOC_KINDS.filter(k => from.kinds?.[k.kind] !== false).map(k => k.kind);
-        const prev = (from.docKind || '') as DocKind | '';
+        const last = kept.current ?? sends?.typed, prev = (last?.docKind || from.docKind || '') as DocKind | '';
         setKind(prev && open.includes(prev) ? prev : (open.length === 1 ? open[0] : ''));
-        setNum(from.docNumber || '');
-        setLegal(from.claimedName || from.legalName || '');
-        setExpiry(/^\d{4}-\d{2}-\d{2}$/.test(String(from.docExpiry || '')) ? String(from.docExpiry) : '');
+        // الموثّقُ يُحدّث ما اعتُمد له — إلّا أن يكون قد كتب بعده ما لم يُعتمد (رُدّ، أو سحبه): فيُصحّح ذاك
+        setNum(last ? last.docNumber : from.docNumber || '');
+        setLegal(last ? last.name : (from.status === 'approved' && from.legalName) || from.claimedName || from.legalName || '');
+        const until = String((last ? last.docExpiry : from.docExpiry) || '');
+        setExpiry(/^\d{4}-\d{2}-\d{2}$/.test(until) ? until : '');
         setErr(''); setNote(''); setOpen(true);
     };
 
     /**
-     * الدليل لا الادّعاء: نُعيد القراءة ونشترط أن الحالة صارت كما يجب.
-     * 🪤 والشرط `hasOpen` لا `status === 'submitted'`: **التجديد يُرسَل والمتجر
-     *    موثَّقٌ بعد**، فتبقى الحالة `approved` ويُفتح طلبٌ بجانبها. شرطُ الحالة
-     *    كان سيتّهم تجديداً ناجحاً بالفشل — وهو أسوأ خطأ: يدفع التاجر لإعادة
-     *    الإرسال فيصطدم بـ`ALREADY_PENDING`.
-     * وإن نجح النداء وتعذّرت القراءة، نقول ذلك بدل أن نرسم شاشةً قديمة بنجاحٍ
-     * فوقها — فتلك أسوأ من خطأ.
+     * v17.56 — النموذجُ أطولُ من الشاشة، فحين يُطوى بعد الإرسال تبقى البطاقةُ فوق الشاشة كلُّها (قِيس): فلا يرى التاجرُ
+     * «وصلنا طلبك» ولا «وصل طلبُك بلا الصورة». فتعود أمامه، ويُفتح له النموذجُ أمامه إن جاء من محرّر المتجر.
      */
-    const became = async (want: (v: MyVerification) => boolean, res: { ok: boolean; error?: string }, ar: string, en: string) => {
-        if (!res.ok) {
-            setBusy(false);
-            // 🪤 لا يُعرض نصُّ خطأ الخادم الخام: التاجر يقرأ جملة لا رسالة PostgREST.
-            setErr(submitErrorText(res.error, isRTL) || t(ar, en));
-            return false;
-        }
-        const after = await verificationRepository.myState();
-        setBusy(false);
-        if (after.ok && after.state) {
-            memCache.set(userId, after.state); setSt(after.state);
-            if (want(after.state)) { setOpen(false); return true; }
-        }
-        setErr(t('نفّذنا طلبك على الخادم، لكن تعذّر تحديث هذه الشاشة الآن — حدّث الصفحة لتراه.',
-            'Your request went through on the server, but this screen could not refresh — reload the page to see it.'));
-        return false;
+    const lead = () => { jumpToAnchor(CARD_ID); };
+    const begin = (what: 'send' | 'attach' | 'withdraw') => { writing.current = true; turn.current++; setDoing(what); };
+
+    // v17.56 — «تحديث السجل التجاري» في محرّر صفحة المتجر يصل هنا: `/seller?register=update`
+    const wanted = React.useRef(/[?&]register=update\b/.test(history.location?.search || ''));
+    useEffect(() => {
+        if (!wanted.current || !st || !asked || (st.status === 'approved' && !sends)) return;
+        wanted.current = false;
+        history.replace('/seller');
+        if (open) return;                          // فتحه بنفسه قبل أن يُجيب الخادم: لا يُمحى ما كتبه
+        if (st.status === 'approved') openForm(st);
+        lead();
+    }, [st, asked, sends, open, history]);
+
+    /**
+     * الدليل لا الادّعاء: بعد كلّ كتابةٍ نقرأ الحالَ ونعرضها، نجحت أو رُدّت: «لديك طلبٌ قيد المراجعة، اسحبه أوّلاً» كانت
+     * تُقال وزرُّ السحب غائب (طلبٌ أُرسل من جهازٍ آخر، أو ضاع جوابُه). `null` = تعذّرت القراءة، فتُعاد وحدها.
+     * 🪤 و`near` يُقاس قبل أن يُطوى النموذج: من غادر البطاقةَ والصورةُ تُرفع كانت صفحتُه تُرمى إلى أعلاها بعد ثانيتين.
+     */
+    const settle = async () => {
+        const read = await verificationRepository.myState(), now = read.ok ? read.state ?? null : null;
+        const near = isAnchorOnScreen(CARD_ID);
+        writing.current = false; setDoing(''); setWrites((n) => n + 1);
+        if (now) show(now); else void load();
+        return { now, near };
+    };
+
+    /** يُعيد ما عند الخادم. و`want`: ما كان ينبغي أن يكون — فجوابٌ ضاع وقد تمّ العمل ليس خطأً. */
+    const became = async (want: (v: MyVerification) => boolean, res: { ok: boolean; error?: string }, failed: string) => {
+        const { now, near } = await settle();
+        // `res.ok` ولا طلبَ مفتوح: بُتَّ فيه وهو يُرسَل، فالبطاقةُ تعرض القرار
+        const done = !!now && (res.ok || want(now));
+        if (done) { setOpen(false); if (near) lead(); }
+        // 🪤 لا يُعرض نصُّ خطأ الخادم الخام: التاجر يقرأ جملة لا رسالة PostgREST.
+        if (!done || res.error) setErr(!res.ok ? submitErrorText(res.error, isRTL) || failed
+            : t('نفّذنا طلبك على الخادم، لكن تعذّر تحديث هذه الشاشة الآن — حدّث الصفحة لتراه.',
+                'Your request went through on the server, but this screen could not refresh — reload the page to see it.'));
+        return now;
     };
 
     /**
@@ -217,9 +276,20 @@ const VerificationCard: React.FC = () => {
     const needsDoc = kind === 'cr';
     const ATTACH = t('أرفق صورةً واضحةً من السجل التجاريّ.', 'Attach a clear photo of the commercial register.');
     const NOT_YET = t('ما زلنا نجهّز صورة السجل. انتظر حتى تظهر كلمة «جاهزة» ثم أرسل.', 'We are still preparing the register image. Wait until you see “Ready”, then submit.');
+    const WANT_FILE = preparing ? NOT_YET : ATTACH;
     // 🪤 حقلُ الملفّ يعود فارغاً كلّما ظهر النموذجُ من جديد أو تبدّل النوع: وكان الملفُّ السابقُ يبقى وراءه، فيُرسَل بعد السحب وهو لا يُرى
     const waiting = !!st?.hasOpen;
     React.useEffect(() => { docTurn.current++; setDocFile(null); setPreparing(false); }, [open, needsDoc, waiting]);
+    /** يرفع صورةَ السجل ويربطها بالطلب `id`. فراغٌ = وصلت، وإلّا ما يُقال للتاجر. */
+    const sendDoc = async (id: string | undefined, file: File | null): Promise<string> => {
+        const failed = t('وصل طلبُك، لكن تعذّر إرسال صورة السجل. أرسلها من جديد.', 'We have your request, but the register image did not arrive. Please send it again.');
+        if (!id || !file) return failed;
+        const up = await verificationRepository.uploadDoc(userId, id, file);
+        if (up.full) return uploadQuotaText(isRTL);
+        if (up.path && (await verificationRepository.setDoc(up.path)).ok) return '';
+        return (await verificationRepository.mySends(userId))?.open?.hasDoc ? '' : failed;   // رُبطت وضاع الجواب
+    };
+
     const submit = async () => {
         setErr(''); setNote('');
         const n = num.trim(), nm = legal.trim();
@@ -238,45 +308,48 @@ const VerificationCard: React.FC = () => {
             setErr(submitErrorText('EXPIRY_PAST', isRTL) || ''); return;
         }
         if (needsDoc && !docFile) {
-            setErr(preparing ? NOT_YET : ATTACH); return;
+            setErr(WANT_FILE); return;
         }
-        setBusy(true);
+        begin('send');
         // السجلُّ التجاريُّ بلا تاريخٍ دائماً — والخادمُ يُهمله أيضاً، فلا يُرسَل.
-        const res = await verificationRepository.submit(kind as DocKind, n, nm, rule === 'none' ? null : (expiry || null));
+        const entry: SentRegister = { docKind: kind as DocKind, docNumber: n, name: nm, docExpiry: rule === 'none' ? null : (expiry || null) };
+        let res = await verificationRepository.submit(entry.docKind, n, nm, entry.docExpiry);
+        // v17.56 — ضاع الجوابُ أو قيل «لديك طلب»: إن كان المفتوحُ هو ما أرسله نفسَه أُكمل بصورته. وإن خالفه في رقمٍ
+        // أو اسمٍ أو تاريخ فهو طلبٌ آخر، ولا يُقال «وصلنا طلبك» عن كلامٍ لم يصل.
+        if (!res.ok && (!res.error || res.error === 'ALREADY_PENDING')) {
+            const there = (await verificationRepository.mySends(userId))?.open;
+            if (there) res = !there.hasDoc && sameRegister(there, entry) ? { ok: true, id: there.id } : { ok: false, error: 'ALREADY_PENDING' };
+        }
+        kept.current = res.ok ? null : entry;
         // 🔴 **ونجاحُ الطلب وحده ليس نجاحَ العمليّة.** الطلبُ يصل، ثمّ قد يسقط
         //    رفعُ الصورة — وكانت الشاشةُ تعرض التحذيرَ **وبشرى «وصلنا طلبك»
         //    معاً** (كلاهما مُصيَّرٌ في آنٍ واحد)، فيقرأ التاجرُ الأخضرَ ويمضي،
         //    ويبقى الطلبُ بلا مستندٍ فيُرفض بلا أن يفهم لماذا.
-        let docFailed = false;
-        if (needsDoc && res.ok && res.id && userId && docFile) {
-            const up = await verificationRepository.uploadDoc(userId, res.id, docFile);
-            if (!up.ok || !up.path) {
-                docFailed = true;
-                // 🪤 ويُقال له ما **تملكه الشاشةُ فعلاً**: حالةُ «قيد المراجعة»
-                //    لا تعرض النموذجَ، فزرُّ السحب هو المخرجُ الوحيد الموجود.
-                setErr(up.full ? `${uploadQuotaText(isRTL)} ${t('وصل طلبُك بلا الصورة: اسحبه وأرسله من جديد معها حين يعود الرفع.', 'Your request arrived without the image: withdraw it and send it again with the image once uploads resume.')}`
-                    : t('وصل طلبُك، لكن تعذّر رفعُ الصورة — اسحب الطلب وأرسله من جديد مع الصورة.',
-                         'Your request arrived, but the image could not upload — withdraw it and send again with the image.'));
-            } else {
-                const link = await verificationRepository.setDoc(up.path);
-                if (!link.ok) {
-                    docFailed = true;
-                    setErr(t('وصل طلبُك، لكن تعذّر ربطُ الصورة — اسحب الطلب وأرسله من جديد.',
-                             'Your request arrived, but the image could not be linked — withdraw it and send again.'));
-                }
-            }
-        }
-        const ok = await became(v => v.hasOpen, res,
-            'تعذّر إرسال الطلب — حاول مرّة أخرى.', 'Could not submit — please try again.');
-        if (ok && !docFailed) setNote(t('وصلنا طلبك.', 'We have your request.'));
+        const lacking = needsDoc && res.ok ? await sendDoc(res.id, docFile) : '';
+        if (res.ok && res.id) setSends({ open: { ...entry, id: res.id, hasDoc: !lacking }, refused: null, typed: null });
+        const now = await became(v => v.hasOpen, res, t('تعذّر إرسال الطلب — حاول مرّة أخرى.', 'Could not submit — please try again.'));
+        if (!res.ok || (now && !now.hasOpen)) return;
+        if (lacking) setErr(lacking); else if (now) setNote(t('وصلنا طلبك.', 'We have your request.'));
+    };
+
+    /** v17.56 — صورةٌ لم تصل مع الطلب تُرفَق به وهو قيد المراجعة: كان عليه أن يسحبه ويُعيد كتابتَه، وله ثلاثةُ طلباتٍ في اليوم. */
+    const attach = async () => {
+        setErr(''); setNote('');
+        if (!docFile) { setErr(WANT_FILE); return; }
+        begin('attach');
+        const to = (await verificationRepository.mySends(userId))?.open;
+        const lacking = await sendDoc(to?.id, docFile);
+        if (to && !lacking) setSends({ open: { ...to, hasDoc: true }, refused: null, typed: null });
+        const { now } = await settle();
+        if (now && !now.hasOpen) return;           // بُتَّ فيه وهي تُرفع: البطاقةُ تعرض القرار
+        if (lacking) setErr(lacking); else setNote(t('وصلتنا صورة السجل.', 'We have the register image.'));
     };
 
     const withdraw = async () => {
-        setErr(''); setNote(''); setBusy(true);
+        setErr(''); setNote(''); begin('withdraw');
         const res = await verificationRepository.withdraw();
-        const ok = await became(v => !v.hasOpen, res,
-            'تعذّر سحب الطلب — ما زال قيد المراجعة.', 'Could not withdraw — the request is still under review.');
-        if (ok) setNote(t('سُحب طلبك.', 'Your request was withdrawn.'));
+        const now = await became(v => !v.hasOpen, res, t('تعذّر سحب الطلب — ما زال قيد المراجعة.', 'Could not withdraw — the request is still under review.'));
+        if (res.ok && now && !now.hasOpen) setNote(t('سُحب طلبك.', 'Your request was withdrawn.'));
     };
 
     if (mode === 'off' || !userId || notMerchant) return null;
@@ -316,10 +389,51 @@ const VerificationCard: React.FC = () => {
             <button type="button" onClick={() => s && openForm(s)} style={btn(GO)}>{label}</button>
         </div>
     );
+    const docField = (
+        <>
+            <input type="file" accept={CR_DOC_PICK} aria-label={t('صورة السجل', 'Register image')}
+                onChange={async (e) => {
+                    const input = e.target, f = input.files?.[0], turn = ++docTurn.current;
+                    setDocFile(null); setPreparing(!!f);
+                    if (!f) return;
+                    setErr('');
+                    // 🪤 الضغطُ **قبل** الرفع: السقفُ يُقاس بعده لا قبله،
+                    //    فصورةُ هاتفٍ ٨ م.ب تمرّ لأنها تصل مضغوطة.
+                    const r = await prepareCrDoc(f, isRTL);
+                    if (turn !== docTurn.current) return;   // اختار ملفّاً آخر والأوّلُ يُجهَّز
+                    setPreparing(false);
+                    // 🪤 يُفرَّغ مع الردّ: الملفُّ نفسُه إن اختِير ثانيةً (اكتمل تنزيلُه من السحابة) لا يُبلّغ به المتصفّحُ والحقلُ يحمله
+                    if (!r.ok) { setErr(r.error); input.value = ''; return; }
+                    setDocFile(r.file); setErr(e => (e === NOT_YET || e === ATTACH ? '' : e));
+                }}
+                style={{ ...INP, padding: 8 }} />
+            {/* 🔴 أمرُ ناصر (١٧ ديسمبر): يبقى تأكيدُ الحجم بعد الاختيار
+                وحدَه — وشرحُ «تُصغَّر تلقائياً» حُذف. الشاشةُ تقول ما
+                **حدث** لا ما سيحدث. */}
+            {preparing && <div role="status" style={HINT}>{t('⏳ نجهّز الصورة…', '⏳ Preparing the image…')}</div>}
+            {docFile && (
+                <div style={HINT}>
+                    {t(`جاهزة — ${(docFile.size / 1024).toFixed(0)} كيلوبايت.`,
+                        `Ready — ${(docFile.size / 1024).toFixed(0)} KB.`)}
+                </div>
+            )}
+        </>
+    );
+    // v17.56 — طلبُ السجل بلا صورته: يُقال له كلّما فتح البطاقة، ويُكمله من مكانه
+    const lackingDoc = sends?.open?.docKind === 'cr' && !sends.open.hasDoc && (
+        <div style={QUOTE}>
+            <div style={{ fontWeight: 900 }}>⚠️ {t('لم تصلنا صورة السجل مع طلبك.', 'We did not receive the register image with your request.')}</div>
+            <div style={{ marginBottom: 8 }}>{t('أرفقها هنا ليكتمل الطلب.', 'Attach it here to complete the request.')}</div>
+            {docField}
+            <button type="button" onClick={attach} disabled={busy} style={{ ...btn(GO, busy), marginTop: 10 }}>
+                {doing === 'attach' ? t('جارٍ الإرسال…', 'Sending…') : t('أرسل الصورة', 'Send the image')}
+            </button>
+        </div>
+    );
     const withdrawBtn = (
         <div style={{ marginTop: 14 }}>
             <button type="button" onClick={withdraw} disabled={busy} style={{ ...GHOST, opacity: busy ? 0.5 : 1 }}>
-                {busy ? t('جارٍ السحب…', 'Withdrawing…') : t('اسحب الطلب', 'Withdraw request')}
+                {doing === 'withdraw' ? t('جارٍ السحب…', 'Withdrawing…') : t('اسحب الطلب', 'Withdraw request')}
             </button>
         </div>
     );
@@ -338,6 +452,9 @@ const VerificationCard: React.FC = () => {
     const kindsOn = st?.kinds;
     const availableKinds = DOC_KINDS.filter(k => !kindsOn || kindsOn[k.kind] !== false);
     const noKinds = availableKinds.length === 0;
+    // v17.56 — ما يُرسله الموثّق: النوعُ المفتوحُ إن كان واحداً، وإلّا نوعُ وثيقته إن كان ما زال مفتوحاً
+    const updates = availableKinds.length === 1 ? availableKinds[0].kind : availableKinds.find(k => k.kind === s?.docKind)?.kind;
+    const UPDATE = updates === 'cr' ? t('تحديث السجل التجاري', 'Update commercial registration') : t('تحديث وثيقة التوثيق', 'Update verification document');
 
     /**
      * شرطُ التاريخ بحسب نظام كلّ وثيقة — ونسخةٌ **مطابقةٌ** لما تفرضه القاعدة:
@@ -406,32 +523,7 @@ const VerificationCard: React.FC = () => {
             {needsDoc && (
                 <>
                     <div style={LBL}>{t('٤) صورة السجل التجاري', '4) Commercial register image')}</div>
-                    <input type="file" accept={CR_DOC_PICK} aria-label={t('صورة السجل', 'Register image')}
-                        onChange={async (e) => {
-                            const input = e.target, f = input.files?.[0], turn = ++docTurn.current;
-                            setDocFile(null); setPreparing(!!f);
-                            if (!f) return;
-                            setErr('');
-                            // 🪤 الضغطُ **قبل** الرفع: السقفُ يُقاس بعده لا قبله،
-                            //    فصورةُ هاتفٍ ٨ م.ب تمرّ لأنها تصل مضغوطة.
-                            const r = await prepareCrDoc(f, isRTL);
-                            if (turn !== docTurn.current) return;   // اختار ملفّاً آخر والأوّلُ يُجهَّز
-                            setPreparing(false);
-                            // 🪤 يُفرَّغ مع الرفض: الملفُّ نفسُه إن اختِير ثانيةً (اكتمل تنزيلُه من السحابة) لا يُبلّغ به المتصفّحُ والحقلُ يحمله
-                            if (!r.ok) { setErr(r.error); input.value = ''; return; }
-                            setDocFile(r.file); setErr(e => (e === NOT_YET || e === ATTACH ? '' : e));
-                        }}
-                        style={{ ...INP, padding: 8 }} />
-                    {/* 🔴 أمرُ ناصر (١٧ ديسمبر): يبقى تأكيدُ الحجم بعد الاختيار
-                        وحدَه — وشرحُ «تُصغَّر تلقائياً» حُذف. الشاشةُ تقول ما
-                        **حدث** لا ما سيحدث. */}
-                    {preparing && <div role="status" style={HINT}>{t('⏳ نجهّز الصورة…', '⏳ Preparing the image…')}</div>}
-                    {docFile && (
-                        <div style={HINT}>
-                            {t(`جاهزة — ${(docFile.size / 1024).toFixed(0)} كيلوبايت بعد الضغط.`,
-                                `Ready — ${(docFile.size / 1024).toFixed(0)} KB after compression.`)}
-                        </div>
-                    )}
+                    {docField}
                 </>
             )}
 
@@ -470,19 +562,44 @@ const VerificationCard: React.FC = () => {
             {feedback}
             <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
                 <button type="button" onClick={submit} disabled={busy} style={{ ...btn(GO, busy), flex: 1, minWidth: 150 }}>
-                    {busy ? t('جارٍ الإرسال…', 'Sending…') : t('أرسل للتوثيق', 'Submit for verification')}
+                    {busy ? t('جارٍ الإرسال…', 'Sending…') : status === 'approved' ? t('أرسل التحديث', 'Send update') : t('أرسل للتوثيق', 'Submit for verification')}
                 </button>
                 {status !== 'none' && status !== 'withdrawn' && status !== 'superseded' && (
-                    <button type="button" onClick={() => { setOpen(false); setErr(''); }} style={GHOST}>{t('إلغاء', 'Cancel')}</button>
+                    <button type="button" onClick={() => { setOpen(false); setErr(''); lead(); }} style={GHOST}>{t('إلغاء', 'Cancel')}</button>
                 )}
             </div>
         </>
     );
 
+    // ── ✅⏳ موثَّقٌ وتحديثُه قيد المراجعة (v17.56) — والخادمُ يُعيد الطلبَ المفتوحَ لا المعتمد ──
+    if (s && status === 'submitted' && s.verified) {
+        return (
+            <section id={CARD_ID} style={box('#0d9488')}>
+                <div style={H}>✅ {t('متجرك موثّق', 'Your store is verified')}</div>
+                <div style={QUOTE}>
+                    <div style={{ fontWeight: 900 }}>
+                        ⏳ {s.docKind === 'cr' ? t('تحديث السجل التجاري قيد المراجعة', 'Your commercial registration update is under review') : t('تحديث وثيقة التوثيق قيد المراجعة', 'Your verification document update is under review')}
+                    </div>
+                    <div style={{ marginTop: 6 }}>
+                        {kindName(s.docKind)}{s.docNumber ? <> · <span style={{ direction: 'ltr', unicodeBidi: 'isolate' }}>{maskNum(s.docNumber)}</span></> : null}
+                        {s.submittedAt ? t(` · أُرسل في ${fmtDate(s.submittedAt, true)}`, ` · sent on ${fmtDate(s.submittedAt, false)}`) : ''}
+                    </div>
+                </div>
+                <div style={P}>
+                    {t(`يبقى متجرك موثّقا كما هو حتى تنتهي المراجعة. نراجع الطلبات خلال ${slaAr} عادةً، ويصلك إشعارٌ بالنتيجة سواء قُبل أو لم يُقبل.`,
+                        `Your store stays verified as it is until the review is done. We usually review within ${slaEn}, and you get a notification whether it is accepted or not.`)}
+                </div>
+                {lackingDoc}
+                {feedback}
+                {withdrawBtn}
+            </section>
+        );
+    }
+
     // ── ⏳ قيد المراجعة ──
     if (s && status === 'submitted') {
         return (
-            <section style={box('#3b82f6')}>
+            <section id={CARD_ID} style={box('#3b82f6')}>
                 <div style={H}>⏳ {t('طلبك قيد المراجعة', 'Your request is under review')}</div>
                 <div style={P}>
                     {s.submittedAt
@@ -494,16 +611,18 @@ const VerificationCard: React.FC = () => {
                 <div style={{ ...P, marginTop: 6 }}>
                     {kindName(s.docKind)}{s.docNumber ? ` · ${maskNum(s.docNumber)}` : ''}
                 </div>
+                {lackingDoc}
                 {feedback}
                 {withdrawBtn}
             </section>
         );
     }
 
-    // ── ✅ موثَّق — والتجديد مسموحٌ والتوثيق قائم ──
+    // ── ✅ موثَّق — ويُحدّث سجلَّه بنفسه والتوثيق قائم (v17.56، أمرُ ناصر) ──
     if (s && status === 'approved') {
+        const why = rejectReason(refused?.code);
         return (
-            <section style={box('#0d9488')}>
+            <section id={CARD_ID} style={box('#0d9488')}>
                 <div style={H}>✅ {t('متجرك موثّق', 'Your store is verified')}</div>
                 <div style={P}>
                     {kindName(s.docKind)}
@@ -517,18 +636,36 @@ const VerificationCard: React.FC = () => {
                             `Your document expires on ${fmtDate(s.docExpiry, false)} — renew before then so your badge is not interrupted.`)}
                     </div>
                 )}
-                {/* 🪤 تجديدٌ قيد المراجعة والمتجر موثَّقٌ بعد: لا يُعرض زرّ تجديدٍ
-                    ثانٍ (تردّه القاعدة بـ`ALREADY_PENDING`)، بل حالةُ الطلب وسحبُه. */}
-                {s.hasOpen ? (
-                    <>
-                        <div style={QUOTE}>
-                            {t(`🔄 طلب تجديدٍ قيد المراجعة — ومتجرك يبقى موثّقاً حتى يُبَتّ فيه. نراجعه خلال ${slaAr} عادةً.`,
-                                `🔄 A renewal request is under review — your store stays verified until it is decided. We usually review within ${slaEn}.`)}
+                {refused && (
+                    <div style={QUOTE}>
+                        <div style={{ fontWeight: 900 }}>
+                            ❌ {refused.sentAt
+                                ? t(`لم يُقبل التحديث الذي أرسلته في ${fmtDate(refused.sentAt, true)}.`, `The update you sent on ${fmtDate(refused.sentAt, false)} was not accepted.`)
+                                : t('لم يُقبل آخر تحديث أرسلته.', 'Your last update was not accepted.')}
                         </div>
-                        {feedback}
-                        {withdrawBtn}
+                        {why && <div>{t(why.merchantAr, why.merchantEn)}</div>}
+                        {refused.note && <div>{t('ملاحظة المراجع:', 'Reviewer’s note:')} {refused.note}</div>}
+                        <div>{t('ومتجرك ما زال موثّقا كما هو.', 'Your store is still verified as it was.')}</div>
+                    </div>
+                )}
+                {open ? (
+                    <>
+                        <div style={P}>
+                            {updates === 'cr'
+                                ? t('أرسل بيانات سجلك الجديد وصورته فنراجعها.', 'Send your new registration details and its image and we will review them.')
+                                : t('أرسل بيانات وثيقتك الجديدة فنراجعها.', 'Send your new document details and we will review them.')}{' '}
+                            {t('ويبقى متجرك موثّقا كما هو حتى نعتمد الجديد.', 'Your store stays verified as it is until the new one is approved.')}
+                        </div>
+                        {form}
                     </>
-                ) : open ? form : (s.docExpiry ? again(t('جدّد التوثيق', 'Renew verification')) : null)}
+                ) : (
+                    <>
+                        {feedback}
+                        {!noKinds && <div style={{ marginTop: 14 }}>
+                            <button type="button" onClick={() => openForm(s)} style={GHOST}>{s.docExpiry && updates !== 'cr' ? t('جدّد التوثيق', 'Renew verification') : UPDATE}</button>
+                        </div>}
+                    </>
+                )}
             </section>
         );
     }
@@ -537,7 +674,7 @@ const VerificationCard: React.FC = () => {
     if (s && status === 'rejected') {
         const r = rejectReason(s.rejectCode);
         return (
-            <section style={box('#dc2626')}>
+            <section id={CARD_ID} style={box('#dc2626')}>
                 <div style={H}>❌ {t('لم نستطع توثيق متجرك', 'We could not verify your store')}</div>
                 <div style={P}>
                     {r ? t(r.merchantAr, r.merchantEn) : t('لم تُذكر لنا تفاصيل أكثر من ذلك.', 'No further detail was recorded.')}
@@ -555,7 +692,7 @@ const VerificationCard: React.FC = () => {
     // ── ⌛ انتهت الصلاحية ──
     if (s && status === 'expired') {
         return (
-            <section style={box('#f59e0b')}>
+            <section id={CARD_ID} style={box('#f59e0b')}>
                 <div style={H}>⌛ {t('انتهت صلاحية توثيقك', 'Your verification has expired')}</div>
                 <div style={P}>
                     {s.docExpiry
@@ -576,7 +713,7 @@ const VerificationCard: React.FC = () => {
     if (s && status === 'revoked') {
         const r = rejectReason(s.rejectCode);
         return (
-            <section style={box('#dc2626')}>
+            <section id={CARD_ID} style={box('#dc2626')}>
                 <div style={H}>🚫 {t('سُحب توثيق متجرك', 'Your store’s verification was revoked')}</div>
                 <div style={P}>
                     {s.adminNote || (r ? t(r.merchantAr, r.merchantEn) : t('لم تُذكر لنا تفاصيل أكثر من ذلك.', 'No further detail was recorded.'))}
@@ -601,7 +738,7 @@ const VerificationCard: React.FC = () => {
 
     // ── 🪪 لا توثيق بعد (ويشمل المسحوب والمُستبدَل: الطريق أمامه النموذج) ──
     return (
-        <section style={box('#f59e0b')}>
+        <section id={CARD_ID} style={box('#f59e0b')}>
             <div style={H}>🪪 {t('وثّق متجرك', 'Verify your store')}</div>
             <div style={P}>
                 {t('التوثيق يعني أن تاكي تأكّدت أن خلف هذا المتجر جهةً حقيقية باسمٍ مسجَّل. المشتري يرى ذلك على صفحتك، وهو أكثر ما يطمئنه قبل أن يدفع لمتجرٍ لم يشترِ منه من قبل.',

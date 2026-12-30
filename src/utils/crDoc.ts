@@ -11,10 +11,12 @@
  *    مقروءاً. (وبـ`THUMB` ٦٠٠ كان يصير غيرَ مقروء.)
  * 🪤 و`PDF` يمرّ **كما هو**: الضاغطُ يرسم على لوحةٍ فيحوّل المستندَ صورةً
  *    بيضاء. والمستودعُ يقبله، وسقفُه يحكم.
- * 🪤 **والنوعُ من بايتات الملفّ لا من اسمه** (v17.55): ملفٌّ لا يعرف المتصفّحُ امتدادَه يصل بلا نوع، فكان يمرّ ويُخزَّن صورةً
- *    وهو ليس صورة، فلا يرى المراجعُ إلّا مربّعاً مكسوراً.
+ * 🪤 **والنوعُ من بايتات الملفّ لا من اسمه** (v17.55): ملفٌّ لا يعرف المتصفّحُ امتدادَه يصل بلا نوع.
+ * 🔴 v17.56 (أمرُ ناصر) — **وما لا يُقرأ يُقال للمدير لا للتاجر**: ملفٌّ تالفٌ أو بصيغةٍ لا يرسمها جهازُ التاجر يُرسل كما
+ *    هو بلا كلمة، وشاشةُ المراجعة (`RegisterDoc`) تقول إنه لا يُعرض وتُنزّله. ولا يُردّ إلّا ما لا يمكن إرسالُه: ملفٌّ لم
+ *    يصل من الجهاز، وملفٌّ فوق السقف.
  */
-import { fileKind, type FileKind } from './fileKind';
+import { fileKind } from './fileKind';
 import { compressImage } from './imageCompression';
 
 /** ما يعرضه الجهازُ للاختيار: ما يُخزَّن (`FileKind`)، وصيغُ كاميرا آيفون التي تُحوَّل عند الضغط. */
@@ -24,36 +26,36 @@ export const CR_DOC_PICK = 'image/jpeg,image/png,image/webp,image/heic,image/hei
 export const CR_DOC_MAX_BYTES = 2 * 1024 * 1024;
 
 /** ضغطُ المستند: عريضٌ ليُقرأ، صغيرٌ ليُخزَّن. */
-export const CR_DOC_COMPRESS = { maxDim: 1600, quality: 0.75, skipUnderBytes: 0, minWidth: 0, strict: true };
+export const CR_DOC_COMPRESS = { maxDim: 1600, quality: 0.75, skipUnderBytes: 0, minWidth: 0, redraw: true };
+
+/** الملفُّ كما يُرفع، أو `null`: ملفٌّ في السحابة لم يكتمل تنزيلُه، فلا بايتاتَ فيه تُرسل. */
+const ready = async (file: File): Promise<File | null> => {
+    const as = (f: File, type: string) => (f.type === type ? f : new File([f], f.name, { type }));
+    try {
+        if (!file?.size) return null;
+        const given = await fileKind(file);
+        const out = await compressImage(given ? as(file, given) : file, CR_DOC_COMPRESS);   // وما لا يُرسم على هذا الجهاز يعود كما هو
+        // 🪤 المستودعُ لا يقبل إلّا الأنواعَ الأربعة، فما لا نعرفه يُسمّى صورة. ولا يُخدع به المراجع: شاشتُه تقرأ البايتات لا الاسم
+        return as(out, (await fileKind(out)) ?? 'image/jpeg');
+    } catch { return null; }
+};
 
 /**
- * يُجهّز الملفَّ للرفع: يضغط الصورَ ويمرّر PDF.
- * يُرجع الملفَّ الجاهز، أو رسالةَ رفضٍ يفهمها المستخدم.
+ * يُجهّز الملفَّ للرفع: يضغط الصورَ، ويمرّر PDF وما لا يُرسم هنا كما هما.
+ * يُرجع الملفَّ الجاهز، أو ما يفعله التاجرُ حين لا يمكن إرسالُه.
  */
 export async function prepareCrDoc(
     file: File, isRTL: boolean,
 ): Promise<{ ok: true; file: File } | { ok: false; error: string }> {
     const L = (ar: string, en: string) => (isRTL ? ar : en);
-    if (!file) return { ok: false, error: L('لم يُختَر ملف.', 'No file selected.') };
-
-    const as = (f: File, type: string) => (f.type === type ? f : new File([f], f.name, { type }));
-    let out = file, kind: FileKind | null = null;
-    try {
-        const given = await fileKind(file);
-        out = await compressImage(given ? as(file, given) : file, CR_DOC_COMPRESS);   // وما ليس صورةً يعود منه كما هو
-        kind = await fileKind(out);
-    } catch { /* ملفٌّ لم يصل الجهاز (في السحابة)، أو صورةٌ تالفة: يُقال ذلك أدناه، ولا يصل المراجعَ مربّعٌ مكسور */ }
-    if (!kind) {
-        return { ok: false, error: L('تعذّرت قراءة هذا الملف. صوّر السجل بكاميرا جوالك، أو أرفقه ملف PDF.', 'This file could not be read. Take a photo of the certificate with your phone, or attach it as a PDF.') };
-    }
-    out = as(out, kind);
-
+    const out = await ready(file);
+    if (!out) return { ok: false, error: L('لم يصل الملف من جهازك. اختره مرة أخرى.', 'The file did not arrive from your device. Choose it again.') };
     if (out.size > CR_DOC_MAX_BYTES) {
         return {
             ok: false,
             error: L(
-                `الملفُّ كبير (${(out.size / 1048576).toFixed(1)} م.ب) — صوّر السجلَّ بوضوحٍ أو أرفق PDF أصغر.`,
-                `File too large (${(out.size / 1048576).toFixed(1)} MB) — retake the photo or attach a smaller PDF.`,
+                `الملف كبير (${(out.size / 1048576).toFixed(1)} م.ب). أرفق لقطة شاشة للسجل، أو ملف PDF أصغر.`,
+                `File too large (${(out.size / 1048576).toFixed(1)} MB). Attach a screenshot of the certificate, or a smaller PDF.`,
             ),
         };
     }

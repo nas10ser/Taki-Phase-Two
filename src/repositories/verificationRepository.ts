@@ -85,6 +85,23 @@ export interface MyVerification {
     confirmationDue: string | null;
 }
 
+/** v17.56 — تحديثٌ لم يُقبل، والمتجرُ ما زال موثّقاً بسجلّه المعتمد. */
+export interface RefusedUpdate { code: RejectCode | null; note: string | null; sentAt: string | null }
+
+/** v17.56 — ما كتبه التاجرُ في طلبٍ له. */
+export interface SentRegister { docKind: DocKind; docNumber: string; name: string; docExpiry: string | null }
+/** v17.56 — طلباتُ المتجر كما هي في القاعدة (`mySends`). */
+export interface MySends {
+    /** المفتوح؛ و`hasDoc`: وصلت صورتُه. */
+    open: (SentRegister & { id: string; hasDoc: boolean }) | null;
+    refused: RefusedUpdate | null;
+    /** آخرُ ما كتبه ولم يُعتمد (رُدّ أو سحبه): يُملأ به النموذجُ ليُصحّحه، لا بالمعتمد القديم. */
+    typed: SentRegister | null;
+}
+
+/** v17.56 — ما هو معتمدٌ الآن للمتجر الذي أرسل الطلب. */
+export interface CurrentRegister { docKind: DocKind; docNumber: string; legalName: string | null; docExpiry: string | null; decidedAt: string | null }
+
 /** صفٌّ في طابور المراجعة (`admin_list_verifications`). */
 export interface AdminVerificationRow {
     id: string;
@@ -109,6 +126,11 @@ export interface AdminVerificationRow {
     nameMatches: boolean;
     /** v17.18 — مسارُ صورة السجل في مستودع `verifications` الخاصّ. */
     docPath: string | null;
+    /**
+     * v17.56 — السجلُّ المعتمدُ الآن للمتجر نفسِه، فالطلبُ تحديثٌ له لا توثيقٌ أوّل · `null` = ليس موثّقاً.
+     * 🪤 وغيابُه (`undefined`) = لم يُقرأ: لا يُقال للمراجع عنه «ليس موثّقاً».
+     */
+    current?: CurrentRegister | null;
 }
 
 /**
@@ -326,6 +348,34 @@ const mapAdminRow = (r: any): AdminVerificationRow => ({
     docPath: r.doc_path ?? null,
 });
 
+const sameNumber = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** أهو الطلبُ نفسُه؟ يُقارَن كلُّ ما كتبه: رقمٌ واحدٌ باسمٍ صحّحه التاجرُ طلبٌ آخر. */
+export const sameRegister = (a: SentRegister, b: SentRegister): boolean =>
+    a.docKind === b.docKind && sameNumber(a.docNumber, b.docNumber) && a.name.trim() === b.name.trim() && (a.docExpiry || '') === (b.docExpiry || '');
+
+/**
+ * v17.56 — يضع بجانب كلّ طلبٍ مفتوحٍ ما هو معتمدٌ لمتجره. ولا يُنذَر المراجعُ بأن الرقمَ «في طلبٍ آخر» وهو رقمُ
+ * المتجر نفسِه: رقمٌ معتمدٌ لمتجرٍ لا يقبله الخادمُ من غيره (`idx_ver_number` و`NUMBER_TAKEN`).
+ * 🪤 وRLS تُصفّر النتيجةَ **بلا خطأ** ⇒ يُقرأ الطلبُ المفتوح نفسُه معها شاهداً (كما في `lastRevocation`).
+ */
+const withCurrent = async (rows: AdminVerificationRow[]): Promise<AdminVerificationRow[]> => {
+    const open = rows.filter((r) => r.status === 'submitted');
+    if (!open.length) return rows;
+    const { data, error } = await supabase.from('store_verifications')
+        .select('id,store_id,status,doc_kind,doc_number,legal_name,doc_expiry,decided_at')
+        .in('store_id', open.map((r) => r.storeId)).in('status', ['submitted', 'approved']);
+    if (error) { logger.warn('store_verifications (approved):', error.message); return rows; }
+    const read: any[] = data || [];
+    return rows.map((r) => {
+        if (r.status !== 'submitted' || !read.some((x) => x.id === r.id)) return r;
+        const x = read.find((v) => v.store_id === r.storeId && v.status === 'approved');
+        if (!x) return { ...r, current: null };
+        const current: CurrentRegister = { docKind: x.doc_kind, docNumber: String(x.doc_number), legalName: x.legal_name ?? null, docExpiry: x.doc_expiry ?? null, decidedAt: x.decided_at ?? null };
+        const own = current.docKind === r.docKind && sameNumber(current.docNumber, r.docNumber);
+        return { ...r, current, dupNumber: r.dupNumber && !own };
+    });
+};
+
 export const verificationRepository = {
     /**
      * حالة متجري. تُفرّق ثلاثَ حالاتٍ لا اثنتين (درس `storePolicies` في v14.18):
@@ -338,6 +388,25 @@ export const verificationRepository = {
         if (error) { logger.warn('my_verification_state:', error.message); return { ok: false, msg: error.message }; }
         if (data == null) return { ok: true, state: null };
         return { ok: true, state: mapMyState(data) };
+    },
+
+    /**
+     * v17.56 — ما لا تقوله `my_verification_state` (صفٌّ واحد): هل وصلت صورةُ الطلب المفتوح، وهل رُدّ لمتجرٍ ما زال موثّقاً
+     * تحديثٌ ولماذا، وما كتبه فيه. تُقرأ صفوفُ المتجر نفسِه (`ver_select_own`). `undefined` = تعذّرت القراءة، فيبقى المعروض.
+     */
+    mySends: async (storeId: string): Promise<MySends | undefined> => {
+        const { data, error } = await supabase.from('store_verifications')
+            .select('id,status,doc_kind,doc_number,claimed_name,doc_expiry,doc_path,reject_code,admin_note,submitted_at')
+            .eq('store_id', storeId).order('submitted_at', { ascending: false, nullsFirst: false }).limit(10);
+        if (error) { logger.warn('store_verifications (own):', error.message); return undefined; }
+        const last = (...of: string[]): any => (data as any[] | null)?.find((r) => of.includes(r.status));
+        const sent = (r: any): SentRegister => ({ docKind: r.doc_kind, docNumber: String(r.doc_number ?? ''), name: String(r.claimed_name ?? ''), docExpiry: r.doc_expiry ?? null });
+        const open = last('submitted'), judged = last('approved', 'rejected'), closed = last('approved', 'rejected', 'withdrawn');
+        return {
+            open: open ? { ...sent(open), id: open.id, hasDoc: !!open.doc_path } : null,
+            refused: !open && judged?.status === 'rejected' ? { code: judged.reject_code ?? null, note: judged.admin_note ?? null, sentAt: judged.submitted_at ?? null } : null,
+            typed: closed && closed.status !== 'approved' ? sent(closed) : null,
+        };
     },
 
     /**
@@ -387,6 +456,13 @@ export const verificationRepository = {
         });
         if (error) { logger.warn('verification doc upload:', error.message); return { ok: false, error: error.message, full: uploadQuotaReached(error) }; }
         return { ok: true, path };
+    },
+
+    /** v17.56 — صورةٌ وصلت بعد أن جُلب الطابور (للمراجع): مسارُها، و`null` = لم تصل بعد (أو تعذّرت القراءة). */
+    lateDoc: async (id: string): Promise<string | null> => {
+        const { data, error } = await supabase.from('store_verifications').select('doc_path').eq('id', id).limit(1);
+        if (error) logger.warn('store_verifications (doc):', error.message);
+        return (data as any[] | null)?.[0]?.doc_path ?? null;
     },
 
     /** يربط مسارَ الصورة بالطلب المفتوح. */
@@ -470,7 +546,7 @@ export const verificationRepository = {
         const nextCursor = rows.length === limit && rows.length > 0
             ? rows[rows.length - 1].submittedAt
             : null;
-        return { ok: true, rows, nextCursor };
+        return { ok: true, rows: await withCurrent(rows), nextCursor };
     },
 
     /**

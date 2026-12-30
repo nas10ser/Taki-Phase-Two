@@ -32,6 +32,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { startSharedWatch, stopSharedWatch, geolocationAvailable, WatchHandle } from '../../utils/liveWatch';
 import { supabase } from '../../services/supabaseClient';
+import { useApp } from '../../context/AppContext';
 import { GeoError, geoErrorMessage } from '../../utils/helpers';
 import { arCount, SECONDS, MINUTES, HOURS } from '../../utils/arPlural';
 
@@ -125,6 +126,7 @@ const btn = (bg: string, fg = '#fff'): React.CSSProperties => ({
 });
 
 const DeliveryTrackerCard: React.FC<Props> = ({ barcode, fulfillment, bookingStatus, isRTL, onAlert }) => {
+    const { platformSettings } = useApp();
     const [track, setTrack] = useState<TrackState | null>(null);
     const [loadErr, setLoadErr] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
@@ -443,11 +445,14 @@ const DeliveryTrackerCard: React.FC<Props> = ({ barcode, fulfillment, bookingSta
                     {/* حدٌّ تقنيّ في المتصفّحات لا حيلة لنا فيه: قفلُ الشاشة أو مغادرةُ
                         الصفحة يوقف `watchPosition`. قولُه للتاجر صراحةً خيرٌ من أن
                         يكتشفه من شكوى مشترٍ توقّفت خريطته — ومعه البديل الذي يعمل
-                        والشاشة مقفلة: «الموقع الحيّ» في بوت تيليجرام (v14.07). */}
+                        والشاشة مقفلة: «الموقع الحيّ» في بوت تيليجرام (v14.07)، إن كان يعمل. */}
                     <div style={{ fontWeight: 700, fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 6, lineHeight: 1.7, borderTop: '1px dashed var(--border-color)', paddingTop: 6 }}>
                         {isRTL
-                            ? '⚠️ أبقِ هذه الصفحة مفتوحة أثناء التوصيل: قفل الشاشة يوقف البثّ من المتصفّح. وللبثّ والشاشة مقفلة استعمل «الموقع الحيّ» من بوت تيليجرام.'
-                            : '⚠️ Keep this page open while delivering: locking the screen stops browser sharing. To keep sharing with the screen locked, use Telegram’s live location in the bot.'}
+                            ? '⚠️ أبقِ هذه الصفحة مفتوحة أثناء التوصيل: قفل الشاشة يوقف البثّ من المتصفّح.'
+                            : '⚠️ Keep this page open while delivering: locking the screen stops browser sharing.'}
+                        {platformSettings?.telegramBotEnabled === true && (isRTL
+                            ? ' وللبثّ والشاشة مقفلة استعمل «الموقع الحيّ» من بوت تيليجرام.'
+                            : ' To keep sharing with the screen locked, use Telegram’s live location in the bot.')}
                     </div>
                 </div>
             )}

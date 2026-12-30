@@ -513,7 +513,7 @@ module.exports = { world, full, row };
         pageDown('الصفحةُ تقول «لا توجد إشعارات»', ') : feed.failed ? null : feed.busy ? (', ') : feed.busy ? (', ['page'], ['retry', 'empty']),
         pageDown('والتعذّرُ لا يُقال', '{feed.failed && <LoadFailed', '{false && <LoadFailed', ['page', 'more'], ['empty', 'bulk']),
         brDown('«عرض المزيد» يُفرغ ما ظهر', 'if (!p.ok) return;', 'if (!p.ok) { setPages([]); return; }', ['more'], ['empty', 'page']),
-        liList('التعذّرُ يُفرغ القائمة', 'if (!p.ok || mine < answered.current', 'if (mine < answered.current', ['keeps'], ['quiet', 'arrives']),
+        liList('التعذّرُ يُفرغ القائمة', 'if (!p.ok) return false;', '', ['keeps'], ['quiet', 'arrives']),
         liList('قائمةٌ لمن خرج', 'clear: () => { answered.current = ++asked.current; put(NO_NOTIFS); }', 'clear: () => put(NO_NOTIFS)', ['leftAccount'], ['keeps']),
         stList('الجوابُ القديم يعيد المحذوف', 'const kept = withoutGone(rows, asked), came', 'const kept = rows, came', ['lateList'], ['keeps', 'quiet']),
         stList('ويعيد عددَه', 'unreadTotal - rows.filter(n => gone.has(n.id) && !n.isRead).length', 'unreadTotal', ['lateList'], ['keeps', 'quiet']),

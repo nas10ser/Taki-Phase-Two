@@ -11,6 +11,7 @@
  *  ③ ومعها: الطلبُ ⇐ الصورةُ في مجلّد الحساب ⇐ الربطُ بمسارها **وحده**.
  *  ④ وفشلُ الرفع أو الربط يُقال، ولا بشرى نجاحٍ فوقه، والمخرجُ المذكور موجودٌ على الشاشة.
  *  ⑤ والصورةُ تُضغط قبل الرفع، والسقفُ يُقاس على المضغوط، وPDF يمرّ كما هو.
+ *     وما لا يُقرأ يُرسل كما هو بلا كلمةٍ للتاجر (أمرُ ناصر، ٣٠ ديسمبر: «ليس هناك داع لابلاغ التاجر بها وانما هي خاصه بالادمن»).
  *  ⑥ والأدمنُ يفتح الصورةَ برابطٍ موقَّتٍ يعمل داخل التطبيق.
  *  ⑦ والمستودعُ خاصٌّ بسقفٍ وسياسات، والقاعدةُ لا تحفظ رقمَ هويّة.
  *  🔨 وكلُّ فحصٍ يُكسر فيسقط.
@@ -53,14 +54,14 @@ class FakeFile extends Blob {
 }
 const KB = 1024;
 /** أوّلُ بايتات كلّ صيغة: النوعُ يُقرأ منها لا من الاسم. */
-const HEAD = { 'image/jpeg': [0xFF, 0xD8, 0xFF, 0xE0], 'image/png': [0x89, 0x50, 0x4E, 0x47], 'image/webp': [...Buffer.from('RIFF0000WEBP')], 'application/pdf': [...Buffer.from('%PDF-1.7')], 'image/heic': [0, 0, 0, 24, ...Buffer.from('ftypheic')], 'text/html': [...Buffer.from('<!doctype html>')] };
+const HEAD = { 'image/jpeg': [0xFF, 0xD8, 0xFF, 0xE0], 'image/png': [0x89, 0x50, 0x4E, 0x47], 'image/webp': [...Buffer.from('RIFF0000WEBP')], 'application/pdf': [...Buffer.from('%PDF-1.7')], 'image/heic': [0, 0, 0, 24, ...Buffer.from('ftypheic')], 'image/gif': [...Buffer.from('GIF89a')], 'text/html': [...Buffer.from('<!doctype html>')] };
 const file = (size, bytes = 'image/jpeg', name = 'cr.jpg', type = bytes) => { const b = Buffer.alloc(size); Buffer.from(HEAD[bytes]).copy(b); return new FakeFile([b], name, { type }); };
 
-/** ضاغطٌ بديل: يُخرج `small` ويحفظ ما طُلب منه — أو يرمي. */
+/** ضاغطٌ بديل: يُخرج `small` ويحفظ ما طُلب منه — أو يعيد ما لم يرسمه كما هو (`broken`). */
 const loadDoc = (t, { small = 300 * KB, broken = false, same = false } = {}) => {
     const asked = [];
     const load = makeLoader({ patched: { [DOC]: t.doc }, globals: { File: FakeFile }, stubs: { imageCompression: {
-        compressImage: async (f, o) => { if (!f.type.startsWith('image/')) return f; asked.push(o); if (broken) throw new Error('decode_failed'); return same ? f : file(small); },
+        compressImage: async (f, o) => { if (!f.type.startsWith('image/')) return f; asked.push(o); return same || broken ? f : file(small); },
     } } });
     return { ...load(DOC), asked };
 };
@@ -80,14 +81,17 @@ const loadReal = (t, { w = 3000, h = 4000, drawn = 300, decodes = true, canvas =
 /** بطاقةُ التاجر نفسُها، بمستودع البيانات نفسِه، على خادمٍ بديل: `upload`/`link` نجح أم لا. */
 const openCard = async (t, language, { upload = true, link = true, shrink = async () => file(300 * KB), crypto = webcrypto } = {}) => {
     const sent = [];
-    let open = false;
+    let open = false, row = null;
     const state = () => ({ ok: true, mode: 'required', sla_hours: 24, verified: false, has_open: open, status: open ? 'submitted' : 'none' });
+    const own = { select: () => own, eq: () => own, order: () => own, limit: async () => ({ data: open ? [row] : [], error: null }) };
     const supabase = {
+        from: () => own,
         rpc: async (fn, args) => {
             if (fn === 'my_verification_state') return { data: state(), error: null };
             sent.push({ fn, args: JSON.parse(JSON.stringify(args ?? null)) });
-            if (fn === 'merchant_submit_verification') { open = true; return { data: { ok: true, id: 'v1' }, error: null }; }
+            if (fn === 'merchant_submit_verification') { open = true; row = { id: 'v1', status: 'submitted', doc_kind: args.p_kind, doc_number: args.p_number, claimed_name: args.p_legal_name, doc_expiry: args.p_expiry, doc_path: null }; return { data: { ok: true, id: 'v1' }, error: null }; }
             if (fn === 'merchant_withdraw_verification') { open = false; return { data: { ok: true }, error: null }; }
+            if (fn === 'merchant_set_verification_doc' && link) row.doc_path = args.p_doc_path;
             if (fn === 'merchant_set_verification_doc') return { data: link ? { ok: true, id: 'v1' } : { ok: false, error: 'NOT_OPEN' }, error: null };
             return { data: null, error: { message: `لا دالّةَ ${fn}` } };
         },
@@ -99,6 +103,7 @@ const openCard = async (t, language, { upload = true, link = true, shrink = asyn
     const load = makeLoader({
         patched: { [CARD]: t.card, [REPO]: t.repo, [DOC]: t.doc, [NEW_ID]: t.newId }, globals: { File: FakeFile, crypto },
         stubs: {
+            'utils/anchorJump': { jumpToAnchor: () => () => {}, isAnchorOnScreen: () => true },
             'services/supabaseClient': { supabase }, 'utils/logger': { logger: { info() {}, warn() {}, error() {}, debug() {} } },
             'react-router-dom': { useHistory: () => ({ push() {} }) },
             'utils/helpers': { normalizeArabicNumerals: (x) => x },
@@ -147,7 +152,7 @@ const cases = async (t) => {
     }
     { // ③ الطلب ⇐ الصورة ⇐ الربط
         const c = await openCard(t, 'ar'); await fillCr(c, 'ar'); await c.attach();
-        const ready = c.ui.text().includes('جاهزة — 300 كيلوبايت بعد الضغط.');
+        const ready = c.ui.text().includes('جاهزة — 300 كيلوبايت.');
         await c.send();
         const [ask, up, link] = c.sent;
         out.sends = ready && c.sent.length === 3 && ask.fn === 'merchant_submit_verification'
@@ -184,11 +189,12 @@ const cases = async (t) => {
     }
     { // ④ ما تعذّر يُقال
         const told = [];
-        for (const [plan, ar, en] of [[{ upload: false }, 'تعذّر رفعُ الصورة — اسحب الطلب', 'could not upload — withdraw it'], [{ link: false }, 'تعذّر ربطُ الصورة — اسحب الطلب', 'could not be linked — withdraw it'],
-            [{ upload: 'insert into "objects" - STORAGE_QUOTA_EXCEEDED' }, `${uploadQuotaText(true)} وصل طلبُك بلا الصورة: اسحبه وأرسله من جديد معها حين يعود الرفع.`, `${uploadQuotaText(false)} Your request arrived without the image: withdraw it and send it again with the image once uploads resume.`]]) {
+        const LOST = ['وصل طلبُك، لكن تعذّر إرسال صورة السجل. أرسلها من جديد.', 'We have your request, but the register image did not arrive. Please send it again.'];
+        for (const [plan, ar, en] of [[{ upload: false }, ...LOST], [{ link: false }, ...LOST],
+            [{ upload: 'insert into "objects" - STORAGE_QUOTA_EXCEEDED' }, uploadQuotaText(true), uploadQuotaText(false)]]) {
             for (const [language, text, green, exit] of [['ar', ar, 'وصلنا طلبك.', 'اسحب الطلب'], ['en', en, 'We have your request.', 'Withdraw']]) {
                 const c = await openCard(t, language, plan); await fillCr(c, language); await c.attach(); await c.send();
-                told.push(c.ui.text().includes(text) && !c.ui.text().includes(green) && c.ui.buttons(exit).length === 1);
+                told.push(c.ui.text().includes(text) && !c.ui.text().includes(green) && c.ui.buttons(exit).length === 1 && c.ui.buttons(language === 'ar' ? 'أرسل الصورة' : 'Send the image').length === 1 && c.inputs().length === 1);
             }
         }
         out.tells = told.length === 6 && told.slice(0, 4).every(Boolean);
@@ -200,44 +206,53 @@ const cases = async (t) => {
         out.shrinks = phone.ok && phone.file.size === 300 * KB && d.asked.length === 1 && d.asked[0].maxDim >= 1400;
         const pdf = await d.prepareCrDoc(file(120 * KB, 'application/pdf', 'cr.pdf'), true);
         const bigPdf = await d.prepareCrDoc(file(3 * KB * KB, 'application/pdf', 'cr.pdf'), false);
-        const stuck = await loadDoc(t, { small: 3 * KB * KB }).prepareCrDoc(file(9 * KB * KB), true);
+        const stuck = await loadDoc(t, { small: 3 * KB * KB }).prepareCrDoc(file(9 * KB * KB), true), heavy = await loadReal(t, { decodes: false }).prepareCrDoc(file(5 * KB * KB), true);
         out.limits = pdf.ok && pdf.file.size === 120 * KB && d.asked.length === 1 && !bigPdf.ok && /too large/i.test(bigPdf.error)
-            && !stuck.ok && /كبير/.test(stuck.error) && d.CR_DOC_MAX_BYTES === 2097152;
+            && !stuck.ok && /كبير/.test(stuck.error) && heavy.error === 'الملف كبير (5.0 م.ب). أرفق لقطة شاشة للسجل، أو ملف PDF أصغر.' && d.CR_DOC_MAX_BYTES === 2097152;
     }
-    { // ⑤أ صورةٌ تالفةٌ أو ملفٌّ لم يصل الجهاز: يُقال للتاجر الآن، لا يصل المراجعَ مربّعٌ مكسور
-        const spoilt = loadReal(t, { decodes: false }), away = file(200 * KB); away.slice = () => ({ arrayBuffer: async () => { throw new Error('NotReadableError'); } });
-        const said = [await spoilt.prepareCrDoc(file(200 * KB), true), await loadReal(t).prepareCrDoc(away, true)], other = await spoilt.compressImage(file(200 * KB));
-        out.damaged = said.every((r) => r.ok === false && /^تعذّرت قراءة هذا الملف/.test(r.error)) && other.size === 200 * KB;   // وصورُ العروض كما كانت
+    { // ⑤أ (v17.56، أمرُ ناصر) ما لا يُقرأ — تالفٌ، أو ليس صورة، أو جهازٌ لا يعطي لوحة — يُرسل كما هو، ولا كلمةَ للتاجر عنه
+        const src = file(200 * KB), whole = async (o) => { const d = loadReal(t, o), got = await d.prepareCrDoc(src, true); return got.ok && got.file.size === src.size && got.file.type === 'image/jpeg' && await d.compressImage(src) === src; };
+        const quiet = [await whole({ decodes: false }), await whole({ canvas: 'none' }), await whole({ canvas: 'empty' })];
+        for (const [language, ready] of [['ar', 'جاهزة — 40 كيلوبايت.'], ['en', 'Ready — 40 KB.']]) {
+            const c = await openCard(t, language, { shrink: async (f) => f }); await fillCr(c, language);
+            const kept = await c.choose(file(40 * KB, 'text/html', 'text.jpg', 'image/jpeg')); await c.ui.settle();
+            quiet.push(kept === 'cr.jpg' && c.ui.text().includes(ready) && c.ui.all((e) => e.props?.role === 'alert').length === 0);
+            await c.send();
+            quiet.push(c.sent.length === 3 && c.sent[1].size === 40 * KB && c.sent[1].as === 'image/jpeg' && c.sent[2].args.p_doc_path === c.sent[1].path && c.ui.text().includes(language === 'ar' ? 'وصلنا طلبك.' : 'We have your request.'));
+        }
+        out.damaged = quiet.length === 7 && quiet.every(Boolean);
+    }
+    { // ⑤ز لا بايتاتَ فيه: لا شيء يُرسل، فيُطلب اختيارُه ثانيةً
+        const away = file(200 * KB); away.slice = () => ({ arrayBuffer: async () => { throw new Error('NotReadableError'); } });
+        const d = loadReal(t), said = [await d.prepareCrDoc(away, true), await d.prepareCrDoc(file(0), true), await d.prepareCrDoc(away, false)];
+        out.nothing = said.map((r) => (r.ok ? 'مرّ' : r.error)).join('|') === ['لم يصل الملف من جهازك. اختره مرة أخرى.', 'لم يصل الملف من جهازك. اختره مرة أخرى.', 'The file did not arrive from your device. Choose it again.'].join('|');
     }
     { // ⑤ج ما يُرفع هو ما رسمناه دائماً: ملفٌّ صغيرٌ بمقاسٍ هائلٍ كان يمرّ كما هو لأن المضغوطَ أثقلُ منه
-        const wide = loadReal(t, { w: 16000, h: 16000, drawn: 400 }), got = await wide.prepareCrDoc(file(50 * KB, 'image/png', 'cr.png'), true), deal = await wide.compressImage(file(200 * KB, 'image/png', 'deal.png'));
-        out.redrawn = got.ok && got.file.type === 'image/jpeg' && got.file.size === 400 * KB && wide.drew[0].join() === '1600,1600' && deal.type === 'image/png';
+        const wide = loadReal(t, { w: 16000, h: 16000, drawn: 400 }), move = file(90 * KB, 'image/gif', 'cr.gif'), gif = await loadReal(t).prepareCrDoc(move, true), got = await wide.prepareCrDoc(file(50 * KB, 'image/png', 'cr.png'), true), deal = await wide.compressImage(file(200 * KB, 'image/png', 'deal.png'));
+        out.redrawn = got.ok && got.file.type === 'image/jpeg' && got.file.size === 400 * KB && wide.drew[0].join() === '1600,1600' && deal.type === 'image/png'
+            && gif.ok && gif.file.size === 300 * KB && await loadReal(t, { drawn: 30 }).compressImage(move) === move;   // وبانرُ GIF المتحرّكُ كما هو
     }
     { // ⑤د اختار ملفّاً ثمّ غيرَه والأوّلُ يُجهَّز: المرسَلُ هو الأخير
         let open; const slow = new Promise((r) => { open = r; }), c = await openCard(t, 'ar', { shrink: async (f) => { if (f.size === 9 * KB) { await slow; return file(111 * KB); } return file(222 * KB); } });
         await fillCr(c, 'ar'); const first = c.choose(file(9 * KB)); await c.ui.settle(); await c.choose(file(8 * KB)); await c.ui.settle(); open(); await first; await c.ui.settle();
         const shown = c.ui.text().includes('جاهزة — 222 كيلوبايت'); await c.send(); out.latest = shown && c.sent[1]?.size === 222 * KB;
     }
-    { // ⑤هـ ملفٌّ رُفض ثمّ اكتمل تنزيلُه: المتصفّحُ لا يُبلّغ باختياره ثانيةً والحقلُ يحمله
-        let whole = false; const c = await openCard(t, 'ar', { shrink: async () => { if (!whole) throw new Error('decode_failed'); return file(222 * KB); } });
-        await fillCr(c, 'ar'); const refused = await c.choose(file(9 * KB)); await c.ui.settle(); whole = true; const taken = await c.choose(file(9 * KB)); await c.ui.settle();
-        out.retry = refused === '' && taken === 'cr.jpg' && c.ui.text().includes('جاهزة — 222 كيلوبايت');
+    { // ⑤هـ ملفٌّ لم يكتمل تنزيلُه من السحابة ثمّ اكتمل: المتصفّحُ لا يُبلّغ باختياره ثانيةً والحقلُ يحمله
+        const away = file(9 * KB); away.slice = () => ({ arrayBuffer: async () => { throw new Error('NotReadableError'); } });
+        const c = await openCard(t, 'ar', { shrink: async () => file(222 * KB) }), told = () => c.ui.text().includes('لم يصل الملف من جهازك');
+        await fillCr(c, 'ar'); const refused = await c.choose(away); await c.ui.settle(); const asked = told(); const taken = await c.choose(file(9 * KB)); await c.ui.settle();
+        out.retry = refused === '' && asked && taken === 'cr.jpg' && !told() && c.ui.text().includes('جاهزة — 222 كيلوبايت');
     }
-    { // ⑤و جهازٌ لا يعطي لوحةً (ذاكرتُه ممتلئة): السجلُّ يُردّ لا يُرفع أصلُه، وصورةُ العرض تبقى كما هي
-        const is = async (canvas) => { const d = loadReal(t, { canvas }), src = file(200 * KB); return (await d.prepareCrDoc(src, true)).ok === false && await d.compressImage(src, {}) === src; };
-        out.canvas = await is('none') && await is('empty');
-    }
-    { // ⑤ب ما ليس صورةً ولا PDF لا يُخزَّن باسمهما، وما هو منهما يُخزَّن بنوعه ولو لم يقله المتصفّح
-        const d = loadDoc(t), is = async (...a) => { const got = await d.prepareCrDoc(file(...a), true); return got.ok ? got.file.type : got.error; };
-        const refused = 'تعذّرت قراءة هذا الملف. صوّر السجل بكاميرا جوالك، أو أرفقه ملف PDF.';
-        out.kinds = await is(200 * KB, 'image/jpeg', 'cr', '') === 'image/jpeg' && (await d.prepareCrDoc(file(9 * KB * KB, 'image/jpeg', 'cr', ''), true)).file?.size === 300 * KB && await is(200 * KB, 'application/pdf', 'cr', '') === 'application/pdf'
-            && await is(200 * KB, 'application/pdf', 'cr.jpg', 'image/jpeg') === 'application/pdf' && await is(200 * KB, 'text/html', 'cr.jpg', '') === refused && await is(200 * KB, 'image/heic', 'cr.heic', '') === refused
-            && (await loadDoc(t, { broken: true }).prepareCrDoc(file(200 * KB, 'image/heic', 'cr.heic'), false)).error === 'This file could not be read. Take a photo of the certificate with your phone, or attach it as a PDF.'
+    { // ⑤ب ما هو صورةٌ أو PDF يُخزَّن بنوعه ولو لم يقله المتصفّح، وما لا نعرفه يُخزَّن بنوعٍ يقبله المستودعُ وبايتاتُه كما هي
+        const d = loadDoc(t), is = async (...a) => { const src = file(...a), got = await d.prepareCrDoc(src, true); return got.ok ? got.file.type + (got.file.size === src.size ? '' : '*') : got.error; };
+        out.kinds = await is(200 * KB, 'image/jpeg', 'cr', '') === 'image/jpeg*' && (await d.prepareCrDoc(file(9 * KB * KB, 'image/jpeg', 'cr', ''), true)).file?.size === 300 * KB && await is(200 * KB, 'application/pdf', 'cr', '') === 'application/pdf'
+            && await is(200 * KB, 'application/pdf', 'cr.jpg', 'image/jpeg') === 'application/pdf' && await is(200 * KB, 'text/html', 'cr.jpg', '') === 'image/jpeg' && await is(200 * KB, 'image/heic', 'cr.heic', '') === 'image/jpeg'
+            && (await loadDoc(t, { broken: true }).prepareCrDoc(file(200 * KB, 'image/heic', 'cr.heic'), false)).file?.type === 'image/jpeg'
             && (await loadDoc(t, { same: true }).prepareCrDoc(file(200 * KB, 'image/png', 'cr.jpg', 'image/jpeg'), true)).file.type === 'image/png';
     }
     { // ⑥ شاشةُ المراجعة: `window.open` لا تفتح شيئاً في التطبيق المثبَّت، بلا خطأ
         const r = strip(t.review); const repo = strip(t.repo);
-        out.review = /row\.docPath && \(\s*<RegisterDoc key=\{row\.docPath\} path=\{row\.docPath\}>/.test(r) && !/window\.open\(/.test(r)
+        out.review = /row\.docPath && \(\s*<RegisterDoc key=\{row\.docPath\} path=\{row\.docPath\} waiting=\{!decided\}>/.test(r) && !/window\.open\(/.test(r)
             && !/ownerNid|هوية المالك/.test(r) && /createSignedUrl\(path, 3600\)/.test(repo);
     }
     { // ⑦ القاعدةُ والتخزين
@@ -260,12 +275,12 @@ const NAMES = {
     full: '④ ونصيبٌ امتلأ يُقال هو، لا انقطاعٌ تُصلحه إعادة',
     shrinks: '⑤ صورةُ هاتفٍ (٩ م.ب) تُضغط قبل الرفع بمقاسٍ يُقرأ',
     limits: '⑤ والسقفُ على المضغوط، وPDF كما هو',
-    damaged: '⑤ وصورةٌ تالفةٌ أو ملفٌّ لم يصل الجهاز يُقال للتاجر حين يختاره',
+    damaged: '⑤ وما لا يُقرأ يُرسل كما هو، ولا يُقال للتاجر عنه شيء',
+    nothing: '⑤ وملفٌّ لم يصل من الجهاز يُطلب اختيارُه ثانيةً',
     redrawn: '⑤ وما يُرفع هو ما رسمناه: لا مقاسَ هائلاً في ملفٍّ صغير',
     latest: '⑤ والمرسَلُ آخرُ ما اختاره ولو تأخّر تجهيزُ الأوّل',
-    retry: '⑤ والملفُّ المرفوضُ يُختار ثانيةً فيُقرأ',
-    canvas: '⑤ وما لم يستطع الجهازُ رسمَه لا يُرفع أصلُه مكانَه',
-    kinds: '⑤ والنوعُ من بايتات الملفّ: ما ليس صورةً ولا PDF يُردّ بسببه، وما هو منهما يُحفظ بنوعه',
+    retry: '⑤ وما لم يصل يُختار ثانيةً فيُقرأ',
+    kinds: '⑤ والنوعُ من بايتات الملفّ، وما لا نعرفه يُرسل بنوعٍ يقبله المستودع',
     review: '⑥ والأدمنُ يفتح الصورةَ برابطٍ موقَّتٍ يعمل داخل التطبيق، ولا سطرَ هويّةٍ في بطاقته',
     bucket: '⑦ المستودعُ خاصٌّ بسقف ٢ م.ب وثلاث سياسات، والقراءةُ لصاحبه ومن يراجع',
     dropped: '⑦ والقاعدةُ لا تحفظ رقمَ هويّة، ودالّةُ الربط تكتفي بمسار الصورة',
@@ -293,29 +308,32 @@ const NAMES = {
     await breakIt('ويخرج الطلبُ بلا صورة', 'card', 'if (needsDoc && !docFile) {', 'if (false) {', ['needsPhoto', 'hurried', 'fresh']);
     await breakIt('ويُرسَل رقمُ هويّةٍ مع الربط', 'repo', '{ p_doc_path: docPath }', "{ p_owner_nid: '1012345678', p_doc_path: docPath }", ['sends']);
     await breakIt('والصورةُ في مجلّد الطلب لا الحساب', 'repo', '`${ownerUid}/${verId}/', '`${verId}/${ownerUid}/', ['sends', 'old']);
-    await breakIt('وبشرى النجاح فوق الفشل', 'card', 'if (ok && !docFailed) setNote(', 'if (ok) setNote(', ['tells', 'full']);
-    await breakIt('ونصيبٌ امتلأ يُقال عنه انقطاع (كما كان)', 'card', 'setErr(up.full ?', 'setErr(false ?', ['full']);
+    await breakIt('وبشرى النجاح فوق الفشل', 'card', 'if (lacking) setErr(lacking); else if (now) setNote(', 'if (lacking) setErr(lacking); if (now) setNote(', ['tells', 'full']);
+    await breakIt('ونصيبٌ امتلأ يُقال عنه انقطاع (كما كان)', 'card', 'if (up.full) return uploadQuotaText(isRTL);', '', ['full']);
     await breakIt('والسببُ لا يصل البطاقة', 'repo', 'full: uploadQuotaReached(error) }', 'full: false }', ['full']);
-    await breakIt('والمذكورُ نموذجٌ لا يظهر', 'card', 'تعذّر رفعُ الصورة — اسحب الطلب', 'تعذّر رفعُ الصورة — افتح الطلب', ['tells']);
+    await breakIt('ولا يُكمَّل الطلبُ من مكانه (كما كان)', 'card', "const lackingDoc = sends?.open?.docKind === 'cr' && !sends.open.hasDoc && (", 'const lackingDoc = false && (', ['tells', 'full']);
     await breakIt('والسقفُ يُقاس على الخام فتُردّ صورةُ الهاتف', 'doc', 'if (out.size > CR_DOC_MAX_BYTES) {', 'if (file.size > CR_DOC_MAX_BYTES) {', ['sends', 'tells', 'shrinks', 'full', 'kinds', 'hurried', 'fresh', 'old']);
-    await breakIt('والتالفةُ تُرفع كما هي', 'shrink', 'if (strict) throw e;', '', ['damaged', 'canvas']);
-    await breakIt('وما ثقل بعد الرسم يُرفع أصلُه', 'shrink', 'blob.size >= file.size && !strict', 'blob.size >= file.size', ['redrawn']);
-    await breakIt('وصورُ العروض تُرسم ولو ثقلت', 'shrink', 'blob.size >= file.size && !strict', 'false', ['redrawn']);
+    await breakIt('وتعود رسالةُ «تعذّرت القراءة» إلى التاجر (العيبُ نفسُه)', 'doc', "return as(out, (await fileKind(out)) ?? 'image/jpeg');", 'const k = await fileKind(out); return k ? as(out, k) : null;', ['damaged', 'kinds']);
+    await breakIt('والتالفةُ تُردّ', 'shrink', '    } catch {\n        return file;\n    } finally {', '    } catch (e) {\n        throw e;\n    } finally {', ['damaged', 'limits']);
+    await breakIt('ونوعٌ لا يقبله المستودع', 'doc', "?? 'image/jpeg'", "?? 'image/heic'", ['damaged', 'kinds']);
+    await breakIt('وملفٌّ فارغٌ يُرسل', 'doc', 'if (!file?.size) return null;', '', ['nothing']);
+    await breakIt('وما لم يصل يُعلّق الشاشة', 'doc', '} catch { return null; }', '} catch { return file; }', ['nothing', 'retry']);
+    await breakIt('وGIF لا يُرسم للسجلّ', 'shrink', "file.type === 'image/gif' && !redraw", "file.type === 'image/gif'", ['redrawn']);
+    await breakIt('أو يُرسم للبانر فيقف', 'shrink', "if (file.type === 'image/gif' && !redraw) return file;", '', ['redrawn']);
+    await breakIt('وما ثقل بعد الرسم يُرفع أصلُه', 'shrink', 'blob.size >= file.size && !redraw', 'blob.size >= file.size', ['redrawn']);
+    await breakIt('وصورُ العروض تُرسم ولو ثقلت', 'shrink', 'blob.size >= file.size && !redraw', 'false', ['redrawn']);
     await breakIt('والأوّلُ يُكتب فوق الأخير', 'card', 'if (turn !== docTurn.current) return;', '', ['latest']);
     await breakIt('والحقلُ يبقى يحمل ما رُفض (كما كان)', 'card', " input.value = '';", '', ['retry']);
-    await breakIt('ويُفرَّغ مع القبول', 'card', 'setDocFile(r.file);', "setDocFile(r.file); input.value = '';", ['retry']);
-    await breakIt('ومن أرسل وهي تُجهَّز يُقال له «أرفق صورة» (كما كان)', 'card', 'setErr(preparing ? NOT_YET : ATTACH); return;', 'setErr(ATTACH); return;', ['hurried']);
+    await breakIt('ويُفرَّغ مع القبول', 'card', 'setDocFile(r.file);', "setDocFile(r.file); input.value = '';", ['damaged', 'retry']);
+    await breakIt('ومن أرسل وهي تُجهَّز يُقال له «أرفق صورة» (كما كان)', 'card', 'const WANT_FILE = preparing ? NOT_YET : ATTACH;', 'const WANT_FILE = ATTACH;', ['hurried']);
     await breakIt('وتبقى الجملةُ بجوار «جاهزة»', 'card', " setErr(e => (e === NOT_YET || e === ATTACH ? '' : e));", '', ['hurried']);
     await breakIt('والملفُّ السابقُ يُرسَل وحقلُه فارغ (كما كان)', 'card', 'React.useEffect(() => { docTurn.current++; setDocFile(null); setPreparing(false); }, [open, needsDoc, waiting]);', '', ['fresh']);
     await breakIt('أو بعد السحب وحده', 'card', '[open, needsDoc, waiting]', '[open, needsDoc]', ['fresh']);
     await breakIt('وإرسالُه من جوّالٍ قديمٍ لا ينتهي (كما كان)', 'newId', "if (typeof crypto.randomUUID === 'function') return", 'return', ['old']);
-    await breakIt('وبلا لوحةٍ يُرفع الأصل (كما كان)', 'shrink', "if (!ctx) throw new Error('decode_failed');", 'if (!ctx) return file;', ['canvas']);
-    await breakIt('ولوحةٌ لم تُخرج شيئاً كذلك', 'shrink', "if (!blob || blob.size === 0) throw new Error('decode_failed');", 'if (!blob || blob.size === 0) return file;', ['canvas']);
     await breakIt('ولا سقفَ بعد الضغط', 'doc', 'if (out.size > CR_DOC_MAX_BYTES) {', 'if (false) {', ['limits']);
     await breakIt('وتصير الصورةُ مصغّرةً لا تُقرأ', 'doc', 'maxDim: 1600', 'maxDim: 600', ['shrinks', 'redrawn']);
-    await breakIt('وملفٌّ بلا نوعٍ يُخزَّن صورةً (العيبُ نفسُه)', 'doc', 'if (!kind) {', 'if (false) {', ['kinds', 'damaged', 'canvas', 'retry']);
     await breakIt('والنوعُ من اسم الملفّ', 'doc', 'compressImage(given ? as(file, given) : file,', 'compressImage(file,', ['kinds']);
-    await breakIt('والأدمنُ يفتحها بنافذةٍ لا تفتح في التطبيق', 'review', '<RegisterDoc key={row.docPath} path={row.docPath}>', '<RegisterDoc key={row.docPath} path={row.docPath}><button onClick={() => window.open(row.docPath!)} />', ['review']);
+    await breakIt('والأدمنُ يفتحها بنافذةٍ لا تفتح في التطبيق', 'review', '<RegisterDoc key={row.docPath} path={row.docPath} waiting={!decided}>', '<RegisterDoc key={row.docPath} path={row.docPath}><button onClick={() => window.open(row.docPath!)} />', ['review']);
     await breakIt('والرابطُ يوماً', 'repo', 'createSignedUrl(path, 3600)', 'createSignedUrl(path, 86400)', ['review']);
     await breakIt('والمستودعُ عامّ', 'bucket', 'SET public = false, file_size_limit', 'SET public = true, file_size_limit', ['bucket']);
     await breakIt('والعمودُ باقٍ في القاعدة', 'noId', 'ALTER TABLE public.store_verifications DROP COLUMN IF EXISTS owner_nid;', '', ['dropped']);

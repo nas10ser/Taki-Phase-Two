@@ -136,7 +136,7 @@ const makeWorld = (mutations = {}, opts = {}) => {
     const w = {
         srv, clock: makeClock(), mem: USERS.A, alerts: [], confirms: [], confirmWaiters: [], rpcLog: [], cardModes: [],
         heldCards: [], updCalls: [], vatCalls: [], storeUpdates: [], gaps: 0, warns: [], importHook: null, importHookFired: 0,
-        injected: 0, bandRef: { current: null }, pageModes: [...(opts.pageModes || [])], heldPages: [], branchCalls: [],
+        injected: 0, went: [], bandRef: { current: null }, pageModes: [...(opts.pageModes || [])], heldPages: [], branchCalls: [],
         routeId: 'A', search: opts.search || '', branchRows: { A: opts.branches ? clone(BRANCHES) : [] },
     };
     w.storage = { lastBlockReason: null, uploads: [],
@@ -214,7 +214,7 @@ const makeWorld = (mutations = {}, opts = {}) => {
     };
 
     const Comp = (name) => Object.defineProperty(() => null, 'name', { value: name });
-    const HISTORY = { push() {}, goBack() {}, replace() {} };
+    const HISTORY = { push: (to) => { w.went.push(to); }, goBack() {}, replace() {} };
     const router = { useParams: () => ({ id: w.routeId }), useHistory: () => HISTORY, useLocation: () => ({ search: w.search }) };
     const stubs = {
         ...Object.fromEntries(['BottomNav', 'StorePolicies', 'DealCard', 'SearchField', 'ReportDialog', 'VerifiedBadge', 'BranchContactRow', 'StoreBranchesMap']

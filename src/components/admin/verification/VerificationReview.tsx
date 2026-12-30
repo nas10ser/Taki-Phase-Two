@@ -24,6 +24,7 @@ import { AdmPill, AdmButton, toneBg, toneFg } from '../ui';
 import type { Tone } from '../ui';
 import { VerificationPill } from './VerificationPill';
 import { RegisterDoc } from './RegisterDoc';
+import { useLateRegisterDoc } from '../../../hooks/useLateRegisterDoc';
 import { lazyBoundary } from '../../../utils/lazyBoundary';
 import { RegistryPanel } from './RegistryPanel';
 import { RevokeVerification } from './RevokeVerification';
@@ -32,7 +33,7 @@ import {
 } from './verificationStatus';
 import type { RejectCode } from './verificationStatus';
 import { verificationRepository } from '../../../repositories/verificationRepository';
-import type { AdminVerificationRow } from '../../../repositories/verificationRepository';
+import type { AdminVerificationRow, CurrentRegister } from '../../../repositories/verificationRepository';
 
 // القراءةُ لا تُنزَّل إلّا مع أوّل صورةٍ تُفتح. وهي تلميحٌ لا شرط: إن لم تصل بقيت الصورةُ والقرارُ كما هما (وفشلُ التنزيل كان يُسقط اللوحةَ كلَّها).
 const ReadingNote: React.FC<{ role: 'status' | 'alert'; children: string }> = ({ role, children }) => (
@@ -61,6 +62,16 @@ const field: React.CSSProperties = {
 /** v17.35 — سحبٌ سابقٌ لتوثيق المتجر نفسِه: متى، ولماذا (كما كتبه مَن سحب). */
 interface PriorRevocation { at: string | null; note: string | null }
 
+/** ما اختلف بين المعتمد وما أرسله التاجر، بكلمةٍ يقرؤها المراجع قبل الأرقام. ولا يُقال عن الصورة إلا ما وصل. */
+const changes = (was: CurrentRegister, row: AdminVerificationRow): string => {
+    if (was.docKind !== row.docKind) return `نوع الوثيقة: صار ${kindLabel(row.docKind)}`;
+    const number = was.docNumber.trim() !== row.docNumber.trim(), name = !sameName(was.legalName, row.claimedName);
+    const said = [number && name ? 'الرقم والاسم' : number ? 'الرقم وحده، والاسم نفسه' : name ? 'الاسم وحده، والرقم نفسه' : 'الرقم والاسم كما هما'];
+    if ((was.docExpiry || '') !== (row.docExpiry || '')) said.push(`تاريخ الانتهاء: كان ${was.docExpiry || 'بلا تاريخ'} وصار ${row.docExpiry || 'بلا تاريخ'}`);
+    if (row.docKind === 'cr' && row.docPath && !number && !name) said.push('والصورة جديدة');
+    return said.join('، ');
+};
+
 /** زرُّ قرارٍ بنغمة دلالة — النغمة تقول أثر الضغطة قبل الضغط. */
 const ActBtn: React.FC<{
     tone: Tone; onClick: () => void; children: React.ReactNode; disabled?: boolean;
@@ -87,7 +98,8 @@ export const VerificationReview: React.FC<{
     row: AdminVerificationRow;
     /** بعد أي قرارٍ ناجح — يُعيد المنادي جلبَ الطابور والعدّادات. */
     onDone: () => void;
-}> = ({ row, onDone }) => {
+}> = ({ row: listed, onDone }) => {
+    const { row, awaited } = useLateRegisterDoc(listed);
     const { customAlert, customConfirm } = useApp();
     const [legalName, setLegalName] = useState('');   // 🔴 يبدأ فارغاً عمداً
     const [expiry, setExpiry] = useState(row.docExpiry || '');
@@ -117,16 +129,19 @@ export const VerificationReview: React.FC<{
     // 🪤 وما رآه الخادمُ مختلفاً يظهر صندوقُ إقراره ولو تساوى هنا: كانت الرسالةُ تطلب إقراراً لا موضعَ له.
     const differs = !sameName(legalName || row.claimedName, row.shop) || (!!refused && refused === legalName.trim());
     const needAck = differs && !ack;
+    // v17.56 — متجرٌ موثّقٌ يُحدّث سجلَّه: الاعتمادُ يستبدل المعتمد، والرفضُ يُبقيه
+    const now = decided ? null : row.current;
 
     const approve = async () => {
         const typed = legalName.trim();
         if (!typed) { setErr('اكتب الاسم النظاميّ كما هو في السجل — هو ما يُطبع على فاتورة هذا المتجر.'); return; }
         if (needAck) { setErr('الاسم النظاميّ يختلف عن اسم المتجر — أقرّ بذلك صراحةً قبل الاعتماد.'); return; }
         const ok = await customConfirm(
-            `✅ اعتماد توثيق «${row.shop || row.storeId}»؟\n\n`
+            `✅ ${now ? 'اعتماد السجل الجديد لمتجر' : 'اعتماد توثيق'} «${row.shop || row.storeId}»؟\n\n`
             + `الاسم النظاميّ: ${typed}\n`
             + `${kindLabel(row.docKind)}: ${row.docNumber}\n\n`
-            + 'سيصبح المتجر موثّقاً، ويُكتب الرقم في ملفّه، ويُطبع الاسم على فواتيره.');
+            + (now ? `يحلّ محلّ المعتمد الآن: ${now.docNumber}${now.legalName ? ` · ${now.legalName}` : ''}\n\nيبقى المتجر موثّقاً، ويُكتب الرقم الجديد في ملفّه، ويُطبع الاسم الجديد على فواتيره.`
+                : 'سيصبح المتجر موثّقاً، ويُكتب الرقم في ملفّه، ويُطبع الاسم على فواتيره.'));
         if (!ok) return;
         setBusy('approve'); setErr('');
         const r = await verificationRepository.adminResolve({
@@ -144,7 +159,7 @@ export const VerificationReview: React.FC<{
             setErr(r.msg || `تعذّر الاعتماد (${r.error || 'خطأ غير معروف'}).`);
             return;
         }
-        await customAlert('✅ اعتُمد التوثيق — وصله إشعار، وصار متجره موثّقاً.\nولسحبه لاحقاً: اختر «موثّق» من الحالات أعلى الطابور وافتح بطاقته.');
+        await customAlert(`✅ ${now ? 'اعتُمد السجل الجديد — وصله إشعار، ومتجره موثّق به.' : 'اعتُمد التوثيق — وصله إشعار، وصار متجره موثّقاً.'}\nولسحبه لاحقاً: اختر «موثّق» من الحالات أعلى الطابور وافتح بطاقته.`);
         onDone();
     };
 
@@ -156,7 +171,7 @@ export const VerificationReview: React.FC<{
             `❌ رفض طلب «${row.shop || row.storeId}»؟\n\n`
             + `الذي سيصل التاجر: ${reason?.merchantAr || ''}\n`
             + (note.trim() ? `وملاحظتك: ${note.trim()}\n` : '')
-            + '\nوله أن يُصحّح ويُرسل من جديد.');
+            + (now ? '\nويبقى المتجر موثّقاً بسجله المعتمد، وله أن يُصحّح ويُرسل من جديد.' : '\nوله أن يُصحّح ويُرسل من جديد.'));
         if (!ok) return;
         setBusy('reject'); setErr('');
         const r = await verificationRepository.adminResolve({
@@ -164,7 +179,7 @@ export const VerificationReview: React.FC<{
         });
         setBusy('');
         if (!r.ok) { setErr(r.msg || `تعذّر الرفض (${r.error || 'خطأ غير معروف'}).`); return; }
-        await customAlert('❌ رُفض الطلب ووصل التاجرَ السبب.');
+        await customAlert(`❌ رُفض الطلب ووصل التاجرَ السبب.${now ? '\nومتجره ما زال موثّقاً بسجله المعتمد.' : ''}`);
         onDone();
     };
 
@@ -190,6 +205,25 @@ export const VerificationReview: React.FC<{
                 </div>
             </div>
 
+            {/* ١-ب) v17.56 — موثّقٌ يطلب التحديث: المعتمدُ الآن، وما الذي تغيّر */}
+            {now && (
+                <div style={{ ...panel, display: 'grid', gap: 9, justifyItems: 'start' }}>
+                    <AdmPill tone="info">🔄 تحديث سجل متجر موثّق</AdmPill>
+                    <div style={{ fontSize: '.78rem', lineHeight: 1.8, color: 'var(--adm-fg-2)', fontWeight: 600 }}>
+                        يبقى المتجر موثّقا بسجله المعتمد حتى تقرّر. إن اعتمدت الجديد حلّ محلّه، وإن رفضته لم يتغيّر شيء.
+                    </div>
+                    <Line label={now.decidedAt ? `المعتمد الآن · ${fmtDate(now.decidedAt)}` : 'المعتمد الآن'}>
+                        {kindLabel(now.docKind)} · <span dir="ltr" style={{ fontVariantNumeric: 'tabular-nums' }}>{now.docNumber}</span>{now.legalName ? ` · ${now.legalName}` : ''}{now.docExpiry ? ` · ينتهي ${now.docExpiry}` : ''}
+                    </Line>
+                    <Line label="ما الذي تغيّر؟">{changes(now, row)}</Line>
+                </div>
+            )}
+            {!decided && row.current === undefined && (
+                <div role="status" style={{ ...panel, fontSize: '.78rem', lineHeight: 1.8, color: 'var(--adm-warn-fg)', fontWeight: 700 }}>
+                    ⚠️ لم نتأكد هل هذا المتجر موثّق الآن بسجل سابق. حدّث الصفحة قبل الاعتماد.
+                </div>
+            )}
+
             {/* ٢) ماذا يدّعي — الوثيقة ورقمها */}
             <div style={{ ...panel, display: 'grid', gap: 9 }}>
                 <Line label="نوع الوثيقة">{kindLabel(row.docKind)}</Line>
@@ -210,8 +244,11 @@ export const VerificationReview: React.FC<{
                 {row.docExpiry && <Line label="تاريخ الانتهاء كما كتبه التاجر">{row.docExpiry}</Line>}
 
                 {/* v17.18 (أمرُ ناصر) — صورةُ السجل كما أرفقها التاجر، وتُفتح هنا في مكانها (v17.54). */}
+                {row.docKind === 'cr' && !row.docPath && (
+                    <span style={{ fontSize: '.76rem', lineHeight: 1.8, color: 'var(--adm-warn-fg)', fontWeight: 700 }}>{awaited ? '⏳ لم تصل صورة السجل بعد، وقد تكون في الطريق. تظهر هنا وحدها حين تصل.' : '⚠️ لا صورة للسجل مع هذا الطلب.'}</span>
+                )}
                 {row.docPath && (
-                    <RegisterDoc key={row.docPath} path={row.docPath}>
+                    <RegisterDoc key={row.docPath} path={row.docPath} waiting={!decided}>
                         {(picture) => row.docKind === 'cr' && <RegisterReading picture={picture} number={row.docNumber} name={row.claimedName} owner={row.ownerName} />}
                     </RegisterDoc>
                 )}
@@ -318,7 +355,7 @@ export const VerificationReview: React.FC<{
                     )}
 
                     <ActBtn tone="ok" onClick={approve} disabled={!!busy}>
-                        {busy === 'approve' ? '⏳ جارٍ الاعتماد…' : '✅ اعتماد التوثيق'}
+                        {busy === 'approve' ? '⏳ جارٍ الاعتماد…' : now ? '✅ اعتماد السجل الجديد' : '✅ اعتماد التوثيق'}
                     </ActBtn>
 
                     <div style={{ display: 'grid', gap: 7 }}>

@@ -791,9 +791,9 @@ const M = {
     VALID_ALWAYS: at(PW, "return { kind, next, valid: kind !== 'write' || isContactNumber(next) };", 'return { kind, next, valid: true };'),
     NO_CANON: at(PW, "return cc.startsWith('966') ? (saudiLocal(cc.slice(3).replace(/^0+/, '')) || '+' + cc) : '+' + cc;", "return '+' + cc;"),
     NO_EXPECT_ID: at(SD, 'await updateProfile({ contactPhone: phone.next }, id);', 'await updateProfile({ contactPhone: phone.next });'),
-    NO_CONFIRM: at(SD, "if (phone.kind === 'erase' && !(await customConfirm(CONTACT_ERASE_CONFIRM[isRTL ? 0 : 1]))) return;", ''),
-    CONFIRM_TEXT: at(SD, 'customConfirm(CONTACT_ERASE_CONFIRM[isRTL ? 0 : 1])', "customConfirm('هل تريد حذف الرقم؟')"),
-    CONFIRM_INVERTED: at(SD, '!(await customConfirm(', '(await customConfirm('),
+    NO_CONFIRM: at(SD, "if (phone.kind === 'erase' && !(await customConfirm(contactEraseConfirm(platformSettings)[isRTL ? 0 : 1]))) return;", ''),
+    CONFIRM_TEXT: at(SD, 'customConfirm(contactEraseConfirm(platformSettings)[isRTL ? 0 : 1])', "customConfirm('هل تريد حذف الرقم؟')"),
+    CONFIRM_INVERTED: at(SD, "phone.kind === 'erase' && !(await customConfirm(", "phone.kind === 'erase' && (await customConfirm("),
     ERASE_TEXT: at(SD, "? (isRTL ? '✅ تم حفظ التعديلات، وحُذف رقم التواصل من صفحة متجرك.'", "? (isRTL ? '✅ تم حفظ التعديلات'"),
     VAT_ALWAYS: at(SD, 'if (vatChanged && go())', 'if (vatBase !== null && go())'),
     VAT_NEVER: at(SD, 'const vatChanged = vatBase !== null && vatNext !== vatBase;', 'const vatChanged = false;'),
@@ -943,8 +943,8 @@ const X = {
     // VS-ARGS-CONFIRM — يُقرأ ما يُرسل بعد سؤال المحو (ينتظر إنساناً)، بإغلاق رسم الضغط وأساسٍ وصل أثناءه.
     ARGS_AFTER_CONFIRM: { [SD]: [
         { anchor: '        const cardArgs = card.args();\n', to: '' },
-        { anchor: "if (phone.kind === 'erase' && !(await customConfirm(CONTACT_ERASE_CONFIRM[isRTL ? 0 : 1]))) return;\n",
-            to: "if (phone.kind === 'erase' && !(await customConfirm(CONTACT_ERASE_CONFIRM[isRTL ? 0 : 1]))) return;\n            const cardArgs = card.args();\n" },
+        { anchor: "if (phone.kind === 'erase' && !(await customConfirm(contactEraseConfirm(platformSettings)[isRTL ? 0 : 1]))) return;\n",
+            to: "if (phone.kind === 'erase' && !(await customConfirm(contactEraseConfirm(platformSettings)[isRTL ? 0 : 1]))) return;\n            const cardArgs = card.args();\n" },
     ] },
     // VS-REASON-STYLE-UNTESTED — سطرُ السبب يُقصّ في سطرٍ واحد (العيبُ الأصليّ بالأنماط) · يُخفى · لا يُرى ولا يلتفّ (سمةُ `hidden` وشفافيّةٌ تامّة).
     REASON_NOWRAP: [SD, REASON_STYLE, REASON_STYLE + ", whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'"],
@@ -1022,7 +1022,7 @@ const expectedTexts = () => {
     const acc = ref.mod(ACC), pw = ref.mod(PW), pc = ref.mod(PC), hp = ref.mod(HELPERS);
     const T = {
         invalid: '⚠️ ' + acc.CONTACT_INVALID_TEXT[0],
-        eraseConfirm: acc.CONTACT_ERASE_CONFIRM[0],
+        eraseConfirm: acc.contactEraseConfirm()[0],
         accountChanged: new pw.ProfileWriteError('account_changed').message,
         claim: '⚠️ ' + pc.priceClaimMessage(acc.STORE_BIO_LABEL[0], true),
         timeout: acc.storeCardFailText(new hp.TimeoutError(pw.PROFILE_WRITE_TIMEOUT_MS), false),

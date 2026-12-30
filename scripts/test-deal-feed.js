@@ -309,7 +309,7 @@ const cases = async (patched = {}) => {
         wi('والمنشورُ لا يُسجَّل', '        heardOf([dealWithTime]);\n', '', ['published'], ['boot', 'live']),
         wi('ولا ما وصل بالبثّ', '\n\n                        heardOf([mapped]);\n', '\n\n', ['live'], ['boot', 'published']),
         wi('ولا ما عُدِّل', 'heardOf([now]); ', '', ['edited'], ['boot', 'published']),
-        br('تعذّرت الأولى فأُفرغت القائمة (العيبُ نفسُه)', CTX, 'if (!page.ok) return;', '', ['offline'], ['first', 'saved']),
+        br('تعذّرت الأولى فأُفرغت القائمة (العيبُ نفسُه)', CTX, 'if (!page.ok) return false;', '', ['offline'], ['first', 'saved']),
         br('والخادمُ يُخفي أنها تعذّرت', REPO, "console.error('❌ Deal feed page fetch failed:', e);\n            return { ok: false,", "console.error('❌ Deal feed page fetch failed:', e);\n            return { ok: true,", ['offline', 'refresh'], ['first', 'saved']),
         br('الأولى تحلّ محلَّ القائمة (العيبُ نفسُه)', CTX, 'const list = next(prev);', 'next(prev); const list = page.deals;', ['shared', 'fromStore', 'beyond'], ['first', 'leftover']),
         br('ولا تَنسى ما حُذف (العيبُ نفسُه)', ANSWERS, 'answer.ok ? prev.filter(d => !gone(d)) : prev', 'prev', ['asleep', 'whole', 'store', 'emptied', 'savedGone'], ['first', 'shared']),

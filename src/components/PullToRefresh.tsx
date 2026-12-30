@@ -1,215 +1,131 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { overlayOpen } from '../utils/overlay';
+import { createPull, type PullLook } from '../utils/pullGesture';
 
 /**
- * iOS-style swipe-down-to-refresh wrapper. Drop this around any page
- * body that has its own scroll. When the user is already at scrollTop=0
- * and drags downward past the threshold, we show a spinner that
- * tracks the finger; when they release past `triggerDistance`, we run
- * `onRefresh`. The spinner stays visible until the promise resolves.
+ * «اسحب إلى أسفل لتحديث الصفحة» — الرسمُ والسمع. والقرارُ كلُّه في `utils/pullGesture`
+ * (ومعه السببُ والأرقام).
  *
- * This is `position: relative` and only intercepts touchmove when at
- * the very top of the page — normal scrolling and horizontal swipes
- * are left alone.
+ * v17.56 — أُعيد بناؤه بعد بلاغ ناصر:
+ *  • **الصفحةُ لا تتحرّك.** كانت تنزل كلُّها مع الإصبع فينفصل الرأسُ عن أعلى الشاشة مع كلّ
+ *    لمسة. والدائرةُ وحدها تنزل الآن من تحت الرأس، ولا تظهر إلا بعد نزولٍ مقصود.
+ *  • **ولا رسمَ لـReact مع كلّ حركة إصبع**: كانت كلُّ حركةٍ تكتب حالةً وتفكّ المستمعين الأربعة
+ *    وتُعيد ربطهم. والآن خاصّيّتان على عنصرٍ واحد (`--pull` و`data-ready`)، والباقي CSS.
+ *  • **ومستمعُ الحركة الذي يُنتظر جوابُه يُربط في أعلى الصفحة وحده**: المتصفّحُ ينتظره قبل أن
+ *    يبدأ أيَّ تمرير (`passive: false`)، فلا يُدفع هذا الثمنُ حيث لا سحبةَ أصلاً.
+ *    🪤 ويُربط مع التمرير لا مع أوّل اللمس: مستمعٌ يُضاف أثناء اللمسة نفسِها لا يُحترم منعُه في WebKit.
  */
 interface Props {
-    onRefresh: () => Promise<void>;
-    /** Disable entirely (e.g. during a known navigation transition). */
-    disabled?: boolean;
-    /** Pixels of pull required before the refresh fires. Default 80. */
-    triggerDistance?: number;
-    /** Max stretch shown for visual feedback. Default 120. */
-    maxDistance?: number;
+    onRefresh: () => Promise<unknown>;
     children: React.ReactNode;
     isRTL?: boolean;
 }
 
-const PullToRefresh: React.FC<Props> = ({
-    onRefresh,
-    disabled = false,
-    triggerDistance = 80,
-    maxDistance = 120,
-    children,
-    isRTL = true,
-}) => {
-    const [pullDistance, setPullDistance] = useState(0);
-    const [refreshing, setRefreshing] = useState(false);
-    const startYRef = useRef<number | null>(null);
-    const trackingRef = useRef(false);
+const atTop = (): boolean => window.scrollY <= 0 && ((document.scrollingElement || document.documentElement)?.scrollTop ?? 0) <= 0;
 
-    const atTop = () => {
-        // We consider "at the top" to mean both the page scroll AND any
-        // scrollable ancestor are at 0. document.scrollingElement covers
-        // the common case (the page body).
-        const se = document.scrollingElement || document.documentElement;
-        return (se?.scrollTop ?? 0) <= 0 && (window.scrollY <= 0);
-    };
+/**
+ * هل بدأت اللمسةُ على ما له تمريرُه؟ شريطٌ أفقيٌّ قصير (التصنيفات · المناطق) لا يُسحب منه
+ * أبداً: الإصبعُ عليه تقصده. والشريطُ الطويل (بطاقاتُ العروض) يملأ أغلبَ الشاشة فيُسحب منه
+ * إن كان النزولُ واضحاً — وحكمُ الاتّجاه يكفيه.
+ */
+const STRIP_MAX_HEIGHT = 120;
+const owned = (target: EventTarget | null): boolean => {
+    let el = target instanceof Element ? target : null;
+    if (el?.closest('.leaflet-container, input[type="range"], textarea, [data-no-pull]')) return true;
+    for (; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+        const wide = el.scrollWidth > el.clientWidth + 1, tall = el.scrollHeight > el.clientHeight + 1;
+        if (!wide && !tall) continue;
+        const css = getComputedStyle(el);
+        if (wide && /auto|scroll/.test(css.overflowX) && el.clientHeight <= STRIP_MAX_HEIGHT) return true;
+        if (tall && el.scrollTop > 0 && /auto|scroll/.test(css.overflowY)) return true;
+    }
+    return false;
+};
+
+/** حدّا ظهور الدائرة بعد أن يُترك الإصبع: لا وميضَ على شبكةٍ سريعة، ولا دورانَ إلى الأبد على شبكةٍ ميتة (v12.06). */
+const SPIN_MIN_MS = 500;
+const SPIN_MAX_MS = 7000;
+
+const PullToRefresh: React.FC<Props> = ({ onRefresh, children, isRTL = true }) => {
+    const [refreshing, setRefreshing] = useState(false);
+    const dot = useRef<HTMLDivElement>(null);
+    const busy = useRef(false);
+    const run = useRef(onRefresh);
+    run.current = onRefresh;
 
     useEffect(() => {
-        if (disabled) return;
-
-        // A full-screen drawer/modal (the hamburger Sidebar) renders on top
-        // of the page and locks body scroll while open. PullToRefresh's
-        // listeners live on `document`, so without this guard a drag on the
-        // open drawer was still tracked as a pull and translated the page
-        // behind it — the "menu jumps up/down" bug. Notifications has no
-        // PullToRefresh, which is exactly why it was stable. Staying inert
-        // whenever a window is open (`overlayOpen`) makes every page
-        // behave like Notifications.
-
-        const onTouchStart = (e: TouchEvent) => {
-            if (refreshing || overlayOpen()) {
-                startYRef.current = null;
-                trackingRef.current = false;
-                return;
-            }
-            if (!atTop()) {
-                startYRef.current = null;
-                trackingRef.current = false;
-                return;
-            }
-            if (e.touches.length !== 1) return;
-            startYRef.current = e.touches[0].clientY;
-            trackingRef.current = true;
+        let alive = true;
+        const draw = ({ progress, ready }: PullLook): void => {
+            const el = dot.current;
+            if (!el) return;
+            el.style.setProperty('--pull', String(Math.round(progress * 100) / 100));
+            if (ready) el.setAttribute('data-ready', ''); else el.removeAttribute('data-ready');
         };
-
-        const onTouchMove = (e: TouchEvent) => {
-            if (!trackingRef.current || startYRef.current == null) return;
-            if (refreshing) return;
-            if (overlayOpen()) {
-                trackingRef.current = false;
-                startYRef.current = null;
-                if (pullDistance) setPullDistance(0);
-                return;
-            }
-            const dy = e.touches[0].clientY - startYRef.current;
-            if (dy <= 0) {
-                setPullDistance(0);
-                return;
-            }
-            // If we drift away from the very top mid-pull, abort.
-            if (!atTop() && dy < 4) return;
-            // Resistance: the further you pull, the harder it gets.
-            const eased = Math.min(maxDistance, dy * 0.55);
-            setPullDistance(eased);
-            // Block the native overscroll bounce so the indicator stays
-            // visually attached to the page top — only when we're
-            // actively pulling, so non-pull scrolls aren't affected.
-            if (dy > 6) e.preventDefault();
+        const refresh = async (): Promise<void> => {
+            busy.current = true;
+            setRefreshing(true);
+            const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+            const done = Promise.resolve().then(() => run.current()).catch(() => { /* الصفحةُ تقول تعذّرَها بنفسها */ });
+            await Promise.race([Promise.all([done, pause(SPIN_MIN_MS)]), pause(SPIN_MAX_MS)]);
+            busy.current = false;
+            if (alive) setRefreshing(false);
         };
+        const pull = createPull({
+            // 🪤 `overlayOpen`: نافذةٌ فوق الصفحة (القائمةُ الجانبيّة · ورقةُ حجز) تستقبل اللمسَ
+            //    والمستمعون على `document` يسمعونه — فكانت السحبةُ عليها تحرّك ما خلفها.
+            free: () => !busy.current && !overlayOpen() && atTop(),
+            owned, draw,
+            refresh: () => { void refresh(); },
+            now: () => Date.now(),
+            later: (fn, ms) => setTimeout(fn, ms),
+            forget: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
+        });
 
-        const onTouchEnd = async () => {
-            if (!trackingRef.current) return;
-            trackingRef.current = false;
-            const distance = pullDistance;
-            startYRef.current = null;
-            if (refreshing) return;
-            if (distance >= triggerDistance) {
-                setRefreshing(true);
-                setPullDistance(triggerDistance);
-                // Keep the spinner up until the refresh ACTUALLY finishes, so
-                // the user sees the new products land under a live spinner
-                // instead of the indicator vanishing after 700 ms while the
-                // list quietly updates seconds later ("it did nothing"). We
-                // still enforce a 500 ms floor (no flicker on a warm cache)
-                // and a 7 s ceiling (never spin forever on a dead link). v12.06
-                const fired = Promise.resolve(onRefresh()).catch(() => {});
-                const minVisible = new Promise(r => setTimeout(r, 500));
-                const maxWait = new Promise(r => setTimeout(r, 7000));
-                await Promise.race([Promise.all([fired, minVisible]), maxWait]);
-                setRefreshing(false);
-                setPullDistance(0);
-            } else {
-                setPullDistance(0);
-            }
+        const onStart = (e: TouchEvent): void => { const t = e.touches[0]; pull.start(t?.clientX ?? 0, t?.clientY ?? 0, e.touches.length, e.target);
+            // 🪤 وما تحت الإصبع قد يُحذف وهو عليه (وصلت العروضُ مكان هيكلها): لا تصل نهايةُ لمسته إلى المستند، فتبقى الدائرةُ مرسومة.
+            if (!listening) return;
+            e.target?.addEventListener('touchend', onEnd, ONCE); e.target?.addEventListener('touchcancel', onCancel, ONCE);
         };
+        // 🪤 وحركةٌ لا تُمنع (`cancelable` كاذبة) لا تُسقط السحبة: آيفون قد يبدأ ارتدادَ الصفحة قبل أن يُحكم على الاتّجاه، فتصير كلُّ حركاتها كذلك.
+        const onMove = (e: TouchEvent): void => { const t = e.touches[0]; if (t && pull.move(t.clientX, t.clientY) && e.cancelable) e.preventDefault(); };
+        const onEnd = (): void => pull.end();
+        const onCancel = (): void => pull.cancel();
+        const ONCE = { once: true, passive: true };
 
-        // passive: false so preventDefault works for the bounce-block.
-        document.addEventListener('touchstart', onTouchStart, { passive: true });
-        document.addEventListener('touchmove', onTouchMove, { passive: false });
-        document.addEventListener('touchend', onTouchEnd, { passive: true });
-        document.addEventListener('touchcancel', onTouchEnd, { passive: true });
-
+        let listening = false;
+        const follow = (): void => {
+            const want = atTop();
+            if (want === listening) return;
+            listening = want;
+            if (want) document.addEventListener('touchmove', onMove, { passive: false });
+            else { document.removeEventListener('touchmove', onMove); pull.cancel(); }
+        };
+        follow();
+        window.addEventListener('scroll', follow, { passive: true });
+        document.addEventListener('touchstart', onStart, { passive: true });
+        document.addEventListener('touchend', onEnd, { passive: true });
+        document.addEventListener('touchcancel', onCancel, { passive: true });
         return () => {
-            document.removeEventListener('touchstart', onTouchStart as any);
-            document.removeEventListener('touchmove', onTouchMove as any);
-            document.removeEventListener('touchend', onTouchEnd as any);
-            document.removeEventListener('touchcancel', onTouchEnd as any);
+            alive = false;
+            pull.cancel();
+            window.removeEventListener('scroll', follow);
+            document.removeEventListener('touchmove', onMove);
+            document.removeEventListener('touchstart', onStart);
+            document.removeEventListener('touchend', onEnd);
+            document.removeEventListener('touchcancel', onCancel);
         };
-    }, [disabled, refreshing, pullDistance, triggerDistance, maxDistance, onRefresh]);
-
-    const visible = pullDistance > 0 || refreshing;
-    const ratio = Math.min(1, pullDistance / triggerDistance);
-    const armed = pullDistance >= triggerDistance;
+    }, []);
 
     return (
         <>
-            {visible && (
-                <div
-                    aria-hidden
-                    style={{
-                        position: 'fixed',
-                        top: `calc(var(--taki-safe-top) + ${Math.max(4, pullDistance - 38)}px)`,
-                        // `left: 50%` + translateX is the only reliably-
-                        // centered combo across RTL/LTR. insetInlineStart
-                        // flipped to the right edge in RTL, then the
-                        // negative translate pushed the spinner toward the
-                        // start of the line — visually it landed left of
-                        // center on iPhone, not in the middle.
-                        left: '50%',
-                        transform: 'translateX(-50%)',
-                        zIndex: 99998,
-                        width: 44,
-                        height: 44,
-                        borderRadius: 22,
-                        background: 'var(--card-bg, #ffffff)',
-                        boxShadow: '0 6px 22px rgba(0,0,0,0.18)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        transition: refreshing ? 'top 0.15s ease' : 'none',
-                        opacity: Math.max(0.4, ratio),
-                        pointerEvents: 'none',
-                    }}
-                >
-                    {refreshing ? (
-                        <div
-                            style={{
-                                width: 22,
-                                height: 22,
-                                borderRadius: '50%',
-                                border: '2.5px solid var(--border-color, #e5e7eb)',
-                                borderTopColor: '#10b981',
-                                animation: 'taki-ptr-spin 0.8s linear infinite',
-                            }}
-                        />
-                    ) : (
-                        <div
-                            style={{
-                                fontSize: 18,
-                                color: armed ? '#10b981' : 'var(--text-secondary, #94a3b8)',
-                                transform: `rotate(${armed ? 180 : ratio * 180}deg)`,
-                                transition: 'transform 0.12s linear, color 0.12s linear',
-                                lineHeight: 1,
-                            }}
-                        >
-                            ↓
-                        </div>
-                    )}
-                </div>
-            )}
-            <style>{`
-                @keyframes taki-ptr-spin { to { transform: rotate(360deg); } }
-            `}</style>
-            {/* الـtransform يُطبَّق فقط أثناء السحب الفعلي: وجوده الدائم (حتى
-                translateY(0)) يجعل الغلاف containing block فيَكسر تثبيت
-                .premium-bar اللاصق على iOS Safari بشكل متقطع — البانر كان
-                «يختفي» مع التمرير. بدون سحب: div عادي بلا transform. */}
-            <div style={visible
-                ? { transform: `translateY(${Math.min(pullDistance, maxDistance)}px)`, transition: refreshing ? 'transform 0.12s cubic-bezier(0.2, 0.9, 0.3, 1)' : 'none' }
-                : { transition: 'transform 0.12s cubic-bezier(0.2, 0.9, 0.3, 1)' }}>
-                {children}
+            <div ref={dot} className={`taki-pull${refreshing ? ' is-refreshing' : ''}`} aria-hidden="true">
+                <svg viewBox="0 0 44 44" width="44" height="44" fill="none">
+                    <circle className="taki-pull-ring" cx="22" cy="22" r="16" pathLength={100} />
+                    <path className="taki-pull-arrow" d="M22 15v14m-6-6 6 6 6-6" />
+                </svg>
             </div>
+            <span role="status" className="sr-only">{refreshing ? (isRTL ? 'جارٍ تحديث الصفحة' : 'Refreshing the page') : ''}</span>
+            {children}
         </>
     );
 };

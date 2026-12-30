@@ -262,7 +262,7 @@ const DealDetails: React.FC = () => {
             const row = payload?.new;
             if (!row || (payload.eventType !== 'INSERT' && payload.eventType !== 'UPDATE')) return;
             try { ingestDeals([dealRepository.mapRowToDeal(row) as any]); } catch { /* تجاهل */ }
-        });
+        }, () => { dealRepository.rowById(id).then(d => { if (d) ingestDeals([d]); }).catch(() => { /* يبقى ما أمامه */ }); });
     }, [id, ingestDeals]);
 
     const deal = deals.find(d => d.id === id);

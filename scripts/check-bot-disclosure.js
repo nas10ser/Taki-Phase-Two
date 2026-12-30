@@ -85,6 +85,29 @@ check('`index.html` يُعلن أن موضعَه يدويٌّ وسببَه',
     R('index.html').includes('تقرؤه محرّكاتُ البحث قبل أن يعمل أيُّ كود'),
     'بلا هذا البيان يظنّ القادمُ أن الإفصاح سقط سهواً فيُعيده بلا شرط');
 
+// ── ④ ولا تذكره صفحةٌ سواها، ولا يُذكر وهو مطفأ (v17.56) ──────────────────
+// أمرُ ناصر (٣٠ ديسمبر ٢٠٢٦): «احذف الجزء المذكور فيها البوت حيث لا أريد أيَّ جزءٍ خاصٍّ بالبوت، وكذلك في الأسئلة والأجوبة».
+{
+    /** الكلمةُ بما يلتصق بها («بوتنا» · «ببوت» · «والبوتين»)، لا ما يبدأ بها («بوتيك» · bottom · robots). */
+    const NAMED = /(?<![\u0621-\u064A])[وف]?(?:ال|بال|كال|لل|[بلك])?بوت(?:ات|ان|ين|ا|نا|ه|ها|ك|كم|هم)?(?![\u0621-\u064A])|تيليجرام|تلجرام|(?<![\w-])bots?(?![\w-])|telegram/i;
+    /** منعُ الآلات المسيئة في الشروط: كلامٌ عمّن يستعمل الموقع بها، لا عن بوتَي تاكي. */
+    const ABUSE = /running bots without permission|تشغيل bots دون إذن|\(bots?\)(?= (?:without express permission|دون إذن صريح))/g;
+    const names = (src) => NAMED.test(strip(src).replace(ABUSE, ''));
+    const said = ['من بوتنا', 'أو ببوت تاكي', 'والبوتين معاً', 'لبوتات المتجر', 'our bot does it', 'From Telegram'], unsaid = ['بوتيك الورد', 'at the bottom', 'robots.txt', 'running bots without permission'];
+    check('ونمطُ الحارس يمسك الكلمةَ بما يلتصق بها، ولا يمسك غيرَها', said.every(names) && !unsaid.some(names), `فات: ${said.filter((x) => !names(x)).join('، ')} · زاد: ${unsaid.filter(names).join('، ')}`);
+    const pages = fs.readdirSync(path.join(__dirname, '../src/pages/legal')).filter(f => /\.tsx$/.test(f) && f !== 'Privacy.tsx');
+    const naming = [...pages.map(f => `src/pages/legal/${f}`), 'src/components/seller/SetupPath.tsx', 'index.html'].filter(f => names(R(f)));
+    check(`صفحاتُ السياسات والأسئلة (${pages.length}) والمسارُ المرشد وصفحةُ الدخول لا تذكر البوت`, pages.length >= 6 && pages.includes('FAQ.tsx') && !naming.length,
+        `يذكره: ${naming.join('، ') || pages.join('، ')}`);
+    const { contactEraseConfirm } = require('./lib/realModules').makeLoader({})('src/utils/accountEdit.ts');
+    const off = [undefined, null, {}, { telegramBotEnabled: false, whatsappBotEnabled: false }], on = [{ telegramBotEnabled: true }, { whatsappBotEnabled: true }];
+    check('وسؤالُ حذف رقم التواصل يذكره حين يعمل أحدُهما وحده، ولا يذكره وإعدادُه لم يصل',
+        off.every(s => contactEraseConfirm(s).every(t => !NAMED.test(t))) && on.every(s => /بوتا/.test(contactEraseConfirm(s)[0]) && /bots/.test(contactEraseConfirm(s)[1])),
+        contactEraseConfirm().join(' · '));
+    const tracker = strip(R('src/components/seller/DeliveryTrackerCard.tsx')), at = tracker.indexOf('«الموقع الحيّ» من بوت');
+    check('وبطاقةُ المندوب كذلك', at > 0 && /telegramBotEnabled === true && \(isRTL\s*\?\s*'[^']*$/.test(tracker.slice(0, at)));
+}
+
 // ── والوعدُ يُتتبَّع إلى الكود الذي ينفّذه (درس v14.82) ───────────────────
 check('ووعدُ «تسجيل الخروج» منفَّذٌ في تيليجرام',
     /logout/.test(R('server/bot.js')),

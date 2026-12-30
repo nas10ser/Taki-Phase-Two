@@ -213,8 +213,11 @@ if (ctx) {
         //    التعذّر فتمحو متابعاتِ الخادم عند أوّل كتابة) — والمتابعاتُ تصل مع صفّ الحساب (`listsLoaded`).
         check('④و وكلُّ جلبٍ في الخلفية يسأل `isCurrent()` قبل أن يكتب',
             // v17.54 — والإشعاراتُ تُسلَّم السؤالَ إلى قائمتها (`useNotifList.load` — تجرّبه test-notif-delete.js)
-            thenLines.length >= 2 && /notifList\.load\(uid, isCurrent\)/.test(h) && unguarded.length === 0,
-            unguarded.length ? `بلا سؤال: ${unguarded.map((l) => l.trim().slice(0, 70)).join(' | ')}` : `وُجد ${thenLines.length} فقط`);
+            // v17.56 — والحجوزاتُ إلى بابها الواحد (`loadBookings`)، وهو يسأل قبل أن يكتب شيئاً (تجرّبه test-open-orders.js)
+            thenLines.length >= 1 && /notifList\.load\(uid, isCurrent\)/.test(h) && /\bloadBookings\(uid, isCurrent\)/.test(h)
+                && /const loadBookings = useCallback\(async \(uid: string, current = [^\n]+\) => \{(?:(?!setBookings|writeSnapshot)[\s\S])*?await bookingRepository\.getByUser\([^\n]+\);\s*\n\s*if \(!current\(\)\) return;/.test(ctx)
+                && unguarded.length === 0,
+            unguarded.length ? `بلا سؤال: ${unguarded.map((l) => l.trim().slice(0, 70)).join(' | ')}` : `وُجد ${thenLines.length} فقط، أو بابُ الحجوزات لا يسأل`);
         check('④ز والمفضلةُ تتبع الحسابَ الظاهر من نفسها (`hooks/useFavorites.ts`)', /= useFavorites\(user\?\.id\);/.test(ctx) && !/saved\.(?:load|follow)\(/.test(h),
             'مفضلةُ حسابٍ خرج تُرسم بعد خروجه');
     }

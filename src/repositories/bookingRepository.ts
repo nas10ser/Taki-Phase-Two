@@ -3,6 +3,7 @@
  * All data operations are server-only via Supabase.
  */
 import { supabase } from '../services/supabaseClient';
+import { realtimeService } from '../services/realtimeService';
 import { dealRepository } from './dealRepository';
 import { logger } from '../utils/logger';
 import { unnamedDeal } from '../utils/pageLang';
@@ -46,6 +47,8 @@ export interface BookingBrowseResult {
     totalCapped: boolean;
     hasMore: boolean;
     cursor: BookingCursor | null;
+    /** لم يصل الجواب: القائمةُ مجهولةٌ لا فارغة. */
+    failed?: boolean;
 }
 
 export interface Booking {
@@ -113,19 +116,17 @@ const mapMessage = (m: any): BookingMessage => ({
     attachmentPath: m.attachment_path ?? null,
 });
 
-// Status progression rank — higher = more advanced. When local and remote
-// disagree on the same barcode (e.g. seller acknowledged offline, remote
-// hasn't synced yet, or RLS briefly rejected the update), prefer the higher
-// status so a confirmed receipt never reverts to "pending" on refresh.
-const STATUS_RANK: Record<Booking['status'], number> = {
-    pending: 0,
-    acknowledged: 1,
-    completed: 2,
-    cancelled: 2
+/**
+ * v17.56 — كلُّ تغييرٍ لحالة طلبٍ يمرّ من هنا. ما قبله الخادمُ يُعلَن بصفّه لكلّ من يعدّ الطلبات ويعرضها،
+ * وما رفضه يعني أن شاشتَنا أقدمُ منه (سبقنا الطرفُ الآخر أو جهازٌ ثانٍ): فتُقرأ من جديد.
+ */
+const settle = async (fn: string, args: Record<string, unknown>): Promise<void> => {
+    const { data, error } = await supabase.rpc(fn, args);
+    if (error) { realtimeService.rereadAccount('booking refused'); throw error; }
+    if (!data) throw new Error('RPC returned no row');
+    logger.log('✅ Booking settled:', fn, args.p_barcode);
+    realtimeService.bookingSettled(data);
 };
-
-const moreAdvanced = (a: Booking['status'], b: Booking['status']) =>
-    STATUS_RANK[a] >= STATUS_RANK[b] ? a : b;
 
 /** صفّ طلب من القاعدة → كائن الطلب في الواجهة. مصدر تحويل واحد لكل المسارات. */
 /**
@@ -198,7 +199,7 @@ export const bookingRepository = {
             };
         } catch (e) {
             console.error('❌ browse_bookings failed:', e);
-            return empty;
+            return { ...empty, failed: true };
         }
     },
 
@@ -215,6 +216,9 @@ export const bookingRepository = {
      * التحميل لا يكبر مع نجاح التاجر أبداً. القوائم الكاملة تأتي من
      * `browse()` المُرقَّم، والإحصاءات من `seller_order_stats` على القاعدة —
      * فلا شيء يعتمد على هذه النافذة ليكون صحيحاً.
+     *
+     * 🔴 v17.56 — وقراءةٌ لم تنجح **تُرمى** ولا تعود قائمةً فارغة: كان التاجرُ العائدُ إلى التطبيق والشبكةُ لم تستقرّ
+     *    تختفي طلباتُه من الشاشة، فتسكت نغمتُها وتنطفئ علامتُها وهي تنتظره.
      */
     getByUser: async (userId: string, knownDeals?: any[]): Promise<Booking[]> => {
         try {
@@ -283,10 +287,11 @@ export const bookingRepository = {
 
                 return remoteBookings;
             }
+            throw error ?? new Error('bookings: no answer');
         } catch (e) {
             console.warn('Remote booking fetch failed:', e);
+            throw e;
         }
-        return [];
     },
 
     getByStore: async (storeId: string): Promise<Booking[]> => {
@@ -401,12 +406,7 @@ export const bookingRepository = {
                 throw new Error(`Unsupported status transition: ${status}`);
             }
 
-            const { data, error } = await supabase.rpc(rpcName, args);
-            if (error) throw error;
-            if (!data) {
-                throw new Error('RPC returned no row');
-            }
-            logger.log('✅ Booking status updated via RPC:', barcode, '→', status);
+            await settle(rpcName, args);
         } catch (e) {
             console.error('Remote status sync failed:', e);
             throw e;
@@ -425,10 +425,7 @@ export const bookingRepository = {
      * ترمي عند الرفض برسالة عربية جاهزة للعرض (P0001) — فلا زرّ صامت.
      */
     buyerConfirmReceipt: async (barcode: string): Promise<void> => {
-        const { data, error } = await supabase.rpc('buyer_confirm_receipt', { p_barcode: barcode });
-        if (error) throw error;
-        if (!data) throw new Error('RPC returned no row');
-        logger.log('✅ Buyer confirmed receipt:', barcode);
+        await settle('buyer_confirm_receipt', { p_barcode: barcode });
     },
 
     /**
@@ -438,10 +435,7 @@ export const bookingRepository = {
      *    بلا مهلة — فعميلٌ واقفٌ عند الصندوق لا يُؤذَى بانتظار.
      */
     merchantHandover: async (barcode: string): Promise<void> => {
-        const { data, error } = await supabase.rpc('merchant_handover_booking', { p_barcode: barcode });
-        if (error) throw error;
-        if (!data) throw new Error('RPC returned no row');
-        logger.log('✅ Merchant handover (no code):', barcode);
+        await settle('merchant_handover_booking', { p_barcode: barcode });
     },
 
     /**
@@ -469,15 +463,15 @@ export const bookingRepository = {
      * 🪤 و`expiry_time` **bigint بالمللي ثانية** لا timestamp (فخُّ v14.29)،
      *    والصفُّ بلا مهلةٍ يُحسب قائماً — كما تفعل شارةُ المشتري بالضبط.
      */
-    countOpenForStore: async (storeId: string): Promise<number> => {
+    countOpenForStore: async (storeId: string): Promise<number | null> => {   // `null`: لم يصل العدّ، وليس صفراً
         const { count, error } = await supabase
             .from('bookings')
             .select('barcode', { count: 'exact', head: true })
             .eq('store_id', storeId)
             .in('status', ['pending', 'acknowledged'])
             .or(`expiry_time.is.null,expiry_time.gt.${Date.now()}`);
-        if (error) { logger.warn('countOpenForStore:', error.message); return 0; }
-        return count || 0;
+        if (error) { logger.warn('countOpenForStore:', error.message); return null; }
+        return count ?? null;
     },
 
     // 🗑 v15.79 — حُذفت `remove(barcode)`: حذفٌ مباشرٌ لصفِّ حجز.

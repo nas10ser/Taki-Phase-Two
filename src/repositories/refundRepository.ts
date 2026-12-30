@@ -14,6 +14,7 @@
 import { memoAsync, invalidateAsyncMemo } from '../utils/memoAsync';
 import { supabase } from '../services/supabaseClient';
 import { logger } from '../utils/logger';
+import { realtimeService } from '../services/realtimeService';
 
 export type RefundStatus = 'requested' | 'declined' | 'approved' | 'refunded' | 'withdrawn';
 
@@ -148,6 +149,7 @@ export const refundRepository = {
         if (error) return { ok: false, error: error.message };
         const d: any = data || {};
         if (!d.ok) return { ok: false, error: d.error || 'FAILED' };
+        if (d.order_cancelled) realtimeService.rereadAccount('refund cancelled the order');      // أُلغي من غير باب `settle`
         return { ok: true, creditNoteNo: d.credit_note_no, orderCancelled: !!d.order_cancelled };
     },
 

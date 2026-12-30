@@ -597,11 +597,8 @@ const Home: React.FC = () => {
 
         </div>
         </PullToRefresh>
-        {/* BottomNav lives OUTSIDE the pull-to-refresh wrapper. The wrapper
-            uses transform: translateY() while pulling, and any ancestor with
-            a transform breaks `position: fixed` for descendants — the nav
-            would scroll along with the page instead of pinning to the
-            bottom. Keeping it as a sibling preserves true viewport pinning. */}
+        {/* Sibling, not child: an ancestor that ever gets a transform would
+            break `position: fixed` and the nav would scroll with the page. */}
         <BottomNav />
         </>
     );

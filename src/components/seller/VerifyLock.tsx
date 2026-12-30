@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { verificationRepository } from '../../repositories/verificationRepository';
 import type { MyVerification } from '../../repositories/verificationRepository';
 // v16.38 — القرارُ في ملفٍّ خالصٍ ليُختبر بالتنفيذ (هذا الملفّ يستورد
 // السياقَ والمستودع، فتحميلُه في Node يُنشئ عميلَ سوبابيس ويرمي).
 import { computeVerifyLock } from './verifyLockRule';
+import { readMyState, useVerificationNews } from '../../hooks/useVerificationNews';
 
 /**
  * VerifyLock — يُرمِّد ما لا يقبله الخادمُ قبل التوثيق (v16.38)
@@ -41,10 +41,11 @@ export const useVerifyLock = (): { locked: boolean; state: MyVerification | null
     const { user, platformSettings } = useApp();
     const userId = user?.id || '';
     const [state, setState] = useState<MyVerification | null>(null);
+    const news = useVerificationNews();
 
     const load = useCallback(async () => {
         if (!userId) return;
-        const res = await verificationRepository.myState();
+        const res = await readMyState();
         if (res.ok && res.state) setState(res.state);
     }, [userId]);
 
@@ -52,7 +53,7 @@ export const useVerifyLock = (): { locked: boolean; state: MyVerification | null
         // لا يُسأل الخادمُ إن كان التوثيقُ مُطفأً في الإعدادات — نداءٌ بلا أثر.
         if (platformSettings?.verification?.mode === 'off') return;
         load();
-    }, [load, platformSettings?.verification?.mode]);
+    }, [load, platformSettings?.verification?.mode, news]);
 
     return { locked: computeVerifyLock(state, Date.now(), user?.userType), state };
 };

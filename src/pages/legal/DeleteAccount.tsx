@@ -54,11 +54,9 @@ const DeleteAccount: React.FC = () => {
                 <Bullets items={isRTL ? [
                     <><strong>من هذه الصفحة:</strong> سجّل الدخول ثم اضغط زرّ الحذف أدناه.</>,
                     <><strong>من التطبيق أو الموقع:</strong> «حسابي» ← أسفل الصفحة، أو القائمةُ الجانبية (☰) ← <strong>حذف الحساب</strong>.</>,
-                    <><strong>من البوت:</strong> ليس متاحاً — الحذفُ يحتاج تأكيدَ هويّةٍ بتسجيل دخولٍ كامل.</>,
                 ] : [
                     <><strong>From this page:</strong> sign in, then press the delete button below.</>,
                     <><strong>From the app or website:</strong> “Profile” → bottom of the page, or the side menu (☰) → <strong>Delete account</strong>.</>,
-                    <><strong>From the bot:</strong> not available — deletion requires a full signed-in session.</>,
                 ]} />
             </Section>
 

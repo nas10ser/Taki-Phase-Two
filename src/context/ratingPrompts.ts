@@ -73,13 +73,13 @@ export const pickRatingPrompt = async (o: {
 };
 
 /**
- * v15.77 — عددُ الطلبات التي تنتظر التاجر، للشارة على «لوحتي».
+ * v15.77 — الطلباتُ التي تنتظر التاجر ممّا حمّله هذا الجهاز (أرقامُها)، للشارة على «لوحتي».
  * 🪤 العدُّ من الخادم: نافذةُ `bookings` المحمَّلة ٢٠٠ صفّاً **للطرفين معاً**،
  *    فتاجرٌ نشطٌ تكذب شارتُه. والمحلّيُّ أرضيّةٌ حتى يصل الجواب.
  */
-export const openOrdersFloor = (bookings: any[], storeId: string | undefined): number => {
-    if (!storeId) return 0;
+export const openOrders = (bookings: any[], storeId: string | undefined): string[] => {
+    if (!storeId) return [];
     return bookings.filter(b => b.deal?.storeId === storeId
         && (b.status === 'pending' || b.status === 'acknowledged')
-        && (!b.expiryTime || b.expiryTime > Date.now())).length;
+        && (!b.expiryTime || b.expiryTime > Date.now())).map(b => b.barcode);
 };

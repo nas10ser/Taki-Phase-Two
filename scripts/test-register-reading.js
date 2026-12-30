@@ -52,7 +52,7 @@ const open = async (patched, { numbers = [num(U)], name = NAME, owner = OWNER, m
 const openReview = async (patched) => {
     const asked = [], none = () => null, real = makeLoader({ stubs: { 'services/supabaseClient': { supabase: {} } } })(REPO);
     const load = makeLoader({ patched, stubs: {
-        'repositories/verificationRepository': { ...real, verificationRepository: {
+        'repositories/verificationRepository': { ...real, verificationRepository: { lateDoc: async () => null,
             lastRevocation: async () => ({ ok: true, found: false }),
             adminResolve: async (a) => { asked.push(a.nameAck); return a.nameAck ? { ok: true } : { ok: false, error: 'NAME_MISMATCH_UNACKED', legalName: a.legalName, shop: 'متجر الورد' }; },
         } },

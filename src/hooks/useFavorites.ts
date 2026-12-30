@@ -59,12 +59,13 @@ export function useFavorites(me: string | undefined) {
             return trip;
         };
 
-        const ask = async (uid: string): Promise<void> => {
+        /** `false`: لم يصل الجواب. */
+        const ask = async (uid: string): Promise<boolean> => {
             const mine = ++step.current;
             void send(uid);
             const ids = await userRepository.getFavorites(uid);
-            if (now.current.uid !== uid || mine < drawn.current) return;
-            if (!ids) { if (now.current.state === 'loading') put({ state: 'failed' }); return; }
+            if (now.current.uid !== uid || mine < drawn.current) return true;
+            if (!ids) { if (now.current.state === 'loading') put({ state: 'failed' }); return false; }
             drawn.current = mine;
             const all = new Set([...ids, ...guestFavorites.owed(uid)]);      // ما لم يصل بعدُ ممّا حفظه زائراً يبقى أمامه
             heard.current.forEach(({ on, sent, at }, id) => {
@@ -72,12 +73,13 @@ export function useFavorites(me: string | undefined) {
                 else if (on) all.add(id); else all.delete(id);
             });
             keep([...all], { state: 'ready' });
+            return true;
         };
 
         const clear = () => { heard.current.clear(); drawn.current = ++step.current; put({ uid: null, ids: guestFavorites.read(), state: 'ready' }); };
-        const refresh = (): Promise<void> => {
+        const refresh = (): Promise<boolean> => {
             const { uid, state } = now.current;
-            if (!uid) return Promise.resolve();
+            if (!uid) return Promise.resolve(true);
             if (state === 'failed') put({ state: 'loading' });
             return ask(uid);
         };

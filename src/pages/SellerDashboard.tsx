@@ -2570,12 +2570,12 @@ const SellerDashboard: React.FC = () => {
     // تُرشَّح من مصفوفة تحمل **كل** طلبات التاجر منذ اليوم الأول: تاجر ناجح
     // بعشرات الآلاف من الطلبات كان ينزّلها كلها عند كل فتح للوحة.
     const {
-        bookings: activeOrders, total: activeOrdersTotal, hasMore: activeOrdersMore,
+        bookings: activeOrders, total: activeOrdersTotal, hasMore: activeOrdersMore, loading: activeOrdersLoading,
         loadingMore: activeOrdersLoadingMore, loadMore: loadMoreActiveOrders, reload: reloadActiveOrders,
     } = useBookingBrowse({ scope: 'seller', state: 'active' });
 
     const {
-        bookings: pastOrders, total: pastOrdersTotal, hasMore: pastOrdersMore,
+        bookings: pastOrders, total: pastOrdersTotal, hasMore: pastOrdersMore, loading: pastOrdersLoading,
         loadingMore: pastOrdersLoadingMore, loadMore: loadMorePastOrders, reload: reloadPastOrders,
     } = useBookingBrowse({ scope: 'seller', state: 'past' });
 
@@ -2604,7 +2604,7 @@ const SellerDashboard: React.FC = () => {
     const shownOrdersMore = searchingOrders ? foundOrdersMore : (onActiveTab ? activeOrdersMore : pastOrdersMore);
     const shownOrdersBusy = searchingOrders ? foundOrdersLoadingMore : (onActiveTab ? activeOrdersLoadingMore : pastOrdersLoadingMore);
     const loadMoreShownOrders = searchingOrders ? loadMoreFoundOrders : (onActiveTab ? loadMoreActiveOrders : loadMorePastOrders);
-    const emptyOrdersText = (t: string) => emptyOrdersLabel(searchingOrders, foundOrdersLoading, t, isRTL);
+    const emptyOrdersText = (t: string) => emptyOrdersLabel(searchingOrders, searchingOrders ? foundOrdersLoading : onActiveTab ? activeOrdersLoading : pastOrdersLoading, t, isRTL);
 
     /**
      * v13.71 (بلاغ ناصر: «الإلغاء أو الإتمام لا يحدث في نفس اللحظة ولا ينتقل

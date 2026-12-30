@@ -67,6 +67,12 @@ let live: (() => void) | null = null;
  */
 export const anchorJumpLive = (): boolean => live !== null;
 
+/** هل يظهر شيءٌ من العنصر على الشاشة الآن؟ من غادره (أو أغلق تبويبَه) لا تُنقَل صفحتُه إليه. */
+export function isAnchorOnScreen(id: string): boolean {
+    const r = document.getElementById(id)?.getBoundingClientRect();
+    return !!r && r.bottom > 0 && r.top < window.innerHeight;
+}
+
 /**
  * يقفز إلى العنصر `id` ويُرجع دالّةَ إنهاء (تصلح تنظيفاً لـ`useEffect`). وتنتهي
  * القفزةُ وحدها بلمسة مستخدم · بانقضاء النافذة · باختفاء الهدف · بتعذّر العثور عليه.

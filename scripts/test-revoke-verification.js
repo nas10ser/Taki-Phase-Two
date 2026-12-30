@@ -51,6 +51,7 @@ const F = {
     memo: 'src/utils/memoAsync.ts',
     attach: 'src/utils/attachments.ts',
     newid: 'src/utils/newId.ts',
+    news: 'src/hooks/useVerificationNews.ts',
 };
 const text = {};
 for (const [k, rel] of Object.entries(F)) text[k] = fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -270,7 +271,7 @@ const openReview = async (row, o = {}) => {
         CopyButton: { CopyButton: () => null }, ui: { AdmPill: pass, AdmButton: pass, toneBg: () => '', toneFg: () => '' },
         VerificationPill: { VerificationPill: () => null }, RegistryPanel: { RegistryPanel: () => null },
         RevokeVerification: { RevokeVerification: () => ({ type: 'revoke-here', props: { children: [] } }) },
-        verificationStatus: status, RegisterDoc: { RegisterDoc: () => null }, lazyBoundary: { lazyBoundary: () => () => null }, verificationRepository: loadRepo(db, o.repoSrc),
+        verificationStatus: status, RegisterDoc: { RegisterDoc: () => null }, useLateRegisterDoc: { useLateRegisterDoc: (r) => ({ row: r, awaited: false }) }, lazyBoundary: { lazyBoundary: () => () => null }, verificationRepository: loadRepo(db, o.repoSrc),
     }).VerificationReview;
     const draw = () => expand(R.render(() => Review({ row, onDone: () => {} })));
     const before = textOf(draw());
@@ -314,12 +315,13 @@ const openCard = async (language, o = {}) => {
     }, error: null } } });
     const { R, mod } = makeReactModule();
     const went = [];
-    const Card = run('card', o.src || text.card, { attachments: run('attach', text.attach, {}),
+    const app = { useApp: () => ({ user: { id: 'S1' }, language, platformSettings: { verification: { mode: 'required' } }, platformSettingsReady: true }) };
+    const repo = loadRepo(db);
+    const Card = run('card', o.src || text.card, { attachments: run('attach', text.attach, {}), useVerificationNews: run('news', text.news, { AppContext: app, verificationRepository: repo }), anchorJump: { jumpToAnchor: () => () => {}, isAnchorOnScreen: () => true }, retryWhenSeen: { retryWhenSeen: () => () => {} },
         react: mod, crDoc: { prepareCrDoc: async () => ({ ok: false }), CR_DOC_PICK: '' },
         'react-router-dom': { useHistory: () => ({ push: (p) => went.push(p) }) },
-        AppContext: { useApp: () => ({ user: { id: 'S1' }, language, platformSettings: { verification: { mode: 'required' } }, platformSettingsReady: true }) },
-        helpers: { normalizeArabicNumerals: (x) => x }, bookingHold: run('hold', text.hold, { arPlural: plural }),
-        verificationRepository: loadRepo(db),
+        AppContext: app, helpers: { normalizeArabicNumerals: (x) => x }, bookingHold: run('hold', text.hold, { arPlural: plural }),
+        verificationRepository: repo,
     }).default;
     const draw = () => expand(R.render(() => Card({})));
     draw(); await settle(); draw();
@@ -386,7 +388,7 @@ const breakIt = async (name, key, from, to, cases, mustFail) => {
     await breakIt('الزرُّ على كلّ حالة', 'review', "row.status === 'approved' && <RevokeVerification", '<RevokeVerification', reviewCases, ['onlyApproved']);
     await breakIt('الشاهدُ محذوف', 'repo', 'if (!rows.some((x) => x.id === openId)) return { ok: false };', '', rvRepo, ['rlsUnsure']);
     await breakIt('أقدمُ سحبٍ بدل أحدثه', 'repo', "{ ascending: false, nullsFirst: true }).limit(20)", "{ ascending: true, nullsFirst: true }).limit(20)", rvRepo, ['priorShown']);
-    await breakIt('بلا ترشيح المتجر', 'repo', ".eq('store_id', storeId).in('status'", ".in('status'", rvRepo, ['priorShown', 'cleanQuiet']);
+    await breakIt('بلا ترشيح المتجر', 'repo', ".eq('store_id', storeId).in('status', ['submitted', 'revoked'])", ".in('status', ['submitted', 'revoked'])", rvRepo, ['priorShown', 'cleanQuiet']);
     await breakIt('تعذّرُ القراءة يُقرأ «نظيفاً»', 'review', "!r.ok ? 'unknown'", '!r.ok ? null', reviewCases, ['rlsUnsure', 'errorUnsure']);
     await breakIt('زرُّ الطلب الجديد لا يفتح النموذج', 'card', "<button type=\"button\" onClick={() => openForm(s)} style={btn(GO)}>\n                            {t('أرسل طلب توثيق جديد'", "<button type=\"button\" onClick={() => {}} style={btn(GO)}>\n                            {t('أرسل طلب توثيق جديد'", cardCases, ['newRequest']);
 

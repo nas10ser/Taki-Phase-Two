@@ -349,6 +349,12 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* v17.56 — أندرويد يُعيد تحميلَ الصفحة من عنده حين يُسحب أعلاها، ويقرأ المنعَ من `html`: القاعدةُ على `body` لا تعمل في كروم
+   الحاليّ، وكان يسترها أن السحبَ القديم يمنع كلَّ لمسة. وآيفون خارجها: ارتدادُه ارتدادُ النظام ولا يُعيد تحميلَ شيء. */
+@supports not (-webkit-touch-callout: none) {
+  html { overscroll-behavior-y: none; }
+}
+
 html {
   /* v12.96 — لا نعومة عامة: كانت تُحوّل قفزة «ScrollToTop» عند فتح المنتج إلى
      انزلاق بطيء من الأسفل للأعلى (بلاغ ناصر). التمريرات المقصودة تمرّر
@@ -545,8 +551,7 @@ textarea:focus {
  *
  * IMPORTANT: any ancestor that uses `transform`, `filter`, or `perspective`
  * creates a new containing block for fixed children, breaking pinning. So
- * BottomNav MUST be a sibling of PullToRefresh (NOT a child), or the
- * translateY() on the pull wrapper would re-anchor it. */
+ * BottomNav is a sibling of the page content, never inside anything that moves. */
 .bottom-nav {
   position: fixed;
   bottom: 0;
@@ -3154,6 +3159,37 @@ html.light-mode .taki-variant-row:not(.picked) {
 .adm-table tbody tr:last-child td { border-bottom: none; }
 .adm-table tbody tr:hover td { background: var(--adm-surface-2); }
 .adm-table .adm-num { font-variant-numeric: tabular-nums; }
+
+/* v17.56 — دائرةُ «اسحب إلى أسفل للتحديث» (`PullToRefresh`). تنزل من تحت الرأس فوق محتوىً لا
+   يتحرّك، وموضعُها من `--pull` وحده (٠–١) يُكتب مع الإصبع. طبقتُها فوق الشريط اللاصق (٩٠)
+   وتحت الرأس (١٠٠ في حجوزاتي و١١٠٠ في الرئيسيّة): تخرج من تحته ولا تُغطّي اسمَ الصفحة. */
+.taki-pull {
+    --pull: 0;
+    position: fixed; z-index: 95; left: 50%; width: 44px; height: 44px; margin-left: -22px;
+    top: calc(var(--taki-header-h, calc(var(--taki-safe-top) + 56px)) - 50px);
+    border-radius: 50%; background: var(--card-bg); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.18);
+    pointer-events: none;
+    opacity: calc(var(--pull) * 2.5);
+    transform: translateY(calc(var(--pull) * 62px));
+    transition: transform 0.12s ease-out, opacity 0.12s ease-out;
+    color: var(--text-secondary);
+}
+.taki-pull svg { display: block; }
+.taki-pull-ring {
+    stroke: #10b981; stroke-width: 3; stroke-linecap: round;
+    stroke-dasharray: 100px; stroke-dashoffset: calc((100 - 100 * var(--pull)) * 1px);
+    transform: rotate(-90deg); transform-origin: 22px 22px;
+}
+.taki-pull-arrow {
+    stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round;
+    transform-origin: 22px 22px; transition: transform 0.15s ease-out;
+}
+.taki-pull[data-ready] { color: #10b981; }
+.taki-pull[data-ready] .taki-pull-arrow { transform: rotate(180deg); }
+.taki-pull.is-refreshing { opacity: 1; transform: translateY(62px); }
+.taki-pull.is-refreshing .taki-pull-arrow { opacity: 0; }
+.taki-pull.is-refreshing .taki-pull-ring { stroke-dashoffset: 70px; animation: taki-pull-spin 0.8s linear infinite; }
+@keyframes taki-pull-spin { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
 
 /* نصٌّ لقارئ الشاشة وحده. 🪤 كان `sr-only` يُستعمل في الكود ولا تعريف له في
    هذه الورقة إطلاقاً (Tailwind هنا بلا preflight ويُولّد الأصناف المستعملة،

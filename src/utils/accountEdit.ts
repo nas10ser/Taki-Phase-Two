@@ -139,8 +139,13 @@ export const CONTACT_INVALID_TEXT: Pair = [
  * محوُ رقم التواصل يُسأل عنه أوّلاً — في «حسابي» ومحرّر صفحة المتجر بنصٍّ واحد. صفحةُ المتجر تعرض رقمَ التواصل وحده؛
  * أمّا البوتان فيرتدّان حين يخلو إلى رقمٍ آخر للمتجر (`bot_store_contact` · `bot_booking_contact`: عمودٌ قديم ثمّ
  * جوّالُ الدخول) — فلا يُقال للتاجر «حُذف» عمّا يبقى ظاهراً في البوتين. 🔴 v17.32 (SCR-2) — وكان المحرّرُ يمحوه بلا سؤال.
+ * v17.56 — وهما مطفآن فلا يُذكران (أمرُ ناصر: «لا أريد أيَّ جزءٍ خاصٍّ بالبوت»)، والتنبيهُ يعود مع تشغيل أحدهما.
+ * `s`: إعداداتُ المنصّة. وما لم يصل منها «مطفأ».
  */
-export const CONTACT_ERASE_CONFIRM: Pair = [
+export const contactEraseConfirm = (s?: { telegramBotEnabled?: boolean; whatsappBotEnabled?: boolean } | null): Pair => (s?.telegramBotEnabled !== true && s?.whatsappBotEnabled !== true) ? [
+    'سيُحذف رقم التواصل من صفحة متجرك.\n\nهل تريد المتابعة؟',
+    'This removes the contact number from your store page.\n\nContinue?',
+] : [
     'سيُحذف رقم التواصل من صفحة متجرك.\n\nتنبيه: بوتا تيليجرام وواتساب يعرضان للزبون رقماً لمتجرك حين يخلو رقم التواصل، وقد يكون جوّالَ حسابك.\n\nهل تريد المتابعة؟',
     'This removes the contact number from your store page.\n\nNote: the Telegram and WhatsApp bots show customers a number for your store when the contact number is empty, and it may be your account’s mobile number.\n\nContinue?',
 ];

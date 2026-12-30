@@ -30,7 +30,12 @@ interface RealtimeConfig {
     onRatingChange?: EventCallback;
     onUserChange: EventCallback;
     onFavoriteChange: EventCallback;
-    onRefreshAll: () => Promise<void>;
+    /** `false`: شيءٌ ممّا طُلب لم يصل. */
+    onRefreshAll: () => Promise<boolean>;
+    /** عادت قناةُ الحساب بعد انقطاع: يُقرأ ما كانت ستحمله هي وحدها (الطلباتُ والإشعارات)، لا الموقعُ كلُّه. */
+    onAccountBack?: () => void;
+    /** تاجرٌ، أو من لم يصل جوابُ قراءته الأولى: يقرأ حين تبدأ القناةُ تسمع ولو كان الفتحُ قبل لحظة. */
+    awaitsOrders?: () => boolean;
 }
 
 // ─── State ──────────────────────────────────────────────────────
@@ -38,28 +43,27 @@ let currentConfig: RealtimeConfig | null = null;
 let userChannel: ReturnType<typeof supabase.channel> | null = null;
 let globalChannel: ReturnType<typeof supabase.channel> | null = null;
 let favoritesChannel: ReturnType<typeof supabase.channel> | null = null;
-// v13.82 — قناة رسائل المحادثة. `messagesFilterSupported` تصير false إذا
-// رفض الخادم الترشيح (خادم لم تُطبَّق عليه هجرة v13.82 بعد)، فنبني القناة
-// بلا ترشيح **مباشرة** في كل اشتراك لاحق — لا نعيد المحاولة الفاشلة كل مرة.
+// v13.82 — قناة رسائل المحادثة.
 let messagesChannel: ReturnType<typeof supabase.channel> | null = null;
-let messagesFilterSupported = true;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let lastActivityAt = Date.now();
-// Timestamp of the last time the page was genuinely hidden (backgrounded /
-// locked / app-switched). iOS standalone PWAs fire a window `focus` event
-// when the soft keyboard is dismissed — e.g. tapping "Send" after typing a
-// chat message — even though the app never left the foreground. Treating
-// that as a return-from-background kicked off onRefreshAll() (5 heavy
-// queries + 5 big setState → a full re-render) right on top of the send,
-// which froze the UI for ~6s before the message appeared. We only count a
-// focus/visible as a real return when the page was actually hidden first.
-let lastHiddenAt = 0;
+// When the page was last genuinely hidden (backgrounded / locked / app-switched),
+// 0 once that return has been handled. iOS standalone PWAs fire a window `focus`
+// event when the soft keyboard is dismissed — e.g. tapping "Send" after typing a
+// chat message — even though the app never left the foreground. Treating that as a
+// return-from-background kicked off onRefreshAll() (5 heavy queries + 5 big
+// setState → a full re-render) right on top of the send, which froze the UI for
+// ~6s before the message appeared. So a focus/visible counts only after a hide.
+// 🪤 v17.56 — كان يُقاس بـ`lastHiddenAt > lastActivityAt`، وحدثٌ واحدٌ يصل والصفحةُ مخفيّةٌ يجعلها «لم تغب»: فلا يُقرأ
+//    عند العودة ما فات بعده. والحكمُ الآن للإخفاء نفسِه.
+let hiddenAt = 0;
 let isConnected = false;
 let reconnectAttempts = 0;
 const MAX_RECONNECT_DELAY = 30_000; // 30s max backoff
 const HEARTBEAT_INTERVAL = 15_000; // Check every 15s
 const STALE_THRESHOLD = 60_000; // Consider stale after 60s of no activity
+const QUIET_REFRESH = 5 * 60_000; // …unless the socket answers its heartbeats
 // v13.83 — مهلة استقرار بعد بناء القنوات قبل الحكم عليها بالعطل (القناة تمرّ
 // بحالة `joining` قبل `joined`، والحكم عليها قبل ذلك يُنتج حلقة هدم/بناء)،
 // وحدّ أدنى بين عمليات إعادة البناء القسرية حتى لا نُرهق شبكة متعثّرة.
@@ -86,68 +90,127 @@ const lastSyncAt: Record<string, number> = {
 // a major contributor to "الموقع ثقيل". This collapses any burst into a
 // single refresh and enforces a minimum gap between full refreshes.
 // Explicit pull-to-refresh (forceRefresh) deliberately bypasses it.
-let lastRefreshAt = 0;
-let refreshDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-const REFRESH_MIN_INTERVAL = 6_000; // ignore repeat refreshes within 6s
+// v17.56 — ومن طُلب قبل مضيّ المهلة **يؤجَّل ولا يُسقط**: كان يُسقط، فما كُتب في تلك الثواني لا يقرؤه أحد.
+const REFRESH_MIN_INTERVAL = 6_000; // two refreshes are never closer than this
 const REFRESH_DEBOUNCE = 600;       // collapse a burst of triggers into one
 
-function requestRefresh(reason: string) {
-    if (!currentConfig) return;
-    if (refreshDebounceTimer) return; // a refresh is already queued
-    const since = Date.now() - lastRefreshAt;
-    if (since < REFRESH_MIN_INTERVAL) {
-        logger.info(`⏭️ Refresh (${reason}) skipped — ran ${Math.round(since / 1000)}s ago`);
-        return;
-    }
-    refreshDebounceTimer = setTimeout(() => {
-        refreshDebounceTimer = null;
-        if (!currentConfig) return;
-        lastRefreshAt = Date.now();
-        logger.info(`🔄 Coalesced refresh (${reason})`);
-        currentConfig.onRefreshAll();
-    }, REFRESH_DEBOUNCE);
-}
+/**
+ * قراءةٌ لا تتكرّر قبل مهلتها.
+ * 🪤 والانتظارُ محدودٌ من أعلاه: ساعةُ جهازٍ أُرجعت للخلف كانت ستؤجّلها ساعات.
+ * `spread`: خادمٌ أُعيد تشغيلُه يعود إليه كلُّ المتّصلين في ثانيةٍ واحدة، فتتفرّق قراءاتُهم عليها.
+ */
+const paced = (run: () => void, spread = 0) => {
+    let last = 0;
+    let due = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const drop = () => { if (timer) clearTimeout(timer); timer = null; };
+    return {
+        /** `wait`: لا قبلها. والأقربُ موعداً يغلب: عودةُ صاحب الجهاز لا تنتظر إعادةً مؤجَّلة. */
+        ask(reason: string, wait = 0) {
+            if (!currentConfig) return;
+            const now = Date.now(), left = Math.min(REFRESH_MIN_INTERVAL, last + REFRESH_MIN_INTERVAL - now);
+            const ms = Math.max(REFRESH_DEBOUNCE, left, wait) + Math.random() * spread;
+            if (timer && due <= now + ms) return;
+            drop();
+            due = now + ms;
+            timer = setTimeout(() => {
+                timer = null;
+                if (!currentConfig) return;
+                last = Date.now();
+                logger.info(`🔄 Coalesced refresh (${reason})`);
+                run();
+            }, ms);
+        },
+        waiting: () => timer !== null,
+        drop,
+        /** وقعت الآن من غير هذا الباب: لا تُعاد بعد لحظة. */
+        ran() { drop(); last = Date.now(); },
+        reset() { drop(); last = 0; },
+    };
+};
+/** متى قُرئ الموقعُ كلُّه آخرَ مرّة (أو فُتح)، وهل وصل كلُّ ما طُلب. والفتحُ «لا نعلم»: ما تعذّر من قراءاته لا ينتظر. */
+let readAt = 0, whole = false;
+const readAll = async () => {
+    const asked = currentConfig;
+    readAt = Date.now();
+    account.drop();                     // وفيها قراءةُ الحساب: ما أُجّل منها لا يُعاد
+    const ok = await asked?.onRefreshAll();
+    if (asked && asked === currentConfig) whole = ok !== false;
+};
+const everything = paced(() => { void readAll(); });
+const account = paced(() => currentConfig?.onAccountBack?.(), 1_500);
+const requestRefresh = (reason: string, wait = 0) => everything.ask(reason, wait);
+/** انقطاعٌ أصاب الجميعَ في لحظةٍ واحدة (خادمٌ أُعيد تشغيلُه): لا يعودون إليه بقراءاتهم كلِّها في ثانية. */
+const CROWD = 3_000;
+const crowd = () => Math.random() * CROWD;
+/** ما بقي من `gap` منذ آخر قراءةٍ كاملة (ومن فوقه: ساعةٌ أُرجعت للخلف). */
+const since = (gap: number) => Math.min(gap, readAt + gap - Date.now());
+/**
+ * بُنيت القنواتُ من جديد: يُقرأ ما فات. ومحاولةٌ بعد محاولةٍ والبثُّ ساقطٌ لا تقرأ كلٌّ منها الموقعَ كلَّه، فبينها دقيقة.
+ * وما يخصّ الحسابَ لا ينتظرها: يقرؤه عودُ قناته (`accountHears`).
+ */
+const rebuilt = (reason: string) => requestRefresh(reason, Math.max(crowd(), since(STALE_THRESHOLD)));
+/** عاد البثُّ فعلاً: ما فات يُقرأ في ثوانٍ لا بعد دقيقة. وإن ظلّ يسقط ويعود فلا يُقرأ الموقعُ كلُّه أكثرَ من مرّةٍ كلَّ `BACK_SPACING`. */
+const BACK_SPACING = 20_000;
+const soon = () => Math.max(crowd(), since(BACK_SPACING));
 
 // ─── Visibility & Online Handlers ───────────────────────────────
 
-// True only if the page was genuinely hidden since we last treated the app
-// as active. This is what tells a real background→foreground return apart
-// from an in-app iOS keyboard-dismiss `focus` (page never hid → no heavy
-// re-sync). Real background trips reliably fire visibilitychange→hidden
-// and/or pagehide on every modern iOS, so genuine returns still re-sync.
-function cameBackFromHidden(): boolean {
-    return lastHiddenAt > lastActivityAt;
+const PROBE_PATIENCE = 5_000;
+const OVERDUE_BEAT = 300;
+const ANSWER_LIFE = 45_000;      // نبضُ المكتبة كلَّ ٢٥ ثانية
+let probeTimer: ReturnType<typeof setTimeout> | null = null;
+/** نبضةٌ خرجت (من المكتبة أو منّا) ولم تُجَب بعد · ومتى أُجيبت آخرُها. */
+let unanswered = false, answeredAt = 0;
+function hearBeats() {
+    try {
+        supabase.realtime.onHeartbeat((s: string) => { unanswered = s === 'sent'; if (s === 'ok') answeredAt = Date.now(); });
+    } catch { /* مكتبةٌ لا تقولها: يبقى الحكمُ بالصمت */ }
+}
+/**
+ * v17.56 — المقبسُ الذي مات والتطبيقُ نائمٌ يبقى «مفتوحاً» عند الجهاز، ولا تكتشفه المكتبةُ إلّا بنبضتين من نبضاتها: نحوَ
+ * دقيقةٍ بعد العودة لا يصل فيها شيء، والتاجرُ ينظر إلى الشاشة. ⇒ نبضةٌ الآن وأخرى بعد ثوانٍ: إن لم تُجَب الأولى عدّته
+ * المكتبةُ ميّتاً ووصلت غيرَه، وعودةُ قناة الحساب تقرأ ما فات (`accountHears`).
+ * 🪤 والمكتبةُ لها نبضُها: مؤقّتُه نام مع الصفحة فينطلق لحظةَ العودة، ونبضةٌ فوق أخرى لم تُجَب تعني عندها مقبساً
+ *    ميّتاً، فكان السليمُ يُغلق بعد كلّ غيبة. ⇒ تُترك نبضتُها أوّلاً، ولا نُرسل فوق ما لم يُجَب إلّا بعد الثواني.
+ */
+function probeSocket() {
+    const beat = () => { try { supabase.realtime.sendHeartbeat().catch(() => {}); } catch { /* لا مقبسَ بعد */ } };
+    if (probeTimer) clearTimeout(probeTimer);
+    probeTimer = setTimeout(() => {
+        if (!unanswered) beat();
+        probeTimer = setTimeout(() => { probeTimer = null; if (unanswered) beat(); }, PROBE_PATIENCE);
+    }, OVERDUE_BEAT);
 }
 
 function handleVisibilityChange() {
     if (document.visibilityState === 'hidden') {
-        lastHiddenAt = Date.now();
+        hiddenAt = Date.now();
         return;
     }
-    if (document.visibilityState === 'visible') {
-        logger.info('👁️ Tab became visible — triggering sync');
-        const now = Date.now();
-        const elapsed = now - lastActivityAt;
+    if (document.visibilityState === 'visible') comeBack('visibility');
+}
 
-        // Re-sync on a genuine return to foreground. iOS Safari pauses the
-        // realtime websocket as soon as the tab loses focus, so even a
-        // 2-second dip behind another app means we missed packets. Gated
-        // on cameBackFromHidden() so a spurious visible (no preceding
-        // hide) can't trigger the heavy onRefreshAll storm.
-        if (currentConfig && cameBackFromHidden() && elapsed > 1_000) {
-            logger.info(`⏰ Away for ${Math.round(elapsed / 1000)}s — full re-sync`);
-            requestRefresh('visibility');
-        }
-
-        verifyAndReconnect('visibility');
-        lastActivityAt = now;
+/**
+ * iOS Safari pauses the realtime websocket as soon as the app leaves the foreground, so a real return re-reads.
+ * `visible` و`focus` يقعان معاً: من سبق أخذ العودةَ، والثاني يجدها `0`.
+ */
+function comeBack(reason: string) {
+    const since = hiddenAt;
+    hiddenAt = 0;
+    if (since) {
+        logger.info(`⏰ Away for ${Math.round((Date.now() - since) / 1000)}s — full re-sync (${reason})`);
+        requestRefresh(reason);
+        probeSocket();
     }
+    if (since || reason === 'visibility') verifyAndReconnect(reason);
+    lastActivityAt = Date.now();
 }
 
 // pagehide is the most reliable "the app is going to the background" signal
 // on iOS standalone PWAs (visibilitychange is sometimes skipped there).
 function handlePageHide() {
-    lastHiddenAt = Date.now();
+    hiddenAt = Date.now();
 }
 
 // iOS Safari restores the page from the back-forward cache (bfcache) on
@@ -158,6 +221,7 @@ function handlePageHide() {
 function handlePageShow(e: PageTransitionEvent) {
     if (e.persisted && currentConfig) {
         logger.info('♻️ Restored from bfcache — full reconnect + re-sync');
+        hiddenAt = 0;
         teardownChannels();
         setupChannels(currentConfig);
         requestRefresh('bfcache');
@@ -188,14 +252,7 @@ function handleOffline() {
 // focus with the page never hidden is the iOS keyboard-dismiss case (e.g.
 // tapping "Send" after typing), which must NOT trigger onRefreshAll().
 function handleFocus() {
-    const now = Date.now();
-    const elapsed = now - lastActivityAt;
-    if (currentConfig && cameBackFromHidden() && elapsed > 1_000) {
-        logger.info(`🔄 Window focused after ${Math.round(elapsed / 1000)}s — quick sync`);
-        requestRefresh('focus');
-        verifyAndReconnect('focus');
-    }
-    lastActivityAt = now;
+    comeBack('focus');
 }
 
 // ─── Heartbeat ──────────────────────────────────────────────────
@@ -214,10 +271,12 @@ function startHeartbeat() {
 
         // فحص ثانٍ ألطف: القنوات تبدو سليمة لكن لا يصل شيء منذ مدة طويلة —
         // نطلب إعادة جلب تحوّطية (مكبوحة بـrequestRefresh) لا إعادة بناء.
-        if (Date.now() - lastActivityAt > STALE_THRESHOLD) {
-            requestRefresh('heartbeat-stale');
-            lastActivityAt = Date.now();
-        }
+        // v17.56 — ومقبسٌ يُجيب نبضَه حيٌّ وإن لم يقع شيء: كانت صفحةٌ ساكنةٌ تقرأ كلَّ شيء كلَّ ٧٥ ثانية.
+        // 🪤 والنبضُ يقول إن المقبسَ حيٌّ، لا إن الخادم يسمع ما يُكتب (`unheard`)، ولا إن آخرَ ما طُلب وصل (`whole`): فمعهما
+        //    يبقى الموعدُ القديم، ومنه أوّلُ قراءةٍ بعد الفتح. ويُعدّ من آخر **قراءة** لا من آخر حدث: حدثٌ كلَّ دقائقَ (عدّاداتُ
+        //    عروضه) كان يؤجّلها إلى الأبد.
+        const alive = whole && !unheard && Date.now() - answeredAt < ANSWER_LIFE;
+        if (Date.now() - readAt > (alive ? QUIET_REFRESH : STALE_THRESHOLD)) requestRefresh('heartbeat-stale');
     }, HEARTBEAT_INTERVAL);
 }
 
@@ -291,8 +350,7 @@ function verifyAndReconnect(reason: string = 'verify') {
     if (!currentConfig) return;
 
     // مهلة استقرار بعد كل بناء: القنوات تحتاج لحظات للانضمام، وفحصها قبل ذلك
-    // يُنتج حلقة هدم/بناء لا تنتهي. وتغطّي كذلك ارتداد قناة المحادثة في v13.82
-    // (تسقط بـCHANNEL_ERROR ثم يُعاد اشتراكها بلا ترشيح مباشرة بعد البناء).
+    // يُنتج حلقة هدم/بناء لا تنتهي.
     if (Date.now() - lastSetupAt < SETUP_GRACE) return;
 
     const problem = findUnhealthyChannel();
@@ -315,18 +373,18 @@ function verifyAndReconnect(reason: string = 'verify') {
     // الانقطاع — Supabase لا يحتفظ بها. فبلا إعادة جلب صريحة هنا تبقى رسالة
     // المحادثة مفقودة إلى الأبد رغم نجاح إعادة الاتصال. هذا السطر هو الفرق
     // بين «عاد الاتصال» و«عادت الرسالة».
-    requestRefresh(`reconnect:${reason}`);
+    rebuilt(`reconnect:${reason}`);
 }
 
 function teardownChannels() {
-    // Remove only our managed channels
+    // Remove only our managed channels. 🪤 v17.56 — و`rt-deal-*` ليست منها: يفتحها ويغلقها عارضُ العرض، وكانت تُهدم هنا ولا
+    // يعيدها أحد، فيبقى «المتبقّي» أمام المشتري على ما قبل أوّل انقطاع. والمكتبةُ تعيد انضمامَها بنفسها.
     const channels = supabase.getChannels();
     channels
         .filter((c: any) => {
             const topic = typeof c?.topic === 'string' ? c.topic : '';
             return topic.includes('rt-user-') ||
                    topic.includes('rt-global') ||
-                   topic.includes('rt-deal-') ||
                    topic.includes('rt-msgs') ||
                    topic.includes('rt-favorites-');
         })
@@ -337,6 +395,40 @@ function teardownChannels() {
     messagesChannel = null;
     favoritesChannel = null;
     isConnected = false;
+}
+
+// ─── The account channel is back ─────────────────────────────────────
+let hearTimer: ReturnType<typeof setTimeout> | null = null;
+/** الخادمُ لا يسمع ما يُكتب، أو لم يقل بعدُ إنه يسمعه. */
+let unheard = false;
+/** متى فُتحت الجلسةُ ولمّا تسمع بعد. صفرٌ بعد أوّل مرّة. */
+let openedAt = 0;
+/** قراءاتٌ للحساب تعذّرت متتاليةً. */
+let misses = 0;
+const HEAR_PATIENCE = 3_000;
+const FIRST_JOIN = 4_000;
+
+/**
+ * v17.56 — قناةُ الحساب تسمع الآن ما يُكتب. وما كُتب وهي مقطوعةٌ **لا يُعاد بثُّه**، والمكتبةُ تعيد الانضمامَ بنفسها بلا علمنا:
+ * فكانت علامةُ «لوحتي» وبطاقاتُ الطلبات تبقى على ما قبل الانقطاع حتى يُقفل التطبيق (بلاغُ ناصر، ٣٠ ديسمبر).
+ *
+ * 🪤 «انضممت» (`SUBSCRIBED`) تسبق «أسمع»: الخادمُ يفتح الاستماعَ للجداول بعدها ويقوله برسالة `system`. فالقراءةُ بعد
+ *    الثانية، وإن تأخّرت (أو لم يقلها الخادم) فبعد مهلةٍ قصيرة، ثم مرّةً أخرى حين تصل.
+ * 🪤 وأوّلُ انضمامٍ مع فتح الصفحة لا يقرأ: القراءةُ الأولى جاريةٌ معه. إلّا إن تأخّر عنها، فقد كُتب بينهما ما لم يُسمع.
+ *    ومن ينتظر الطلبات (`awaitsOrders`) يقرأ على كلّ حال: طلبٌ وقع بين القراءة والسماع لا نغمةَ له ولا بطاقة.
+ * 🪤 و«أسمع» تأتي ثانيةً بلا انضمامٍ جديد حين يسقط سمعُ الخادم نفسِه ثم يعود: وما كُتب بينهما فات.
+ */
+function accountHears(said: boolean) {
+    unheard = !said;
+    if (hearTimer) clearTimeout(hearTimer);
+    hearTimer = null;
+    const first = openedAt > 0 && Date.now() - openedAt < FIRST_JOIN;
+    openedAt = 0;
+    // 🪤 وقراءةٌ كاملةٌ مؤجَّلةٌ (`rebuilt`) لا يُكتفى بانتظارها: كانت نغمةُ طلبٍ وقع في انقطاعِ لحظةٍ تتأخّر إلى دقيقة.
+    //    فتُعجَّل، وإن بقيت بعيدةً قُرئ الحسابُ وحده الآن.
+    const late = everything.waiting(), wait = soon();
+    if (late) requestRefresh('account channel back', wait);
+    if ((!late || wait > CROWD) && (!first || currentConfig?.awaitsOrders?.())) account.ask('account channel back');
 }
 
 function setupChannels(config: RealtimeConfig) {
@@ -350,6 +442,8 @@ function setupChannels(config: RealtimeConfig) {
         userChannel = supabase.channel(`rt-user-${userId}`);
 
     // Notifications: INSERT
+    userChannel.on('system', {}, (m: any) => { if (m?.extension === 'postgres_changes') { if (m.status === 'ok') accountHears(true); else unheard = true; } });
+
     userChannel.on('postgres_changes', {
         event: 'INSERT',
         schema: 'public',
@@ -436,7 +530,7 @@ function setupChannels(config: RealtimeConfig) {
     }, onBooking);
 
     // ─────────────────────────────────────────────────────────────
-    // Booking messages — v13.82: قناة مستقلة مُرشَّحة، مع ارتداد آمن.
+    // Booking messages — v13.82: قناة مستقلة مُرشَّحة.
     //
     // كانت آخر اشتراك بلا ترشيح: كل رسالة في المنصّة تُقيَّم أمام كل جهاز.
     // الترشيح صار ممكناً بعد عمود `recipient_id` (يُملأ بمشغّل في القاعدة،
@@ -444,47 +538,24 @@ function setupChannels(config: RealtimeConfig) {
     //     recipient_id = أنا  → الوارد
     //     sender_id    = أنا  → إيصالات القراءة على رسائلي أنا
     //
-    // ولماذا قناة مستقلة؟ لأن الترشيح على عمود غير موجود يُسقط **القناة
-    // كلها**. لو كان معها الحجوزات والإشعارات لسقطت هي الأخرى على خادم لم
-    // تُطبَّق عليه الهجرة بعد. هنا تسقط وحدها، ويلتقطها الارتداد أدناه:
-    // نعيد الاشتراك بلا ترشيح (سلوك ما قبل v13.82 بالضبط) فلا تتعطّل
-    // المحادثة لحظة واحدة — مرة واحدة فقط، بلا حلقة إعادة محاولة.
+    // 🔴 v17.56 — وكان لها ارتدادٌ إلى اشتراكٍ بلا ترشيح إن سقطت (لخادمٍ لم تصله هجرة v13.82): وكلُّ انقطاعٍ عابرٍ
+    //    يُسقطها، فيبقى الجهازُ بعده يسمع رسائلَ المنصّة كلِّها حتى يُعاد تحميلُ الصفحة. والعمودُ على الخادم ⇒ أُزيل.
     // ─────────────────────────────────────────────────────────────
     const onMessage = (payload: any) => {
         lastActivityAt = Date.now();
         config.onBookingMessage?.(payload);
     };
 
-    const subscribeMessagesUnfiltered = () => {
-        messagesChannel = supabase.channel(`rt-msgs-fb-${userId}`);
-        messagesChannel.on('postgres_changes', {
-            event: '*', schema: 'public', table: 'booking_messages',
-        }, onMessage);
-        messagesChannel.subscribe();
-    };
-
-    if (!messagesFilterSupported) {
-        subscribeMessagesUnfiltered();
-    } else {
-        messagesChannel = supabase.channel(`rt-msgs-${userId}`);
-        messagesChannel.on('postgres_changes', {
-            event: '*', schema: 'public', table: 'booking_messages',
-            filter: `recipient_id=eq.${userId}`,
-        }, onMessage);
-        messagesChannel.on('postgres_changes', {
-            event: '*', schema: 'public', table: 'booking_messages',
-            filter: `sender_id=eq.${userId}`,
-        }, onMessage);
-        messagesChannel.subscribe((status) => {
-            if (status !== 'CHANNEL_ERROR' || !messagesFilterSupported) return;
-            // الترشيح مرفوض على هذا الخادم — نسجّلها مرة واحدة ونرتدّ إلى سلوك
-            // ما قبل v13.82 فلا تتعطّل المحادثة، وكل اشتراك لاحق يبدأ مرتدّاً.
-            messagesFilterSupported = false;
-            logger.warn('↩️ booking_messages filter rejected — falling back to unfiltered');
-            try { if (messagesChannel) supabase.removeChannel(messagesChannel); } catch { /* ignore */ }
-            subscribeMessagesUnfiltered();
-        });
-    }
+    messagesChannel = supabase.channel(`rt-msgs-${userId}`);
+    messagesChannel.on('postgres_changes', {
+        event: '*', schema: 'public', table: 'booking_messages',
+        filter: `recipient_id=eq.${userId}`,
+    }, onMessage);
+    messagesChannel.on('postgres_changes', {
+        event: '*', schema: 'public', table: 'booking_messages',
+        filter: `sender_id=eq.${userId}`,
+    }, onMessage);
+    messagesChannel.subscribe();
 
     // User profile changes (for this user — settings, keywords, etc.)
     userChannel.on('postgres_changes', {
@@ -503,6 +574,9 @@ function setupChannels(config: RealtimeConfig) {
                 logger.info('✅ Realtime user channel connected:', userId);
                 isConnected = true;
                 reconnectAttempts = 0;
+                unheard = true;
+                if (hearTimer) clearTimeout(hearTimer);
+                hearTimer = setTimeout(() => accountHears(false), HEAR_PATIENCE);
             } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
                 logger.warn('❌ Realtime user channel error:', status);
                 isConnected = false;
@@ -626,14 +700,21 @@ function scheduleReconnect() {
 
     logger.info(`🔄 Scheduling reconnect in ${delay}ms (attempt ${reconnectAttempts})`);
 
+    const broke = Date.now();
     reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
-        if (currentConfig && document.visibilityState === 'visible') {
+        if (!currentConfig || document.visibilityState !== 'visible') return;
+        // 🪤 v17.56 — والقنواتُ قد أُعيد بناؤها أثناء الانتظار (عاد من الخلفية): كان خبرُ سقوط القديمة يهدم الجديدةَ السليمة
+        //    ويقرأ الموقعَ كلَّه مرّةً ثانية مع كلّ عودة.
+        if (findUnhealthyChannel()) {
             teardownChannels();
             setupChannels(currentConfig);
             // v13.83 — نفس درس verifyAndReconnect: إعادة الاشتراك لا تُعيد
             // الصفوف الفائتة، فبلا إعادة الجلب هنا يبقى ما فات مفقوداً.
-            requestRefresh('reconnect-backoff');
+            rebuilt('reconnect-backoff');
+        } else if (readAt < broke && !everything.waiting()) {
+            // عادت وحدها (المكتبةُ تعيد وصلَها): لا تُهدم، ويُقرأ ما كُتب وهي ساقطة
+            requestRefresh('reconnect-backoff', soon());
         }
     }, delay);
 }
@@ -652,8 +733,11 @@ export const realtimeService = {
         this.disconnect();
 
         currentConfig = config;
-        lastActivityAt = Date.now();
-        reconnectAttempts = 0;
+        lastActivityAt = openedAt = Date.now();
+        reconnectAttempts = misses = 0;
+        readAt = Date.now();
+        whole = false;
+        hearBeats();
 
         // Setup channels
         setupChannels(config);
@@ -693,12 +777,13 @@ export const realtimeService = {
             clearTimeout(reconnectTimer);
             reconnectTimer = null;
         }
-        if (refreshDebounceTimer) {
-            clearTimeout(refreshDebounceTimer);
-            refreshDebounceTimer = null;
-        }
         // Reset so the first refresh after a genuine reconnect is honored.
-        lastRefreshAt = 0;
+        everything.reset();
+        account.reset();
+        if (hearTimer) clearTimeout(hearTimer);
+        if (probeTimer) clearTimeout(probeTimer);
+        hearTimer = probeTimer = null;
+        unheard = false;
 
         teardownChannels();
 
@@ -719,13 +804,27 @@ export const realtimeService = {
             // Explicit user intent (pull-to-refresh) — bypass the coalescer
             // but still stamp the clock so an incidental focus/visibility
             // event a second later doesn't immediately refetch again.
-            if (refreshDebounceTimer) {
-                clearTimeout(refreshDebounceTimer);
-                refreshDebounceTimer = null;
-            }
-            lastRefreshAt = Date.now();
-            await currentConfig.onRefreshAll();
+            everything.ran();
+            await readAll();
         }
+    },
+
+    /**
+     * v17.56 — طلبٌ غيّر حالتَه **هذا الجهازُ نفسُه** وقبله الخادم: صفُّه الذي أعاده يُعامَل كحدثٍ وصل.
+     * 🪤 كان من يحتاج الخبرَ (العلامةُ والنغمةُ واللافتة) ينتظره من البثّ وحده: والبثُّ مقطوعٌ ⇒ «تم تسليم الطلب» على
+     *    الشاشة، وفوقها علامةُ طلبٍ لم يُسلَّم. والحدثُ نفسُه حين يصل بعدها لا يغيّر شيئاً.
+     */
+    bookingSettled(row: any) {
+        if (row?.barcode) currentConfig?.onBookingChange({ eventType: 'UPDATE', new: row, old: {} });
+    },
+
+    /** ما على الشاشة قد يكون أقدمَ ممّا عند الخادم: رفض تغييراً، أو غيّر بابٌ آخرُ حالةَ طلب. */
+    rereadAccount(reason: string) { account.ask(reason); },
+
+    /** هل وصل كلُّ ما يخصّ الحساب؟ وما لم يصل يُطلب ثانيةً، ويتباعد الطلبُ ما دام لا يصل. والمخفيّةُ لا تطلب: عودتُها تقرأ. */
+    accountRead(ok: boolean) {
+        misses = ok ? 0 : misses + 1;
+        if (!ok && document.visibilityState !== 'hidden') account.ask('account read failed', Math.min(60_000, 4_000 * 2 ** misses));
     },
 
     /**
@@ -775,8 +874,9 @@ export const realtimeService = {
      * على الخادم بعدد من يشاهدون هذا العرض الآن لا بعدد مستخدمي المنصّة.
      *
      * يُرجع دالة إلغاء الاشتراك (استعملها في `useEffect` cleanup).
+     * `onBack`: عاد سمعُها بعد انقطاع، وما كُتب بينهما لا يُعاد بثُّه: يُقرأ العرضُ من جديد.
      */
-    watchDeal(dealId: string, onChange: EventCallback): CleanupFn {
+    watchDeal(dealId: string, onChange: EventCallback, onBack: () => void): CleanupFn {
         if (!dealId) return () => {};
         const ch = supabase.channel(`rt-deal-${dealId}`);
         ch.on('postgres_changes', {
@@ -785,6 +885,12 @@ export const realtimeService = {
             lastActivityAt = Date.now();
             lastSyncAt.deals = Date.now();
             onChange(payload);
+        });
+        let heard = false;
+        ch.on('system', {}, (m: any) => {
+            if (m?.extension !== 'postgres_changes' || m.status !== 'ok') return;
+            if (heard) onBack();
+            heard = true;
         });
         ch.subscribe();
         return () => { try { supabase.removeChannel(ch); } catch { /* ignore */ } };

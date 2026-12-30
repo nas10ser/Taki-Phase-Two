@@ -23,6 +23,8 @@ import { refusalText } from '../utils/serverRefusal';
 import QrImage from '../components/QrImage';
 import SelfCloseNotice from '../components/SelfCloseNotice';
 import { useBandSurface } from '../utils/statusBand';
+import { useHeaderHeightRef } from '../hooks/useHeaderHeightRef';
+import { useMergedRef } from '../utils/statusBand';
 
 const BookingTimer: React.FC<{ expiry: number, onExpire: () => void }> = ({ expiry, onExpire }) => {
     const [timeLeft, setTimeLeft] = useState(Math.max(0, expiry - Date.now()));
@@ -178,7 +180,8 @@ const Bookings: React.FC = () => {
     const history = useHistory();
     // v17.30 — لوحُ شريط الحالة يرسم طلاءَ الرأس: تدرّجُه من `--primary` لا `--header-gradient`،
     // فيختلف عنه ليلاً وفي المواسم — ولوحٌ بلونٍ ثابتٍ كان يُظهر حدّاً فوقه.
-    const bandRef = useBandSurface();
+    // v17.56 — وارتفاعُ الرأس يُكتب: دائرةُ «اسحب للتحديث» تنزل من تحته (`.taki-pull`).
+    const bandRef = useMergedRef(useHeaderHeightRef(), useBandSurface());
     const location = useLocation();
     const isRTL = language === 'ar';
     const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -1096,8 +1099,6 @@ const Bookings: React.FC = () => {
             </div>
         </div>
         </PullToRefresh>
-        {/* Sibling, not child — PullToRefresh's translateY() would otherwise
-            re-anchor `position: fixed` to the wrapper instead of the viewport. */}
         <InfiniteScrollSentinel
             hasMore={activeHasMore || pastHasMore}
             loading={activeLoadingMore || pastLoadingMore}

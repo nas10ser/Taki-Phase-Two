@@ -237,6 +237,7 @@ const AdminVerification: React.FC = () => {
                                 </div>
                                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                                     <VerificationPill status={r.status} />
+                                    {r.current && <AdmPill tone="info">🔄 تحديث سجل متجر موثّق</AdmPill>}
                                     {r.dupNumber && <AdmPill tone="bad">⚠️ نفس الرقم في طلبٍ آخر</AdmPill>}
                                     {!r.nameMatches && <AdmPill tone="warn">⚠️ الاسم لا يطابق اسم المتجر</AdmPill>}
                                     {overdue && (

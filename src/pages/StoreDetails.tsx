@@ -26,7 +26,7 @@ import { telHref } from '../utils/telHref';
 import { shownName } from '../utils/pageLang';
 import { toLatinDigits } from '../../shared/phone';
 import { priceClaimGuard } from '../utils/priceClaim';
-import { CONTACT_ERASE_CONFIRM, CONTACT_INVALID_TEXT, STORE_BIO_LABEL, storeCardFailText } from '../utils/accountEdit';
+import { contactEraseConfirm, CONTACT_INVALID_TEXT, STORE_BIO_LABEL, storeCardFailText } from '../utils/accountEdit';
 import { contactEdit, contactInput, PROFILE_WRITE_TIMEOUT_MS, ProfileWriteError, saveStoreVat } from '../repositories/profileWrite';
 import { authService } from '../services/authService';
 import { isValidSaudiVat, vatDigits } from '../utils/saudiVat';
@@ -211,6 +211,15 @@ const StoreDetails: React.FC = () => {
     // v13.35 — الرقمُ الضريبيّ · v13.37 — والسجلُّ التجاريّ (للعرض وحده). يُقرآن عند كلّ فتحٍ للمحرّر، والرقمُ
     // يُكتب إن غيّره التاجرُ عمّا فُتح عليه وحده — القواعدُ وأسبابُها في `useStoreTaxFields`.
     const tax = useStoreTaxFields(id);
+    /** v17.56 — إلى بطاقة التوثيق ونموذجُها مفتوح. ومن كتب في المحرّر ولم يحفظ يُسأل: الصفحةُ تُغلق وما كتبه يضيع. */
+    const toRegisterUpdate = async () => {
+        const vat = tax.base.current !== null && tax.vat.trim() !== tax.base.current;
+        const unsaved = vat || !!card.args() || contactEdit(editPhoneBase.current, editPhone).kind !== 'unchanged';
+        if (unsaved && !(await customConfirm(isRTL
+            ? 'لم تحفظ ما كتبته في هذه الصفحة بعد، وسيضيع إن انتقلت الآن. هل تنتقل إلى تحديث السجل التجاري؟'
+            : 'What you typed on this page is not saved yet and will be lost if you leave now. Go to the commercial registration update?'))) return;
+        history.push('/seller?register=update');
+    };
     const [profileSaving, setProfileSaving] = useState(false);
     /**
      * 🔴 v17.32 (SCR-1 · STA-1) — جلسةُ المحرّر وصاحبُه. كلُّ فتحٍ وإغلاقٍ جلسةٌ جديدة (`editSession`)، وما يكتبه الحفظُ
@@ -406,7 +415,7 @@ const StoreDetails: React.FC = () => {
         setProfileSaving(true);
         try {
             // 🔴 v17.32 (SCR-2) — محوُ رقمٍ قائمٍ يُسأل عنه أوّلاً بنصّ «حسابي» نفسِه: كان «حفظ البيانات» يمحوه بلا كلمة.
-            if (phone.kind === 'erase' && !(await customConfirm(CONTACT_ERASE_CONFIRM[isRTL ? 0 : 1]))) return;
+            if (phone.kind === 'erase' && !(await customConfirm(contactEraseConfirm(platformSettings)[isRTL ? 0 : 1]))) return;
             const failed: string[] = [];
             let switched = false;
             /** توقّفَ الحفظ لأن الحساب تبدّل: يُقال مرّةً واحدة، ولا يُكتب بعده شيء ولو عاد الحساب. */
@@ -1011,6 +1020,12 @@ const StoreDetails: React.FC = () => {
                                     {tax.state === 'ready' ? (tax.cr || '—') : '…'}
                                 </div>
                                 <div style={{ fontSize: '0.78rem', opacity: 0.75, lineHeight: 1.7, whiteSpace: 'pre-line' }}>{crByVerificationText(isRTL)}</div>
+                                {/* v17.56 — بابٌ إلى بطاقة التوثيق ونموذجُها مفتوح: التحديثُ طلبٌ يُراجَع، لا حقلٌ يُكتب هنا */}
+                                {tax.state === 'ready' && !!tax.cr && platformSettings?.verification?.mode !== 'off' && (
+                                    <button type="button" onClick={() => { void toRegisterUpdate(); }} disabled={profileSaving} style={{ background: 'rgba(255,255,255,0.14)', color: 'white', border: '1px solid rgba(255,255,255,0.35)', borderRadius: 12, padding: '11px 14px', minHeight: 44, fontSize: '0.85rem', fontWeight: 900, fontFamily: 'inherit', cursor: 'pointer' }}>
+                                        {isRTL ? 'تحديث السجل التجاري' : 'Update commercial registration'}
+                                    </button>
+                                )}
                             </div>
                             <button onClick={() => { void handleSaveProfile(); }} disabled={profileSaving} style={{ background: 'var(--primary)', color: 'white', border: 'none', borderRadius: 14, padding: '14px', fontSize: '1rem', fontWeight: 900, opacity: profileSaving ? 0.6 : 1 }}>
                                 {profileSaving ? (isRTL ? 'جاري الحفظ…' : 'Saving…') : (isRTL ? 'حفظ البيانات' : 'Save Profile')}

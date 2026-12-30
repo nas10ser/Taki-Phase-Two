@@ -18,7 +18,7 @@ import { useBandSurface } from '../utils/statusBand';
 import { shownName } from '../utils/pageLang';
 import { contactEdit, contactInput } from '../repositories/profileWrite';
 import { BOOKINGS_WINDOW } from '../repositories/bookingRepository';
-import { CONTACT_ERASE_CONFIRM, CONTACT_INVALID_TEXT, isSyntheticAuthEmail } from '../utils/accountEdit';
+import { contactEraseConfirm, CONTACT_INVALID_TEXT, isSyntheticAuthEmail } from '../utils/accountEdit';
 import { useStoredField } from '../hooks/useStoredField';
 
 type ProfileTab = 'notifications' | 'followed' | 'settings';
@@ -483,10 +483,10 @@ const Profile: React.FC = () => {
                                             }
                                             // v17.32 (SCR-3) — رقمٌ واحدٌ كاملٌ يُطلب، بالقاعدة نفسِها في محرّر صفحة المتجر.
                                             if (!valid) { await customAlert('⚠️ ' + CONTACT_INVALID_TEXT[isRTL ? 0 : 1]); return; }
-                                            // 🔴 v17.32 — محوُ رقمٍ قائمٍ يُسأل عنه، بنصٍّ واحدٍ مع محرّر صفحة المتجر (`CONTACT_ERASE_CONFIRM`).
+                                            // 🔴 v17.32 — محوُ رقمٍ قائمٍ يُسأل عنه، بنصٍّ واحدٍ مع محرّر صفحة المتجر (`contactEraseConfirm`).
                                             //    والحسابُ الذي فُتح عليه الحقل هو الذي يُكتب له (`expectId`): تبويبٌ آخر قد يبدّله أثناء السؤال.
                                             const owner = user?.id ?? '';
-                                            if (kind === 'erase' && !(await customConfirm(CONTACT_ERASE_CONFIRM[isRTL ? 0 : 1]))) return;
+                                            if (kind === 'erase' && !(await customConfirm(contactEraseConfirm(platformSettings)[isRTL ? 0 : 1]))) return;
                                             // v17.32 — الرفضُ يُقال بسببه (كان يُبتلع والزرُّ لا يقول شيئاً).
                                             // ومعه ملفُّ المتجر الذي تقرؤه صفحةُ المتجر (`updateProfile`).
                                             try { await updateProfile({ contactPhone: next }, owner); }

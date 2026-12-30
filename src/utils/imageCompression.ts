@@ -26,10 +26,10 @@ type CompressOptions = {
      * 🪤 ولا يُكبَّر مصدرٌ صغير أبداً: `Math.min(1, …)` الخارجي يمنع ذلك.
      */
     minWidth?: number;
-    /** مستندٌ يُراجَع (v17.55): ما لا يُفكّ يُرفض، وما فُكّ يُرفع كما رسمناه ولو ثقل: بلا موضع التصوير، ولا حركةٍ، ولا مقاسٍ هائلٍ في ملفٍّ صغير. */
-    strict?: boolean;
+    /** مستندٌ يُراجَع (v17.55): يُرفع كما رسمناه ولو ثقل، بلا موضع التصوير ولا مقاسٍ هائلٍ في ملفٍّ صغير. وما لا يُرسم يعود كما هو كغيره (v17.56). */
+    redraw?: boolean;
 };
-type Preset = Required<Omit<CompressOptions, 'strict'>>;
+type Preset = Required<Omit<CompressOptions, 'redraw'>>;
 
 // v13.32 — نسختان لكل صورة (طلب ناصر بعد قياس النقل الفعلي):
 //
@@ -150,7 +150,7 @@ export const compressImage = async (
     file: File,
     opts: CompressOptions = {},
 ): Promise<File> => {
-    const { maxDim, quality, skipUnderBytes, minWidth, strict = false } = { ...DEFAULTS, ...opts };
+    const { maxDim, quality, skipUnderBytes, minWidth, redraw = false } = { ...DEFAULTS, ...opts };
 
     // Non-images (shouldn't reach here, but be safe) and already-small
     // JPEGs are passed through untouched — re-encoding a small JPEG only
@@ -163,7 +163,8 @@ export const compressImage = async (
     //    `{image/jpeg,image/png,image/webp,image/gif}`)، وسقفُه ٤ م.ب يفرضه
     //    `storageService` بعد هذا السطر — فالكبيرُ يُرفض برسالةٍ تقول السبب.
     // 🪤 ولا يُقصّ GIF في أداة القصّ كذلك (نفسُ اللوحة، نفسُ الإطار الواحد).
-    if (file.type === 'image/gif') return file;
+    //    وصورةُ السجلّ وحدها تُرسم (`redraw`): المستودعُ لا يقبل GIF، والورقةُ لا تتحرّك (v17.56).
+    if (file.type === 'image/gif' && !redraw) return file;
     if (
         skipUnderBytes > 0 &&
         (file.type === 'image/jpeg' || file.type === 'image/webp') &&
@@ -191,7 +192,7 @@ export const compressImage = async (
         canvas.width = outW;
         canvas.height = outH;
         const ctx = canvas.getContext('2d');
-        if (!ctx) throw new Error('decode_failed');   // و`strict` وحده يراه: غيرُه يأخذ الأصل
+        if (!ctx) return file;
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         // 🔴 v14.73c — أرضيةٌ بيضاء **قبل** الرسم. اللوحة تبدأ شفّافةً، وJPEG
@@ -210,15 +211,14 @@ export const compressImage = async (
         // If the "compressed" result is somehow larger than the source
         // (tiny images, already-optimised PNG screenshots), keep the
         // original — never make an upload heavier than it started.
-        if (blob.size >= file.size && !strict) return file;
+        if (blob.size >= file.size && !redraw) return file;
 
         const base = file.name.replace(/\.[^./\\]+$/, '') || 'image';
         return new File([blob], `${base}.jpg`, {
             type: 'image/jpeg',
             lastModified: Date.now(),
         });
-    } catch (e) {
-        if (strict) throw e;
+    } catch {
         return file;
     } finally {
         handle?.cleanup();

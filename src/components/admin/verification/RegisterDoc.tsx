@@ -19,6 +19,8 @@ import { pictureFacts } from '../../../utils/fileKind';
 /** `picture`: ما يُرسم ويُقرأ، و`null` لملفٍّ لم تُرسم صفحتُه. */
 type Loaded = { url: string; picture: Blob | null; link: string; pdf: boolean; pages: number; until: number; hidden: '' | 'vast' | 'strange'; moving: boolean };
 const LINK_LIFE = 50 * 60_000;
+/** ما لا يُرسم يُنزَّل: المتصفّحُ يفتح رابطَه صفحةَ صورةٍ مكسورة لأن نوعَه المكتوب صورة. */
+const asDownload = (link: string): string => `${link}${link.includes('?') ? '&' : '?'}download=`;
 /** ما فوقه لا يُفكّ في الصفحة: الموقعُ يصغّر ما يُرفع منه إلى ١٦٠٠ بكسل، فهذه رُفعت من خارجه. */
 const VAST = 50e6;
 
@@ -27,8 +29,11 @@ const button: React.CSSProperties = {
     background: 'var(--adm-surface-2)', color: 'var(--adm-fg)', fontWeight: 800, fontSize: '.82rem', fontFamily: 'inherit', cursor: 'pointer',
 };
 const note: React.CSSProperties = { fontSize: '.76rem', lineHeight: 1.8, color: 'var(--adm-fg-2)', fontWeight: 600 };
+/** v17.56 (أمرُ ناصر) — التاجرُ لا يُخبَر بأن ملفَّه لا يُقرأ: يُقال هنا، ومعه ما يفعله المراجع والطلبُ أمامه لم يُبتّ. */
+const ASK_AGAIN = '، أو ارفض الطلب بسبب «أخرى» واكتب للتاجر أن يرفع صورة واضحة للسجل.';
 
-export const RegisterDoc: React.FC<{ path: string; children?: (picture: Blob) => React.ReactNode }> = ({ path, children }) => {
+export const RegisterDoc: React.FC<{ path: string; waiting: boolean; children?: (picture: Blob) => React.ReactNode }> = ({ path, waiting, children }) => {
+    const ask = waiting ? ASK_AGAIN : '.';
     const [doc, setDoc] = React.useState<Loaded | null>(null);
     const [state, setState] = React.useState<'shut' | 'busy' | 'lost' | 'open'>('shut');
     const [unseen, setUnseen] = React.useState(false);
@@ -106,13 +111,13 @@ export const RegisterDoc: React.FC<{ path: string; children?: (picture: Blob) =>
             {doc.pdf && !doc.picture && <span style={note}>تعذّر عرض الملف هنا. افتحه من الزرّ وقارنه بما كتبه التاجر.</span>}
             {(doc.pdf || unseen) && (
                 // رابطُ الملفّ لا نسختُه في الذاكرة: التطبيقُ المثبَّت لا يفتح `blob:`، ووسمُ الرابط يفتح بالضغطة نفسِها فلا يُحجب
-                <a href={doc.link} target="_blank" rel="noopener noreferrer" className="adm-focusable" style={{ ...button, textDecoration: 'none', textAlign: 'center' }}>
+                <a href={doc.pdf ? doc.link : asDownload(doc.link)} target="_blank" rel="noopener noreferrer" className="adm-focusable" style={{ ...button, textDecoration: 'none', textAlign: 'center' }}>
                     {doc.pdf ? '📄 افتح ملف السجل (PDF)' : '⬇️ نزّل الصورة'}
                 </a>
             )}
-            {doc.hidden === 'strange' && <span style={note}>نوع هذا الملف غير ما نقبله لصورة السجل، فلم نعرضه ولم نقرأه. اطلب من التاجر أن يرفع صورة السجل من جديد.</span>}
-            {doc.hidden === 'vast' && <span style={note}>مقاس هذه الصورة كبير جدا فلم نعرضها. اطلب من التاجر أن يرفعها من جديد.</span>}
-            {unseen && !doc.hidden && <span style={note}>تعذّر عرض هذه الصورة، وقد يكون ملفها تالفا. نزّلها لتتأكد، أو اطلب من التاجر أن يرفعها من جديد.</span>}
+            {doc.hidden === 'strange' && <span style={note}>⚠️ تعذّرت قراءة هذا الملف: ليس صورة نعرفها ولا ملف PDF. نزّله لتتأكد{ask}</span>}
+            {doc.hidden === 'vast' && <span style={note}>⚠️ مقاس هذه الصورة كبير جدا فلم نعرضها. نزّلها لتراها{ask}</span>}
+            {unseen && !doc.hidden && <span style={note}>⚠️ تعذّرت قراءة هذه الصورة، وقد يكون ملفها تالفا. نزّلها لتتأكد{ask}</span>}
             {doc.picture && !unseen && doc.moving && <span style={note}>⚠️ هذه صورة متحرّكة: قد يظهر فيها غير ما تراه الآن، فلم نقرأها. اطلب من التاجر صورة ثابتة.</span>}
             {doc.picture && !unseen && !doc.moving && children?.(doc.picture)}
             {zoom && <ImageZoomViewer images={[doc.url]} initialIndex={0} onClose={() => setZoom(false)} isRTL />}

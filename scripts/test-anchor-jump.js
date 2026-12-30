@@ -37,7 +37,7 @@ try {
     console.error('✗ تعذّرت ترجمةُ anchorJump.ts:', String(e.stdout || e.message).slice(0, 400));
     process.exit(1);
 }
-const { jumpToAnchor, anchorJumpLive } = require(path.join(out, 'anchorJump.js'));
+const { jumpToAnchor, anchorJumpLive, isAnchorOnScreen } = require(path.join(out, 'anchorJump.js'));
 
 let pass = 0;
 let fail = 0;
@@ -283,6 +283,13 @@ function run() {
         env.anchors.get('setup-refund').docTop += 500;
         env.advance(800);
         check('ق٩ الإلغاءُ نظيفٌ ولا تمريرَ بعده', endedClean && env.scrolls.length === 1);
+    }
+
+    // ── ق٩ب من غادر البطاقةَ لا تُنقَل صفحتُه إليها (v17.56) ──
+    {
+        const env = makeEnv(), at = (docTop, height) => { env.anchors.set('taki-verification', { docTop, height }); return isAnchorOnScreen('taki-verification'); };
+        check('ق٩ب يظهر منها شيء', at(100, 300) && at(-250, 300) && at(env.vh - 5, 300) && at(-900, 3000));
+        check('ق٩ج فوق الشاشة أو تحتها أو أُغلق تبويبُها', !at(-300, 300) && !at(env.vh, 300) && !isAnchorOnScreen('setup-nowhere'));
     }
 
     // ── ق١٠ نافذةُ المراقبة تنقضي ──
