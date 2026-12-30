@@ -111,6 +111,7 @@ const BUDGETS = [
             { needle: '@sentry/', why: 'Sentry يُحمَّل كسولاً بعد أول رسم (services/sentry.ts)' },
             { needle: 'The human check did not finish', why: 'نصوصُ صفحات الحساب (`utils/accountEdit.ts`): جملةٌ واحدةٌ منها في حزمة الدخول تجرّها كلَّها — تُنقل الجملةُ إلى ملفّها' },
             { needle: '@tensorflow/', why: 'فلترة الصور تُحمَّل عند أول رفعٍ فقط' },
+            { needle: 'tessedit_pageseg_mode', why: 'قارئُ صورة السجل للإدارة وحدها، يُحمَّل حين تُفتح الصورة (registerReader/engine.ts)' },
             // 🔴 حشوةُ `node:buffer` (٥٧ ك.ب مصدراً · ٢٦ على السلك). لا يستوردها
             //    أحدٌ عندنا — تحقنها Parcel لأن `@supabase/storage-js` يذكر
             //    الاسمَ المجرّد `Buffer` في ارتدادٍ لبيئة Node:

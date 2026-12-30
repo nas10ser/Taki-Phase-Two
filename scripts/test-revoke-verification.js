@@ -50,6 +50,7 @@ const F = {
     hold: 'src/utils/bookingHold.ts',
     memo: 'src/utils/memoAsync.ts',
     attach: 'src/utils/attachments.ts',
+    newid: 'src/utils/newId.ts',
 };
 const text = {};
 for (const [k, rel] of Object.entries(F)) text[k] = fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -145,7 +146,7 @@ const makeDb = (o = {}) => {
 };
 const plural = run('plural', text.plural, {});
 const loadRepo = (db, src = text.repo) => run('repo', src, {
-    memoAsync: run('memo', text.memo, {}), attachments: run('attach', text.attach, {}),
+    memoAsync: run('memo', text.memo, {}), attachments: run('attach', text.attach, {}), newId: run('newid', text.newid, {}),
     supabaseClient: { supabase: db.client },
     logger: { logger: { warn: () => {}, error: () => {} } },
 });
@@ -269,7 +270,7 @@ const openReview = async (row, o = {}) => {
         CopyButton: { CopyButton: () => null }, ui: { AdmPill: pass, AdmButton: pass, toneBg: () => '', toneFg: () => '' },
         VerificationPill: { VerificationPill: () => null }, RegistryPanel: { RegistryPanel: () => null },
         RevokeVerification: { RevokeVerification: () => ({ type: 'revoke-here', props: { children: [] } }) },
-        verificationStatus: status, RegisterDoc: { RegisterDoc: () => null }, verificationRepository: loadRepo(db, o.repoSrc),
+        verificationStatus: status, RegisterDoc: { RegisterDoc: () => null }, lazyBoundary: { lazyBoundary: () => () => null }, verificationRepository: loadRepo(db, o.repoSrc),
     }).VerificationReview;
     const draw = () => expand(R.render(() => Review({ row, onDone: () => {} })));
     const before = textOf(draw());

@@ -19,6 +19,7 @@
 import { memoAsync } from '../utils/memoAsync';
 import { supabase } from '../services/supabaseClient';
 import { logger } from '../utils/logger';
+import { newId } from '../utils/newId';
 import { uploadQuotaReached } from '../utils/attachments';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -379,11 +380,10 @@ export const verificationRepository = {
     uploadDoc: async (
         ownerUid: string, verId: string, file: File,
     ): Promise<{ ok: boolean; path?: string; error?: string; full?: boolean }> => {
-        const ext = file.type === 'application/pdf' ? 'pdf'
-            : (file.type.split('/')[1] || 'jpg').toLowerCase();
-        const path = `${ownerUid}/${verId}/${crypto.randomUUID()}.${ext}`;
+        const ext = file.type.split('/')[1];   // النوعُ من بايتات الملفّ (`prepareCrDoc`)
+        const path = `${ownerUid}/${verId}/${newId()}.${ext}`;
         const { error } = await supabase.storage.from('verifications').upload(path, file, {
-            cacheControl: '3600', upsert: false, contentType: file.type || 'image/jpeg',
+            cacheControl: '3600', upsert: false, contentType: file.type,
         });
         if (error) { logger.warn('verification doc upload:', error.message); return { ok: false, error: error.message, full: uploadQuotaReached(error) }; }
         return { ok: true, path };

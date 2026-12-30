@@ -1,0 +1,9 @@
+Files in this folder
+
+worker.min.js, tesseract-core-simd-lstm.*   tesseract.js and tesseract.js-core, Apache License 2.0 (LICENSE-tesseract.txt, LICENSE-worker.txt). Unchanged.
+                                            The .wasm file also holds Leptonica and the image libraries it uses: LICENSES-in-tesseract-core.txt.
+arabic_lite.traineddata.gz                  Modified copy of script/Arabic from github.com/tesseract-ocr/tessdata_fast, Apache License 2.0. The word lists were removed.
+pdf.min.js, pdf.worker.min.js,
+pdf.renderer.min.js                         pdf.js by Mozilla, Apache License 2.0 (LICENSE-pdfjs.txt). Unchanged apart from the file names.
+openjpeg.wasm, jbig2.wasm                   From the pdf.js package (LICENSE-openjpeg.txt, LICENSE-jbig2.txt). Unchanged.
+digits.bin                                  Made for this site.

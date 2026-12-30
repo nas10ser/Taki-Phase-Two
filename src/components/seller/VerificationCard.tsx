@@ -121,6 +121,8 @@ const VerificationCard: React.FC = () => {
     const [num, setNum] = useState('');
     const [legal, setLegal] = useState('');
     const [docFile, setDocFile] = useState<File | null>(null);
+    const [preparing, setPreparing] = useState(false);
+    const docTurn = React.useRef(0);
     const [expiry, setExpiry] = useState('');
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState('');
@@ -213,6 +215,11 @@ const VerificationCard: React.FC = () => {
      *    الكيلوبايتات. والسقفُ يُقاس **بعد** الضغط لا قبله.
      */
     const needsDoc = kind === 'cr';
+    const ATTACH = t('أرفق صورةً واضحةً من السجل التجاريّ.', 'Attach a clear photo of the commercial register.');
+    const NOT_YET = t('ما زلنا نجهّز صورة السجل. انتظر حتى تظهر كلمة «جاهزة» ثم أرسل.', 'We are still preparing the register image. Wait until you see “Ready”, then submit.');
+    // 🪤 حقلُ الملفّ يعود فارغاً كلّما ظهر النموذجُ من جديد أو تبدّل النوع: وكان الملفُّ السابقُ يبقى وراءه، فيُرسَل بعد السحب وهو لا يُرى
+    const waiting = !!st?.hasOpen;
+    React.useEffect(() => { docTurn.current++; setDocFile(null); setPreparing(false); }, [open, needsDoc, waiting]);
     const submit = async () => {
         setErr(''); setNote('');
         const n = num.trim(), nm = legal.trim();
@@ -231,7 +238,7 @@ const VerificationCard: React.FC = () => {
             setErr(submitErrorText('EXPIRY_PAST', isRTL) || ''); return;
         }
         if (needsDoc && !docFile) {
-            setErr(t('أرفق صورةً واضحةً من السجل التجاريّ.', 'Attach a clear photo of the commercial register.')); return;
+            setErr(preparing ? NOT_YET : ATTACH); return;
         }
         setBusy(true);
         // السجلُّ التجاريُّ بلا تاريخٍ دائماً — والخادمُ يُهمله أيضاً، فلا يُرسَل.
@@ -401,19 +408,24 @@ const VerificationCard: React.FC = () => {
                     <div style={LBL}>{t('٤) صورة السجل التجاري', '4) Commercial register image')}</div>
                     <input type="file" accept={CR_DOC_PICK} aria-label={t('صورة السجل', 'Register image')}
                         onChange={async (e) => {
-                            const f = e.target.files?.[0];
-                            if (!f) { setDocFile(null); return; }
+                            const input = e.target, f = input.files?.[0], turn = ++docTurn.current;
+                            setDocFile(null); setPreparing(!!f);
+                            if (!f) return;
                             setErr('');
                             // 🪤 الضغطُ **قبل** الرفع: السقفُ يُقاس بعده لا قبله،
                             //    فصورةُ هاتفٍ ٨ م.ب تمرّ لأنها تصل مضغوطة.
                             const r = await prepareCrDoc(f, isRTL);
-                            if (!r.ok) { setDocFile(null); setErr(r.error); return; }
-                            setDocFile(r.file);
+                            if (turn !== docTurn.current) return;   // اختار ملفّاً آخر والأوّلُ يُجهَّز
+                            setPreparing(false);
+                            // 🪤 يُفرَّغ مع الرفض: الملفُّ نفسُه إن اختِير ثانيةً (اكتمل تنزيلُه من السحابة) لا يُبلّغ به المتصفّحُ والحقلُ يحمله
+                            if (!r.ok) { setErr(r.error); input.value = ''; return; }
+                            setDocFile(r.file); setErr(e => (e === NOT_YET || e === ATTACH ? '' : e));
                         }}
                         style={{ ...INP, padding: 8 }} />
                     {/* 🔴 أمرُ ناصر (١٧ ديسمبر): يبقى تأكيدُ الحجم بعد الاختيار
                         وحدَه — وشرحُ «تُصغَّر تلقائياً» حُذف. الشاشةُ تقول ما
                         **حدث** لا ما سيحدث. */}
+                    {preparing && <div role="status" style={HINT}>{t('⏳ نجهّز الصورة…', '⏳ Preparing the image…')}</div>}
                     {docFile && (
                         <div style={HINT}>
                             {t(`جاهزة — ${(docFile.size / 1024).toFixed(0)} كيلوبايت بعد الضغط.`,

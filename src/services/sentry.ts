@@ -44,6 +44,9 @@ function flushPending(): void {
     }
 }
 
+/** العنوانُ بلا ما بعد «?» و«#». */
+export const bareUrl = (url: string): string => url.split(/[?#]/)[0];
+
 /** يجلب الحزمة ويُهيّئها مرّةً واحدة. */
 function load(): Promise<void> {
     if (loading) return loading;
@@ -55,6 +58,9 @@ function load(): Promise<void> {
                 tracesSampleRate: 0.1,
                 // Scrub obvious PII from any captured request/headers before sending.
                 sendDefaultPii: false,
+                // 🪤 رابطُ الملفّ الخاصّ (صورةُ السجل) ورابطُ استعادة الكلمة يحملان مفتاحَهما بعد «?» أو «#»: لا يُكتبان في سجلّ الأخطاء.
+                beforeBreadcrumb: (crumb) => { for (const k of ['url', 'from', 'to']) if (typeof crumb.data?.[k] === 'string') crumb.data[k] = bareUrl(crumb.data[k]); return crumb; },
+                beforeSend: (event) => { if (event.request?.url) event.request.url = bareUrl(event.request.url); return event; },
                 // ═══════════════════════════════════════════════════════════
                 // 🔴 **أُسقط تسجيلُ الجلسات (Session Replay) في v15.59** —
                 //    بقياسٍ لا برأي:

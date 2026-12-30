@@ -24,6 +24,7 @@ import { AdmPill, AdmButton, toneBg, toneFg } from '../ui';
 import type { Tone } from '../ui';
 import { VerificationPill } from './VerificationPill';
 import { RegisterDoc } from './RegisterDoc';
+import { lazyBoundary } from '../../../utils/lazyBoundary';
 import { RegistryPanel } from './RegistryPanel';
 import { RevokeVerification } from './RevokeVerification';
 import {
@@ -32,6 +33,15 @@ import {
 import type { RejectCode } from './verificationStatus';
 import { verificationRepository } from '../../../repositories/verificationRepository';
 import type { AdminVerificationRow } from '../../../repositories/verificationRepository';
+
+// القراءةُ لا تُنزَّل إلّا مع أوّل صورةٍ تُفتح. وهي تلميحٌ لا شرط: إن لم تصل بقيت الصورةُ والقرارُ كما هما (وفشلُ التنزيل كان يُسقط اللوحةَ كلَّها).
+const ReadingNote: React.FC<{ role: 'status' | 'alert'; children: string }> = ({ role, children }) => (
+    <p role={role} style={{ margin: 0, fontSize: '.76rem', lineHeight: 1.8, fontWeight: 600, color: 'var(--adm-fg-2)' }}>{children}</p>
+);
+const RegisterReading = lazyBoundary(
+    () => import('./RegisterReading').catch(() => ({ default: () => <ReadingNote role="alert">تعذّر تحميل قارئ الصور. قارن الصورة بعينك بما كتبه التاجر، أو حدّث الصفحة لتحميله من جديد.</ReadingNote> })),
+    <ReadingNote role="status">⏳ نجهّز قارئ الصورة…</ReadingNote>,
+);
 
 // ── أنماطٌ مشتركة: سطحٌ أفتح داخل البطاقة، وحافّةٌ من رموز الثيم ──────────
 const panel: React.CSSProperties = {
@@ -82,6 +92,7 @@ export const VerificationReview: React.FC<{
     const [legalName, setLegalName] = useState('');   // 🔴 يبدأ فارغاً عمداً
     const [expiry, setExpiry] = useState(row.docExpiry || '');
     const [ack, setAck] = useState(false);
+    const [refused, setRefused] = useState('');   // اسمٌ طلب الخادمُ الإقرارَ باختلافه
     const [code, setCode] = useState<RejectCode | ''>('');
     const [note, setNote] = useState('');
     const [busy, setBusy] = useState('');
@@ -103,7 +114,8 @@ export const VerificationReview: React.FC<{
     const url = registryUrl(row.docKind);
     const decided = row.status !== 'submitted';
     // الاسم المكتوب (أو المُدّعى قبل الكتابة) مقابل اسم المتجر — عرضٌ لا حُكم.
-    const differs = !sameName(legalName || row.claimedName, row.shop);
+    // 🪤 وما رآه الخادمُ مختلفاً يظهر صندوقُ إقراره ولو تساوى هنا: كانت الرسالةُ تطلب إقراراً لا موضعَ له.
+    const differs = !sameName(legalName || row.claimedName, row.shop) || (!!refused && refused === legalName.trim());
     const needAck = differs && !ack;
 
     const approve = async () => {
@@ -126,6 +138,7 @@ export const VerificationReview: React.FC<{
             if (r.error === 'NAME_MISMATCH_UNACKED') {
                 setErr(`القاعدة ترى الاسمين مختلفين:\nالسجل: ${r.legalName || typed}\nالمتجر: ${r.shop || row.shop || '—'}\nأقرّ بذلك ثمّ أعِد المحاولة.`);
                 setAck(false);
+                setRefused(typed);
                 return;
             }
             setErr(r.msg || `تعذّر الاعتماد (${r.error || 'خطأ غير معروف'}).`);
@@ -197,7 +210,11 @@ export const VerificationReview: React.FC<{
                 {row.docExpiry && <Line label="تاريخ الانتهاء كما كتبه التاجر">{row.docExpiry}</Line>}
 
                 {/* v17.18 (أمرُ ناصر) — صورةُ السجل كما أرفقها التاجر، وتُفتح هنا في مكانها (v17.54). */}
-                {row.docPath && <RegisterDoc path={row.docPath} />}
+                {row.docPath && (
+                    <RegisterDoc key={row.docPath} path={row.docPath}>
+                        {(picture) => row.docKind === 'cr' && <RegisterReading picture={picture} number={row.docNumber} name={row.claimedName} owner={row.ownerName} />}
+                    </RegisterDoc>
+                )}
                 <div style={{ fontSize: '.76rem', lineHeight: 1.8, color: 'var(--adm-fg-2)', fontWeight: 600 }}>
                     {reg.howAr}
                 </div>

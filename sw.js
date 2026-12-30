@@ -17,7 +17,7 @@
 // the install/activate handlers never fire and users keep getting cached
 // HTML / CSS from the previous release. (Bug observed v10.1–v10.14: 14
 // deploys all kept serving v10.0 builds because nobody bumped this.)
-const CACHE_NAME = 'taki-cache-v17.54';
+const CACHE_NAME = 'taki-cache-v17.55';
 // 🔴 v14.05 — كان فيها '/manifest.json' وهو **404** (الاسم الصحيح
 // manifest.webmanifest). و`cache.addAll` **يرفض الدفعة كاملة** إن فشل عنصر
 // واحد ⇒ فشل التثبيت في كل تحديث، ثم يمسح التفعيلُ المخزونَ القديم فلا يبقى
@@ -223,6 +223,8 @@ self.addEventListener('fetch', event => {
   // v17.37 — الصفحةُ تقرأ `/sw.js?_v=<الوقت>` لتعرف إصدارَ الخادم (`src/sw-cleanup.ts`). وبمروره من «المخزون
   // أوّلاً» كانت كلُّ قراءةٍ تُخزَّن نسخةً جديدة لا يقرؤها أحد.
   if (url.pathname === '/sw.js') return;
+  // v17.55 — ملفّاتُ قراءة السجل (ميغابايتات) يحفظها المتصفّحُ سنةً بعنوانٍ يتغيّر بتغيّرها: لا تُنسخ في مخزن الموقع عند كلّ نشر.
+  if (url.origin === self.location.origin && url.pathname.startsWith('/models/ocr/')) return;
 
   /**
    * 🔴 v16.14 — صورُ المستودع العامّ تمرّ إلى المتصفّح **بلا وساطة**.

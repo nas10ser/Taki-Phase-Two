@@ -69,8 +69,30 @@ const OPTIONAL_DIRS = ['models', 'screenshots', '.well-known'];
 //    يطلبها أحد** — قِيس: ١٠ في الجذر مبصومةً و١٠ في `fonts/` ميتة.
 //    والحارسُ مكانُه المُخرَج لا المصدر (أدناه).
 
-// القائمتان يقرؤهما `check-cache-bump.js` و`check-csp.js`: ما يُنشر من الجذر يُكتب مرّةً واحدة، هنا.
-module.exports = { REQUIRED_FILES, OPTIONAL_DIRS };
+/**
+ * v17.55 — محرّكا قراءة صورة السجل من حزمهما كما هي: لا نسخةَ منهما في المستودع، وغيابُ واحدٍ يُفشل البناء.
+ * 🪤 و`.mjs` تُنشر `.js`: خادمٌ لا يعرف الامتدادَ يُرسله نصّاً فيرفضه المتصفّح.
+ */
+const READER_DIR = path.join('models/ocr', fs.readdirSync(path.join(ROOT, 'models/ocr')).find((name) => /^[0-9a-f]{10}$/.test(name)));   // مجلّدٌ واحدٌ اسمُه بصمةُ ما فيه، ولا يضرّه ملفٌّ يضعه النظامُ بجواره
+const READER_FILES = {
+    'worker.min.js': 'tesseract.js/dist/worker.min.js',
+    'tesseract-core-simd-lstm.js': 'tesseract.js-core/tesseract-core-simd-lstm.js',
+    'tesseract-core-simd-lstm.wasm': 'tesseract.js-core/tesseract-core-simd-lstm.wasm',
+    'pdf.min.js': 'pdfjs-dist/legacy/build/pdf.min.mjs',
+    'pdf.worker.min.js': 'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
+    'pdf.renderer.min.js': 'pdfjs-dist/legacy/build/pdf.renderer.min.mjs',
+    'openjpeg.wasm': 'pdfjs-dist/wasm/openjpeg.wasm',
+    'jbig2.wasm': 'pdfjs-dist/wasm/jbig2.wasm',
+    // رخصُها تُنشر معها كما تشترط
+    'LICENSE-tesseract.txt': 'tesseract.js/LICENSE.md',
+    'LICENSE-worker.txt': 'tesseract.js/dist/worker.min.js.LICENSE.txt',
+    'LICENSE-pdfjs.txt': 'pdfjs-dist/LICENSE',
+    'LICENSE-openjpeg.txt': 'pdfjs-dist/wasm/LICENSE_OPENJPEG',
+    'LICENSE-jbig2.txt': 'pdfjs-dist/wasm/LICENSE_JBIG2',
+};
+
+// القوائمُ يقرؤها `check-cache-bump.js` و`check-csp.js` و`test-register-files.js`: ما يُنشر من الجذر يُكتب مرّةً واحدة، هنا.
+module.exports = { REQUIRED_FILES, OPTIONAL_DIRS, READER_DIR, READER_FILES };
 if (require.main !== module) return;
 
 if (!fs.existsSync(DIST)) {
@@ -116,6 +138,14 @@ for (const d of OPTIONAL_DIRS) {
     const src = path.join(ROOT, d);
     if (!fs.existsSync(src)) { console.log(`ℹ️ ${d}/ غير موجود — تُخطّي (اختياري)`); continue; }
     fs.cpSync(src, path.join(DIST, d), { recursive: true });
+    copied++;
+}
+
+fs.rmSync(path.join(DIST, READER_DIR, 'README.md'), { force: true });
+for (const [name, from] of Object.entries(READER_FILES)) {
+    const src = path.join(ROOT, 'node_modules', from);
+    if (!fs.existsSync(src)) { console.error(`❌ ملفُّ قارئ السجل غيرُ موجود: ${from} — شغّل npm ci.`); process.exit(1); }
+    fs.copyFileSync(src, path.join(DIST, READER_DIR, name));
     copied++;
 }
 

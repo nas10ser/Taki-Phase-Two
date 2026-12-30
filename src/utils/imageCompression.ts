@@ -26,7 +26,10 @@ type CompressOptions = {
      * 🪤 ولا يُكبَّر مصدرٌ صغير أبداً: `Math.min(1, …)` الخارجي يمنع ذلك.
      */
     minWidth?: number;
+    /** مستندٌ يُراجَع (v17.55): ما لا يُفكّ يُرفض، وما فُكّ يُرفع كما رسمناه ولو ثقل: بلا موضع التصوير، ولا حركةٍ، ولا مقاسٍ هائلٍ في ملفٍّ صغير. */
+    strict?: boolean;
 };
+type Preset = Required<Omit<CompressOptions, 'strict'>>;
 
 // v13.32 — نسختان لكل صورة (طلب ناصر بعد قياس النقل الفعلي):
 //
@@ -38,7 +41,7 @@ type CompressOptions = {
 // القياس الذي دفع هذا: صور الإنتاج كان متوسطها ٨٣٨ كيلوبايت وأكبرها ٥.٤
 // ميجابايت، فصفحة ٣٠ منتجاً تُنزّل ~٢٤ ميجابايت على شبكة الجوال — بينما بطاقة
 // المنتج تعرض الصورة بعرض ~١٨٠ نقطة فقط.
-const DEFAULTS: Required<CompressOptions> = {
+const DEFAULTS: Preset = {
     maxDim: 1400,
     quality: 0.82,
     skipUnderBytes: 150 * 1024,
@@ -49,7 +52,7 @@ const DEFAULTS: Required<CompressOptions> = {
 
 // ٦٠٠ بكسل: البطاقة تُرسم بعرض ~١٨٠ نقطة، وحتى على شاشة آيفون برو (3x) تحتاج
 // ٥٤٠ بكسل — فـ٦٠٠ أوضح مما تستطيع الشاشة إظهاره. الناتج ~٤٠–٦٠ كيلوبايت.
-export const THUMB: Required<CompressOptions> = {
+export const THUMB: Preset = {
     maxDim: 600,
     // v14.73c — البطاقة تعرضها بعرض ~١٨٠ نقطة = ٥٤٠ بكسل على 3x، ويقصّها
     // `objectFit:cover`. فالعرض هو ما يُرى لا الضلع الأطول.
@@ -67,7 +70,7 @@ export const THUMB: Required<CompressOptions> = {
 //    الآنيُّ ينقل الحملَ من النطاق إلى المعالج ولا يُزيله، وهو أسوأُ على
 //    خادمٍ بنواةٍ واحدة. والملفُّ الثابتُ يُخدَم بصفر معالجة.
 // و١٠٨٠ بكسلاً: أعرضُ شاشةِ جوّالٍ شائعة (٤٣٠ نقطة × ٢٫٥) — والناتجُ ~٩٠ ك.ب.
-export const HERO: Required<CompressOptions> = {
+export const HERO: Preset = {
     maxDim: 1080,
     minWidth: 1080,
     quality: 0.78,
@@ -78,7 +81,7 @@ export const HERO: Required<CompressOptions> = {
 // له المصغّرة إطلاقاً — تُخطّى بـthumb:false. قياس فعلي بمحرّك المتصفح على بنر
 // إنتاج حقيقي: الأصل ٢٣٦ كيلوبايت ← ٠.٧٢ يعطي ٨٨ و٠.٧٨ يعطي ١٠٢. اخترنا ٠.٧٨:
 // الفرق ١٤ كيلوبايت فقط، والبنر أول ما تقع عليه العين فلا نساوم على وضوحه.
-export const BANNER: Required<CompressOptions> = {
+export const BANNER: Preset = {
     maxDim: 1200,
     quality: 0.78,
     skipUnderBytes: 100 * 1024,
@@ -100,7 +103,7 @@ export const BANNER: Required<CompressOptions> = {
 // ٨٠٠ بكسل بجودة ٠٫٨٥ ⇒ نحو ٨٠–١٥٠ كيلوبايت لصورةٍ **واحدة لكل متجر**
 // تُحمَّل مرّة وتُخزَّن سنةً (`cacheControl: 31536000`). لا أثر على وزن
 // الصفحات: الشعار ليس في البطاقات ولا في القوائم.
-export const AVATAR: Required<CompressOptions> = {
+export const AVATAR: Preset = {
     maxDim: 800,
     quality: 0.85,
     skipUnderBytes: 40 * 1024,
@@ -147,7 +150,7 @@ export const compressImage = async (
     file: File,
     opts: CompressOptions = {},
 ): Promise<File> => {
-    const { maxDim, quality, skipUnderBytes, minWidth } = { ...DEFAULTS, ...opts };
+    const { maxDim, quality, skipUnderBytes, minWidth, strict = false } = { ...DEFAULTS, ...opts };
 
     // Non-images (shouldn't reach here, but be safe) and already-small
     // JPEGs are passed through untouched — re-encoding a small JPEG only
@@ -173,7 +176,7 @@ export const compressImage = async (
     try {
         handle = await decode(file);
         const { draw, w, h } = handle;
-        if (!w || !h) return file;
+        if (!w || !h) throw new Error('decode_failed');
 
         // الضلع الأطول مقيَّدٌ بـ`maxDim`، والعرض مضمونٌ بـ`minWidth` — وأيّهما
         // طلب تكبيراً فوق المصدر ألغاه `Math.min(1, …)` الخارجي.
@@ -188,7 +191,7 @@ export const compressImage = async (
         canvas.width = outW;
         canvas.height = outH;
         const ctx = canvas.getContext('2d');
-        if (!ctx) return file;
+        if (!ctx) throw new Error('decode_failed');   // و`strict` وحده يراه: غيرُه يأخذ الأصل
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         // 🔴 v14.73c — أرضيةٌ بيضاء **قبل** الرسم. اللوحة تبدأ شفّافةً، وJPEG
@@ -202,19 +205,20 @@ export const compressImage = async (
         const blob = await new Promise<Blob | null>((resolve) =>
             canvas.toBlob(resolve, 'image/jpeg', quality),
         );
-        if (!blob || blob.size === 0) return file;
+        if (!blob || blob.size === 0) throw new Error('decode_failed');
 
         // If the "compressed" result is somehow larger than the source
         // (tiny images, already-optimised PNG screenshots), keep the
         // original — never make an upload heavier than it started.
-        if (blob.size >= file.size) return file;
+        if (blob.size >= file.size && !strict) return file;
 
         const base = file.name.replace(/\.[^./\\]+$/, '') || 'image';
         return new File([blob], `${base}.jpg`, {
             type: 'image/jpeg',
             lastModified: Date.now(),
         });
-    } catch {
+    } catch (e) {
+        if (strict) throw e;
         return file;
     } finally {
         handle?.cleanup();

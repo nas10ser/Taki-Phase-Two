@@ -11,6 +11,7 @@
  */
 import { supabase } from './supabaseClient';
 import { logger } from '../utils/logger';
+import { newId } from '../utils/newId';
 import { extOf, uploadQuotaReached, type Uploaded } from '../utils/attachments';
 
 const BUCKET = 'chat';
@@ -23,7 +24,7 @@ export const chatAttachments = {
      * والحجمُ والصيغةُ يُسأل عنهما عند الاختيار (`attachmentProblem`) ويفرضهما المستودع.
      */
     upload: async (barcode: string, file: File): Promise<Uploaded> => {
-        const name = `${barcode}/${crypto.randomUUID()}.${extOf(file)}`;
+        const name = `${barcode}/${newId()}.${extOf(file)}`;
         const { error } = await supabase.storage.from(BUCKET).upload(name, file, {
             cacheControl: '31536000',
             upsert: false,

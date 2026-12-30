@@ -16,6 +16,7 @@ import { supabase } from '../services/supabaseClient';
 // v15.53 — الرمزُ الآليّ انتقل إلى `hint` (P0001 وحدها تعبر PostgREST).
 import { isPgCode } from '../utils/pgError';
 import { logger } from '../utils/logger';
+import { newId } from '../utils/newId';
 import { extOf, uploadQuotaReached, type Uploaded } from '../utils/attachments';
 
 export type ComplaintCategory =
@@ -118,7 +119,7 @@ export const complaintRepository = {
      * @returns المسارُ إن رُفع، و`null` إن تعذّر.
      */
     uploadAttachment: async (userId: string, complaintId: string, file: File): Promise<Uploaded> => {
-        const name = `${userId}/${complaintId}/${crypto.randomUUID()}.${extOf(file)}`;
+        const name = `${userId}/${complaintId}/${newId()}.${extOf(file)}`;
         const { error } = await supabase.storage.from(BUCKET).upload(name, file, {
             cacheControl: '3600',
             upsert: false,

@@ -11,19 +11,20 @@
  *    مقروءاً. (وبـ`THUMB` ٦٠٠ كان يصير غيرَ مقروء.)
  * 🪤 و`PDF` يمرّ **كما هو**: الضاغطُ يرسم على لوحةٍ فيحوّل المستندَ صورةً
  *    بيضاء. والمستودعُ يقبله، وسقفُه يحكم.
+ * 🪤 **والنوعُ من بايتات الملفّ لا من اسمه** (v17.55): ملفٌّ لا يعرف المتصفّحُ امتدادَه يصل بلا نوع، فكان يمرّ ويُخزَّن صورةً
+ *    وهو ليس صورة، فلا يرى المراجعُ إلّا مربّعاً مكسوراً.
  */
+import { fileKind, type FileKind } from './fileKind';
 import { compressImage } from './imageCompression';
 
-/** صيغُ ما يُقبل رفعُه — ومصدرٌ واحدٌ للواجهة والمستودع. */
-export const CR_DOC_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const;
-/** وصيغُ الكاميرا التي تصل من آيفون وتُحوَّل عند الضغط. */
+/** ما يعرضه الجهازُ للاختيار: ما يُخزَّن (`FileKind`)، وصيغُ كاميرا آيفون التي تُحوَّل عند الضغط. */
 export const CR_DOC_PICK = 'image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf';
 
 /** السقفُ الصلب — نفسُ رقم المستودع، فلا ينحرف الرقمان. */
 export const CR_DOC_MAX_BYTES = 2 * 1024 * 1024;
 
 /** ضغطُ المستند: عريضٌ ليُقرأ، صغيرٌ ليُخزَّن. */
-export const CR_DOC_COMPRESS = { maxDim: 1600, quality: 0.75, skipUnderBytes: 0, minWidth: 0 };
+export const CR_DOC_COMPRESS = { maxDim: 1600, quality: 0.75, skipUnderBytes: 0, minWidth: 0, strict: true };
 
 /**
  * يُجهّز الملفَّ للرفع: يضغط الصورَ ويمرّر PDF.
@@ -35,12 +36,17 @@ export async function prepareCrDoc(
     const L = (ar: string, en: string) => (isRTL ? ar : en);
     if (!file) return { ok: false, error: L('لم يُختَر ملف.', 'No file selected.') };
 
-    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
-    let out = file;
-    if (!isPdf) {
-        try { out = await compressImage(file, CR_DOC_COMPRESS); }
-        catch { out = file; }   // فشلُ الضغط لا يمنع الرفع — السقفُ يحكم
+    const as = (f: File, type: string) => (f.type === type ? f : new File([f], f.name, { type }));
+    let out = file, kind: FileKind | null = null;
+    try {
+        const given = await fileKind(file);
+        out = await compressImage(given ? as(file, given) : file, CR_DOC_COMPRESS);   // وما ليس صورةً يعود منه كما هو
+        kind = await fileKind(out);
+    } catch { /* ملفٌّ لم يصل الجهاز (في السحابة)، أو صورةٌ تالفة: يُقال ذلك أدناه، ولا يصل المراجعَ مربّعٌ مكسور */ }
+    if (!kind) {
+        return { ok: false, error: L('تعذّرت قراءة هذا الملف. صوّر السجل بكاميرا جوالك، أو أرفقه ملف PDF.', 'This file could not be read. Take a photo of the certificate with your phone, or attach it as a PDF.') };
     }
+    out = as(out, kind);
 
     if (out.size > CR_DOC_MAX_BYTES) {
         return {
@@ -50,9 +56,6 @@ export async function prepareCrDoc(
                 `File too large (${(out.size / 1048576).toFixed(1)} MB) — retake the photo or attach a smaller PDF.`,
             ),
         };
-    }
-    if (out.type && !(CR_DOC_TYPES as readonly string[]).includes(out.type)) {
-        return { ok: false, error: L('الصيغةُ غير مدعومة — صورة أو PDF.', 'Unsupported format — image or PDF.') };
     }
     return { ok: true, file: out };
 }

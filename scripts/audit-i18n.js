@@ -130,6 +130,7 @@ const audit = (read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8')) => wal
  * وينقص ⇒ يقف أيضاً حتى يُخفض هنا، فلا يبقى مكانٌ يختبئ فيه النصُّ التالي.
  */
 const ON_PURPOSE = {
+    'src/services/registerReader/certificate.ts': [123, 'كلماتُ الشهادة كما تُطبع عليها: يُبحث عنها في الصورة ولا تُعرض'],
     'src/utils/arPlural.ts': [105, 'جداولُ الجمع العربيّ — والإنجليزيُّ له `enCount`'],
     'src/repositories/operationsRepository.ts': [28, 'شاشاتُ الإدارة وحدها'],
     'src/repositories/outageCreditRepository.ts': [16, 'شاشاتُ الإدارة وحدها'],
