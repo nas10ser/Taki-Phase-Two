@@ -31,7 +31,7 @@ const callback = (src, name) => `const ${name} = ${between(src, `    const ${nam
 const parts = (src) => [
     callback(src, 'refreshDeals'), callback(src, 'ingestDeals'), callback(src, 'updateDeal'), callback(src, 'deleteDeal'),
     `const takeDeals = ${between(src, 'const takeDeals = useCallback(', ', []);').slice('const takeDeals = useCallback('.length)};`,
-    `const poll = () => { ${between(src, 'let lastFeedPullAt = 0;', 'return () => clearInterval(interval);')} };`,
+    `const poll = () => { ${between(src, 'const HEALTHY_INTERVAL = ', 'return () => clearInterval(interval);')} };`,
     `const timer = () => { ${between(src, 'const interval = setInterval(() => {\n            setDeals(prevDeals', 'return () => clearInterval(interval);')} };`,
 ].join('\n');
 
@@ -74,7 +74,7 @@ const open = (rows, { patched = {}, before = [], me = 'S1' } = {}) => {
         setDeals: (f) => { w.deals = typeof f === 'function' ? f(w.deals) : f; },
         writeSnapshot: (_k, v) => { w.stored = v; }, userRef: { current: { id: me } },
         customAlert: async (t) => { w.said.push(t); }, customConfirm: async () => false, window: { location: { assign() {} } }, document: w.page, navigator: w.net,
-        realtimeService: { isHealthy: () => w.healthy }, setInterval: (f) => { w.ticks.push(f); return 1; }, setTimeout: clock.set, clearTimeout: clock.clear,
+        feedAt: { current: 0 }, realtimeService: { isHealthy: () => w.healthy }, setInterval: (f) => { w.ticks.push(f); return 1; }, setTimeout: clock.set, clearTimeout: clock.clear,
     };
     const js = ts.transpileModule(parts(patched[CTX] || read(CTX)), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 } }).outputText;
     w.app = new Function('scope', `with (scope) { ${js}\n return { refreshDeals, ingestDeals, takeDeals, updateDeal, deleteDeal, poll, timer }; }`)(scope);
@@ -206,7 +206,7 @@ const cases = async (patched = {}) => {
 
     // الاستطلاع: نصفُ دقيقةٍ حين تنقطع القناة، وخمسُ دقائق حين تكون سليمة، ولا شيء لصفحةٍ مخفيّةٍ أو جوّالٍ بلا إنترنت
     const asks = async (set, steps) => { w = open(many(3), o); set(w); w.app.poll(); const n = []; for (const ms of steps) { await w.go(ms); await w.tick(); n.push(w.reads); } return n.join(); };
-    got.calm = await asks((x) => { x.healthy = true; }, [0, 30e3, 200e3, 300e3]) === '1,1,1,2';
+    got.calm = await asks((x) => { x.healthy = true; }, [0, 30e3, 290e3, 30e3]) === '1,1,1,2';
     got.eager = await asks(() => {}, [0, 30e3, 30e3]) === '1,2,3';
     got.hidden = await asks((x) => { x.page.visibilityState = 'hidden'; }, [0, 400e3]) === '0,0';
     got.noNet = await asks((x) => { x.net.onLine = false; }, [0, 400e3]) === '0,0';
@@ -328,7 +328,7 @@ const cases = async (patched = {}) => {
         br('ويبقى ما في ذاكرة الزيارة السابقة', ANSWERS, 'next(prev.filter(d => known.has(d.id)))', 'next(prev)', ['leftover'], ['first', 'shared']),
         br('وسؤالُ متجرٍ يَحكم على غيره', ANSWERS, "&& d.status !== 'deleted' && covers(d)", "&& d.status !== 'deleted'", ['store'], ['asleep', 'whole']),
         br('والمتعذّرُ حذفُه يتكرّر (العيبُ نفسُه)', CTX, 'setDeals(prev => mergeDealPages(prev, [removedDeal!]));', 'setDeals(prev => [removedDeal!, ...prev]);', ['undeleted'], ['saved', 'missing']),
-        br('الاستطلاعُ كلَّ نصف دقيقة والقناةُ سليمة', CTX, 'if (healthy && Date.now() - lastFeedPullAt < HEALTHY_INTERVAL) return;', '', ['calm'], ['eager', 'hidden', 'noNet']),
+        br('الاستطلاعُ كلَّ نصف دقيقة والقناةُ سليمة', CTX, '(healthy ? HEALTHY_INTERVAL : 29_000)', '29_000', ['calm'], ['eager', 'hidden', 'noNet']),
         br('والصفحةُ المخفيّةُ تسأل', CTX, "            if (document.visibilityState !== 'visible') return;\n            if (typeof navigator !== 'undefined' && navigator.onLine === false) return;\n            let healthy", "            if (typeof navigator !== 'undefined' && navigator.onLine === false) return;\n            let healthy", ['hidden'], ['calm', 'noNet']),
         br('وجوّالٌ بلا إنترنت يسأل', CTX, "            if (typeof navigator !== 'undefined' && navigator.onLine === false) return;\n            let healthy", '            let healthy', ['noNet'], ['calm', 'hidden']),
         br('عمرُ المجدول من يوم كتابته (العيبُ نفسُه)', CTX, "d.status !== 'expired' && isDealExpiredByTime(d)", "d.status !== 'expired' && Date.now() > d.createdAt + (d.expiresInMinutes || 120) * 60000", ['scheduled'], ['first', 'alone']),

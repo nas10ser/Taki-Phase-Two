@@ -90,8 +90,15 @@ export interface StorePoliciesResult {
     /** الخامُ: `undefined` = يتبع افتراضَ المنصّة. لشاشةِ التاجر وحدها. */
     holdPickupCustom?: number;
     holdDeliveryCustom?: number;
-    /** أقصى ما يملك التاجرُ اختيارَه (يضبطه المدير). */
+    /** أقصى مهلة **توصيل** يملك التاجرُ اختيارَها (يضبطها المدير). */
     holdMaxHours?: number;
+    /** v17.57 — وأقصى مهلة استلام: سقفٌ وحدَه، حتى شهر. */
+    holdPickupMax?: number;
+    /** المدّةُ التي تعود إليها الطلباتُ الجديدة حين يمضي الموعد. */
+    holdPickupUsual?: number;
+    /** الموعدُ الساري (مللي ثانية)، والمحفوظُ ولو مضى — لشاشة التاجر. */
+    holdPickupUntil?: number;
+    holdPickupUntilSaved?: number;
     /** وأقلُّه — v15.50. الأرضيّةُ إعدادٌ يضبطه المدير، فلا رقمَ في الشاشة. */
     holdMinHours?: number;
 }
@@ -158,9 +165,7 @@ export const refundRepository = {
      * 🪤 يجب التفريق بين «أجاب الخادم ولا سياسة» و«لم يُجب»: كان الفشل العابر
      * يُترجَم على الشاشة «لم يُعلن هذا المتجر سياسة استرداد» — نفيٌ قاطع عن
      * تاجرٍ أعلنها. `ok:false` تعني «تعذّرت القراءة»، لا «لا شيء».
-     * 🔴 v17.25 — `fresh`: يُسأل الخادمُ ولا تُقبل الذاكرة — لمن **يكتب بما قرأ**.
-     *    بطاقةُ المهلة تُرسل النصفَ الذي لا تعرضه، وجوابٌ عمرُه دقيقةٌ كان يُعيد
-     *    اختياراً حفظه التاجرُ للتوّ من البطاقة الأخرى.
+     * `fresh`: يُسأل الخادمُ ولا تُقبل الذاكرة — لمن علم أن الصفَّ تغيّر الآن.
      */
     storePolicies: async (storeId: string, opts: { fresh?: boolean } = {}): Promise<StorePoliciesResult> => {
         if (opts.fresh) invalidateAsyncMemo(storePoliciesKey(storeId));
@@ -185,21 +190,38 @@ export const refundRepository = {
                 holdDeliveryCustom: n(d.hold_delivery_custom),
                 holdMaxHours: n(d.hold_max_hours),
                 holdMinHours: n(d.hold_min_hours),
+                holdPickupMax: n(d.hold_pickup_max),
+                holdPickupUsual: n(d.hold_pickup_usual),
+                holdPickupUntil: n(d.hold_pickup_until),
+                holdPickupUntilSaved: n(d.hold_pickup_until_saved),
             };
         } catch { return { ok: false }; }
     },
 
     /**
-     * v15.43 — التاجر يضبط مهلة حجزه. `null` = «اتبع افتراضي المنصّة».
+     * v15.43 — التاجر يضبط مهلة حجزه. `hours: null` = «اتبع افتراضي المنصّة».
      * 🪤 والقاعدة **ترفض** ما خرج عن المدى ولا تقصّه بصمت: التاجرُ كتب رقماً،
      *    فتغييرُه تحت يده دون أن يُقال كذبٌ هادئ. ولذلك تُعاد الحدود مع الخطأ.
+     * 🔴 v17.57 — ونداءٌ لكلّ مهلةٍ وحدَها (`merchant_set_hold`): كان الحفظُ يُرسل الاستلامَ والتوصيلَ معاً، فتقرأ كلُّ
+     *    بطاقةٍ نصفَها المخفيَّ من الخادم لحظةَ الحفظ كي لا تمحوه. و`until` موعدٌ للاستلام، وما يُرسل هو ما يُحفظ:
+     *    موعدٌ غائبٌ يُلغي الموعد.
      */
-    saveBookingHolds: async (
-        storeId: string, pickup: number | null, delivery: number | null,
-    ): Promise<{ ok: boolean; error?: string; min?: number; max?: number }> => {
-        const { data, error } = await supabase.rpc('merchant_set_booking_holds', {
-            p_pickup: pickup, p_delivery: delivery,
+    saveHold: async (
+        storeId: string, kind: 'pickup' | 'delivery', hours: number | null, until: number | null = null,
+    ): Promise<{ ok: boolean; error?: string; min?: number; max?: number; last?: number }> => {
+        let { data, error } = await supabase.rpc('merchant_set_hold', {
+            p_kind: kind, p_hours: hours, p_until: until === null ? null : new Date(until).toISOString(),
         });
+        // الخادمُ قبل هجرة v17.57 لا يعرف هذا الباب: يُحفظ من القديم، ومعه المهلةُ الأخرى كما يعمل بها الخادمُ الآن.
+        if (error?.code === 'PGRST202' && until === null) {
+            const now = await refundRepository.storePolicies(storeId, { fresh: true });
+            if (!now.ok) return { ok: false, error: 'FAILED' };
+            const { holdMinHours: lo = 0, holdMaxHours: hi = Infinity } = now;
+            const other = (kind === 'pickup' ? now.holdDeliveryCustom : now.holdPickupCustom) ?? null;
+            const kept = other === null ? null : Math.max(lo, Math.min(hi, other));
+            ({ data, error } = await supabase.rpc('merchant_set_booking_holds',
+                kind === 'pickup' ? { p_pickup: hours, p_delivery: kept } : { p_pickup: kept, p_delivery: hours }));
+        }
         // 🔴 v17.25 — والحفظُ يُبطل ذاكرةَ السياسة **أيّاً كانت النتيجة** (خطأُ
         //    نقلٍ لا يعني أن الكتابة لم تقع): قارئٌ بعده — بطاقةٌ تُفتح، صفحةُ
         //    المتجر — كان يرى ما قبل الحفظ دقيقةً كاملة.
@@ -207,7 +229,7 @@ export const refundRepository = {
         if (error) return { ok: false, error: error.message };
         const d: any = data || {};
         return d.ok ? { ok: true }
-                    : { ok: false, error: d.error || 'FAILED', min: d.min, max: d.max };
+                    : { ok: false, error: String(d.error || 'FAILED').replace(/^(PICKUP|DELIVERY)_/, ''), min: d.min, max: d.max, last: d.last };
     },
 
     /**

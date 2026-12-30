@@ -337,7 +337,8 @@ export const bookingRepository = {
         return undefined;
     },
 
-    save: async (booking: Booking): Promise<void> => {
+    /** يكتب الحجز، ويُعيد الموعدَ الذي كتبه الخادم (`tr_ad_set_booking_hold`): ما يُرسَل هنا يُدهس. */
+    save: async (booking: Booking): Promise<number | null> => {
         // Sync to remote
         try {
             const bookingRecord = {
@@ -371,9 +372,10 @@ export const bookingRepository = {
                 booked_at: booking.bookedAt,
                 expiry_time: booking.expiryTime
             };
-            const { error } = await supabase.from('bookings').upsert(bookingRecord);
+            const { data, error } = await supabase.from('bookings').upsert(bookingRecord).select('expiry_time').maybeSingle();
             if (error) throw error;
             logger.log('✅ Booking saved to remote');
+            return Number(data?.expiry_time) || null;
         } catch (e) {
             // v13.14 — لا ابتلاع: الرفض (نفدت الكمية/حظر/حدود) يجب أن يصل
             // للمستدعي ليتراجع محلياً ويعرض السبب للمشتري. كان الابتلاع هنا
@@ -495,10 +497,8 @@ export const bookingRepository = {
             .eq('barcode', barcode)
             .order('created_at', { ascending: true })
             .limit(200);   // v13.29 — المحادثة محدودة بقاعدة العمل (٣+٣)؛ السقف حارس
-        if (error) {
-            console.warn('Fetch booking messages failed:', error.message);
-            return [];
-        }
+        // 🪤 «تعذّرت» لا «لا رسائل»: كانت المحادثةُ المفتوحة تُفرَّغ أمام صاحبها حين يعود إلى التطبيق قبل شبكته.
+        if (error) throw error;
         return (data || []).map(mapMessage);
     },
 

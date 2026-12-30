@@ -61,12 +61,19 @@ const mountScreen = (Root, props = {}) => {
         at.slots.forEach((s) => { if (s.effect && typeof s.stop === 'function') s.stop(); });
         at.hosts.forEach((h) => { if (h.ref) h.ref.current = null; if (focus === h) focus = null; });
     };
+    const kindOf = (type) => (type && typeof type === 'object' && type.$$typeof ? Symbol.keyFor(type.$$typeof) : '');
     /** ما ترسمه `el` من عناصر الصفحة. `where` موضعُها داخل مكوّنها، وفيه أنواعُ ما فوقها: تبدّلُ أحدها يُعيد التركيبَ تحته. */
     const expand = (el, at, where) => {
         if (el === null || el === undefined || typeof el === 'boolean') return [];
         if (Array.isArray(el)) return el.flatMap((c, i) => expand(c, at, `${where}/${c && c.key !== null && c.key !== undefined ? `k${c.key}` : i}`));
         if (!React.isValidElement(el)) return [String(el)];
-        const { type } = el;
+        let { type } = el;
+        if (el.key !== null) where += `#${el.key}`;
+        // أغلفةُ React تُرسم بما في داخلها، والمؤجَّلُ (`lazy`) لا يُنتظر
+        while (kindOf(type) === 'react.memo') type = type.type;
+        if (kindOf(type) === 'react.forward_ref') { const { render } = type; type = render.plain || (render.plain = (p) => render(p, null)); }
+        if (kindOf(type) === 'react.lazy') return [];
+        if (type === React.Suspense) return expand([].concat(el.props.children), at, `${where}<…>`);
         if (type === React.Fragment) return expand([].concat(el.props.children), at, `${where}<>`);
         if (typeof type === 'function') {
             let inst = at.kids.get(where);

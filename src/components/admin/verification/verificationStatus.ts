@@ -106,6 +106,9 @@ export const REGISTRY: Record<DocKind, RegistryMeta> = {
 };
 
 /** اسمُ نوع الوثيقة كما يعرفه التاجر نفسه — من كتالوج المستودع لا من نسخةٍ هنا. */
+/** v17.57 — متجرٌ موثّقٌ يُحدّث: السجلُّ يُسمّى سجلّاً، وما سواه وثيقة. وبه يقول إشعارُ الخادم. */
+export const updateLabel = (k: DocKind | null | undefined): string => k === 'cr' ? '🔄 تحديث سجل متجر موثّق' : '🔄 تحديث وثيقة متجر موثّق';
+
 export const kindLabel = (k: DocKind | null | undefined): string => docKindInfo(k)?.ar || '—';
 
 /**

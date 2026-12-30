@@ -44,7 +44,8 @@ export const SellerSetupCards: React.FC<{
     onSaveHours: (v: unknown) => Promise<boolean> | void;
     locked: boolean;
 }> = ({ userId, isRTL, onAlert, workingHours, hoursSaving, onSaveHours, locked }) => (
-    <div style={{ marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
+    // v17.57 — البطاقاتُ كلُّها لصاحب الحساب: حسابٌ يتبدّل في مكانه يُعيد تركيبَها، فلا يُحفظ لأحدٍ ما كتبه غيرُه.
+    <div key={userId} style={{ marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
         {/* v14.08 (بلاغ ناصر: «متجر لم يضع طريقة الحساب وأستطيع الحجز») —
             الإقرار أولاً وفوق كل شيء: بلا جوابٍ عليه ترفض القاعدة كل حجز
             على هذا المتجر، فلا معنى لأن يملأ التاجر نموذج منتج قبله. */}

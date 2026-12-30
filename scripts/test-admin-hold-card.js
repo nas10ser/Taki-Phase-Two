@@ -68,7 +68,7 @@ const emit = (rel, js) => {
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, js);
 };
-for (const rel of ['components/admin/BookingHoldsCard.tsx', 'utils/bookingHold.ts', 'utils/arPlural.ts',
+for (const rel of ['components/admin/BookingHoldsCard.tsx', 'utils/bookingHold.ts', 'utils/pickupWindow.ts', 'utils/arPlural.ts',
     'services/platformSettingWrite.ts']) {
     const src = fs.readFileSync(path.join(root, 'src', rel), 'utf8');
     const r = ts.transpileModule(src, {
@@ -97,7 +97,7 @@ const hold = require(path.join(out, 'utils', 'bookingHold.js'));
 
 // ── الخادمُ الوهميّ: صفُّ `booking_holds` كما على جدّة (قِيس ١٨ ديسمبر ٢٠٢٦)، وكلُّ
 //    ما يعبر بينه وبين البطاقة يعبر `JSON` — كما يعبر الشبكة. ──────────────────────
-const LIVE = { pickup_hours: 2, delivery_hours: 6, max_hold_hours: 72, min_hold_hours: 1,
+const LIVE = { pickup_hours: 2, delivery_hours: 6, max_hold_hours: 72, max_pickup_hours: 744, min_hold_hours: 1,
     in_progress_hours: 72, self_close_minutes: 10 };
 let server;
 const resetServer = (row = LIVE) => { server = { row: JSON.parse(JSON.stringify(row)), writes: [], reads: 0 }; };
@@ -195,6 +195,7 @@ function mount() {
             if (!inp) throw new Error(`لا حقلَ باسم «${label}»`);
             inp.props.onChange({ target: { value: browserValue(inp.props, typed) } });
         },
+        text: () => JSON.stringify(render()),
         save: async () => {
             const btn = findAll(render(), (e) => e.props && typeof e.props.onClick === 'function'
                 && /حفظ المهل/.test(JSON.stringify(e.props.children || '')))[0];
@@ -212,9 +213,9 @@ async function attempt(label, typed, row = LIVE) {
     return { writes: server.writes, alerts: card.alerts, confirms: card.confirms, card };
 }
 const L = { minHold: 'أقلّ ما يختاره التاجر', pickup: 'استلام من المتجر', delivery: 'توصيل إلى العنوان',
-    safety: 'شبكة أمان الطلب المنطلق', maxHold: 'أقصى ما يختاره التاجر', selfClose: 'قبل الختم بلا كود' };
+    safety: 'شبكة أمان الطلب المنطلق', maxPickup: 'أقصى مهلة الاستلام', maxHold: 'أقصى مهلة التوصيل', selfClose: 'قبل الختم بلا كود' };
 const HOUR_FIELDS = [['minHold', 'min_hold_hours'], ['pickup', 'pickup_hours'], ['delivery', 'delivery_hours'],
-    ['safety', 'in_progress_hours'], ['maxHold', 'max_hold_hours']];
+    ['safety', 'in_progress_hours'], ['maxPickup', 'max_pickup_hours'], ['maxHold', 'max_hold_hours']];
 const STEP_MSG = (label) => `⚠️ «${label}» تُضبط ${hold.holdStepReason(true)}`;
 
 (async () => {
@@ -222,8 +223,8 @@ const STEP_MSG = (label) => `⚠️ «${label}» تُضبط ${hold.holdStepReaso
     resetServer();
     const c0 = mount(); await c0.load();
     const ins = c0.inputs();
-    check('البطاقةُ ترسم الحقولَ الستّة بقيم الخادم بعد التحميل',
-        ins.length === 6 && ins.map((e) => e.props.value).join(',') === '1,2,6,72,72,10',
+    check('البطاقةُ ترسم الحقولَ السبعة بقيم الخادم بعد التحميل',
+        ins.length === 7 && ins.map((e) => e.props.value).join(',') === '1,2,6,72,744,72,10',
         `الحقول: ${ins.length} · القيم: ${ins.map((e) => e.props.value).join(',')}`);
     check('⑤ الحقلُ نصّيٌّ بلوحةٍ بوحدته (`decimal` للساعات · `numeric` للدقائق) — لا `number` ولا سماتُه',
         ins.every((e) => e.props.type === 'text'
@@ -283,7 +284,7 @@ const STEP_MSG = (label) => `⚠️ «${label}» تُضبط ${hold.holdStepReaso
             `كُتب: ${r.writes.length} · التنبيه: «${r.alerts[0]}»`);
     }
 
-    // ④ الخطوة — على كلّ حقلٍ من الخمسة: الربعُ يُكتب في مفتاحه، و«1.30» تُرفض برسالتها
+    // ④ الخطوة — على كلّ حقلٍ من الستّة: الربعُ يُكتب في مفتاحه، و«1.30» تُرفض برسالتها
     for (const [k, json] of HOUR_FIELDS) {
         const ok = await attempt(L[k], '1.25');
         const bad = await attempt(L[k], '1.30');
@@ -317,13 +318,13 @@ const STEP_MSG = (label) => `⚠️ «${label}» تُضبط ${hold.holdStepReaso
             `٠ ⇒ ${ok0.writes[0]?.value.self_close_minutes} · ١٥ ⇒ ${okA.writes[0]?.value.self_close_minutes} · 1,5 ⇒ «${bad.alerts[0]}» · 10.0000000001 ⇒ ${JSON.stringify(near.writes.map((w) => w.value.self_close_minutes))}`);
     }
 
-    // والخطوةُ ربعٌ بعينه، ورسالتُها تقول «أرباع» (الرقمُ والنصُّ لا يفترقان)، والحقولُ الخمسة مربوطةٌ بها
+    // والخطوةُ ربعٌ بعينه، ورسالتُها تقول «أرباع» (الرقمُ والنصُّ لا يفترقان)، والحقولُ الستّة مربوطةٌ بها
     const cardSrc = fs.readFileSync(path.join(root, 'src/components/admin/BookingHoldsCard.tsx'), 'utf8');
-    check('والخطوةُ ربعُ ساعة، ورسالتُها تقول «أرباعها» و«ربعٌ أو نصفٌ أو ثلاثةُ أرباع»، والحقولُ الخمسة مربوطةٌ بها',
+    check('والخطوةُ ربعُ ساعة، ورسالتُها تقول «أرباعها» و«ربعٌ أو نصفٌ أو ثلاثةُ أرباع»، والحقولُ الستّة مربوطةٌ بها',
         hold.HOLD_HOUR_STEP === 0.25 && /بالساعة وأرباعها/.test(hold.holdStepReason(true))
             && /ربعٌ أو نصفٌ أو ثلاثةُ أرباع/.test(hold.holdStepReason(true))
             && /quarter hours/.test(hold.holdStepReason(false))
-            && (cardSrc.match(/step: HOLD_HOUR_STEP/g) || []).length === 5,
+            && (cardSrc.match(/step: HOLD_HOUR_STEP/g) || []).length === 6,
         `HOLD_HOUR_STEP = ${hold.HOLD_HOUR_STEP} · حقولُ الساعات المربوطة: ${(cardSrc.match(/step: HOLD_HOUR_STEP/g) || []).length}`);
     check('ولا رقمَ مدّةٍ في رسالة الخطوة (عربيّاً وإنجليزيّاً)',
         ![hold.holdStepReason(true), hold.holdStepReason(false)].some((t) => /[0-9٠-٩]/.test(t)));
@@ -436,8 +437,27 @@ const STEP_MSG = (label) => `⚠️ «${label}» تُضبط ${hold.holdStepReaso
         const r = await attempt(L.pickup, '3', { ...LIVE, min_hold_hours: 2 });
         const ok = r.alerts.at(-1) || '';
         check('⑧ ورسالةُ الحفظ تجرّ بعد «بين»: «اختيارُ التاجر بين ساعتين و…»',
-            ok.includes(`واختيارُ التاجر ${hold.holdRangeLabel(2, 72, true)}`) && ok.includes('بين ساعتين') && !ok.includes('بين ساعتان'),
+            ok.includes(`واختيارُ التاجر: الاستلام ${hold.holdRangeLabel(2, 744, true)} · والتوصيل ${hold.holdRangeLabel(2, 72, true)}`) && ok.includes('بين ساعتين') && !ok.includes('بين ساعتان'),
             `الرسالة: «${ok}»`);
+    }
+    // ⑨ v17.57 — سقفان: الاستلامُ حتى شهر، والتوصيلُ سقفُه
+    {
+        const up = await attempt(L.maxPickup, '1000');
+        check('⑨ سقفُ الاستلام يُكتب وحدَه ولا يمسّ سقفَ التوصيل، ولا يُسأل المديرُ شيئاً',
+            up.writes[0]?.value.max_pickup_hours === 1000 && up.writes[0].value.max_hold_hours === 72 && !up.confirms.some((m) => /أقصى مهلة/.test(m)), JSON.stringify([up.writes, up.confirms]));
+        const low = await attempt(L.pickup, '100');
+        check('⑨ وافتراضُ استلامٍ فوق سقف التوصيل ودون سقف الاستلام ⇒ لا سؤالَ عن السقف',
+            low.writes.length === 1 && !low.confirms.some((m) => /أقصى مهلة/.test(m)), low.confirms.join(' | '));
+        const tight = await attempt(L.maxPickup, '1');
+        check('⑨ وسقفُ استلامٍ دون افتراضه ⇒ سؤالٌ يسمّيه بصيغته', tight.confirms.some((m) => m.startsWith('⚠️ أقصى مهلة الاستلام (ساعة واحدة) أقصر من افتراضك (ساعتان).')), tight.confirms.join(' | '));
+        const send = await attempt(L.maxHold, '3');
+        check('⑨ وكذلك التوصيل', send.confirms.some((m) => m.startsWith('⚠️ أقصى مهلة التوصيل (3 ساعات) أقصر من افتراضك (6 ساعات).')), send.confirms.join(' | '));
+        const floor = await attempt(L.minHold, '100');
+        check('⑨ والأرضيّةُ فوق أحد السقفين تُمنع', floor.writes.length === 0 && /أطولُ من أقصاه \(72 ساعة\)/.test(floor.alerts.at(-1) || ''), floor.alerts.join(' | '));
+        resetServer(); const c = mount(); await c.load();
+        check('⑨ و«744» يُقرأ معها 31 يوماً', c.text().includes(' = 31 يوماً'), '');
+        const { max_pickup_hours: _gone, ...before } = LIVE; resetServer(before); const o = mount(); await o.load(); const n = o.inputs().length; o.type(L.pickup, '3'); await o.save();
+        check('⑨ وقبل هجرة الخادم لا حقلَ له ولا يُكتب، والسقفُ الواحدُ للمهلتين', n === 6 && server.writes.length === 1 && !('max_pickup_hours' in server.writes[0].value) && (o.alerts.at(-1) || '').includes(`الاستلام ${hold.holdRangeLabel(1, 72, true)}`), `${n} ${JSON.stringify(server.writes)} ${o.alerts.at(-1)}`);
     }
 })().catch((err) => check('التفاعلُ اكتمل بلا استثناء', false, String(err && err.stack || err)))
     .finally(() => {

@@ -96,6 +96,7 @@ export const useBookingBrowse = (
         if (!enabled || !me) { setBookings([]); setLoading(enabled); return; }     // لم يُعرف صاحبُها بعد: يُنتظر، ولا يُقال «لا توجد حجوزات»
         cursorRef.current = null;
         busyRef.current = false;
+        setLoadingMore(false);                          // 🪤 و«المزيد» الذي قُطع لا يُنهيه أحد: كان زرُّه يبقى «جاري التحميل…» بعد كلّ بحث
         setLoading(true);
         bookingRepository.browse({ ...paramsRef.current, cursor: null, limit: pageSize })
             .then(res => {
@@ -139,8 +140,7 @@ export const useBookingBrowse = (
             setHasMore(res.hasMore);
             cursorRef.current = res.cursor;
         } finally {
-            busyRef.current = false;
-            if (gen === genRef.current) setLoadingMore(false);
+            if (gen === genRef.current) { busyRef.current = false; setLoadingMore(false); }
             if (missedRef.current) later(0);
         }
     }, [pageSize]);

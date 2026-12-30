@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { timeLeftLabel } from './HoldCountdown';
 import jsQR from 'jsqr';
 import { useApp } from '../context/AppContext';
 import { useBooking, Booking } from '../hooks/useBooking';
@@ -320,15 +321,8 @@ const BarcodeScanner: React.FC<Props> = ({ isOpen, onClose }) => {
     if (!isOpen) return null;
 
     const remaining = scanResult ? Math.max(0, scanResult.expiryTime - Date.now()) : 0;
-    // v14.10 — المهلة صارت تختلف بحسب نوع الطلب (توصيلٌ يُقاس بالساعات)، فصيغة
-    // «دقائق:ثوانٍ» وحدها كانت ستطبع «٣٦٠:٠٠». ومهلة الطلب المدفوع أو المنطلق
-    // متوقّفة أصلاً فلا معنى لعدّها.
-    const hours = Math.floor(remaining / 3600000);
-    const minutes = Math.floor((remaining % 3600000) / 60000);
-    const seconds = Math.floor((remaining % 60000) / 1000);
-    const remainingLabel = hours > 0
-        ? `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
-        : `${minutes}:${String(seconds).padStart(2, '0')}`;
+    // v14.10 — ومهلة الطلب المدفوع أو المنطلق متوقّفة أصلاً فلا معنى لعدّها.
+    const remainingLabel = timeLeftLabel(remaining, isRTL);
     const holdStopped = !!(scanResult && ((scanResult as any).paidAt || (scanResult as any).paid_at));
 
     return (

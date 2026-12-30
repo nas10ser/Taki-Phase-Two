@@ -660,12 +660,12 @@ function create(deps) {
             m += `\n${tr('dlv_pickup_line')}`;
         }
         m += tr('wa_confirm_total', money(total), cur(), DIV);
-        if (os && os.configured && os.open && os.closes_in_min != null && os.closes_in_min <= HRS.CLOSING_SOON_MIN) m += tr('wa_confirm_closing', HRS.fmtMins(os.closes_in_min));
-        // v14.12 — المهلة الحقيقية بالأرقام (كانت القناة تكتفي بإقرار عامّ بلا
-        // رقم، فلا يعرف مشتري واتساب كم أمامه). الرقم من صفّ الإعدادات نفسه.
         const HH = await HOLDS.forStore(d.store_id);   // v15.43 — مهلةُ هذا المتجر
+        if (!isDlv && HRS.closesOnPickup(d.working_hours, os, HH)) m += tr('wa_confirm_closing', HRS.fmtMins(os.closes_in_min));
+        // v14.12 — المهلة الحقيقية بالأرقام، من صفّ الإعدادات نفسه (كانت إقراراً عامّاً بلا رقم).
         const hLang = I18N.lang();
         m += isDlv ? tr('wa_hold_delivery', HOLDS.label(HH.delivery, hLang))
+                   : HH.until ? tr('wa_hold_until', HOLDS.momentLabel(HH.until, hLang))
                    : tr('wa_hold_pickup', HOLDS.label(HH.pickup, hLang));
         // v14.21 — الإقرار الثابت **قبل** السياسة: جسم الرسالة سقفه ١٠٢٤ حرفاً،
         // فكان ملاحظةُ مشترٍ طويلة تدفع الإقرار خارج الحدّ فيُبتر بصمت.

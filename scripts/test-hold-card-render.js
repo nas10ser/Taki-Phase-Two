@@ -1,542 +1,333 @@
 #!/usr/bin/env node
 /**
- * مرآةُ بطاقة مهلة الحجز — **تصييرٌ حقيقيّ** لا بحثٌ نصّيّ (v17.25)
- * ═══════════════════════════════════════════════════════════════════════════
- * أمرُ ناصر (١٧ ديسمبر ٢٠٢٦): يُستبدل عنوانُ البطاقة بجملته **كاملةً**:
- *   «كم من الوقت سيبقى الطلب محجوزاً للمشتري، وفي حال عدم حضوره خلال
- *    المدّة التي تضعها سيُلغى طلبه».
- * والبطاقةُ تُعرض في موضعين: «سياسات متجري» (استلام) و«خدمة التوصيل» (توصيل).
+ * بطاقتا المهلة كما يستعملهما التاجر: الاستلامُ (ساعاتٌ وأيّامٌ وموعدٌ حتى شهر) والتوصيل (v17.25، وأُعيد بناؤه في v17.57)
  *
- * ما يحرسه هذا الملفّ — بقراءة ما يُصيَّر فعلاً للتاجر:
- *   ① عنوانُ الاستلام هو جملةُ ناصر بنصّها (عربياً) وترجمتُها (إنجليزياً).
- *   ② وعنوانُ التوصيل **لا** يقول «عدم حضوره»: مشتري التوصيل لا يحضر، والمهلةُ
- *      تتوقّف حين يبدأ التاجرُ التوصيل (`taki_delivery_hold_stopped`).
- *   ③ وأمثلةُ الاستلام (المخبز · «في طريقهم إليك») لا تظهر في بطاقة التوصيل —
- *      كانت تظهر فيها قبل v17.25 وهي كذبٌ هناك.
- *   ④ وشرطُ الإلغاء لا يُكرَّر تحت العنوان مرّةً ثانية، والاستثناءُ المدفوع يُقال.
- *   ⑥ المدى «بين …» مجرورٌ («بين ساعة واحدة وساعتين»)، والحقلُ يُقرأ بلا تخمين
- *      («١٫٥» ⇒ ١٫٥ لا ١ · «2-3» ⇒ رفضٌ لا ٢ · «8,760» ⇒ رفضٌ لا ٨).
- *   ⑦ **تفاعلٌ حقيقيّ** على دالّة المكوّن نفسِها: تحميلٌ ⇒ كتابةٌ ⇒ حفظٌ ⇒
- *      إعادةُ تصيير. كان «٣» يُحفظ ثمّ تقول البطاقة «الاستلام NaN ساعة»
- *      (`Number('٣')`)، و«١٫٥» يُحفظ ١ بصمت. والتصييرُ الساكن لا يُشغّل
- *      `useEffect` فلا يبلغ ذلك — ولا يُفرّق «بين ساعة و٧٢» (الصيغتان
- *      متطابقتان عند ١ و٧٢) — فالمدى يُقاس هنا على ١–٢ حيث تفترقان.
- *   ⑧ **نسختان معاً** (الاستلامُ في «سياسات متجري» والتوصيلُ في «خدمة التوصيل»):
- *      حفظُ إحداهما لا يُعيد ما حفظته الأخرى للتوّ — كانت الثانيةُ تُرسل قيمةَ
- *      الأولى من لحظة التحميل (أمسكته المراجعة). وتغييرٌ من جهازٍ آخر لا تُخفيه
- *      ذاكرةُ الدقيقة، والحفظُ يُبطلها، وتعذّرُ قراءة النصف المخفيّ يوقف الحفظ.
- *      والكاتبُ الثاني للذاكرة نفسِها (حفظُ سياسة الاستبدال) يُبطلها كذلك.
- *   ⑨ (v17.25، المراجعةُ الثانية) ما يُكتب **أثناء** الحفظ يبقى · والإبطالُ بعد عودة
- *      الكتابة لا قبلها · وردٌّ ضائعٌ بعد كتابةٍ وقعت يُبطل الذاكرةَ في الكاتبين ·
- *      وتفريغُ نصفٍ ثمّ حفظُ الآخر لا يُعيده رقماً · وقراءةٌ فاشلةٌ لا تُخزَّن فتعلق
- *      البطاقةُ على «تعذّر الجلب» · والنصفُ المخفيُّ خارج المدى يُسمّى هو وبطاقتُه.
- *   ⑩ (v17.26، المراجعة) **أرباعُ الساعة كبطاقة المدير**: «1.30» و«2.45» كانتا تُحفظان
- *      ١٫٣ و٢٫٤٥ ساعة بلا كلمة (لوحةُ الأرقام بلا نقطتين رأسيّتين) ⇒ رفضٌ بلغة الواجهة
- *      ولا نداء · والقسمةُ تامّة · وما لم يُمسّ يمرّ كما حُفظ، والنصفُ المخفيُّ كذلك ·
- *      وما كُتب يُفحص ولو طابق المحفوظَ الشاذَّ معنىً.
- * 🪤 والخادمُ الوهميُّ **أمينٌ للسلك** (أمسكت المراجعةُ ثلاثَ ثغراتٍ فيه): الوسائطُ
- *    تعبر `JSON` كما تعبر الشبكة (`undefined` يسقط فتردّ PostgREST بـ`PGRST202`
- *    لا بـ`null`) · ويفحص المدى كما تفحصه القاعدة (الاستلامُ أوّلاً) · ويُعيد
- *    المهلةَ **المعمولَ بها** مع المخصَّصة — وإلّا مرّت كسرةٌ تقرأ إحداهما مكان الأخرى.
- * 🪤 وحارسُ الاكتمال: وعدٌ لا يُحسم يُفرغ حلقةَ الأحداث فيخرج Node بصفرٍ بلا ملخّص.
+ * أمرُ ناصر (١٧ ديسمبر): عنوانُ البطاقة جملتُه كاملةً. وأمرُه (٣٠ ديسمبر): «ارفع سقف الاستلام واجعله يحدد بالساعات أو الأيام
+ * أو بالتاريخ والوقت، بحيث يصل أقصى حد للاستلام لمدة شهر».
  *
- * 🪤 ولماذا `transpileModule` لا `tsc`: المكوّن يستورد `AppContext`، و`tsc`
- *    يتبع الاستيرادَ فيُترجم التطبيقَ كلَّه. هنا يُترجم المكوّنُ وأدواتُه
- *    **ومستودعُه وذاكرتُه**، ويُستبدل `AppContext` ونداءُ الخادم (`supabase.rpc`)
- *    وحدهما — فالمُختبَرُ هو **ملفّاتُ التطبيق نفسُها** لا نسخٌ منها.
- * 🪤 والمخرَجُ داخل المشروع (`node_modules/.cache-…`) لا في /tmp: المكوّن
- *    يُنادي `require('react')`، وحلُّ الوحدات يصعد من موضع الملفّ.
- * 🪤 وكُسر قبل اعتماده (التفصيلُ في `progress.md`): «وإن لم…، سيُلغى» ⇒ ② ·
- *    `holdLabel` مكان `holdLabelGen` في المدى ⇒ ⑥ و⑦ · القراءةُ القديمة
- *    (`parseFloat` بعد الأرقام وحدها) ⇒ ⑥ و⑦ · حفظُ النصّ كما كُتب ⇒ ⑦ ·
- *    وفي v17.26: بلا فحص الخطوة ⇒ ⑩ · الفحصُ على ما لم يُمسّ أيضاً ⇒ ⑩ · رسالةٌ
- *    عربيّةٌ للّغتين ⇒ ⑩ · بلا «،» ⇒ ⑥.
- * 🪤 والمخرَجُ المؤقّت يُمسح عند **كلّ** خروج (`process.on('exit')`): خروجُ المهلة أو
- *    حارسِ الاكتمال لا يمرّ بـ`finally`، فبقي مجلّدٌ يتيمٌ في `node_modules` (وُجد).
+ * البطاقتان والمستودعُ والذاكرةُ والصيغُ ملفّاتُ التطبيق نفسُها، والخادمُ وهميٌّ بقواعد هجرتَي v15_43 وv17_57: يفحص المدى،
+ * ويحفظ كلَّ مهلةٍ وحدَها، ويعيد المعمولَ به. والوسائطُ تعبر `JSON` كما تعبر الشبكة (`undefined` يسقط).
+ * 🪤 والجهازُ في نيويورك (`TZ`) والمتجرُ في السعودية: موعدٌ يُحسب بساعة الجهاز يسقط هنا.
  */
-const fs = require('fs');
-const path = require('path');
+process.env.TZ = 'America/New_York';
+process.exitCode = 1;
+const React = require('react');
+const { makeLoader, read } = require('./lib/realModules');
+const { mountScreen } = require('./lib/liveScreen');
+const { suite } = require('./lib/dealFormKit');
+const { open: openForm } = require('./lib/dealFormWorld');
 
-const root = path.resolve(__dirname, '..');
-let pass = 0, fail = 0;
-const check = (n, ok, d) => { console.log(`${ok ? '  ✓' : '  ✗'} ${n}`); if (!ok && d) console.log('      ' + d); ok ? pass++ : fail++; };
+const FORM = 'src/pages/SellerDashboard.tsx', CAL = 'src/components/DualCalendarPicker.tsx', PICK = 'src/components/seller/PickupWindowCard.tsx', SEND = 'src/components/seller/HoldHoursCard.tsx';
+const REPO = 'src/repositories/refundRepository.ts', WIN = 'src/utils/pickupWindow.ts', HOLD = 'src/utils/bookingHold.ts';
+const HOUR = 3600000, NOW = Date.parse('2026-12-30T11:20:00Z');            // الأربعاء 2:20 م في الرياض
+const at = (s) => Date.parse(`${s}:00+03:00`);
+const NASSER = '⏳ كم من الوقت سيبقى الطلب محجوزاً للمشتري؟ وفي حال عدم حضوره خلال المدّة التي تضعها، سيُلغى طلبه.';
+const SAVE = '💾 حفظ المهلة', SAVED = '✓ محفوظة', PICK_DATE = 'اضغط لاختيار التاريخ';
+const say = (...list) => list.filter(([, ok]) => !ok).map(([name]) => name).join(' · ');
 
-console.log('\nمرآةُ بطاقة مهلة الحجز (تصييرٌ حقيقيّ)');
-// 🪤 حارسُ الاكتمال (السببُ في الترويسة): خروجٌ قبل الملخّص فشلٌ لا نجاح.
-let finished = false;
-process.on('beforeExit', () => {
-    if (!finished) { console.log('  ✗ الاختبارُ لم يكتمل — وعدٌ لم يُحسم فخرج Node قبل الملخّص'); process.exit(1); }
-});
-setTimeout(() => { console.log('  ✗ الاختبارُ تجاوز مهلتَه (٦٠ ثانية)'); process.exit(1); }, 60_000).unref();
-
-let ts;
-try { ts = require(path.join(root, 'node_modules', 'typescript')); }
-catch (e) { console.log('  ✗ لا مترجم TypeScript — ' + e.message); process.exit(1); }
-
-const out = fs.mkdtempSync(path.join(root, 'node_modules', '.cache-taki-holdcard-'));
-// 🪤 يُمسح عند كلّ خروج (السببُ في الترويسة) — `rmSync` متزامنٌ فيعمل داخل `exit`.
-process.on('exit', () => { try { fs.rmSync(out, { recursive: true, force: true }); } catch { /* مخزنٌ مؤقّت */ } });
-const emit = (rel, js) => {
-    const p = path.join(out, rel);
-    fs.mkdirSync(path.dirname(p), { recursive: true });
-    fs.writeFileSync(p, js);
-};
-for (const rel of ['components/seller/HoldHoursCard.tsx', 'utils/bookingHold.ts', 'utils/arPlural.ts',
-    'repositories/refundRepository.ts', 'utils/memoAsync.ts']) {
-    const src = fs.readFileSync(path.join(root, 'src', rel), 'utf8');
-    const r = ts.transpileModule(src, {
-        compilerOptions: {
-            module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019,
-            jsx: ts.JsxEmit.React, esModuleInterop: true,
-        },
-        fileName: rel,
+/** قاعدةُ المتجر الواحد. `old`: قبل هجرة v17.57 (لا بابَ جديداً ولا سقفَ شهرٍ ولا موعد). */
+const makeServer = ({ pickup = null, until = null, delivery = null, min = 1, maxP = 744, maxD = 72, old = false } = {}) => {
+    const s = { pickup, until, delivery, min, maxP, maxD, old, now: NOW, calls: [], down: false, lose: false, gate: null };
+    const usual = (kind) => { const own = kind === 'pickup' ? s.pickup : s.delivery, top = kind === 'pickup' && !s.old ? s.maxP : s.maxD; return own == null ? (kind === 'pickup' ? 2 : 6) : Math.max(s.min, Math.min(top, own)); };
+    const live = () => (s.until !== null && s.until >= s.now + s.min * HOUR ? s.until : null);
+    const last = () => at(`${new Date(s.now + s.maxP * HOUR + 3 * HOUR).toISOString().slice(0, 10)}T23:59`);
+    const out = (x, top) => x !== null && (x < s.min || x > top);
+    s.policies = () => ({
+        hold_pickup_custom: s.pickup, hold_delivery_custom: s.delivery, hold_min_hours: s.min, hold_max_hours: s.maxD, hold_delivery_hours: usual('delivery'),
+        hold_pickup_hours: live() ? Math.floor((live() - s.now) / (HOUR / 4)) / 4 : usual('pickup'),
+        ...(s.old ? {} : { hold_pickup_max: s.maxP, hold_pickup_usual: usual('pickup'), hold_pickup_until: live(), hold_pickup_until_saved: s.until }),
     });
-    emit(rel.replace(/\.tsx?$/, '.js'), r.outputText);
-}
-// المُستبدَلُ ثلاثةٌ صغيرة: سياقُ التطبيق · نداءُ الخادم · والسجلّ. ولا شيء غيرها.
-emit('context/AppContext.js', 'exports.useApp = () => globalThis.__takiHoldCardApp;');
-// والخادمُ يُوجَّه من كلّ حالة (⑦): التصييرُ الساكن لا يناديه أصلاً.
-emit('services/supabaseClient.js', 'exports.supabase = { rpc: async (fn, args) => globalThis.__takiRpc(fn, args) };');
-emit('services/realtimeService.js', 'exports.realtimeService = { rereadAccount() {} };');
-emit('utils/logger.js', 'exports.logger = new Proxy({}, { get: () => () => {} });');
-
-const React = require(path.join(root, 'node_modules', 'react'));
-const { renderToStaticMarkup } = require(path.join(root, 'node_modules', 'react-dom', 'server'));
-const Card = require(path.join(out, 'components', 'seller', 'HoldHoursCard.js')).default;
-const hold = require(path.join(out, 'utils', 'bookingHold.js'));
-
-// افتراضُ المنصّة — يقرؤه التطبيقُ الوهميّ والخادمُ الوهميّ من مصدرٍ واحد.
-const PLAT = { p: 2, d: 6 };
-const render = (only, language) => {
-    globalThis.__takiHoldCardApp = {
-        user: { id: 'u-test' }, language,
-        platformSettings: { deliveryEnabled: true, bookingHolds: { pickupHours: PLAT.p, deliveryHours: PLAT.d } },
-        customAlert: async () => {},
+    const FN = {
+        store_policies: () => s.policies(),
+        merchant_set_hold: (a) => {
+            const top = a.p_kind === 'pickup' ? s.maxP : s.maxD, until1 = a.p_until === null ? null : Date.parse(a.p_until);
+            if (out(a.p_hours, top)) return { ok: false, error: 'OUT_OF_RANGE', min: s.min, max: top };
+            if (until1 !== null && (until1 < s.now + s.min * HOUR || until1 > last())) return { ok: false, error: 'UNTIL_OUT_OF_RANGE', min: s.min, max: top, last: last() };
+            if (a.p_kind === 'pickup') Object.assign(s, { pickup: a.p_hours, until: until1 }); else s.delivery = a.p_hours;
+            return { ...s.policies(), ok: true };
+        },
+        merchant_set_booking_holds: (a) => {
+            if (out(a.p_pickup, s.maxD)) return { ok: false, error: 'PICKUP_OUT_OF_RANGE', min: s.min, max: s.maxD };
+            if (out(a.p_delivery, s.maxD)) return { ok: false, error: 'DELIVERY_OUT_OF_RANGE', min: s.min, max: s.maxD };
+            Object.assign(s, { pickup: a.p_pickup, delivery: a.p_delivery }); return { ok: true };
+        },
     };
-    return renderToStaticMarkup(React.createElement(Card, only ? { only } : {}));
+    const NEED = { store_policies: ['p_store_id'], merchant_set_hold: ['p_kind', 'p_hours', 'p_until'], merchant_set_booking_holds: ['p_pickup', 'p_delivery'] };
+    s.rpc = async (fn, args) => {
+        const sent = JSON.parse(JSON.stringify(args)), writes = fn !== 'store_policies';
+        if (writes) s.calls.push([fn, ...NEED[fn].map((k) => sent[k])]);
+        if (!NEED[fn].every((k) => k in sent) || (s.old && fn === 'merchant_set_hold')) return { data: null, error: { code: 'PGRST202', message: fn } };
+        if (s.gate && writes) await s.gate;
+        if (s.down === true || s.down === fn) return { data: null, error: { message: 'Failed to fetch' } };
+        const data = JSON.parse(JSON.stringify(FN[fn](sent)));
+        return s.lose && writes ? { data: null, error: { message: 'Failed to fetch' } } : { data, error: null };
+    };
+    return s;
 };
-// النصُّ كما يقرؤه الإنسان: بلا وسوم، وبفكّ ترميز HTML.
-const text = (html) => html.replace(/<[^>]+>/g, '\n')
-    .replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, '&')
-    .split('\n').map(s => s.trim()).filter(Boolean);
 
-const NASSER_AR = '⏳ كم من الوقت سيبقى الطلب محجوزاً للمشتري؟ وفي حال عدم حضوره خلال المدّة التي تضعها، سيُلغى طلبه.';
-const NASSER_EN = '⏳ How long will the order stay held for the buyer? If they do not show up within the window you set, their order will be cancelled.';
-
-const pAr = text(render('pickup', 'ar'));
-const pEn = text(render('pickup', 'en'));
-const dAr = text(render('delivery', 'ar'));
-const dEn = text(render('delivery', 'en'));
-
-// ① عنوانُ الاستلام = جملةُ ناصر بنصّها، وهو أوّلُ ما في البطاقة
-check('عنوانُ الاستلام هو جملةُ ناصر كاملةً', pAr[0] === NASSER_AR, `المُصيَّر: «${pAr[0]}»`);
-check('وترجمتُها الإنجليزيّة', pEn[0] === NASSER_EN, `المُصيَّر: «${pEn[0]}»`);
-check('ولا بقيّةَ للعنوان القديم', !pAr.join(' ').includes('كم مدّة الحجز') && !pAr.join(' ').includes('كم تنتظر'));
-
-// ② عنوانُ التوصيل صادقٌ للتوصيل
-check('عنوانُ التوصيل يسأل السؤالَ نفسَه', dAr[0].startsWith('⏳ كم من الوقت سيبقى طلب التوصيل محجوزاً للمشتري؟'), `المُصيَّر: «${dAr[0]}»`);
-check('ويقول متى يُلغى التوصيلُ فعلاً — ببنية جملة ناصر',
-    dAr[0] === '⏳ كم من الوقت سيبقى طلب التوصيل محجوزاً للمشتري؟ وفي حال عدم بدء توصيله خلال المدّة التي تضعها، سيُلغى طلبه.',
-    `المُصيَّر: «${dAr[0]}»`);
-// «إنْ» أداةُ شرط، وجوابُها المبدوءُ بالسين يلزمه الفاء («فسيُلغى») — و«في حال» ليست أداةً.
-check('ولا جوابَ شرطٍ بالسين بلا فاء في أيّ سطر', ![...pAr, ...dAr].some((l) => /(^|\s)وإن لم[^،.؟]*،\s*س/.test(l)),
-    [...pAr, ...dAr].find((l) => /(^|\s)وإن لم[^،.؟]*،\s*س/.test(l)));
-check('ولا يَعِد بـ«عدم حضوره» في التوصيل', !dAr.join(' ').includes('حضوره') && !dEn.join(' ').includes('show up'),
-    'مشتري التوصيل لا يحضر — المهلةُ تتوقّف ببدء التوصيل');
-check('والعنوانُ الإنجليزيّ للتوصيل', dEn[0] === '⏳ How long will a delivery order stay held for the buyer? If you do not start delivering it within the window you set, the order will be cancelled.', `المُصيَّر: «${dEn[0]}»`);
-
-// ③ الأمثلةُ في موضعها
-const has = (lines, s) => lines.some(l => l.includes(s));
-check('مثالُ المخبز في بطاقة الاستلام', has(pAr, 'المخبز') && has(pEn, 'bakery'));
-check('ولا يظهر في بطاقة التوصيل', !has(dAr, 'المخبز') && !has(dEn, 'bakery'),
-    'كان يظهر هناك قبل v17.25');
-check('«في طريقهم إليك» للاستلام وحده', has(pAr, 'في طريقهم إليك') && !has(dAr, 'في طريقهم إليك') && !has(dEn, 'on their way'));
-// الجملُ بنصّها لا بكلماتٍ مفتاحيّة: جملةٌ تسمّي الحدثَ الخطأ («تأكيد الاستلام» يوقف
-// المهلة) تحوي الكلماتِ نفسَها وهي كاذبة — `acknowledge_booking` لا تكتب `delivery_tracks`.
-const D_STOP_AR = 'تتوقّف المهلة بمجرّد أن تضغط «🚚 بدء التوصيل»، ويظهر هذا الزرّ بعد «تأكيد استلام الطلب».';
-const D_STOP_EN = 'The clock stops the moment you press “🚚 Start delivery”; that button appears after “Confirm Receipt of Order”.';
-const D_SAFE_AR = 'وبعد التسليم امسح رمز المشتري لإتمام الطلب؛ فالطلب الذي انطلق ولم يُتمَّ يُلغى تلقائياً بعد مهلة أمانٍ تحدّدها المنصّة.';
-const D_SAFE_EN = 'After handing it over, scan the buyer’s code to complete the order — an order that left but was never completed is still cancelled automatically after a safety period set by the platform.';
-check('وبطاقةُ التوصيل تقول متى تتوقّف المهلة (بنصّها)', dAr.includes(D_STOP_AR) && dEn.includes(D_STOP_EN),
-    `عربيّ: ${dAr.includes(D_STOP_AR)} · إنجليزيّ: ${dEn.includes(D_STOP_EN)}`);
-check('وأنّ التوقّف ليس إلى الأبد: يُتمّ بمسح الرمز، وإلّا أُلغي بعد مهلة الأمان', dAr.includes(D_SAFE_AR) && dEn.includes(D_SAFE_EN),
-    `عربيّ: ${dAr.includes(D_SAFE_AR)} · إنجليزيّ: ${dEn.includes(D_SAFE_EN)}`);
-check('ومهلةُ الأمان بلا رقم (إعدادٌ يُضبط)', ![D_SAFE_AR, D_SAFE_EN].some((t) => /[0-9٠-٩]/.test(t)));
-check('ولا يظهر شرحُ التوصيل في بطاقة الاستلام', !has(pAr, 'بدء التوصيل') && !has(pEn, 'Start delivery'));
-
-// ④ لا تكرار، والمدفوعُ يُقال
-const count = (lines, s) => lines.join('\n').split(s).length - 1;
-check('شرطُ «عدم حضوره» يُقال مرّةً واحدة (في العنوان)', count(pAr, 'عدم حضوره') === 1, `عددُه: ${count(pAr, 'عدم حضوره')}`);
-check('واستثناءُ المدفوع يُقال في البطاقتين', has(pAr, 'المدفوع إلكترونياً لا يُلغى تلقائياً') && has(dAr, 'المدفوع إلكترونياً لا يُلغى تلقائياً')
-    && has(pEn, 'paid online is never cancelled') && has(dEn, 'paid online is never cancelled'));
-
-// ⑤ ولا تسرّب لغة: الإنجليزيّةُ بلا حرفٍ عربيّ، والحقلان في موضعهما
-check('النسخةُ الإنجليزيّة بلا حرفٍ عربيّ', ![...pEn, ...dEn].some(l => /[\u0600-\u06FF]/.test(l)),
-    [...pEn, ...dEn].find(l => /[\u0600-\u06FF]/.test(l)));
-check('بطاقةُ الاستلام تعرض حقلَ الاستلام وحده', has(pAr, 'الاستلام (ساعات)') && !has(pAr, 'التوصيل (ساعات)'));
-check('وبطاقةُ التوصيل حقلَ التوصيل وحده', has(dAr, 'التوصيل (ساعات)') && !has(dAr, 'الاستلام (ساعات)'));
-
-// ⑥ المدى والقراءة — الدالّتان نفسُهما
-check('المدى مجرورٌ بعد «بين» (حيث تفترق الصيغتان)', hold.holdRangeLabel(1, 2, true) === 'بين ساعة واحدة وساعتين',
-    `المُخرَج: «${hold.holdRangeLabel(1, 2, true)}»`);
-check('وبالإنجليزيّة', hold.holdRangeLabel(1, 2, false) === 'between one hour and two hours', hold.holdRangeLabel(1, 2, false));
-const PARSE = [['٣', 3], ['١٫٥', 1.5], ['1,5', 1.5], ['۲', 2], [' 2 ', 2], ['.5', 0.5], ['3.', 3], ['٠٫٢٥', 0.25],
-    ['', null], ['   ', null], ['abc', undefined], ['2-3', undefined], ['1.5.2', undefined], ['٣ ساعات', undefined],
-    ['NaN', undefined], ['Infinity', undefined], ['1e2', undefined],
-    // ما يصحّ قراءتُه آلافاً ملتبسٌ (ثمانيةُ آلافٍ أم ٨٫٧٦؟) ⇒ رفضٌ لا تخمين؛ وما لا يصحّ آلافاً كسرٌ.
-    ['8,760', undefined], ['1,000', undefined], ['٨٬٧٦٠', undefined], ['1,234,567', undefined],
-    ['12,25', 12.25], ['0,5', 0.5], ['0,250', 0.25],
-    // v17.26 — والفاصلةُ العربيّة «،» كسرٌ كالأخريين، وتلتبس بالآلاف مثلَهما.
-    ['1،5', 1.5], ['١،٥', 1.5], ['12،25', 12.25], ['8،760', undefined], ['٨،٧٦٠', undefined]];
-const badParse = PARSE.filter(([raw, want]) => !Object.is(hold.parseHoldHours(raw), want));
-check(`قراءةُ الحقل: ${PARSE.length} مُدخلاً — رقمٌ نظيفٌ أو فراغٌ أو رفض`, badParse.length === 0,
-    badParse.map(([raw, want]) => `«${raw}» ⇒ ${hold.parseHoldHours(raw)} (المتوقَّع ${want})`).join(' · '));
-const cardSrc = fs.readFileSync(path.join(root, 'src/components/seller/HoldHoursCard.tsx'), 'utf8');
-check('والبطاقةُ لا تصوغ المدى بيدها ولا تقرأ المحفوظَ بـ`Number`',
-    !/hold(Label|LabelGen)\((min|max|lo|hi)\b/.test(cardSrc) && !/Number\(saved\./.test(cardSrc)
-        && (cardSrc.match(/holdRangeLabel\(/g) || []).length === 3,
-    'المدى في التنبيه (بلغة الواجهة) وفي التلميح (بلغتين) = ثلاثة نداءات');
-
-// ⑦ تفاعلٌ حقيقيّ على دالّة المكوّن نفسِها — بخطّافاتٍ مصغّرة (لا DOM هنا).
-//    المترجَمُ يقرأ `useState` حيّةً من كائن React (`__importStar` يُنشئ مُحصِّلات)،
-//    فيُستبدل على الكائن نفسِه **أثناء تصيير النسخة وحدها** ثمّ يُعاد — فتعيش
-//    نسختان معاً كلٌّ بحالتها (⑧).
-//    والمستودعُ وذاكرتُه **حقيقيّان**؛ المُستبدَلُ نداءُ الخادم وحده.
-const kids = (e) => { const c = e && e.props && e.props.children; return c == null ? [] : Array.isArray(c) ? c.flat(Infinity) : [c]; };
-const find = (e, pred) => {
-    if (!e || typeof e !== 'object') return null;
-    if (pred(e)) return e;
-    for (const k of kids(e)) { const r = find(k, pred); if (r) return r; }
-    return null;
+/** صفحةٌ فيها بطاقةٌ أو البطاقتان، ومستودعُها وذاكرتُه الحقيقيّان. */
+const page = async (o, s, { language = 'ar', show = [PICK], real = false } = {}) => {
+    const said = [], clock = { ms: NOW }; let calendar = null;
+    class Now extends Date { constructor(...a) { if (a.length) super(...a); else super(clock.ms); } static now() { return clock.ms; } }
+    const app = { user: { id: 'S1' }, language, platformSettings: { bookingHolds: { pickupHours: 2, deliveryHours: 6, selfCloseMinutes: 10 } }, customAlert: async (m) => { said.push(m); } };
+    const load = makeLoader({ patched: o.patched, globals: { Date: Now }, stubs: {
+        'context/AppContext': { useApp: () => app }, 'services/supabaseClient': { supabase: { rpc: s.rpc } }, 'utils/useNowTick': { useNowTick: () => 0 }, 'services/realtimeService': { realtimeService: {} },
+        'utils/logger': { logger: { info() {}, warn() {}, error() {}, debug() {} } },
+        'utils/lazyBoundary': { lazyBoundary: () => (p) => { calendar = p; return real ? React.createElement(load(CAL).default, p) : React.createElement('i', null, 'التقويم'); } },
+        'hooks/useEscClose': { useEscClose() {} }, 'hooks/useBackClose': { useBackClose() {} }, 'hooks/useFocusTrap': { useFocusTrap() {} },
+    } });
+    const parts = show.map((f) => load(f).default);
+    const ui = mountScreen(() => React.createElement(React.Fragment, null, ...parts.map((C, k) => React.createElement(C, { key: k }))));
+    await ui.settle();
+    const field = () => ui.all((h) => h.type === 'input' && h.props.inputMode === 'decimal');
+    const time = () => ui.all((h) => h.type === 'input' && h.props.type === 'time')[0];
+    const save = async (k = 0) => { const b = ui.all((h) => h.type === 'button' && /^(💾|✓|جارٍ|Saving)/.test(ui.words(h)))[k]; if (b.props.disabled) return false; const p = b.props.onClick(); await ui.settle(); await p; await ui.settle(); return true; };
+    return Object.assign(ui, {
+        s, said, clock, field, time, save, load, calendar: () => calendar,
+        write: (v, k = 0) => ui.type(field()[k], v),
+        pick: async (date, hm) => { await ui.press('📅'); calendar.onSelect({ gregorian: date, hijri: '' }); await ui.settle(); if (hm) ui.type(time(), hm); },
+        /** زرٌّ بنصّه كاملاً: «أسبوع» لا «أسبوعان». */
+        hit: async (text) => { ui.all((h) => h.type === 'button' && ui.words(h) === text)[0].props.onClick(); await ui.settle(); },
+        state: (k = 0) => ui.words(ui.all((h) => h.type === 'button' && /^(💾|✓|جارٍ|Saving)/.test(ui.words(h)))[k]),
+        on: () => ui.all((h) => h.type === 'button' && h.props['aria-pressed'] === true).map(ui.words).join('|'),
+        line: () => ui.words(ui.all((h) => h.props.role === 'status')[0]),
+    });
 };
-const findAll = (e, pred, acc = []) => {
-    if (!e || typeof e !== 'object') return acc;
-    if (pred(e)) acc.push(e);
-    for (const k of kids(e)) findAll(k, pred, acc);
-    return acc;
-};
-const textOf = (e) => (e == null || typeof e === 'boolean') ? []
-    : (typeof e === 'string' || typeof e === 'number') ? [String(e)]
-        : Array.isArray(e) ? e.flatMap(textOf) : kids(e).flatMap(textOf);
+const sent = (s) => JSON.stringify(s.calls.map((c) => c.slice(1)));
 
-const memo = require(path.join(out, 'utils', 'memoAsync.js'));
-const repo = require(path.join(out, 'repositories', 'refundRepository.js')).refundRepository;
-// خادمٌ وهميٌّ بعقد الدالّتين الحيّتين: `store_policies` تُعيد المخصَّصَ (أو `null`)
-// والحدّين، و`merchant_set_booking_holds` تكتب **النصفين معاً** كما تفعل القاعدة.
-let server;
-const resetServer = (o = {}) => {
-    memo.clearAsyncMemo();                   // الذاكرةُ حالةُ وحدة: لا تتسرّب بين الحالات
-    server = { p: null, d: null, min: 1, max: 2, policy: null, terms: null,
-        saveResult: null, failReads: false, gate: null, lostResponse: false, calls: [], ...o };
-};
-// ردٌّ ضاع في الطريق **بعد** أن وقعت الكتابة — كما يُرجعه سوبابيس لخطأ نقل.
-const LOST = { data: null, error: { message: 'TypeError: Failed to fetch' } };
-globalThis.__takiRpc = async (fn, rawArgs) => {
-    // الوسائطُ تعبر السلكَ كما تعبره فعلاً: `undefined` يسقط من JSON.
-    const args = JSON.parse(JSON.stringify(rawArgs ?? {}));
-    if (fn === 'store_policies') {
-        if (server.failReads) return { data: null, error: { message: 'network' } };
-        // ومعها المعمولُ بها (المخصَّصةُ وإلّا افتراضُ المنصّة) كما تُعيدها الدالّةُ الحيّة.
-        return { data: { hold_pickup_custom: server.p, hold_delivery_custom: server.d,
-            hold_pickup_hours: server.p ?? PLAT.p, hold_delivery_hours: server.d ?? PLAT.d,
-            hold_min_hours: server.min, hold_max_hours: server.max,
-            refund_policy: server.policy, store_terms: server.terms }, error: null };
-    }
-    if (fn === 'merchant_set_booking_holds') {
-        // الوسيطان بلا افتراض ⇒ غيابُ أحدهما لا يصل الدالّة: PostgREST لا تجد توقيعاً.
-        if (!('p_pickup' in args) || !('p_delivery' in args)) {
-            return { data: null, error: { code: 'PGRST202',
-                message: 'Could not find the function public.merchant_set_booking_holds in the schema cache' } };
+const CASES = {
+    title: ['عنوانُ الاستلام جملةُ ناصر بنصّها، وشرحُها، والإنجليزيّةُ بلا حرفٍ عربيّ', async (o) => {
+        const ar = await page(o, makeServer()), en = await page(o, makeServer({ until: at('2027-01-02T16:30') }), { language: 'en' });
+        return say(['العنوان', ar.lines()[0] === NASSER], ['المخبز', ar.has('المخبز') && en.has('bakery')], ['في طريقهم', ar.has('في طريقهم إليك')], ['المدفوع', ar.has('المدفوع إلكترونياً لا يُلغى تلقائياً')],
+            ['الشرطُ مرّةً واحدة', ar.text().split('عدم حضوره').length === 2], ['ولا شرحَ للتوصيل', !ar.has('بدء التوصيل')], ['القائمةُ على مهلتها', ar.has('الحجوزات القائمة تبقى على المهلة')],
+            ['عنوانُ الإنجليزيّة', en.lines()[0].startsWith('⏳ How long will the order stay held for the buyer?')], ['بلا عربيّة', !/[\u0600-\u06FF]/.test(en.text())]);
+    }],
+    fresh: ['متجرٌ لم يختر: مهلةُ تاكي مختارةٌ ومقولة، ولا شيءَ يُحفظ قبل أن يُغيَّر', async (o) => {
+        const ui = await page(o, makeServer());
+        return say(['الاختيار', ui.on() === 'بالساعات|مهلة تاكي (ساعتان)'], ['محفوظة', ui.state() === SAVED && !(await ui.save())], ['المعمولُ به', ui.has('والمعمول به الآن: ساعتان.')],
+            ['المدى', ui.has('مهلة الاستلام بين ساعة واحدة و31 يوماً.')], ['السطرُ الحيّ', ui.line() === 'لو حجز مشترٍ الآن للاستلام من متجرك، يبقى طلبه محجوزاً له حتى الأربعاء 30 ديسمبر، الساعة 4:20 م.']) && `${ui.on()} / ${ui.line()}`;
+    }],
+    scope: ['وتقول البطاقةُ في كلّ صورةٍ إنها للاستلام: مهلةُ التوصيل غيرُها، ولا يعده الموعدُ بها', async (o) => {
+        const out = [];
+        for (const language of ['ar', 'en']) for (const s of [{ pickup: 4 }, { pickup: 72 }, { until: at('2027-01-02T16:30') }]) {
+            const ui = await page(o, makeServer(s), { language }), t = ui.text(), on = ui.on(), word = language === 'ar' ? /الاستلام|استلام/ : /pick ?up/;
+            const lines = [ui.line(), ...ui.lines().filter((l) => /^(كل طلب|Every new|مهلة الاستلام بين|The pickup window)/.test(l))]; ui.close();
+            out.push([`${language} ${on}`, lines.every((l) => word.test(l)) && lines.length === (s.until ? 3 : 2) && !/كل طلب جديد|Every new order/.test(t)]);
         }
-        server.calls.push([args.p_pickup, args.p_delivery]);
-        if (server.saveResult) return { data: server.saveResult, error: null };
-        if (server.gate) await server.gate;           // الطلبُ في الطريق: الخادمُ لم يكتب بعد
-        // المدى كما تفحصه القاعدة: الاستلامُ أوّلاً، والرفضُ يُعيد الحدّين.
-        const out = (v) => v != null && (v < server.min || v > server.max);
-        if (out(args.p_pickup)) return { data: { ok: false, error: 'PICKUP_OUT_OF_RANGE', min: server.min, max: server.max }, error: null };
-        if (out(args.p_delivery)) return { data: { ok: false, error: 'DELIVERY_OUT_OF_RANGE', min: server.min, max: server.max }, error: null };
-        server.p = args.p_pickup; server.d = args.p_delivery;
-        return server.lostResponse ? LOST : { data: { ok: true }, error: null };
-    }
-    if (fn === 'merchant_set_policies') {
-        server.policy = args.p_refund_policy; server.terms = args.p_store_terms;
-        return server.lostResponse ? LOST : { data: { ok: true }, error: null };
-    }
-    return { data: null, error: { message: `نداءٌ غيرُ متوقَّع: ${fn}` } };
-};
-const tick = () => new Promise((r) => setTimeout(r, 0));
-
-function mount(only, language, alerts, deliveryEnabled = true) {
-    const states = []; let idx = 0; let effects = [];
-    const shim = {
-        useState: (init) => {
-            const k = idx++;
-            if (!(k in states)) states[k] = typeof init === 'function' ? init() : init;
-            return [states[k], (v) => { states[k] = typeof v === 'function' ? v(states[k]) : v; }];
-        },
-        useCallback: (fn) => fn,
-        useEffect: (fn) => { effects.push(fn); },
-    };
-    const render = () => {
-        const real = { useState: React.useState, useEffect: React.useEffect, useCallback: React.useCallback };
-        Object.assign(React, shim);
-        globalThis.__takiHoldCardApp = {
-            user: { id: 'u-test' }, language,
-            platformSettings: { deliveryEnabled, bookingHolds: { pickupHours: 2, deliveryHours: 6 } },
-            customAlert: async (m) => { alerts.push(m); },
+        return say(...out);
+    }],
+    heard: ['والسطرُ الذي يمشي مع الساعة لا يُقرأ على من لم يغيّر شيئاً، ولزرّ التاريخ اسمُه ويومُه', async (o) => {
+        const ui = await page(o, makeServer()), live = () => ui.all((h) => h.props.role === 'status')[0].props['aria-live'], idle = live(); await ui.press('4 ساعات'); const busy = live(); await ui.press('بتاريخ ووقت');
+        const names = () => (ui.all((h) => h.type === 'button' && h.props['aria-labelledby'])[0]?.props['aria-labelledby'] || '').split(' ').map((id) => ui.words(ui.all((h) => h.props.id === id)[0] || { props: {} })).join(' ');
+        const none = names(); await ui.pick('2027-01-02', '16:30'); const some = names();
+        return say(['ساكن', idle === 'off'], ['يُغيَّر', busy === 'polite'], ['بلا يوم', none === `التاريخ ${PICK_DATE}`], ['بيومه', some.startsWith('التاريخ السبت 2 يناير 2027')]) && `${idle}/${busy}/${none}/${some}`;
+    }],
+    saving: ['وزرُّ الحفظ أثناء الحفظ «جارٍ الحفظ…» ولا يُضغط ثانية', async (o) => {
+        const s = makeServer(), rpc = s.rpc; let go; s.rpc = async (fn, a) => { if (/^merchant_set/.test(fn)) await new Promise((r) => { go = r; }); return rpc(fn, a); };
+        const ui = await page(o, s); await ui.press('4 ساعات'); const b = () => ui.all((h) => h.type === 'button' && /^(💾|✓|جارٍ)/.test(ui.words(h)))[0], p = b().props.onClick(); await ui.settle();
+        const during = `${ui.words(b())}/${b().props.disabled}`; go(); await p; await ui.settle();
+        return say(['أثناءه', during === 'جارٍ الحفظ…/true'], ['بعده', ui.state() === SAVED], ['مرّةً واحدة', s.calls.length === 1]) && during;
+    }],
+    quick: ['ضغطةُ «4 ساعات» ثمّ الحفظ ⇒ 4، وضغطةُ «مهلة تاكي» ترجع إلى المنصّة', async (o) => {
+        const ui = await page(o, makeServer()); await ui.press('4 ساعات'); await ui.save();
+        const first = sent(ui.s), after = ui.state(); await ui.press('مهلة تاكي (ساعتان)'); await ui.save();
+        return say(['أربع', first === '[["pickup",4,null]]' && after === SAVED], ['تاكي', ui.s.pickup === null && ui.has('والمعمول به الآن: ساعتان.')], ['الرسالة', ui.said.length === 2 && ui.said.every((m) => m.startsWith('✅ حُفظت'))]);
+    }],
+    days: ['«بالأيام»: أسبوعٌ ⇒ 168 ساعة، وشهرٌ ⇒ السقف، ونصفُ يومٍ يُكتب', async (o) => {
+        const ui = await page(o, makeServer()); await ui.press('بالأيام'); await ui.hit('أسبوع'); await ui.save();
+        const week = [ui.s.pickup, ui.on(), ui.has('والمعمول به الآن: 7 أيام.')]; await ui.press('شهر'); const line = ui.line(); await ui.save();
+        const month = ui.s.pickup; ui.write('1.5'); await ui.save(); const half = [ui.s.pickup, ui.field()[0].props.value, ui.state()]; ui.write('0.5'); await ui.save();
+        return say(['أسبوع', week[0] === 168 && week[1] === 'بالأيام|أسبوع' && week[2]], ['شهر', month === 744 && line.includes('السبت 30 يناير 2027، الساعة 2:20 م')], ['يومٌ ونصف', half.join() === `36,1.5,${SAVED}`], ['نصفُ يوم', ui.s.pickup === 12 && ui.field()[0].props.value === '0.5' && ui.state() === SAVED]) && `${week} / ${line} / ${month} / ${half} / ${ui.s.pickup}`;
+    }],
+    again: ['ومهلةُ الأيّام تُفتح بالأيّام، ومهلةُ الساعات بالساعات', async (o) => {
+        const d = await page(o, makeServer({ pickup: 72 })), h = await page(o, makeServer({ pickup: 4 })), odd = await page(o, makeServer({ pickup: 50 }));
+        return say(['3 أيام', d.on() === 'بالأيام|3 أيام' && d.field()[0].props.value === '3'], ['4 ساعات', h.on() === 'بالساعات|4 ساعات'], ['50 ساعة', odd.on() === 'بالساعات' && odd.field()[0].props.value === '50' && odd.has('والمعمول به الآن: يومان وساعتان.')], ['ولا تُحفظ وهي لم تُمسّ', d.state() === SAVED && odd.state() === SAVED]);
+    }],
+    convert: ['تبديلُ الوحدة ينقل المكتوب: 48 ساعةً يومان، ويومٌ ونصفٌ 36 ساعة، وما ليس أيّاماً لا يُخمَّن', async (o) => {
+        const ui = await page(o, makeServer()); ui.write('48'); await ui.press('بالأيام'); const two = ui.field()[0].props.value; ui.write('1.5'); await ui.press('بالساعات'); const h = ui.field()[0].props.value;
+        ui.write('5'); await ui.press('بالأيام'); const none = ui.field()[0].props.value;
+        return say(['يومان', two === '2'], ['36', h === '36'], ['خمسُ ساعات', none === '' && ui.line().includes('اكتب عدد الأيام')]) && `${two}/${h}/${none}`;
+    }],
+    steps: ['زرّا الزيادة والنقصان يقفان عند الحدّين', async (o) => {
+        const ui = await page(o, makeServer({ pickup: 2 })); await ui.press('أقل'); await ui.press('أقل'); const low = ui.field()[0].props.value; await ui.press('أكثر'); const up = ui.field()[0].props.value;
+        await ui.press('بالأيام'); ui.write('30.5'); await ui.press('أكثر'); await ui.press('أكثر'); const top = ui.field()[0].props.value; ui.write(''); await ui.press('أكثر'); const from = ui.field()[0].props.value;
+        return say(['الأرضيّة', low === '1'], ['زيادة', up === '2'], ['السقف', top === '31'], ['من فراغ', from === '1']) && `${low}/${up}/${top}/${from}`;
+    }],
+    parse: ['«١٫٥» تُحفظ 1.5، و«2-3» و«1.30» و800 ساعةً تُردّ بسببها ولا يُرسَل شيء', async (o) => {
+        const ui = await page(o, makeServer()); ui.write('١٫٥'); await ui.save(); const ok = sent(ui.s), shown = ui.field()[0].props.value;
+        for (const bad of ['2-3', '1.30', '800', '0']) { ui.write(bad); await ui.save(); }
+        const [, a, b, c, d] = ui.said;
+        return say(['1.5', ok === '[["pickup",1.5,null]]' && shown === '1.5'], ['لا نداء', ui.s.calls.length === 1], ['غيرُ مقروء', /اكتب رقم ساعات صحيحاً/.test(a)], ['الأرباع', /^المهلة تُضبط /.test(b)], ['المدى', c === 'المهلة يجب أن تكون بين ساعة واحدة و31 يوماً.' && d === c]) && ui.said.join(' | ');
+    }],
+    dparse: ['وفي الأيّام: ربعُ يومٍ و40 يوماً يُردّان بسببهما', async (o) => {
+        const ui = await page(o, makeServer()); await ui.press('بالأيام'); for (const bad of ['1.25', '40', '']) { ui.write(bad); await ui.save(); }
+        return say(['ربع', /الأيام تُكتب كاملة أو بنصف يوم/.test(ui.said[0])], ['40', ui.said[1] === 'المهلة يجب أن تكون بين ساعة واحدة و31 يوماً.'], ['فراغ', ui.said.length === 2 || /اكتب عدد الأيام/.test(ui.said[2])], ['لا نداء', ui.s.calls.length === 0]) && ui.said.join(' | ');
+    }],
+    until: ['«بتاريخ ووقت»: ما اختاره التاجرُ يُحفظ بساعة السعودية، والمدّةُ المعتادة تبقى', async (o) => {
+        const ui = await page(o, makeServer({ pickup: 4 })); await ui.press('بتاريخ ووقت'); const empty = [ui.has(PICK_DATE), ui.line()]; await ui.pick('2027-01-02', '16:30'); const line = ui.line(); const st = ui.state(); await ui.save();
+        return say(['قبل الاختيار', empty[0] && empty[1] === '👉 اختر التاريخ والوقت.'], ['المُرسَل', sent(ui.s) === '[["pickup",4,"2027-01-02T13:30:00.000Z"]]'], ['السطر', line === 'لو حجز مشترٍ الآن للاستلام من متجرك، يبقى طلبه محجوزاً له حتى السبت 2 يناير 2027، الساعة 4:30 م.'], ['الزرّ', st === SAVE && ui.state() === SAVED],
+            ['ما بعده', ui.has('تعود مهلة الطلبات الجديدة إلى 4 ساعات.')], ['المعمولُ به', ui.has('والمعمول به الآن: حتى السبت 2 يناير 2027، الساعة 4:30 م.')], ['الهجريّ', ui.has('24 رجب 1448 هـ')]) && `${sent(ui.s)} / ${line}`;
+    }],
+    bounds: ['والتقويمُ محدودٌ بيوم السقف، وآخرُ دقيقةٍ فيه تُقبل، وما بعده وما قبل الأرضيّة يُردّان', async (o) => {
+        const ui = await page(o, makeServer()); await ui.press('بتاريخ ووقت'); await ui.pick('2027-01-30', '23:59'); const c = ui.calendar(), limits = `${c.minDate} ${c.maxDate}`; await ui.save(); const ok = ui.s.until === at('2027-01-30T23:59');
+        await ui.pick('2027-01-31', '00:00'); await ui.save(); await ui.pick('2026-12-30', '15:00'); await ui.save();
+        return say(['الحدّان', limits === '2026-12-30 2027-01-30'], ['آخرُ دقيقة', ok], ['بعده', ui.said[1] === 'أبعد موعد تختاره السبت 30 يناير 2027، الساعة 11:59 م.'], ['قبل الأرضيّة', ui.said[2] === 'اختر موعداً بعد ساعة واحدة من الآن على الأقل.'], ['لا نداءَ غيرَه', ui.s.calls.length === 1]) && `${limits} / ${ui.said.join(' | ')}`;
+    }],
+    days2: ['والتقويمُ الحقيقيّ: يقول آخرَ يومٍ للاستلام لا «الموسم»، والتبديلُ إلى الميلاديّ يبقي اليومَ والتقويمَ مفتوحاً، واليومُ المختار يغلقه', async (o) => {
+        const ui = await page(o, makeServer({ until: at('2027-01-02T16:30') }), { real: true }); await ui.press('📅'); const open = ui.lines().join(' ');
+        const chosen = (t) => (/التاريخ المختار (\d+ \S+ \d+هـ \d+ \S+ \d{4})/.exec(t) || [])[1], shown = chosen(open) === '24 رجب 1448هـ 2 يناير 2027', words = open.includes('اختر آخر يوم للاستلام') || open.includes('من الأربعاء 30 ديسمبر إلى السبت 30 يناير 2027');
+        await ui.press('الميلادي'); const after = ui.lines().join(' '), kept = chosen(after) === chosen(open) && ui.has('يبقى طلبه محجوزاً له حتى السبت 2 يناير 2027'), stays = ui.has('التاريخ المختار');
+        const day = ui.all((h) => h.type === 'button' && /dcal-day-btn/.test(h.props.className || '') && !h.props.disabled && ui.words(h).startsWith('15'))[0]; day.props.onClick(); await ui.settle();
+        const gone = !ui.has('التاريخ المختار'); await ui.save();
+        const none = await page(o, makeServer(), { real: true }); await none.press('بتاريخ ووقت'); await none.press('📅'); const first = none.lines().join(' ');
+        return say(['اليوم', shown], ['الجملة', words && !/الموسم|الانتهاء/.test(open + first) && first.includes('اختر آخر يوم للاستلام')], ['بقي', kept && stays], ['أُغلق', gone], ['حُفظ', ui.s.until === at('2027-01-15T16:30')]) && `${chosen(open)} ‖ ${chosen(after)} ‖ ${ui.s.until}`;
+    }],
+    wipe: ['و«مسح» يفرّغ التاريخَ ولا يحفظ شيئاً', async (o) => {
+        const ui = await page(o, makeServer({ until: at('2027-01-02T16:30') }), { real: true }); await ui.press('📅'); await ui.press('مسح'); const line = ui.line(); await ui.save();
+        return say(['يُطلب', line.includes('اختر التاريخ والوقت.')], ['لا حفظ', sent(ui.s) === '[]' && ui.s.until === at('2027-01-02T16:30')]) && `${line} ${sent(ui.s)}`;
+    }],
+    back: ['ومن موعدٍ إلى مدّة: الموعدُ يُلغى', async (o) => {
+        const ui = await page(o, makeServer({ until: at('2027-01-02T16:30') })); const first = [ui.on(), ui.time().props.value, ui.state()]; await ui.press('بالساعات'); await ui.press('8 ساعات'); await ui.save();
+        return say(['يُفتح على موعده', first[0] === 'بتاريخ ووقت' && first[1] === '16:30' && first[2] === SAVED], ['8', sent(ui.s) === '[["pickup",8,null]]' && ui.s.until === null]) && `${first} ${sent(ui.s)}`;
+    }],
+    passed: ['وموعدٌ مضى: تُفتح على المدّة، ويُقال إنه انتهى، ولا يُحفظ شيءٌ من تلقائها', async (o) => {
+        const ui = await page(o, makeServer({ pickup: 4, until: at('2026-12-29T10:00') }));
+        return say(['المدّة', ui.on() === 'بالساعات|4 ساعات'], ['انتهى', ui.has('انتهى الموعد الذي حدّدته من قبل (الثلاثاء 29 ديسمبر، الساعة 10:00 ص).')], ['المعمولُ به', ui.has('والمعمول به الآن: 4 ساعات.')], ['ساكن', ui.state() === SAVED && ui.s.calls.length === 0]);
+    }],
+    near: ['والصفحةُ مفتوحةٌ حتى اقترب الموعد: لا تقول «حتى» لما لم يعد يسري', async (o) => {
+        const ui = await page(o, makeServer({ pickup: 4, until: at('2026-12-30T18:00') })); const before = ui.has('والمعمول به الآن: حتى الأربعاء 30 ديسمبر، الساعة 6:00 م.');
+        ui.clock.ms = at('2026-12-30T17:01'); await ui.press('بتاريخ ووقت');
+        return say(['قبل', before], ['بعد', ui.has('والمعمول به الآن: 4 ساعات.')]);
+    }],
+    soon: ['وموعدٌ بقي عليه أقلُّ من الأرضيّة: «اقترب» لا «انتهى»، ويُقال ما عادت إليه المهلة', async (o) => {
+        const ui = await page(o, makeServer({ pickup: 4, until: at('2026-12-30T14:50') })), en = await page(o, makeServer({ pickup: 4, until: at('2026-12-30T14:50') }), { language: 'en' });
+        return say(['عربيّ', ui.has('اقترب الموعد الذي حدّدته (الأربعاء 30 ديسمبر، الساعة 2:50 م)، فعادت مهلة الطلبات الجديدة إلى 4 ساعات.')], ['لا «انتهى»', !ui.has('انتهى الموعد')], ['إنجليزيّ', en.has('is close, so new orders are back to 4 hours.')]);
+    }],
+    after: ['وبعد الحفظ في بطاقة التوصيل يُقال المعمولُ به الجديد، لا ما قُرئ قبله', async (o) => {
+        const got = [];
+        for (const language of ['ar', 'en']) {
+            const ui = await page(o, makeServer(), { show: [SEND], language }), now = () => (/(?:والمعمول به الآن|In effect now): ([^.]+)\./.exec(ui.text()) || [])[1]; got.push(now());
+            for (const v of ['5', '10', '']) { ui.write(v); await ui.save(); got.push(now()); }
+        }
+        return got.join() === '6 ساعات,5 ساعات,10 ساعات,6 ساعات,6 hours,5 hours,10 hours,6 hours' ? '' : got.join();
+    }],
+    lowered: ['والمديرُ خفض السقفَ بعد أن حفظ التاجر: يُعرض ويُوعد بما يسري لا بما حُفظ', async (o) => {
+        const ui = await page(o, makeServer({ pickup: 240, delivery: 60, maxP: 48, maxD: 24 }), { show: [PICK, SEND] }), up = await page(o, makeServer({ pickup: 1, min: 3 }));
+        return say(['الاستلام', ui.has('والمعمول به الآن: يومان.')], ['الوعد', ui.line().includes('الجمعة 1 يناير 2027، الساعة 2:20 م')], ['التوصيل', ui.has('والمعمول به الآن: 24 ساعة.')], ['والأرضيّةُ رُفعت', up.has('والمعمول به الآن: 3 ساعات.') && up.line().includes('الساعة 5:20 م')]) && `${ui.line()} ‖ ${up.line()}`;
+    }],
+    capped: ['وموعدٌ محفوظٌ ومعه مدّةٌ فوق السقف الجديد: بطاقةٌ لم تُمسّ ليس فيها ما يُحفظ', async (o) => {
+        const ui = await page(o, makeServer({ pickup: 240, maxP: 48, until: at('2026-12-31T18:00') })), quiet = ui.state(); ui.type(ui.time(), '19:00'); const moved = ui.state(); await ui.save();
+        return say(['ساكنة', quiet === SAVED], ['تُحفظ حين يتغيّر الوقت', moved === SAVE], ['بمدّةٍ يقبلها الخادم', sent(ui.s) === JSON.stringify([['pickup', 48, new Date(at('2026-12-31T19:00')).toISOString()]])]) && `${quiet} ${moved} ${sent(ui.s)}`;
+    }],
+    form: ['وتقويمُ نموذج العرض: لا موسمَ يُذكر وليس ثمّ موسم، ولتاريخ البدء عنوانُه، وللموسم القائم مداه', async (o) => {
+        const seen = async (language, from) => {
+            const w = openForm({ rows: [], patched: o.patched, language }); await w.go(5000); for (const t of language === 'ar' ? ['يبدأ في موعد لاحق', 'بالتاريخ'] : ['Starts later', 'By Date']) await w.press(t, 100);
+            const text = [];
+            for (const k of [0, 1]) {
+                w.ui.tap(w.ui.buttons('📅')[k]); await w.go(100); const p = w.lazy.DualCalendarPicker, load = makeLoader({ patched: o.patched, stubs: { 'hooks/useEscClose': { useEscClose() {} }, 'hooks/useBackClose': { useBackClose() {} }, 'hooks/useFocusTrap': { useFocusTrap() {} } } });
+                const cal = mountScreen(() => React.createElement(load(CAL).default, { ...p, currentHijri: '', currentGregorian: '', ...from })); await cal.settle(); text.push(cal.lines().join(' ')); cal.close(); p.onClose(); await w.go(100);
+            }
+            w.ui.close(); return text;
         };
-        try { idx = 0; effects = []; return Card(only ? { only } : {}); }
-        finally { Object.assign(React, real); }
-    };
-    return {
-        load: async () => { render(); for (const fn of effects) fn(); await tick(); },   // التركيب ⇒ `load()`
-        type: (v) => find(render(), (e) => e.type === 'input').props.onChange({ target: { value: v } }),
-        typeNth: (n, v) => findAll(render(), (e) => e.type === 'input')[n].props.onChange({ target: { value: v } }),
-        save: async () => { await find(render(), (e) => e.type === 'button').props.onClick(); },
-        view: () => {
-            const tree = render();
-            const inp = find(tree, (e) => e.type === 'input');   // حالةُ «تعذّر الجلب» بلا حقل
-            return {
-                lines: textOf(tree).map((t) => t.trim()).filter(Boolean),
-                input: inp ? inp.props.value : null,
-                inputs: findAll(tree, (e) => e.type === 'input').map((e) => e.props.value),
-                button: textOf(find(tree, (e) => e.type === 'button')).join(''),
-            };
-        },
-    };
+        const [start, end] = await seen('ar'), [enStart, enEnd] = await seen('en'), [, season] = await seen('ar', { maxDate: '2027-02-10' });
+        return say(['البدء', start.includes('اختر تاريخ البدء') && !/الموسم|الانتهاء/.test(start)], ['الانتهاء', end.includes('اختر تاريخ الانتهاء') && !end.includes('الموسم')], ['إنجليزيّ', enStart.includes('Select a start date') && enEnd.includes('Select an expiry date') && !/Season/.test(enStart + enEnd)],
+            ['والموسمُ القائم', season.includes('المسموح داخل الموسم') && season.includes('إلى 2027-02-10')]) && `${start.slice(0, 160)} ‖ ${end.slice(0, 160)} ‖ ${enStart.slice(0, 160)}`;
+    }],
+    limits: ['والسقفُ من المدير: عشرةُ أيّامٍ ⇒ لا أسبوعين ولا شهرَ في الأزرار', async (o) => {
+        const ui = await page(o, makeServer({ maxP: 240 })); await ui.press('بالأيام'); const t = ui.text();
+        return say(['أسبوع', t.includes('أسبوع')], ['لا أسبوعان', !t.includes('أسبوعان')], ['لا شهر', !t.includes('شهر')], ['السقفُ زرّ', t.includes('10 أيام')], ['المدى', t.includes('بين ساعة واحدة و10 أيام')]);
+    }],
+    typing: ['وما كُتب أثناء الحفظ يبقى تحت يد التاجر', async (o) => {
+        const s = makeServer(), ui = await page(o, s); let open; s.gate = new Promise((r) => { open = r; }); ui.write('3'); const b = ui.button(SAVE); const p = b.props.onClick(); await ui.settle(); const busy = ui.state(); ui.write('5'); open(); await p; await ui.settle();
+        return say(['جارٍ', busy === 'جارٍ الحفظ…'], ['حُفظ 3', s.pickup === 3], ['وبقيت 5', ui.field()[0].props.value === '5' && ui.state() === SAVE]) && `${busy} ${ui.field()[0].props.value} ${ui.state()}`;
+    }],
+    unread: ['وتعذّرُ القراءة لا يعرض حقلاً، والإعادةُ تعمل', async (o) => {
+        const s = makeServer({ pickup: 4 }); s.down = 'store_policies'; const ui = await page(o, s); const none = ui.field().length === 0 && ui.has('تعذّر جلب مهلتك الحالية'); s.down = false; await ui.press('↻ إعادة المحاولة');
+        return say(['بلا حقول', none], ['بعد الإعادة', ui.on() === 'بالساعات|4 ساعات']);
+    }],
+    lost: ['وردٌّ ضاع بعد أن كُتب: يُقال «تعذّر»، وبطاقةٌ تُفتح بعده تقرأ الحقيقة', async (o) => {
+        const s = makeServer(), ui = await page(o, s); s.lose = true; await ui.press('8 ساعات'); await ui.save(); s.lose = false;
+        const r = await ui.load(REPO).refundRepository.storePolicies('S1');
+        return say(['قيل', ui.said[0] === 'تعذّر الحفظ — حاول مرة أخرى.'], ['وبقي ما كتبه', ui.field()[0].props.value === '8' && ui.state() === SAVE], ['والذاكرةُ أُبطلت', r.holdPickupCustom === 8]);
+    }],
+    moved: ['والسقفُ ضُيّق وهي مفتوحة: الرسالةُ بمدى الخادم لا بما في الشاشة', async (o) => {
+        const s = makeServer(), ui = await page(o, s); s.maxP = 48; await ui.press('بالأيام'); await ui.press('3 أيام'); await ui.save(); await ui.press('بتاريخ ووقت'); await ui.pick('2027-01-20', '10:00'); await ui.save();
+        return say(['المدّة', ui.said[0] === 'المهلة يجب أن تكون بين ساعة واحدة ويومين.'], ['الموعد', ui.said[1] === 'الموعد خارج المدى المسموح. أبعد موعد تختاره الجمعة 1 يناير 2027، الساعة 11:59 م.']) && ui.said.join(' | ');
+    }],
+    old: ['وقبل هجرة الخادم: لا موعدَ ولا شهر، والحفظُ من الباب القديم ولا يمسّ التوصيل', async (o) => {
+        const s = makeServer({ old: true, delivery: 5 }), ui = await page(o, s); const t = ui.text(); await ui.press('بالأيام'); const top = ui.text(); await ui.press('3 أيام'); await ui.save();
+        return say(['لا موعد', !t.includes('بتاريخ ووقت')], ['السقف', t.includes('بين ساعة واحدة و3 أيام') && !top.includes('أسبوع')], ['حُفظ', s.pickup === 72 && s.delivery === 5 && s.calls.at(-1)[0] === 'merchant_set_booking_holds'], ['قيل', ui.said[0]?.startsWith('✅') && ui.state() === SAVED]) && `${s.pickup} ${s.delivery} ${ui.said}`;
+    }],
+    oldout: ['وهناك: مهلةُ توصيلٍ خارج المدى لا تقفل حفظَ الاستلام، وخارجُ المدى يُسمّى', async (o) => {
+        const s = makeServer({ old: true, delivery: 100 }), ui = await page(o, s); await ui.press('4 ساعات'); await ui.save(); const kept = s.delivery; s.maxD = 3; ui.write('5'); await ui.save();
+        return say(['حُفظ', s.pickup === 4 && kept === 72], ['المدى', ui.said[1] === 'المهلة يجب أن تكون بين ساعة واحدة و3 ساعات.']) && `${s.pickup} ${kept} ${ui.said.join(' | ')}`;
+    }],
+    send: ['بطاقةُ التوصيل: جملتُها وشرحُها، ولا تَعِد بـ«عدم حضوره»', async (o) => {
+        const ar = await page(o, makeServer(), { show: [SEND] }), en = await page(o, makeServer(), { show: [SEND], language: 'en' }), t = ar.text();
+        return say(['العنوان', ar.lines()[0] === '⏳ كم من الوقت سيبقى طلب التوصيل محجوزاً للمشتري؟ وفي حال عدم بدء توصيله خلال المدّة التي تضعها، سيُلغى طلبه.'], ['لا حضور', !t.includes('حضوره') && !t.includes('المخبز') && !t.includes('في طريقهم إليك')],
+            ['متى تتوقّف', t.includes('تتوقّف المهلة بمجرّد أن تضغط «🚚 بدء التوصيل»، ويظهر هذا الزرّ بعد «تأكيد استلام الطلب».')], ['وليس إلى الأبد', t.includes('فالطلب الذي انطلق ولم يُتمَّ يُلغى تلقائياً بعد مهلة أمانٍ تحدّدها المنصّة.')],
+            ['المدى', t.includes('المهلة بين ساعة واحدة و3 أيام. والمعمول به الآن: 6 ساعات.')], ['بلا عربيّة', !/[\u0600-\u06FF]/.test(en.text()) && en.has('How long will a delivery order stay held')]);
+    }],
+    sendsave: ['وتحفظ التوصيلَ وحده، ومهلةُ الاستلام وموعدُه كما هما', async (o) => {
+        const s = makeServer({ pickup: 4, until: at('2027-01-02T16:30') }), ui = await page(o, s, { show: [SEND] }); ui.write('٣'); await ui.save(); const shown = ui.field()[0].props.value; ui.write('1.30'); await ui.save(); ui.write('100'); await ui.save(); ui.write(''); await ui.save();
+        return say(['3', s.calls[0].join() === 'merchant_set_hold,delivery,3,' && shown === '3'], ['الأرباع', /^المهلة تُضبط /.test(ui.said[1])], ['المدى', ui.said[2] === 'المهلة يجب أن تكون بين ساعة واحدة و3 أيام.'], ['وفراغٌ يتبع تاكي', s.delivery === null], ['الاستلام', s.pickup === 4 && s.until === at('2027-01-02T16:30')]) && `${s.calls.join(' | ')} / ${ui.said.join(' | ')}`;
+    }],
+    both: ['والبطاقتان معاً، كلٌّ تحفظ مهلتَها ولا تُعيد الأخرى', async (o) => {
+        const s = makeServer({ pickup: 2, delivery: 2 }), ui = await page(o, s, { show: [PICK, SEND] }); await ui.press('8 ساعات'); await ui.save(0); ui.write('5', 1); await ui.save(1); await ui.press('بالأيام'); await ui.press('3 أيام'); await ui.save(0);
+        return say(['الاستلام', s.pickup === 72], ['التوصيل', s.delivery === 5]) && `${s.pickup} ${s.delivery}`;
+    }],
+};
+
+const BREAKS = [
+    ['والمعمولُ به يبقى ما قبل الحفظ', SEND, 'text, now: undefined });', 'text });', ['after'], ['lowered', 'send']],
+    ['وبطاقةٌ لم تُمسّ تعرض الحفظ', PICK, 'asked.until !== live || (asked.until === null && asked.hours !== known.hours)', 'asked.until !== live || asked.hours !== known.hours', ['capped'], ['until']],
+    ['والموسمُ يُذكر بلا موسم', CAL, '{(rangeNote || maxDate) && (', '{(rangeNote || minDate || maxDate) && (', ['form'], ['days2']],
+    ['والبدءُ بعنوان الانتهاء', FORM, "(isRTL ? 'اختر تاريخ البدء' : 'Select a start date')", 'undefined', ['form'], ['days2']],
+    ['والموعدُ وعدٌ لكلّ طلب', PICK, 'كل طلب استلام جديد يبقى', 'كل طلب جديد يبقى', ['scope'], ['fresh']],
+    ['والسطرُ بلا كلمة الاستلام', PICK, 'الآن للاستلام من متجرك، يبقى', 'الآن يبقى', ['scope', 'fresh'], ['steps']],
+    ['ويُقرأ كلَّ دقيقة', PICK, "aria-live={dirty ? 'polite' : 'off'}", "aria-live='polite'", ['heard'], ['quick']],
+    ['وزرُّ التاريخ بلا اسم', PICK, ' aria-labelledby="taki-pickup-date taki-pickup-day"', '', ['heard'], ['quick']],
+    ['والزرُّ يُضغط أثناء الحفظ', PICK, 'disabled={busy || !dirty}', 'disabled={!dirty}', ['saving'], ['quick']],
+    ['ويومٌ ونصفٌ يُفرَّغ بعد الحفظ', PICK, 'h % (24 * DAY_STEP) === 0', 'wholeDays(h)', ['days'], ['fresh']],
+    ['وما اقترب يُقال إنه انتهى', PICK, 'known.passed > now', 'known.passed < 0', ['soon'], ['passed']],
+    ['والمعمولُ به ما حُفظ لا ما يسري', PICK, 'usual: r.holdPickupUsual ?? r.holdPickupHours', 'usual: r.holdPickupCustom ?? r.holdPickupHours', ['lowered'], ['fresh']],
+    ['والوعدُ بما حُفظ فوق السقف', PICK, 'Math.max(known.min, Math.min(known.max, asked.hours))', 'asked.hours', ['lowered'], ['fresh']],
+    ['ومهلةُ التوصيل كذلك', SEND, 'saved?.now ??', 'undefined ??', ['lowered'], ['send']],
+    ['التبديلُ يمسح ما اختير', CAL, "        const at = selectedGreg ?? today;\n", "        const at = selectedGreg ?? today; onSelect({ hijri: '', gregorian: '' });\n", ['days2'], ['wipe']],
+    ['ويومُ التقويم بغرينتش', CAL, 'const d = new Date(y, m - 1, day);', 'const d = new Date(currentGregorian);', ['days2'], ['wipe']],
+    ['وجملةُ الموسم في المهلة', CAL, '{rangeNote ?? (isRTL', '{false || (isRTL', ['days2'], ['wipe']],
+    ['وعنوانُ الانتهاء', CAL, '{heading ?? (isRTL', '{false || (isRTL', ['days2'], ['wipe']],
+    ['الموعدُ يُحسب بساعة الجهاز', WIN, "const ms = Date.parse(`${date}T${time}:00+03:00`);", "const ms = Date.parse(`${date}T${time}:00`);", ['until', 'bounds'], ['quick']],
+    ['والعرضُ بساعة الجهاز', WIN, "{ timeZone: 'Asia/Riyadh', ...o }", '{ ...o }', ['until', 'fresh'], ['quick']],
+    ['السقفُ إلى الساعة لا إلى آخر اليوم', WIN, "riyadhMoment(riyadhParts(now + maxHours * HOUR_MS).date, '23:59') as number", 'now + maxHours * HOUR_MS', ['bounds'], ['until']],
+    ['المدّةُ الطويلة بالساعات', WIN, 'if (days < 2) return say(hours, false);', 'return say(hours, false);', ['fresh', 'days', 'limits'], ['quick']],
+    ['الأيّامُ تُحفظ كما كُتبت', PICK, 'const hours = days ? x * 24 : x;', 'const hours = x;', ['days', 'both'], ['quick', 'until']],
+    ['الموعدُ يمحو المدّةَ المعتادة', PICK, 'return { hours: known.hours === null ? null : Math.max(known.min, Math.min(known.max, known.hours)), until: at };', 'return { hours: null, until: at };', ['until'], ['bounds']],
+    ['المدّةُ لا تُلغي الموعد', PICK, 'return { hours, until: null };', 'return { hours, until: live };', ['back'], ['quick']],
+    ['موعدٌ لا يسري يبقى «المعمول به»', PICK, 'const live = known.until !== null && known.until >= first ? known.until : null;', 'const live = known.until;', ['near'], ['until']],
+    ['والماضي لا يُقال', PICK, 'passed: until === null ? r.holdPickupUntilSaved ?? null : null,', 'passed: null,', ['passed'], ['until']],
+    ['ما كُتب أثناء الحفظ يُمحى', PICK, 'setDraft((cur) => (!cur || !sent || same(cur, sent) ? { ...draftOf(k), ...(sent ? { mode: sent.mode } : {}) } : cur));', 'setDraft(draftOf(k));', ['typing'], ['until']],
+    ['فشلُ القراءة يعرض الحقول فارغة', PICK, 'if (!r.ok || r.holdMinHours == null || max == null) { setFailed(true); return; }', 'if (!r.ok || r.holdMinHours == null || max == null) { setKnown({ hours: null, until: null, min: 1, max: 744, passed: null, dates: true }); setDraft(draftOf({ hours: null, until: null })); return; }', ['unread'], ['quick']],
+    ['بلا فحص الأرباع', PICK, 'if (hours !== known.hours && !onHoldStep(x, days ? DAY_STEP : HOLD_HOUR_STEP)) {', 'if (false) {', ['parse', 'dparse'], ['quick']],
+    ['بلا فحص المدى في الصفحة', PICK, 'if (hours !== known.hours && (hours < known.min || hours > known.max)) return', 'if (false) return', ['parse', 'dparse'], ['moved']],
+    ['الموعدُ البعيد يصل إلى الخادم', PICK, 'if (at > last) return', 'if (false) return', ['bounds'], ['until', 'moved']],
+    ['الأزرارُ لا تعرف سقفَ المدير', PICK, 'QUICK_DAYS.filter((n) => n * 24 >= known.min && n < topDays)', 'QUICK_DAYS.filter(() => true)', ['limits'], ['days']],
+    ['زرُّ الزيادة لا يقف', PICK, 'Math.min(Math.floor(known.max / unit), by > 0', 'Math.min(Infinity, by > 0', ['steps'], ['quick']],
+    ['التبديلُ يخمّن يوماً من خمس ساعات', PICK, '{ days: inDaysText(h) }', '{ days: String(Math.ceil(h / 24)) }', ['convert'], ['quick']],
+    ['الخادمُ القديم يُعرض له الموعد', PICK, 'dates: r.holdPickupMax != null,', 'dates: true,', ['old'], ['until']],
+    ['ولا بابَ قديماً', REPO, "if (error?.code === 'PGRST202' && until === null) {", 'if (false) {', ['old', 'oldout'], ['quick']],
+    ['والبابُ القديم يمحو المهلةَ الأخرى', REPO, "const other = (kind === 'pickup' ? now.holdDeliveryCustom : now.holdPickupCustom) ?? null;", 'const other = null;', ['old'], ['quick']],
+    ['ومهلةٌ خارج المدى تقفله', REPO, 'const kept = other === null ? null : Math.max(lo, Math.min(hi, other));', 'const kept = other;', ['oldout'], ['old']],
+    ['والحفظُ لا يُبطل الذاكرة', REPO, "        invalidateAsyncMemo(storePoliciesKey(storeId));\n        if (error) return { ok: false, error: error.message };\n        const d: any = data || {};\n        return d.ok ? { ok: true }\n", "        if (error) return { ok: false, error: error.message };\n        const d: any = data || {};\n        return d.ok ? { ok: true }\n", ['lost'], ['quick']],
+    ['بطاقةُ التوصيل تحفظ الاستلام', SEND, "refundRepository.saveHold(uid, 'delivery', hours)", "refundRepository.saveHold(uid, 'pickup', hours)", ['sendsave', 'both'], ['quick', 'send']],
+    ['وتحفظ «1.30»', SEND, 'if (hours !== null && !onHoldStep(hours, HOLD_HOUR_STEP)) {', 'if (false) {', ['sendsave'], ['both']],
+    ['والقارئُ يقصّ «2-3» إلى 2', HOLD, null, null, ['parse'], ['quick']],
+];
+{
+    // قارئُ الحقل: أيُّ شكلٍ كان في الملفّ، الكسرةُ تجعله `parseFloat` القديم
+    const src = read(HOLD), m = /export const parseHoldHours = [\s\S]*?\n\};\n/.exec(src);
+    if (!m) throw new Error('parseHoldHours ليست في utils/bookingHold.ts');
+    const last = BREAKS[BREAKS.length - 1]; last[2] = m[0]; last[3] = "export const parseHoldHours = (raw: string): number | null | undefined => { const n = parseFloat(raw); return raw.trim() === '' ? null : Number.isFinite(n) ? n : undefined; };\n";
 }
-async function interact({ only, language, typed, srv = {}, saveResult = null, deliveryEnabled = true }) {
-    resetServer({ ...srv, saveResult });
-    const alerts = [];
-    const card = mount(only, language, alerts, deliveryEnabled);
-    await card.load();
-    card.type(typed);
-    await card.save();
-    return { ...card.view(), calls: server.calls, alerts };
-}
 
-(async () => {
-    // أ — «١٫٥» بلوحة عربيّة: يُحفظ ١٫٥ لا ١، ويُعرض المحفوظُ، ولا NaN، والزرُّ «محفوظة»
-    const a = await interact({ only: 'pickup', language: 'ar', typed: '١٫٥' });
-    check('«١٫٥» يُرسَل ١٫٥ إلى القاعدة (لا ١)', JSON.stringify(a.calls) === '[[1.5,null]]', `أُرسل: ${JSON.stringify(a.calls)}`);
-    check('والمدى بعد التحميل مجرور، والمعمولُ به هو المحفوظ',
-        a.lines.includes('بين ساعة واحدة وساعتين. والمعمول به الآن: الاستلام 1.5 ساعة.'),
-        `السطر: «${a.lines.find((l) => l.startsWith('بين')) || '(لا سطر)'}»`);
-    check('والحقلُ يعرض ما حُفظ، والزرُّ «محفوظة»', a.input === '1.5' && a.button === '✓ محفوظة',
-        `الحقل: «${a.input}» · الزرّ: «${a.button}»`);
-    // ب — «٣» بأرقامٍ هنديّة: لا «NaN ساعة» بعد الحفظ
-    const b = await interact({ only: 'pickup', language: 'ar', typed: '٣', srv: { max: 72 } });
-    check('«٣» يُرسَل ٣، ولا «NaN» في البطاقة بعد الحفظ',
-        JSON.stringify(b.calls) === '[[3,null]]' && !b.lines.some((l) => /NaN/.test(l))
-            && b.lines.includes(`${hold.holdRangeLabel(1, 72, true)}. والمعمول به الآن: الاستلام ${hold.holdLabel(3, true)}.`),
-        `أُرسل: ${JSON.stringify(b.calls)} · ${b.lines.find((l) => /NaN|المعمول/.test(l))}`);
-    // ج — بطاقةُ التوصيل بالإنجليزيّة: النصفُ المخفيّ يُرسل ما على الخادم
-    const c = await interact({ only: 'delivery', language: 'en', typed: '١٫٥', srv: { p: 1.25 } });
-    check('التوصيلُ يُرسل ١٫٥ والاستلامُ المخفيّ ما على الخادم (١٫٢٥)', JSON.stringify(c.calls) === '[[1.25,1.5]]', `أُرسل: ${JSON.stringify(c.calls)}`);
-    check('وبالإنجليزيّة: المدى والمعمولُ به بلا NaN',
-        c.lines.includes('Between one hour and two hours. In effect now: delivery 1.5 hours.'),
-        `السطر: «${c.lines.find((l) => l.startsWith('Between')) || '(لا سطر)'}»`);
-    // د — مُدخلٌ غيرُ نظيف: رفضٌ برسالة، ولا نداءَ للقاعدة
-    const d = await interact({ only: 'pickup', language: 'ar', typed: '2-3' });
-    check('«2-3» يُرفض برسالةٍ ولا يُرسَل شيء', d.calls.length === 0 && /اكتب رقم ساعات صحيحاً/.test(d.alerts[0] || ''),
-        `أُرسل: ${JSON.stringify(d.calls)} · التنبيه: ${d.alerts[0]}`);
-    // هـ — رفضُ القاعدة خارج المدى: التنبيهُ مجرورٌ ومن حدود القاعدة
-    const e = await interact({ only: 'pickup', language: 'ar', typed: '5',
-        saveResult: { ok: false, error: 'PICKUP_OUT_OF_RANGE', min: 1, max: 2 } });
-    check('وتنبيهُ «خارج المدى» مجرورٌ: «بين ساعة واحدة وساعتين»',
-        e.alerts[0] === 'المهلة يجب أن تكون بين ساعة واحدة وساعتين.', `التنبيه: «${e.alerts[0]}»`);
-
-    // ⑧ نسختان معاً — وكسراتُها مقيسة: لقطةُ التركيب للنصف المخفيّ (سلوكُ ما قبل
-    //    v17.25) ⇒ أ+ب · بلا إبطالٍ بعد الحفظ ⇒ ج وحدها · بلا `fresh` ⇒ ب+د (الذاكرةُ
-    //    تُخفي تعذّرَ القراءة أيضاً فيُرسَل القديمُ ويُقال «حُفظت») · تجاهلُ التعذّر ⇒ د وحدها
-    //    · حفظُ السياسة بلا إبطال ⇒ هـ وحدها.
-    // ⑧أ اللوحةُ نفسُها: يحفظ الاستلامَ ثمّ التوصيلَ ⇒ لا يُعاد الاستلامُ إلى ما قبل حفظه.
-    resetServer({ p: 2, d: 6, max: 72 });
-    const al = [];
-    const P = mount('pickup', 'ar', al), D = mount('delivery', 'ar', al);
-    await P.load(); await D.load();
-    P.type('24'); await P.save();
-    D.type('3'); await D.save();
-    check('بطاقتان مفتوحتان معاً: حفظُ التوصيل لا يُعيد الاستلامَ المحفوظ للتوّ',
-        JSON.stringify(server.calls) === '[[24,6],[24,3]]' && server.p === 24 && server.d === 3,
-        `أُرسل: ${JSON.stringify(server.calls)} · على الخادم: ${server.p}/${server.d} (المتوقَّع 24/3)`);
-    check('وكلا الحفظين قال «حُفظت» — وصدق', al.length === 2 && al.every((m) => m.startsWith('✅')), al.join(' | '));
-    // ⑧ب جهازٌ آخر غيّر الاستلامَ بعد أن حُمّلت البطاقة: ذاكرةُ الدقيقة لا تُخفيه عند الحفظ.
-    resetServer({ p: 2, d: 6, max: 72 });
-    const D2 = mount('delivery', 'ar', []);
-    await D2.load();
-    server.p = 30;
-    D2.type('3'); await D2.save();
-    check('وتغييرٌ من جهازٍ آخر لا تُخفيه الذاكرة: يُرسل ما على الخادم الآن',
-        JSON.stringify(server.calls) === '[[30,3]]', `أُرسل: ${JSON.stringify(server.calls)} (المتوقَّع [[30,3]])`);
-    // ⑧ج الحفظُ يُبطل الذاكرة: بطاقةٌ تُفتح بعده وقارئُ صفحة المتجر يريان المحفوظ.
-    resetServer({ p: 2, d: 6, max: 72 });
-    const P3 = mount('pickup', 'ar', []);
-    await P3.load(); P3.type('24'); await P3.save();
-    const P4 = mount('pickup', 'ar', []);
-    await P4.load();
-    const pol = await repo.storePolicies('u-test');
-    check('والحفظُ يُبطل الذاكرة: بطاقةٌ تُفتح بعده وصفحةُ المتجر تريان المحفوظ',
-        P4.view().input === '24' && pol.holdPickupCustom === 24,
-        `البطاقة: «${P4.view().input}» · الصفحة: ${pol.holdPickupCustom} (المتوقَّع 24)`);
-    // ⑧د تعذّرُ قراءة النصف المخفيّ يوقف الحفظ: إرسالُ لقطةٍ قديمةٍ هو العيبُ نفسُه.
-    resetServer({ p: 2, d: 6, max: 72 });
-    const al4 = [];
-    const D5 = mount('delivery', 'ar', al4);
-    await D5.load();
-    server.failReads = true;
-    D5.type('3'); await D5.save();
-    check('وتعذّرُ قراءة النصف المخفيّ يوقف الحفظ برسالة',
-        server.calls.length === 0 && al4[0] === 'تعذّر الحفظ — حاول مرة أخرى.',
-        `أُرسل: ${JSON.stringify(server.calls)} · التنبيه: ${al4[0]}`);
-    check('والزرُّ لا يعلق على «جارٍ الحفظ…» بعد التوقّف', D5.view().button === '💾 حفظ المهلة',
-        `الزرّ: «${D5.view().button}»`);
-    // ⑧هـ والمفتاحُ نفسُه يكتبه كاتبٌ ثانٍ — حفظُ «سياسة الاستبدال» — فيُبطله كذلك:
-    //    وإلّا فُتحت بطاقتُه خلال الدقيقة بالنصّ القديم وزرُّها «محفوظة»، وحفظٌ بعدها
-    //    يُعيد القديمَ فوق الجديد.
-    resetServer({ policy: 'السياسة القديمة' });
-    const pol1 = await repo.storePolicies('u-test');
-    const sp = await repo.savePolicies('u-test', 'السياسة الجديدة', '');
-    const pol2 = await repo.storePolicies('u-test');
-    check('وحفظُ سياسة الاستبدال يُبطل الذاكرةَ نفسَها: تُقرأ الجديدةُ لا القديمة',
-        pol1.refundPolicy === 'السياسة القديمة' && sp.ok && pol2.refundPolicy === 'السياسة الجديدة',
-        `قبل: ${pol1.refundPolicy} · بعد الحفظ: ${pol2.refundPolicy} (المتوقَّع: السياسة الجديدة)`);
-
-    // ⑨أ ما يُكتب أثناء الحفظ يبقى: الحقلُ لا يُقفل، والحفظُ نداءان (قراءةٌ ثمّ كتابة)
-    resetServer({ p: 2, d: 6, max: 72 });
-    let openA; server.gate = new Promise((r) => { openA = r; });
-    const PA = mount('pickup', 'ar', []);
-    await PA.load(); PA.type('24');
-    const savingA = PA.save(); await tick();
-    PA.type('25');
-    openA(); await savingA;
-    const vA = PA.view();
-    check('وما كتبه التاجرُ أثناء الحفظ يبقى، وزرُّ الحفظ نشطٌ له',
-        JSON.stringify(server.calls) === '[[24,6]]' && server.p === 24 && vA.input === '25' && vA.button === '💾 حفظ المهلة',
-        `أُرسل: ${JSON.stringify(server.calls)} · الحقل: «${vA.input}» (المتوقَّع 25) · الزرّ: «${vA.button}»`);
-
-    // ⑨ب الإبطالُ **بعد** عودة الكتابة لا قبلها: صفحةُ المتجر تقرأ والكتابةُ في الطريق
-    resetServer({ p: 2, d: 6, max: 72 });
-    let openB; server.gate = new Promise((r) => { openB = r; });
-    const PB = mount('pickup', 'ar', []);
-    await PB.load(); PB.type('24');
-    const savingB = PB.save(); await tick();
-    const during = await repo.storePolicies('u-test');
-    openB(); await savingB;
-    const afterB = await repo.storePolicies('u-test');
-    check('والإبطالُ بعد عودة الكتابة: قراءةٌ أثناءها لا تبقى بعدها',
-        during.holdPickupCustom === 2 && afterB.holdPickupCustom === 24,
-        `أثناء: ${during.holdPickupCustom} · بعد: ${afterB.holdPickupCustom} (المتوقَّع 24)`);
-
-    // ⑨ج ردٌّ ضائعٌ بعد كتابةٍ وقعت — في الكاتبين — لا يُبقي الذاكرةَ على ما قبلها
-    resetServer({ p: 2, d: 6, max: 72, lostResponse: true });
-    const alC = [];
-    const PC = mount('pickup', 'ar', alC);
-    await PC.load(); PC.type('24'); await PC.save();
-    const polC = await repo.storePolicies('u-test');
-    const spC = await repo.savePolicies('u-test', 'نصٌّ وصل', '');
-    const polC2 = await repo.storePolicies('u-test');
-    check('وردٌّ ضائعٌ بعد كتابةٍ وقعت: يُقال «تعذّر» وتُقرأ الحقيقةُ بعده — في المهلة والسياسة',
-        alC[0] === 'تعذّر الحفظ — حاول مرة أخرى.' && polC.holdPickupCustom === 24 && !spC.ok && polC2.refundPolicy === 'نصٌّ وصل',
-        `التنبيه: ${alC[0]} · المهلة بعده: ${polC.holdPickupCustom} (24) · السياسة بعده: ${polC2.refundPolicy}`);
-
-    // ⑨د تفريغُ الاستلام («اتبع تاكي») ثمّ حفظُ التوصيل: يبقى الاستلامُ فارغاً لا رقماً
-    resetServer({ p: 2, d: 6, max: 72 });
-    const PD = mount('pickup', 'ar', []), DD = mount('delivery', 'ar', []);
-    await PD.load(); await DD.load();
-    PD.type(''); await PD.save();
-    DD.type('3'); await DD.save();
-    check('وتفريغُ نصفٍ ثمّ حفظُ الآخر لا يُعيد الأوّلَ رقماً (ولا افتراضَ المنصّة)',
-        JSON.stringify(server.calls) === '[[null,6],[null,3]]' && server.p === null && server.d === 3,
-        `أُرسل: ${JSON.stringify(server.calls)} · على الخادم: ${server.p}/${server.d} (المتوقَّع null/3)`);
-
-    // ⑨هـ قراءةٌ طازجةٌ فشلت لا تُخزَّن: بطاقةٌ تُفتح بعد عودة الخادم تعرض المحفوظ
-    resetServer({ p: 2, d: 6, max: 72 });
-    const DE = mount('delivery', 'ar', []);
-    await DE.load();
-    server.failReads = true; DE.type('3'); await DE.save();
-    server.failReads = false;
-    const PE = mount('pickup', 'ar', []);
-    await PE.load();
-    const vE = PE.view();
-    check('وقراءةٌ فاشلةٌ لا تُخزَّن: البطاقةُ بعدها تعرض المحفوظ لا «تعذّر الجلب»',
-        vE.input === '2' && !vE.lines.some((l) => l.startsWith('تعذّر جلب')),
-        `الحقل: «${vE.input}» · ${vE.lines.find((l) => l.startsWith('تعذّر')) || ''}`);
-
-    // ⑨و النصفُ المخفيُّ خارج المدى (ضيّقه المديرُ بعد حفظه): التنبيهُ يسمّيه وبطاقتَه
-    const f = await interact({ only: 'pickup', language: 'ar', typed: '1.5', srv: { p: null, d: 6 } });
-    check('وبطاقةُ الاستلام تسمّي مهلةَ التوصيل وبطاقتَها حين تكون هي خارج المدى',
-        JSON.stringify(f.calls) === '[[1.5,6]]'
-            && f.alerts[0] === 'مهلة التوصيل المحفوظة لمتجرك يجب أن تكون بين ساعة واحدة وساعتين — عدّلها أوّلاً من بطاقة «🚚 خدمة التوصيل» ثمّ احفظ هنا.',
-        `أُرسل: ${JSON.stringify(f.calls)} · التنبيه: «${f.alerts[0]}»`);
-    // ⑨ز v17.38 — والتوصيلُ موقوفٌ على المنصّة: بطاقتُه لا تُرسم، فلا يُحال التاجرُ إليها ولا يُقفل
-    //    حفظُ الاستلام بها. وتُرسل المهلةُ المعمولُ بها (ما تقرؤه `taki_booking_hold_hours` مقصوصاً).
-    const off1 = await interact({ only: 'pickup', language: 'ar', typed: '1.5', srv: { p: null, d: 6 }, deliveryEnabled: false });
-    check('⑨ز موقوفٌ ومهلةُ توصيلٍ محفوظةٌ فوق السقف ⇒ يُحفظ الاستلام، والتوصيلُ بالسقف المعمول به',
-        JSON.stringify(off1.calls) === '[[1.5,2]]' && (off1.alerts[0] || '').startsWith('✅') && !/توصيل/.test(off1.alerts.join('') + off1.lines.join('')),
-        `أُرسل: ${JSON.stringify(off1.calls)} · التنبيه: «${off1.alerts[0]}»`);
-    const off2 = await interact({ only: 'pickup', language: 'en', typed: '1.5', srv: { p: null, d: 0.25 }, deliveryEnabled: false });
-    check('⑨ز وتحت الأرضيّة ⇒ بالأرضيّة', JSON.stringify(off2.calls) === '[[1.5,1]]' && (off2.alerts[0] || '').startsWith('✅') && !/deliver/i.test(off2.alerts.join('') + off2.lines.join('')),
-        `أُرسل: ${JSON.stringify(off2.calls)} · التنبيه: «${off2.alerts[0]}»`);
-    const off3 = await interact({ only: 'pickup', language: 'ar', typed: '1.5', srv: { p: null, d: 1.75 }, deliveryEnabled: false });
-    const off4 = await interact({ only: 'pickup', language: 'ar', typed: '1.5', srv: { p: null, d: null }, deliveryEnabled: false });
-    check('⑨ز وما كان داخل المدى — أو فارغاً «اتبع افتراضي تاكي» — يُعاد كما هو',
-        JSON.stringify(off3.calls) === '[[1.5,1.75]]' && JSON.stringify(off4.calls) === '[[1.5,null]]',
-        `أُرسل: ${JSON.stringify(off3.calls)} · ${JSON.stringify(off4.calls)}`);
-    const g = await interact({ only: 'delivery', language: 'en', typed: '1.5', srv: { p: 5, d: null } });
-    check('وبطاقةُ التوصيل تسمّي مهلةَ الاستلام وبطاقتَها (بالإنجليزيّة)',
-        g.alerts[0] === 'Your saved pickup window must be between one hour and two hours — change it first in the “Your refund, exchange and store terms” card, then save here.',
-        `التنبيه: «${g.alerts[0]}»`);
-    const h = await interact({ only: 'delivery', language: 'ar', typed: '5', srv: { p: null, d: null } });
-    check('وخطأُ الحقل المعروض نفسِه يبقى رسالتَه', h.alerts[0] === 'المهلة يجب أن تكون بين ساعة واحدة وساعتين.',
-        `التنبيه: «${h.alerts[0]}»`);
-    // واسما البطاقتين في التنبيه هما عنواناهما كما يُصيَّران — إعادةُ تسميةِ إحداهما تُسقط هذا.
-    const deliverySrc = fs.readFileSync(path.join(root, 'src/components/seller/DeliveryStatus.tsx'), 'utf8');   // رأسُ البطاقة خرج إليه في v17.38
-    const policiesSrc = fs.readFileSync(path.join(root, 'src/components/seller/StorePoliciesCard.tsx'), 'utf8');
-    check('واسما البطاقتين في التنبيه يطابقان عنوانيهما',
-        deliverySrc.includes("🚚 {t('خدمة التوصيل', 'Delivery service')}")
-            && policiesSrc.includes("'سياسة الاسترداد والاستبدال وشروط متجرك' : 'Your refund, exchange and store terms'"));
-
-    // ⑩ v17.26 — أرباعُ الساعة كبطاقة المدير (السببُ عند `HOLD_HOUR_STEP` في bookingHold.ts)
-    const STEP_AR = `المهلة تُضبط ${hold.holdStepReason(true)}`;
-    const STEP_EN = `The window is set ${hold.holdStepReason(false)}`;
-    const q1 = await interact({ only: 'pickup', language: 'ar', typed: '1.30' });
-    check('⑩ «1.30» في الاستلام ⇒ رسالةُ الأرباع ولا يُرسَل شيء (كانت تُحفظ ١٫٣ ساعة)',
-        q1.calls.length === 0 && q1.alerts[0] === STEP_AR, `أُرسل: ${JSON.stringify(q1.calls)} · التنبيه: «${q1.alerts[0]}»`);
-    const q2 = await interact({ only: 'delivery', language: 'en', typed: '2.45', srv: { max: 72 } });
-    check('⑩ و«2.45» في التوصيل بالإنجليزيّة ⇒ رسالتُها بالإنجليزيّة ولا يُرسَل شيء',
-        q2.calls.length === 0 && q2.alerts[0] === STEP_EN, `أُرسل: ${JSON.stringify(q2.calls)} · التنبيه: «${q2.alerts[0]}»`);
-    const q3 = await interact({ only: 'pickup', language: 'ar', typed: '١٫٢٥' });
-    check('⑩ و«١٫٢٥» ربعٌ ⇒ يُرسَل ١٫٢٥', JSON.stringify(q3.calls) === '[[1.25,null]]' && (q3.alerts[0] || '').startsWith('✅'),
-        `أُرسل: ${JSON.stringify(q3.calls)} · التنبيه: «${q3.alerts[0]}»`);
-    const q4 = await interact({ only: 'pickup', language: 'ar', typed: '1.2500000001' });
-    check('⑩ و«1.2500000001» تقارب الربعَ ولا تساويه ⇒ رفض (القسمةُ تامّة)',
-        q4.calls.length === 0 && q4.alerts[0] === STEP_AR, `أُرسل: ${JSON.stringify(q4.calls)} · التنبيه: «${q4.alerts[0]}»`);
-    // ما لم يُمسّ يمرّ كما حُفظ: البطاقةُ بالحقلين (بلا `only`) — استلامٌ محفوظٌ ١٫٣ وحفظُ التوصيل وحده
-    resetServer({ p: 1.3, d: null, max: 72 });
-    const alQ = [];
-    const BQ = mount(undefined, 'ar', alQ);
-    await BQ.load();
-    const shownQ = BQ.view().inputs;
-    BQ.typeNth(1, '2'); await BQ.save();
-    check('⑩ ومحفوظٌ قديمٌ خارج الأرباع لم يُمسّ لا يقفل حفظَ الحقل الآخر — يُرسَل كما هو',
-        JSON.stringify(shownQ) === '["1.3",""]' && JSON.stringify(server.calls) === '[[1.3,2]]' && (alQ[0] || '').startsWith('✅'),
-        `المعروض: ${JSON.stringify(shownQ)} · أُرسل: ${JSON.stringify(server.calls)} · التنبيه: «${alQ[0]}»`);
-    const q6 = await interact({ only: 'delivery', language: 'ar', typed: '1.5', srv: { p: 1.3, max: 72 } });
-    check('⑩ والنصفُ المخفيُّ الشاذّ يُرسَل كما على الخادم (بطاقةُ التوصيل والاستلامُ ١٫٣)',
-        JSON.stringify(q6.calls) === '[[1.3,1.5]]' && (q6.alerts[0] || '').startsWith('✅'),
-        `أُرسل: ${JSON.stringify(q6.calls)} · التنبيه: «${q6.alerts[0]}»`);
-    const q7 = await interact({ only: 'pickup', language: 'ar', typed: '١٫٣', srv: { p: 1.3, max: 72 } });
-    check('⑩ وما كُتب يُفحص ولو طابق المحفوظَ الشاذَّ معنىً («١٫٣» فوق «1.3» ⇒ رفض)',
-        q7.calls.length === 0 && q7.alerts[0] === STEP_AR, `أُرسل: ${JSON.stringify(q7.calls)} · التنبيه: «${q7.alerts[0]}»`);
-    // 🪤 ما **عرضته البطاقة** لا النصُّ المتوقَّع: فحصُ الثابتين مرّ والبطاقةُ تعرض العربيّة للإنجليزيّ (كسرةٌ أمسكته).
-    const shownStep = [q1.alerts[0] || '', q2.alerts[0] || ''];
-    check('⑩ ولا رقمَ مدّةٍ في الرسالة المعروضة، والإنجليزيّةُ بلا حرفٍ عربيّ',
-        shownStep.every(Boolean) && !shownStep.some((t) => /[0-9٠-٩]/.test(t)) && !/[\u0600-\u06FF]/.test(shownStep[1]),
-        shownStep.join(' · '));
-})().catch((err) => check('التفاعلُ اكتمل بلا استثناء', false, String(err && err.stack || err)))
-    .finally(() => {
-        finished = true;
-        if (fail) { console.log(`\n❌ ${pass} ناجح · ${fail} فاشل\n`); process.exit(1); }
-        console.log(`\n✅ ${pass}/${pass} — البطاقةُ تقول جملةَ ناصر، وتقول للتوصيل ما يصدق عليه، وتحفظ ما كُتب\n`);
-    });
+suite('بطاقتا مهلة الحجز', CASES, BREAKS);

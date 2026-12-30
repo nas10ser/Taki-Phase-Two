@@ -25,7 +25,7 @@ const check = (name, ok, detail) => {
     if (!ok && detail) console.log(`      ${detail}`);
     ok ? pass++ : fail++;
 };
-const BASE = { isRTL: true, hasVariants: false, variantPiecesTotal: 0, selectedKm: null, holdText: 'ساعتان' };
+const BASE = { isRTL: true, hasVariants: false, variantPiecesTotal: 0, selectedKm: null, holdHours: 2, holdText: 'ساعتان' };
 const run = (o) => bookingPreflight({ ...BASE, ...o });
 const has = (arr, needle) => arr.some(x => x.includes(needle));
 

@@ -6,8 +6,12 @@
  */
 const { tr, lang } = require('./i18n');   // request-scoped translation (ar/en) — v11.85
 const { arCount } = require('../../shared/arPlural');
-const { DAY, foldView, hasHours, parseDayText, riyadhNow, timeToMin, viewOf, weekView } = require('../../shared/storeHours');
+const { DAY, foldView, hasHours, opensAgainWithin, parseDayText, riyadhNow, timeToMin, viewOf, weekView } = require('../../shared/storeHours');
 const CLOSING_SOON_MIN = 60;   // «يغلق قريباً» = خلال ساعة
+
+/** v17.57 — «استلم قبل الإغلاق» لمن تنتهي مهلتُه قبل أن يفتح المتجرُ ثانيةً وحده: توأمُ `closesOnPickup` في الموقع. */
+const closesOnPickup = (wh, os, hold, now = Date.now()) => !!(os && os.configured && os.open) && os.closes_in_min != null && os.closes_in_min <= CLOSING_SOON_MIN
+    && !opensAgainWithin(wh, riyadhNow(new Date(now)), ((hold.until || now + hold.pickup * 3600000) - now) / 60000);
 
 /**
  * مدّة بشرية: «ساعتين و٢٠ دقيقة» · «٤٠ دقيقة» · «11 ساعة».
@@ -195,4 +199,4 @@ function closedMsg(kind, result, esc, ch) {
     return tr(K.winMsg, mins != null ? tr(K.winIn, mins) : '', E(windowLabel(result && result.windows)));
 }
 
-module.exports = { fmtMins, fmtClock, statusText, todayLine, weekLines, setHours, hoursOff, hoursBack, savedHours, hoursScreen, changeHours, CLOSING_SOON_MIN, hasWindows, windowShifts, windowLabel, windowLines, windowOpenNow, closedMsg };
+module.exports = { fmtMins, fmtClock, statusText, todayLine, weekLines, setHours, hoursOff, hoursBack, savedHours, hoursScreen, changeHours, CLOSING_SOON_MIN, closesOnPickup, hasWindows, windowShifts, windowLabel, windowLines, windowOpenNow, closedMsg };

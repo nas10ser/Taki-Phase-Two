@@ -22,33 +22,10 @@ import { clickable } from '../utils/clickable';
 import { refusalText } from '../utils/serverRefusal';
 import QrImage from '../components/QrImage';
 import SelfCloseNotice from '../components/SelfCloseNotice';
+import HoldCountdown from '../components/HoldCountdown';
 import { useBandSurface } from '../utils/statusBand';
 import { useHeaderHeightRef } from '../hooks/useHeaderHeightRef';
 import { useMergedRef } from '../utils/statusBand';
-
-const BookingTimer: React.FC<{ expiry: number, onExpire: () => void }> = ({ expiry, onExpire }) => {
-    const [timeLeft, setTimeLeft] = useState(Math.max(0, expiry - Date.now()));
-
-    useEffect(() => {
-        const timer = setInterval(() => {
-            const newTime = Math.max(0, expiry - Date.now());
-            setTimeLeft(newTime);
-            if (newTime === 0) {
-                onExpire();
-                clearInterval(timer);
-            }
-        }, 1000);
-        return () => clearInterval(timer);
-    }, [expiry, onExpire]);
-
-    const h = Math.floor(timeLeft / 3600000);
-    const m = Math.floor((timeLeft % 3600000) / 60000);
-    const s = Math.floor((timeLeft % 60000) / 1000);
-
-    return (
-        <span>{String(h).padStart(2, '0')}:{String(m).padStart(2, '0')}:{String(s).padStart(2, '0')}</span>
-    );
-};
 
 /**
  * v14.06 — شريط طريقة الاستلام في بطاقة الطلب.
@@ -699,14 +676,7 @@ const Bookings: React.FC = () => {
                                                     انطلق مندوبه توقّفت مهلته — فعدّادٌ يتناقص عليهما يكذب
                                                     على المشتري ويُفزعه بلا سبب. */}
                                                 {holdRunning(booking, dlvStage[booking.barcode]) && booking.expiryTime > Date.now() && (
-                                                    <div style={{ background: 'var(--dark)', borderRadius: 16, padding: '12px 20px', marginBottom: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: '0.75rem', fontWeight: 800 }}>
-                                                            ⏰ {isRTL ? 'ينتهي خلال:' : 'Expires in:'}
-                                                        </div>
-                                                        <div style={{ color: 'white', fontFamily: 'monospace', fontSize: '1.2rem', fontWeight: 900 }}>
-                                                            <BookingTimer expiry={booking.expiryTime} onExpire={() => {}} />
-                                                        </div>
-                                                    </div>
+                                                    <HoldCountdown expiry={booking.expiryTime} isRTL={isRTL} />
                                                 )}
                                                 {/* v14.10 — بديل العدّاد حين تتوقّف المهلة: سطرٌ يقول السبب،
                                                     فلا يظنّ المشتري أن طلبه بلا حماية. */}

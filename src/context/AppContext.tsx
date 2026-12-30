@@ -155,7 +155,7 @@ interface AppContextType {
     completeBooking: (barcode: string) => Promise<boolean>;
     acknowledgeBooking: (barcode: string, note?: string) => Promise<boolean>;
     sendBookingMessage: (barcode: string, body: string, attachmentPath?: string | null) => Promise<void>;
-    fetchBookingMessages: (barcode: string) => Promise<void>;
+    fetchBookingMessages: (barcode: string) => Promise<boolean>;
     markBookingMessagesRead: (barcode: string) => Promise<void>;
     customPrompt: (message: string, opts?: { confirmLabel?: string }) => Promise<string | null>; // `null` = «إلغاء» وليست `''` (عيبُ v16.60: «إلغاء» كانت تُكمل التأكيد)
     refreshBookings: () => Promise<void>;
@@ -797,16 +797,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
      * 🪤 ولا يُستغنى عنه بـ`verifyAndReconnect`: تلك تكشف قناةً **ساقطة**،
      *    وهذه تحرس من حزمةٍ ضاعت وقناتُها «سليمة».
      */
+    const feedAt = useRef(0);           // آخرُ قراءةٍ وصلت أيّاً كان من طلبها، أو آخرُ محاولةٍ للاستطلاع نفسِه
     useEffect(() => {
-        let lastFeedPullAt = 0;
-        const HEALTHY_INTERVAL = 300_000;   // ٥ دقائق حين تكون القناة سليمة
+        const HEALTHY_INTERVAL = 330_000;   // والقناةُ سليمة: النبضُ يقرأ الموقعَ كلَّ خمس دقائق، فلا يُعاد معه بل بعده إن لم يقع
         const poll = () => {
             if (document.visibilityState !== 'visible') return;
             if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
             let healthy = false;
             try { healthy = realtimeService.isHealthy(); } catch { healthy = false; }
-            if (healthy && Date.now() - lastFeedPullAt < HEALTHY_INTERVAL) return;
-            lastFeedPullAt = Date.now();
+            if (Math.abs(Date.now() - feedAt.current) < (healthy ? HEALTHY_INTERVAL : 29_000)) return;
+            feedAt.current = Date.now();
             void refreshDeals();
         };
         const interval = setInterval(poll, 30000);
@@ -1994,10 +1994,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const barcode = generateBarcode();
 
         // v14.10 — المهلة صارت من مسؤولية الخادم وحده: مشغّل `tr_ad_set_booking_hold`
-        // يدهس ما نرسله هنا ويكتب المهلة الصحيحة بحسب نوع الطلب (استلام ساعتان ·
-        // توصيل ستّ ساعات · تُضبط من صفّ `platform_settings.booking_holds` وحده).
-        // ما نحسبه هنا قيمةٌ تفاؤلية تُعرض ثوانيَ حتى يصل الصفّ الحقيقي عبر
-        // Realtime، فلا يرى المشتري بطاقةً بلا عدّاد.
+        // يدهس ما نرسله هنا ويكتب المهلة الصحيحة: من متجرها، ثمّ من `platform_settings.booking_holds`.
+        // وهذه قيمةٌ مؤقّتة حتى يُجيب الحفظُ بما كتبه الخادم (v17.57): قد تكون شهراً لا ساعتين.
         // v12.07 (يبقى قائماً) — لا تُقصّ المهلة أبداً إلى نهاية العرض.
         const now = Date.now();
         const optimisticHoldMs = (fulfillment === 'delivery' ? 6 : 2) * 60 * 60 * 1000;
@@ -2068,7 +2066,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const settled = new Promise<{ ok: boolean; error?: string }>(res => { settle = res; });
         const reject = (m: string) => settle({ ok: false, error: m });
 
-        bookingRepository.save(booking as any).then(() => {
+        bookingRepository.save(booking as any).then((until) => {
+            if (until) setBookings(prev => prev.map(b => (b.barcode === barcode ? { ...b, expiryTime: until } : b)));
             settle({ ok: true });
             // v14.80 — تُوسَم الجلسة «حجزت» فيصير التحويل قابلاً للقياس:
             // «كم زائراً من انستقرام حجز فعلاً» لا «كم زائراً جاء».
@@ -2202,9 +2201,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const fetchBookingMessages = useCallback(async (barcode: string) => {
         try {
             const messages = await bookingRepository.getMessages(barcode);
-            setBookings(prev => prev.map(b => b.barcode === barcode ? { ...b, messages } : b));
+            setBookings(prev => prev.map(b => b.barcode === barcode ? { ...b, messages } : b)); return true;
         } catch (e: any) {
-            console.warn('fetchBookingMessages failed:', e?.message || e);
+            console.warn('fetchBookingMessages failed:', e?.message || e); return false;
         }
     }, []);
 
@@ -2257,7 +2256,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // عنه وحده، وتُخرج ما حُذف. وإن تعذّرت بقي ما على الشاشة وما حُفظ من الزيارة السابقة.
     const refreshDeals = useCallback(async () => {
         const page = await dealRepository.getFeedPage();
-        if (!page.ok) return false;
+        if (!page.ok) return false; feedAt.current = Date.now();
         const next = settleFeed(page);
         setDeals(prev => {
             const list = next(prev);
@@ -2406,7 +2405,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                         const known = prev.find(b => b.barcode === updated.barcode);
                         if (known) {
                             return prev.map(b => b.barcode === updated.barcode
-                                ? { ...b, status: reconcileStatusRef.current(b.status, updated.status), notes: updated.notes || b.notes }
+                                ? { ...b, status: reconcileStatusRef.current(b.status, updated.status), notes: updated.notes || b.notes, expiryTime: updated.expiry_time ?? b.expiryTime, completedAt: updated.completed_at ? Date.parse(updated.completed_at) : b.completedAt }
                                 : b);
                         }
                         return prev;

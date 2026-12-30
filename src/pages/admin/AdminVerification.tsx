@@ -28,8 +28,7 @@ import { DupAttemptsCard } from '../../components/admin/verification/DupAttempts
 import { WathqCard } from '../../components/admin/verification/WathqCard';
 import { VerificationReview } from '../../components/admin/verification/VerificationReview';
 import {
-    QUEUE_STATUSES, statusMeta, kindLabel, hoursSince, DAYS, STORES, REQUESTS,
-} from '../../components/admin/verification/verificationStatus';
+    QUEUE_STATUSES, statusMeta, kindLabel, hoursSince, DAYS, STORES, REQUESTS, updateLabel } from '../../components/admin/verification/verificationStatus';
 import { verificationRepository } from '../../repositories/verificationRepository';
 import type {
     AdminVerificationRow, VerificationStats, VerificationStatus,
@@ -237,7 +236,7 @@ const AdminVerification: React.FC = () => {
                                 </div>
                                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                                     <VerificationPill status={r.status} />
-                                    {r.current && <AdmPill tone="info">🔄 تحديث سجل متجر موثّق</AdmPill>}
+                                    {r.current && <AdmPill tone="info">{updateLabel(r.docKind)}</AdmPill>}
                                     {r.dupNumber && <AdmPill tone="bad">⚠️ نفس الرقم في طلبٍ آخر</AdmPill>}
                                     {!r.nameMatches && <AdmPill tone="warn">⚠️ الاسم لا يطابق اسم المتجر</AdmPill>}
                                     {overdue && (

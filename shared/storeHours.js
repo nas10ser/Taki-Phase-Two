@@ -128,6 +128,22 @@ function hoursStatus(wh, at) {
     return { configured: true, open: false };
 }
 
+/**
+ * محلٌّ مفتوحٌ يوشك أن يُغلق: أيفتح ثانيةً ويبقى بعد فتحه ساعةٌ من مهلة الطلب؟ من كان كذلك لا يُستعجل إلى الإغلاق.
+ * 🪤 قاعدةُ `notify_shops_closing_soon` نفسُها (هجرة v17.57): ما يتغيّر هنا يتغيّر هناك.
+ * @param {unknown} wh
+ * @param {{ dow: number, min: number }} at
+ * @param {number} leftMin ما بقي من المهلة بالدقائق
+ * @returns {boolean}
+ */
+function opensAgainWithin(wh, at, leftMin) {
+    const now = hoursStatus(wh, at);
+    if (!now.open || now.closesInMin === undefined) return now.open;
+    const gap = now.closesInMin + 1, min = at.min + gap;
+    const next = hoursStatus(wh, { dow: (at.dow + Math.floor(min / DAY)) % 7, min: min % DAY });
+    return next.open || (next.opensInMin !== undefined && gap + next.opensInMin + 60 < leftMin);
+}
+
 /** يومٌ مفتوحٌ من أوّله إلى آخره — ولو كُتب فترتين متلاصقتين: فجرُه من ليلة أمس، وبقيّتُه منه. */
 const isWhole = (spans) => merge(spans).some((s) => s[0] === 0 && s[1] === DAY);
 
@@ -262,5 +278,5 @@ function parseDayText(text) {
 }
 
 module.exports = {
-    DAY, MIDNIGHT, MAX_PERIODS, timeToMin, minToTime, riyadhNow, hasHours, hoursStatus, viewOf, weekView, foldView, parseDayText,
+    DAY, MIDNIGHT, MAX_PERIODS, timeToMin, minToTime, riyadhNow, hasHours, hoursStatus, opensAgainWithin, viewOf, weekView, foldView, parseDayText,
 };

@@ -27,8 +27,10 @@
  * 🪤 والوحدةُ **نقيّة** بلا React: تُختبر بالقيم في `scripts/check-preflight.js`.
  */
 
-/** أبعدُ مسافةٍ يُعقل معها الاستلامُ ضمن مهلة الحجز. */
+/** أبعدُ مسافةٍ يُعقل معها الاستلامُ ضمن مهلة حجزٍ قصيرة. */
 export const MAX_PICKUP_KM = 100;
+/** ومن هذه المهلة فأطول لا تُمنع مسافة (v17.57): من أمامه يومٌ أو أسبوعٌ يصل من مدينةٍ أخرى. */
+const FAR_IS_FINE_HOURS = 24;
 
 export interface PreflightInput {
     isRTL: boolean;
@@ -50,7 +52,8 @@ export interface PreflightInput {
     deliveryPossible?: boolean;
     /** للعرض فروعٌ متعدّدة ⇒ يصحّ قولُ «في الفرع المختار». وإلّا فلا فرعَ أصلاً. */
     multiBranch?: boolean;
-    /** نصّ مهلة الاستلام جاهزاً («ساعتان» / «two hours») */
+    /** مهلة الاستلام بالساعات، ونصُّها جاهزاً («ساعتان» / «two hours») */
+    holdHours: number;
     holdText: string;
 }
 
@@ -96,7 +99,7 @@ export const bookingPreflight = (i: PreflightInput): string[] => {
     }
 
     // المسافة: الفرعُ **المختار** هو الذي سيستلم منه، لا الأقرب.
-    if (!i.deliveryPossible && i.selectedKm != null && i.selectedKm > MAX_PICKUP_KM) {
+    if (!i.deliveryPossible && i.holdHours < FAR_IS_FINE_HOURS && i.selectedKm != null && i.selectedKm > MAX_PICKUP_KM) {
         const nearerIsUsable = i.nearestKm != null && i.nearestKm <= MAX_PICKUP_KM && i.nearestName
             && i.nearestName !== i.selectedName;
         out.push(nearerIsUsable

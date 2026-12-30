@@ -30,13 +30,14 @@ import { useBranchPhones } from '../hooks/useBranchPhones';
 import BranchContactRow from '../components/BranchContactRow';
 import { locLabel, normalizeArabicNumerals, openExternalUrl, resolveDealLocation, isDealComingSoon, isDealExpiredByTime, formatComingSoonRemaining, dealLifespanStart, getLovedBadge, getDistance, storeAvatar, waLink  } from '../utils/helpers';
 import { settledOrTimeout, unknownResultText } from '../utils/stuckGuard';
-import { getShopStatus, fmtDuration, CLOSING_SOON_MIN } from '../utils/workingHours';
+import { closesOnPickup, getShopStatus, fmtDuration } from '../utils/workingHours';
 import { dealWindowState } from '../utils/dealWindow';
 import { ShopHoursCard, DealWindowNote } from '../components/DealHours';
 import { thumbUrl, imgFallback, hideBrokenImg, heroUrl, heroSrcSet, HERO_SIZES } from '../utils/thumb';
 import { dealQuantityCeiling } from '../utils/dealQuantity'; import { qtyPillStyle } from '../utils/dealBadges';
 import ImageZoomViewer from '../components/ImageZoomViewer';
-import { holdLabel } from '../utils/bookingHold';
+import { HOUR_MS, windowLabel } from '../utils/pickupWindow';
+import HoldNotice from '../components/HoldNotice';
 import { arCount, LOCATIONS, MINUTES } from '../utils/arPlural';
 import { useStoreHold } from '../hooks/useStoreHold';
 import StorePolicies from '../components/StorePolicies';
@@ -884,7 +885,7 @@ const DealDetails: React.FC = () => {
             picks: variants.map(v => ({ label: v.label, sel: varSel[v.id] || 0, cap: variantCapHere(v) })),
             selectedKm: sortedLocations ? num(sel?.distance) : nearestDistanceKm,
             selectedName: sel?.name, nearestKm: num(near?.distance), nearestName: near?.name,
-            deliveryPossible: o?.deliveryPossible, holdText: holdLabel(holdHours.pickup, isRTL),
+            deliveryPossible: o?.deliveryPossible, holdHours: holdHours.pickup, holdText: windowLabel(holdHours.pickup, isRTL),
         });
     }, [sortedLocations, activeLoc, selectedLocId, dealLocations, isRTL, variants, variantPiecesTotal,
         varSel, variantCapHere, nearestDistanceKm, holdHours.pickup]);
@@ -1363,13 +1364,13 @@ const DealDetails: React.FC = () => {
     // the timestamp passes without a refresh.
     const offMarket = deal.status !== 'active' || isDealExpiredByTime(deal);
     const isComingSoon = !offMarket && isDealComingSoon(deal);
-    // ساعات عمل المحل — مغلق يمنع الحجز، وقرب الإغلاق (`CLOSING_SOON_MIN`) يحذّر قبل التأكيد. v11.77
+    // ساعات عمل المحل — مغلق يمنع الحجز، وقرب الإغلاق يحذّر قبل التأكيد من لا يدرك يومَ عملٍ آخر (`closesOnPickup`).
     const shopWH = (storeProfiles[deal.storeId] as any)?.workingHours;
     const shopStatus = getShopStatus(shopWH);
     const shopClosed = shopStatus.configured && !shopStatus.open;
     // v16.83 — نافذةُ إتاحةٍ يوميّةٌ للعرض نفسِه (مستقلّةٌ عن ساعاتِ المحل)
     const dealWin = dealWindowState(deal?.dailyWindows, isRTL);
-    const closingSoon = shopStatus.configured && shopStatus.open && (shopStatus.closesInMin ?? 99999) <= CLOSING_SOON_MIN;
+    const closingSoon = !isDelivery && closesOnPickup(shopWH, holdHours.pickupUntil ?? Date.now() + holdHours.pickup * HOUR_MS);
     const winClosed = dealWin.gated && !dealWin.open;   const canBook = !offMarket && !isSoldOut && !isComingSoon && !shopClosed && !winClosed;   // v16.90 — نافذةٌ مغلقة تُقفل كما يُقفل المحل
 
     // v13.13 (طلب ناصر): فحص حدود التاجر (كمية الحجز الواحد + عدد المرات + مدة
@@ -1436,7 +1437,7 @@ const DealDetails: React.FC = () => {
         if (isComingSoon) return;
 
         // Working-hours gate (v11.77). Closed → block with the time to opening.
-        // Closing in <2h → warn (the buyer must still collect within the window).
+        // Closing soon → warn a buyer whose hold ends before the shop opens again.
         if (shopClosed) {
             customAlert(isRTL
                 ? `🔒 المحل مغلق الآن${shopStatus.opensInMin != null ? ` — يفتح بعد ${fmtDuration(shopStatus.opensInMin, true)}` : ''}\nلا يمكنك الحجز إلا بعد أن يفتح المحل.`
@@ -2584,7 +2585,7 @@ const DealDetails: React.FC = () => {
                                 </div>
                             ) : (
                                 <>
-                                    {closingSoon && !booked && (
+                                    {closingSoon && holdHours.loaded && !booked && (
                                         <div style={{ background: 'rgba(245,158,11,0.14)', border: '1px solid #f59e0b', color: 'var(--text-primary)', borderRadius: 14, padding: '10px 12px', marginBottom: 10, fontSize: '0.8rem', fontWeight: 800, textAlign: 'center' }}>
                                             ⏰ {isRTL ? `المحل سيغلق بعد ${fmtDuration(shopStatus.closesInMin!, true)} — تأكد أنك تستلم قبل الإغلاق` : `Shop closes in ${fmtDuration(shopStatus.closesInMin!, false)} — collect before closing`}
                                         </div>
@@ -3234,48 +3235,7 @@ const DealDetails: React.FC = () => {
                                 </span>
                         </div>
 
-                        <div style={{
-                            display: 'flex', gap: 10, alignItems: 'flex-start',
-                            background: 'rgba(245, 158, 11, 0.12)',
-                            border: '1px solid rgba(245, 158, 11, 0.35)',
-                            borderRadius: 16, padding: '14px 16px', marginBottom: 18,
-                        }}>
-                            <span style={{ fontSize: '1.2rem', lineHeight: 1.2 }}>⏳</span>
-                            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.7 }}>
-                                {isDelivery ? (
-                                    isRTL ? (
-                                        <>
-                                            <span style={{ fontWeight: 900 }}>طلب توصيل — مهلته {holdHours.deliveryLabelAr}.</span>{' '}
-                                            يجهّز المتجر طلبك ويرسله إلى عنوانك المحفوظ. تابع حالته من «حجوزاتي»،
-                                            وتأكّد أن جوالك متاح ليصل إليك المندوب.{' '}
-                                            <span style={{ fontWeight: 900 }}>وتتوقّف المهلة تماماً بمجرّد أن ينطلق المندوب</span>،
-                                            والطلب المدفوع بالبطاقة لا يُلغى تلقائياً أبداً.
-                                        </>
-                                    ) : (
-                                        <>
-                                            <span style={{ fontWeight: 900 }}>Delivery order — {holdHours.delivery}-hour window.</span>{' '}
-                                            The store prepares it and sends it to your saved address. Track it in “My bookings”,
-                                            and keep your phone reachable for the courier.{' '}
-                                            <span style={{ fontWeight: 900 }}>The clock stops the moment the courier departs</span>,
-                                            and a card-paid order is never auto-cancelled.
-                                        </>
-                                    )
-                                ) : isRTL ? (
-                                    <>
-                                        <span style={{ fontWeight: 900 }}>مدة الحجز {holdHours.pickupLabelAr}.</span>{' '}
-                                        يُرجى استلام طلبك من المتجر خلال <span style={{ fontWeight: 900 }}>{holdHours.pickupLabelAr}</span> من تأكيد الحجز.
-                                        وعند انتهاء المهلة دون استلام، يُلغى حجزك تلقائياً ويعود المنتج للبيع — دون أي التزام عليك.
-                                    </>
-                                ) : (
-                                    <>
-                                        <span style={{ fontWeight: 900 }}>Your booking is valid for {holdHours.pickup} hours only.</span>{' '}
-                                        Please collect your order from the store within <span style={{ fontWeight: 900 }}>{holdHours.pickup} hours</span> of
-                                        confirming. If the window passes without pickup, the booking is cancelled automatically and the
-                                        item is released back for sale — at no obligation to you.
-                                    </>
-                                )}
-                            </div>
-                        </div>
+                        <HoldNotice hold={holdHours} delivery={isDelivery} isRTL={isRTL} />
 
                         {bookBlockedReason && (
                             <div style={{ marginBottom: 10, padding: '11px 13px', borderRadius: 14, background: 'var(--gray-100)', border: '1px solid var(--border-color)', fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-secondary)', lineHeight: 1.6 }}>

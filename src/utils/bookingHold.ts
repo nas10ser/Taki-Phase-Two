@@ -16,6 +16,7 @@
 // وما دون الواحد، فـ«٠٫٥ ساعات» و«٢٫٥ ساعات» كانتا تُكتبان جمعَ قلّة —
 // ومهلة الحجز تقبل كسوراً فوق أرضيّتها (١٫٥). `arCount` تعامل الكسر معاملة المفرد.
 import { arCount, HOURS, MINUTES, DAYS, enCount } from './arPlural';
+import { HOUR_MS, windowLabel } from './pickupWindow';
 
 const arHours = (n: number): string => arCount(n, HOURS);
 const arHoursGen = (n: number): string => arCount(n, HOURS, true);
@@ -36,8 +37,8 @@ export const holdLabelGen = (n: number, isRTL: boolean): string =>
  *    فصار دالّةً واحدة، واختبارُها على المثنّى (حيث تفترق الصيغتان).
  */
 export const holdRangeLabel = (lo: number, hi: number, isRTL: boolean): string =>
-    isRTL ? `بين ${holdLabelGen(lo, true)} و${holdLabelGen(hi, true)}`
-          : `between ${holdLabel(lo, false)} and ${holdLabel(hi, false)}`;
+    isRTL ? `بين ${windowLabel(lo, true, true)} و${windowLabel(hi, true, true)}`
+          : `between ${windowLabel(lo, false)} and ${windowLabel(hi, false)}`;
 
 /**
  * v17.26 — خطوةُ مهلة الحجز: **ربعُ ساعة**، في بطاقة المدير وبطاقة التاجر معاً.
@@ -134,6 +135,17 @@ export const minutesLabelGen = (n: number, isRTL: boolean): string =>
     isRTL ? arMinutesGen(n) : enMinutes(n);
 
 /**
+ * ما بقي، كما يقوله بشرٌ بعد «بعد» (v17.57): دقائقُ دون الساعة، ثمّ ساعاتٌ ودقائق، ومن يومين بالأيّام والساعات.
+ * كان يُقال بالدقائق وحدها، ومهلةُ شهرٍ تقول «44630 دقيقة». وتوأمُه `waitLabel` في `server/lib/holds.js`.
+ */
+export const waitLabelGen = (mins: number, isRTL: boolean): string => {
+    if (mins < 60) return minutesLabelGen(mins, isRTL);
+    if (mins >= 2880) return windowLabel(Math.ceil(mins / 60), isRTL, true);
+    const rest = mins % 60;
+    return windowLabel((mins - rest) / 60, isRTL, true) + (rest ? `${isRTL ? ' و' : ' and '}${minutesLabelGen(rest, isRTL)}` : '');
+};
+
+/**
  * مدّةٌ بالدقائق تُصاغ بأكبرِ وحدةٍ تنطبق تماماً (v16.60).
  *
  * 🔴 سببُها عيبٌ قائمٌ قِيس، لا ميزةٌ جديدة: مهلةُ «إعادة الحجز» تُخزَّن
@@ -192,6 +204,9 @@ export interface SelfCloseInput {
 export const isAcknowledged = (b: SelfCloseInput): boolean =>
     b.acknowledgedAt != null || b.status === 'acknowledged';
 
+/** أطولُ انتظارٍ لمن لم يؤكّد له المتجر، ولو بقي طلبُه محجوزاً شهراً. */
+const UNCONFIRMED_WAIT_MS = 72 * HOUR_MS;
+
 /**
  * لحظةُ فتح الزرّ بالمللي — توأمُ `taki_self_close_opens_at`، ولا تكون عدماً.
  * 🔴 والسقفُ (`expiry − دقيقة`) ليس تجميلاً: بدونه مهلةُ ١٥ دقيقة مع تأكيدٍ
@@ -208,7 +223,8 @@ export const selfCloseOpensAt = (b: SelfCloseInput, minutes: number): number => 
     const ackAt = (b.acknowledgedAt != null && Number.isFinite(Number(b.acknowledgedAt)))
         ? Math.max(booked + ms, Number(b.acknowledgedAt) + ms)
         : b.status === 'acknowledged' ? booked + ms : Number.POSITIVE_INFINITY;
-    const fallback = Math.max(booked + ms, (expiry > 0 ? expiry : Number.POSITIVE_INFINITY) - ms);
+    const fallback = Math.max(booked + ms, Math.min((expiry > 0 ? expiry : Number.POSITIVE_INFINITY) - ms,
+        booked > 0 ? booked + UNCONFIRMED_WAIT_MS : Number.POSITIVE_INFINITY));
     const raw = Math.min(ackAt, fallback);
     return expiry > 0 ? Math.min(raw, expiry - 60000) : raw;
 };
@@ -224,6 +240,6 @@ export const selfCloseState = (
         kind: 'waiting',
         seconds: left,
         acknowledged: isAcknowledged(b),
-        label: (isRTL: boolean) => minutesLabelGen(mins, isRTL),
+        label: (isRTL: boolean) => waitLabelGen(mins, isRTL),
     };
 };

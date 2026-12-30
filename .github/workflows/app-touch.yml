@@ -1,0 +1,131 @@
+name: لمسُ الصفحة الرئيسية — يُقاس بإصبعٍ على محاكي آيفون
+
+# شريطُ التصنيفات يتحرّك بحركةٍ مائلة، ولمسةٌ إلى أسفل لا تُحدّث الصفحة، وسحبةٌ طويلةٌ تُحدّثها (بلاغُ ناصر ٣٠ ديسمبر).
+# والنسخةُ القديمةُ تُقاس معها ويجب أن تسقط: قياسٌ لا يكشف العيبَ المعروف لا يشهد للجديدة.
+#   Actions ← هذا السير ← Run workflow. قبل كلّ تغييرٍ في `pullGesture.ts` أو في أشرطة الصفحة الرئيسية.
+on:
+  workflow_dispatch:
+    inputs:
+      old:
+        description: إيداعُ النسخة القديمة التي يجب أن يكشفها القياس
+        default: 36417eb498fcecc68a517f38b568e3d8bd60010b
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-touch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      matrix:
+        kind: [new, old]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.kind == 'old' && inputs.old || github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm ci
+
+      - name: بناءُ الموقع
+        env:
+          V_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          V_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "${V_SUPABASE_URL:-}" ];      then export SUPABASE_URL="${V_SUPABASE_URL}"; fi
+          if [ -n "${V_SUPABASE_ANON_KEY:-}" ]; then export SUPABASE_ANON_KEY="${V_SUPABASE_ANON_KEY}"; fi
+          node scripts/native-env.js
+          node printprobe/build-web.js > "${RUNNER_TEMP}/web.log" 2>&1 || { tail -40 "${RUNNER_TEMP}/web.log"; exit 1; }
+          ls dist | wc -l
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-${{ matrix.kind }}
+          path: dist
+          retention-days: 1
+
+  touch:
+    needs: web
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: web
+
+      - name: اختيارُ آيفون وبدؤه
+        id: sim
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun simctl list devices available -j > "${RUNNER_TEMP}/devices.json"
+          node -e '
+            const fs = require("fs"), j = JSON.parse(fs.readFileSync(process.argv[1], "utf8")), all = [];
+            for (const [rt, list] of Object.entries(j.devices)) {
+              const m = /iOS-(\d+)-(\d+)/.exec(rt); if (!m) continue;
+              for (const d of list) if (d.isAvailable && /^iPhone/.test(d.name)) all.push({ ...d, v: +m[1] * 100 + +m[2] });
+            }
+            all.sort((a, b) => b.v - a.v);
+            const one = ["iPhone 17 Pro", "iPhone 17", "iPhone 16 Pro"].map((n) => all.find((d) => d.name === n)).find(Boolean) || all[0];
+            if (!one) { console.error("لا محاكيَ آيفون"); process.exit(1); }
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `id=${one.udid}\nname=${one.name} (iOS ${Math.floor(one.v / 100)}.${one.v % 100})\n`);
+            console.log(one.name, one.v);
+          ' "${RUNNER_TEMP}/devices.json"
+          xcrun simctl boot "${{ steps.sim.outputs.id }}" 2>/dev/null || true
+
+      - name: اللمسُ على النسختين
+        env:
+          PHONE: ${{ steps.sim.outputs.id }}
+          LABEL: ${{ steps.sim.outputs.name }}
+        run: |
+          set -uo pipefail
+          xcrun simctl boot "${PHONE}" 2>/dev/null || true
+          xcrun simctl bootstatus "${PHONE}" -b > /dev/null
+          BAD=0
+          one() {
+            local kind="$1" port="$2" old="$3"
+            node touchprobe/serve.js "web/web-${kind}" "${port}" > "${RUNNER_TEMP}/serve-${kind}.log" 2>&1 &
+            sleep 2
+            curl -fsS "http://127.0.0.1:${port}/" | grep -c 'touch-probe.js' || { cat "${RUNNER_TEMP}/serve-${kind}.log"; return 1; }
+            xcrun simctl openurl "${PHONE}" "http://127.0.0.1:${port}/"
+            TEST_RUNNER_TAKI_OLD="${old}" xcodebuild test -project ios/PrintUITests/PrintUITests.xcodeproj -scheme PrintUITests \
+              -only-testing:PrintUITests/TouchFeelTests \
+              -destination "id=${PHONE}" -derivedDataPath "${RUNNER_TEMP}/dd-touch" \
+              -resultBundlePath "${RUNNER_TEMP}/touch-${kind}.xcresult" > "${RUNNER_TEMP}/touch-${kind}.log" 2>&1
+            local rc=$?
+            grep -E "TAKI_UI|error:|\*\* " "${RUNNER_TEMP}/touch-${kind}.log" | cut -c1-400 | awk '!seen[$0]++' | head -40
+            [ "${rc}" -eq 0 ] || tail -20 "${RUNNER_TEMP}/touch-${kind}.log"
+            grep "TAKI_UI" "${RUNNER_TEMP}/touch-${kind}.log" | awk '!seen[$0]++' | while IFS= read -r line; do echo "::notice title=touch ${kind} ${LABEL}::${line}"; done
+            return "${rc}"
+          }
+          one new 8080 0 || BAD=1
+          one old 8081 1 || BAD=1
+          exit "${BAD}"
+
+      - name: اللقطاتُ والنتيجة
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: touch-results
+          path: |
+            ${{ runner.temp }}/touch-*.log
+            ${{ runner.temp }}/touch-*.xcresult
+          retention-days: 7

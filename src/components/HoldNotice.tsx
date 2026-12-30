@@ -1,0 +1,72 @@
+/**
+ * HoldNotice — كم يبقى الطلبُ محجوزاً، في ورقة الحجز قبل التأكيد (v17.57)
+ *
+ * خرج من `DealDetails` حين صار للمهلة ثلاثُ صور: ساعاتٌ، وأيّامٌ، وموعدٌ بتاريخٍ ووقت. وما يُقال هنا وعدٌ يكتبه
+ * مشغّلُ القاعدة على الطلب بعد لحظة (`useStoreHold` يقرؤه من الدالّة نفسها).
+ * 🪤 «خلال» تجرّ: كانت «خلال ساعتان» في الجملة الثانية.
+ */
+import React from 'react';
+import type { StoreHold } from '../hooks/useStoreHold';
+import { momentLabel, windowLabel } from '../utils/pickupWindow';
+
+const B: React.FC<{ children: React.ReactNode }> = ({ children }) => <span style={{ fontWeight: 900 }}>{children}</span>;
+
+export const HoldNotice: React.FC<{ hold: StoreHold; delivery: boolean; isRTL: boolean }> = ({ hold, delivery, isRTL }) => {
+    const until = hold.pickupUntil;
+    return (
+        <div style={{
+            display: 'flex', gap: 10, alignItems: 'flex-start',
+            background: 'rgba(245, 158, 11, 0.12)',
+            border: '1px solid rgba(245, 158, 11, 0.35)',
+            borderRadius: 16, padding: '14px 16px', marginBottom: 18,
+        }}>
+            <span style={{ fontSize: '1.2rem', lineHeight: 1.2 }}>⏳</span>
+            <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.7 }}>
+                {delivery ? (isRTL ? (
+                    <>
+                        <B>طلب توصيل — مهلته {windowLabel(hold.delivery, true)}.</B>{' '}
+                        يجهّز المتجر طلبك ويرسله إلى عنوانك المحفوظ. تابع حالته من «حجوزاتي»،
+                        وتأكّد أن جوالك متاح ليصل إليك المندوب.{' '}
+                        <B>وتتوقّف المهلة تماماً بمجرّد أن ينطلق المندوب</B>،
+                        والطلب المدفوع بالبطاقة لا يُلغى تلقائياً أبداً.
+                    </>
+                ) : (
+                    <>
+                        <B>Delivery order — held for {windowLabel(hold.delivery, false)}.</B>{' '}
+                        The store prepares it and sends it to your saved address. Track it in “My bookings”,
+                        and keep your phone reachable for the courier.{' '}
+                        <B>The clock stops the moment the courier departs</B>,
+                        and a card-paid order is never auto-cancelled.
+                    </>
+                )) : until ? (isRTL ? (
+                    <>
+                        <B>يبقى طلبك محجوزاً حتى {momentLabel(until, true)}.</B>{' '}
+                        يُرجى استلامه من المتجر قبل هذا الموعد. وعند مروره دون استلام، يُلغى حجزك تلقائياً
+                        ويعود المنتج للبيع — دون أي التزام عليك.
+                    </>
+                ) : (
+                    <>
+                        <B>Your order stays held until {momentLabel(until, false)}.</B>{' '}
+                        Please collect it from the store before then. If that time passes without pickup, the booking is
+                        cancelled automatically and the item is released back for sale — at no obligation to you.
+                    </>
+                )) : isRTL ? (
+                    <>
+                        <B>مدة الحجز {windowLabel(hold.pickup, true)}.</B>{' '}
+                        يُرجى استلام طلبك من المتجر خلال <B>{windowLabel(hold.pickup, true, true)}</B> من تأكيد الحجز.
+                        وعند انتهاء المهلة دون استلام، يُلغى حجزك تلقائياً ويعود المنتج للبيع — دون أي التزام عليك.
+                    </>
+                ) : (
+                    <>
+                        <B>Your booking is valid for {windowLabel(hold.pickup, false)} only.</B>{' '}
+                        Please collect your order from the store within <B>{windowLabel(hold.pickup, false)}</B> of
+                        confirming. If the window passes without pickup, the booking is cancelled automatically and the
+                        item is released back for sale — at no obligation to you.
+                    </>
+                )}
+            </div>
+        </div>
+    );
+};
+
+export default HoldNotice;

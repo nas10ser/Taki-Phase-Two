@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+/**
+ * يخدم بناءَ الموقع على جهاز القياس ومعه مسبارُ اللمس، ولا يغيّر في البناء ملفّاً:
+ *   node touchprobe/serve.js <مجلّد البناء> <المنفذ>
+ */
+'use strict';
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const [, , dir, port] = process.argv;
+const root = dir ? path.resolve(dir) : '';
+if (!root || !port || !fs.existsSync(path.join(root, 'index.html'))) {
+    console.error('❌ الاستعمال: node touchprobe/serve.js <مجلّدٌ فيه index.html> <المنفذ>');
+    process.exit(1);
+}
+const TYPES = {
+    '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
+    '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg',
+};
+const probe = fs.readFileSync(path.join(__dirname, 'probe.js'));
+const page = () => {
+    const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+    if (!/<body[\s>]/i.test(html)) throw new Error('لا <body> في index.html');
+    return html.replace(/<body([^>]*)>/i, (tag) => `${tag}<script src="/touch-probe.js"></script>`);
+};
+
+http.createServer((req, res) => {
+    const at = decodeURIComponent((req.url || '/').split('?')[0]);
+    const send = (code, type, body) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body); };
+    if (at === '/touch-probe.js') return send(200, TYPES['.js'], probe);
+    // عاملُ الخدمة يخدم صفحةً حفظها بلا المسبار
+    if (at === '/sw.js') return send(404, 'text/plain', '');
+    const file = path.join(root, path.normalize(at));
+    if (file.startsWith(root + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile() && file !== path.join(root, 'index.html')) {
+        return send(200, TYPES[path.extname(file)] || 'application/octet-stream', fs.readFileSync(file));
+    }
+    return path.extname(at) && at !== '/index.html' ? send(404, 'text/plain', '') : send(200, TYPES['.html'], page());
+}).listen(Number(port), '127.0.0.1', () => console.log(`يخدم ${root} على ${port}`));

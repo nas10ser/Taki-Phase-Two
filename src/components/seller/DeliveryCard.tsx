@@ -1173,7 +1173,7 @@ const DeliveryCard: React.FC<Props> = ({ userId, isRTL, onAlert }) => {
 
             {open && loaded && (
                 <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
-                    <HoldHoursCard only="delivery" />{/* v16.73 — أمرُ ناصر: مهلةُ التوصيل تنتقل إلى هنا. السببُ والفخُّ في ترويسة HoldHoursCard */}
+                    <HoldHoursCard />{/* v16.73 — أمرُ ناصر: مهلةُ التوصيل تنتقل إلى هنا. السببُ والفخُّ في ترويسة HoldHoursCard */}
                     {/* ── التشغيل ── */}
                     <DeliverySwitch t={t} enabled={enabled} savedOn={savedOn} onChange={setEnabled} block={block} />
 

@@ -5,13 +5,14 @@
  * جديدين كان الصواب **تقليصاً حقيقياً** لا رفعَ السقف: خرجت البطاقةُ بكاملها
  * — حالتُها وجلبُها وحفظُها — فصار لها ملفٌّ يُقرأ في جلسةٍ واحدة.
  *
- * والحقول خمسة، وكلُّها في مفتاحٍ واحد (`platform_settings.booking_holds`):
+ * والحقولُ كلُّها في مفتاحٍ واحد (`platform_settings.booking_holds`):
  *   • استلام · توصيل — افتراضُ المنصّة، **ويجوز للتاجر تجاوزُه** (v15.43).
  *   • شبكةُ أمانِ الطلب المنطلق — سقفٌ لطلبٍ انطلق مندوبه ولم يُختم.
- *   • أقصى ما يختاره التاجر — سقفُ المنصّة على اختيار التاجر (v15.43).
+ *   • أقصى مهلة الاستلام · أقصى مهلة التوصيل — سقفُ المنصّة على اختيار التاجر (v15.43)، وصارا اثنين في v17.57:
+ *     الاستلامُ يبلغ شهراً بأمر ناصر، ومخزونُ التوصيل لا يُحبس مثلَه.
  *   • مهلةُ الختم بلا كود — بالدقائق (v15.42).
  *
- * 🪤 والوحدةُ ليست واحدة: الخامسُ **بالدقائق**، فلو ورث كلمةَ «ساعة» من
+ * 🪤 والوحدةُ ليست واحدة: مهلةُ الختم **بالدقائق**، فلو ورث كلمةَ «ساعة» من
  *    البطاقة لقال المديرُ ١٠ وقصد دقائق فكُتبت ساعات — وهو خطأٌ لا يظهر إلا
  *    على طلبٍ حقيقيّ. فلكلّ حقلٍ وحدتُه ومداه نصّاً.
  * 🪤 ولا تُرسم الحقولُ قبل وصول قيمها: افتراضٌ معروضٌ ثمّ حفظٌ = كتابةُ رقمٍ
@@ -46,9 +47,10 @@ import {
     holdLabel, holdRangeLabel, minutesLabel, minutesLabelGen, parseHoldHours,
     HOLD_HOUR_STEP, onHoldStep, holdStepReason,
 } from '../../utils/bookingHold';
+import { windowLabel } from '../../utils/pickupWindow';
 import { AdmSection, AdmSkeleton, AdmError, AdmButton } from './ui';
 
-type Key = 'minHold' | 'pickup' | 'delivery' | 'safety' | 'maxHold' | 'selfClose';
+type Key = 'minHold' | 'pickup' | 'delivery' | 'safety' | 'maxPickup' | 'maxHold' | 'selfClose';
 
 interface FieldDef {
     key: Key;
@@ -73,8 +75,10 @@ const FIELDS: readonly FieldDef[] = [
       hint: 'افتراضُ المنصّة. التجهيز والطريق، وتتوقّف المهلة بمجرّد انطلاق المندوب. ويجوز للتاجر تغييرها.' },
     { key: 'safety', icon: '🛟', label: 'شبكة أمان الطلب المنطلق', unit: 'h', min: 1, max: 8760, step: HOLD_HOUR_STEP,
       hint: 'حدٌّ أقصى لطلبٍ انطلق مندوبه ولم يُغلقه التاجر — كي لا يُحبس المخزون للأبد. لا يملك التاجر تغييرها.' },
-    { key: 'maxHold', icon: '🚧', label: 'أقصى ما يختاره التاجر', unit: 'h', min: 1, max: 8760, step: HOLD_HOUR_STEP,
-      hint: 'سقفُك على اختيار التاجر. مهلةُ أسبوعٍ تُجمّد مخزوناً وتُفرّغ العرض، فهذا هو الحدّ الذي لا يتجاوزه.' },
+    { key: 'maxPickup', icon: '📅', label: 'أقصى مهلة الاستلام', unit: 'h', min: 1, max: 8760, step: HOLD_HOUR_STEP,
+      hint: 'سقفُك على مهلة الاستلام التي يختارها التاجر بالساعات أو بالأيام أو بتاريخٍ ووقت. وتُكتب هنا بالساعات.' },
+    { key: 'maxHold', icon: '🚧', label: 'أقصى مهلة التوصيل', unit: 'h', min: 1, max: 8760, step: HOLD_HOUR_STEP,
+      hint: 'سقفُك على مهلة التوصيل التي يختارها التاجر. المشتري ينتظر طلباً لم يخرج بعد، والكمّية محبوسةٌ باسمه طوالها.' },
     // 🪤 والسقفُ ١٢٠ لا ١٤٤٠: مهلةُ الحجز نفسُها ساعتان افتراضاً، فرقمٌ أكبر
     //    منها يُقفل الميزةَ على المنصّة كلّها بلا أن يقول أحدٌ شيئاً.
     // 🪤 v17.26 — وكانت «**تأكيد التاجر**» في التلميح نجمتين حرفيّتين على الشاشة:
@@ -109,11 +113,11 @@ const storedNote = (f: FieldDef, why: Exclude<RuleBreak, null>): string =>
     `⚠️ المحفوظُ الآن ${why === 'range' ? 'خارج مدى هذا الحقل'
         : f.unit === 'h' ? 'ليس بالساعة وأرباعها' : 'ليس عدداً صحيحاً من الدقائق'}، ويبقى كما هو ما لم تكتب غيره.`;
 
-const DEFAULTS: Record<Key, number> = { minHold: 1, pickup: 2, delivery: 6, safety: 72, maxHold: 72, selfClose: 10 };
+const DEFAULTS: Record<Key, number> = { minHold: 1, pickup: 2, delivery: 6, safety: 72, maxPickup: 744, maxHold: 72, selfClose: 10 };
 const JSON_KEY: Record<Key, string> = {
     minHold: 'min_hold_hours',
     pickup: 'pickup_hours', delivery: 'delivery_hours', safety: 'in_progress_hours',
-    maxHold: 'max_hold_hours', selfClose: 'self_close_minutes',
+    maxPickup: 'max_pickup_hours', maxHold: 'max_hold_hours', selfClose: 'self_close_minutes',
 };
 
 export const BookingHoldsCard: React.FC = () => {
@@ -127,6 +131,9 @@ export const BookingHoldsCard: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [err, setErr] = useState('');
     const [saving, setSaving] = useState(false);
+    // 🪤 v17.57 — سقفُ الاستلام تكتبه الهجرةُ في الصفّ: قبلها يحكم السقفُ الواحدُ المهلتين، فحقلٌ له يَعِد بما لا يُطبَّق.
+    const twoTops = JSON_KEY.maxPickup in rawValue;
+    const fields = FIELDS.filter((f) => f.key !== 'maxPickup' || twoTops);
 
     const load = useCallback(async () => {
         setLoading(true); setErr('');
@@ -164,7 +171,7 @@ export const BookingHoldsCard: React.FC = () => {
     const save = async () => {
         if (!vals || !stored) return;
         const n = {} as Record<Key, number>;
-        for (const f of FIELDS) {
+        for (const f of fields) {
             // 🔴 v17.26 (المراجعة) — ما لم يُمسّ يُكتب كما قُرئ، بلا فحص (السببُ في الترويسة).
             if (untouched(f.key)) { n[f.key] = stored[f.key]; continue; }
             // 🔴 v17.26 — رقمٌ نظيفٌ أو رفض (السببُ في الترويسة): كان `parseFloat` يقف عند
@@ -184,17 +191,20 @@ export const BookingHoldsCard: React.FC = () => {
         // التوصيل أقصر من الاستلام وعدٌ أقلّ لطلبٍ طريقُه أطول — نسأل ولا نمنع.
         if (n.delivery < n.pickup && !(await customConfirm(
             `⚠️ مهلة التوصيل (${n.delivery}) أقصر من مهلة الاستلام (${n.pickup}).\nطلب التوصيل يحتاج تجهيزاً وطريقاً، فالأقصر يُلغي طلبات صحيحة.\n\nهل تريد الحفظ رغم ذلك؟`))) return;
-        // 🔴 v15.49 — القياسُ على **أطولِ مهلةٍ ممكنة** لا على افتراضك: التاجر
+        // 🔴 v15.49 — القياسُ على **أطولِ مهلةِ توصيلٍ ممكنة** لا على افتراضك: التاجر
         //    يختار حتى `maxHold`، فمقارنةٌ بـ`delivery` (٦) تسكت عن ضبطٍ (٧٢
         //    و٧٢) حمايتُه صفر. و«يساوي» مثلُ «أقصر» — الفرقُ هو الهامشُ نفسه.
         //    والقاعدةُ تضمن ساعةً بعد مهلة كلِّ طلبٍ على الأقلّ، فالتحذيرُ عن
         //    ضيق الهامش لا عن إلغاءٍ صار مستحيلاً.
         if (n.safety <= Math.max(n.delivery, n.maxHold) && !(await customConfirm(
-            `⚠️ شبكة الأمان (${n.safety}) لا تتجاوز أطولَ مهلةٍ ممكنة (${Math.max(n.delivery, n.maxHold)}).\nفلن يبقى للطلب المنطلق إلا الحدُّ الأدنى الذي تضمنه القاعدة: ساعةٌ واحدة بعد انتهاء مهلته.\n\nهل تريد الحفظ رغم ذلك؟`))) return;
+            `⚠️ شبكة الأمان (${n.safety}) لا تتجاوز أطولَ مهلةِ توصيلٍ ممكنة (${Math.max(n.delivery, n.maxHold)}).\nفلن يبقى للطلب المنطلق إلا الحدُّ الأدنى الذي تضمنه القاعدة: ساعةٌ واحدة بعد انتهاء مهلته.\n\nهل تريد الحفظ رغم ذلك؟`))) return;
         // 🪤 وسقفُ التاجر أقصرُ من افتراضك يعني متجراً لا يستطيع أن يبلغ
         //    افتراضَك نفسَه — والقاعدة تقصّ اختيارَه عنده، فيبدو الافتراضُ كذباً.
-        if (n.maxHold < Math.max(n.pickup, n.delivery) && !(await customConfirm(
-            `⚠️ أقصى ما يختاره التاجر (${n.maxHold}) أقصر من افتراضك (${Math.max(n.pickup, n.delivery)}).\nالتاجر الذي يريد مهلةً كافتراضك لن يستطيع اختيارها.\n\nهل تريد الحفظ رغم ذلك؟`))) return;
+        const topPickup = twoTops ? n.maxPickup : n.maxHold;
+        for (const [name, top, usual] of [['الاستلام', topPickup, n.pickup], ['التوصيل', n.maxHold, n.delivery]] as const) {
+            if (top < usual && !(await customConfirm(
+                `⚠️ أقصى مهلة ${name} (${holdLabel(top, true)}) أقصر من افتراضك (${holdLabel(usual, true)}).\nالتاجر الذي يريد مهلةً كافتراضك لن يستطيع اختيارها.\n\nهل تريد الحفظ رغم ذلك؟`))) return;
+        }
 
         // 🔴 v15.46 — مهلةُ الختم تُقاس بالدقائق والمهلةُ بالساعات. فكلُّ قيمةٍ
         //    تقترب من **أرضيّة** مهلة التاجر تُفرّغ نافذةَ المتاجر الواقفة عليها
@@ -211,8 +221,8 @@ export const BookingHoldsCard: React.FC = () => {
             `⚠️ «قبل الختم بلا كود» (${minutesLabel(n.selfClose, true)}) أطولُ من مهلة الاستلام نفسِها (${holdLabel(n.pickup, true)}).\n`
             + `الزرُّ لن يُفتح إلا قبل انتهاء الطلب بدقيقة.\n\nهل تريد الحفظ رغم ذلك؟`))) return;
         // والأرضيّةُ فوق السقف تقلب المدى فيُرفض كلُّ رقمٍ يكتبه التاجر.
-        if (n.minHold > n.maxHold) {
-            await customAlert(`⚠️ أقلُّ ما يختاره التاجر (${holdLabel(n.minHold, true)}) أطولُ من أقصاه (${holdLabel(n.maxHold, true)}) — فلا رقمَ يستطيع اختياره. صحّح أحدهما.`);
+        if (n.minHold > Math.min(topPickup, n.maxHold)) {
+            await customAlert(`⚠️ أقلُّ ما يختاره التاجر (${holdLabel(n.minHold, true)}) أطولُ من أقصاه (${holdLabel(Math.min(topPickup, n.maxHold), true)}) — فلا رقمَ يستطيع اختياره. صحّح أحدهما.`);
             return;
         }
 
@@ -221,20 +231,22 @@ export const BookingHoldsCard: React.FC = () => {
             ...rawValue,
             min_hold_hours: n.minHold,
             pickup_hours: n.pickup, delivery_hours: n.delivery, in_progress_hours: n.safety,
+            ...(twoTops ? { [JSON_KEY.maxPickup]: n.maxPickup } : {}),
             max_hold_hours: n.maxHold, self_close_minutes: n.selfClose,
         }, 'مهلة الحجز: الاستلام · التوصيل · شبكة الأمان · أرضيّة وسقف اختيار التاجر · مهلة الختم بلا كود');
         setSaving(false);
         if (e) { await customAlert('❌ ' + e); return; }
         // 🔴 v17.26 (المراجعة) — المحفوظُ الآن ما كُتب: وإلّا عُدّ نصُّ القيمة **القديمة**
         //    «لم يُمسّ» فكُتب بلا فحص لو أعاده المديرُ بيده بعد الحفظ.
-        setStored(n);
+        setStored({ ...stored, ...n });
         // 🪤 v15.50 — كانت هذه السطورُ تصنع «${n} ساعة» بيدها، فتطبع «2 ساعة»
         //    مكان «ساعتان» و«6 ساعة» مكان «6 ساعات» و«10 دقيقة» مكان «10 دقائق»
         //    — ثلاثةُ أخطاءٍ نحويّة حيّة. والمحرّكُ واحدٌ (`arPlural`) بقاعدة v14.92.
         await customAlert(
             `✅ تم الحفظ — استلام ${holdLabel(n.pickup, true)} · توصيل ${holdLabel(n.delivery, true)} · شبكة أمان ${holdLabel(n.safety, true)}`
             // 🪤 v17.26 — و«بين» تجرّ (درسُ v17.25): كانت `holdLabel` فتقول «بين ساعتان» عند أرضيّةِ ساعتين.
-            + `\nواختيارُ التاجر ${holdRangeLabel(n.minHold, n.maxHold, true)} · والختم بلا كود بعد ${minutesLabelGen(n.selfClose, true)} من تأكيد التاجر.`
+            + `\nواختيارُ التاجر: الاستلام ${holdRangeLabel(n.minHold, topPickup, true)} · والتوصيل ${holdRangeLabel(n.minHold, n.maxHold, true)}`
+            + `\nوالختم بلا كود بعد ${minutesLabelGen(n.selfClose, true)} من تأكيد التاجر.`
             + `\nيسري على الطلبات الجديدة فوراً.`);
     };
 
@@ -255,10 +267,10 @@ export const BookingHoldsCard: React.FC = () => {
                         <br />
                         <strong style={{ color: 'var(--adm-fg)' }}>ولا يمسّ الطلبات القائمة</strong> — كل طلبٍ يحتفظ بالمهلة التي وُعد بها وقت حجزه.
                         <br />
-                        <strong style={{ color: 'var(--adm-fg)' }}>والتاجر يملك تجاوز الاستلام والتوصيل</strong> من «سياسات متجري» — وما تضبطه هنا هو ما يسري على كل متجر لم يختر.
+                        <strong style={{ color: 'var(--adm-fg)' }}>والتاجر يملك تجاوز الاستلام والتوصيل</strong> من «سياسة الاسترداد والاستبدال وشروط متجرك» و«خدمة التوصيل» — وما تضبطه هنا هو ما يسري على كل متجر لم يختر.
                     </p>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
-                        {FIELDS.map(f => { const note = noteFor(f); return (
+                        {fields.map(f => { const note = noteFor(f), h = f.unit === 'h' ? parseHoldHours(vals[f.key]) : null; return (
                             <div key={f.key} style={{ padding: 12, borderRadius: 'var(--adm-r-sm)', border: '1px solid var(--adm-border)', background: 'var(--adm-surface-2)' }}>
                                 <div style={{ fontSize: '.84rem', fontWeight: 800, color: 'var(--adm-fg)', marginBottom: 7 }}>{f.icon} {f.label}</div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -280,6 +292,8 @@ export const BookingHoldsCard: React.FC = () => {
                                     />
                                     <span style={{ fontSize: '.76rem', fontWeight: 800, color: 'var(--adm-fg-2)' }}>
                                         {f.unit === 'h' ? 'ساعة' : 'دقيقة'}
+                                        {/* «744» لا يُقرأ شهراً */}
+                                        {typeof h === 'number' && h >= 48 && ` = ${windowLabel(h, true)}`}
                                     </span>
                                 </div>
                                 {note && (

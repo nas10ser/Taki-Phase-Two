@@ -16,7 +16,7 @@
  *   w.auth(e, s)  حدثُ المصادقة، و`person(id, type)` جلستُه
  *   rpc: { اسم: (a, w, who) => … }   وما ترميه دالّةٌ منها رفضٌ من الخادم
  *   w.live('bookings', 'UPDATE', row)   ما يبثّه الخادمُ لمن اشترك فيه · `w.sever()` ثم `w.rejoin()` انقطاعُ البثّ وعودةُ المكتبة وحدها
- *   w.away() · w.back()   خرج من التطبيق ثم عاد إليه
+ *   w.away() · w.back()   خرج من التطبيق ثم عاد إليه · w.cut()   سقط المقبسُ والصفحةُ مخفيّة: لا يُوصل غيرُه حتى يُترك الساقط
  *   w.feed('error') ثم w.feed('ok')   سقط سمعُ الخادم والمقبسُ حيّ · `wordless: true` خادمٌ لا يقول «أسمع» أبداً
  *   w.beat() · w.pulse()   نبضةٌ من المكتبة، ونبضُها المنتظم · `w.killed` كم مقبساً أُعلن ميّتاً
  */
@@ -56,8 +56,8 @@ const openApp = async (o = {}) => {
         getSession: async () => {
             if (o.slow && w.clock.now() < o.slow) await new Promise((done) => { w.clock.set(done, o.slow - w.clock.now()); });
             if (w.expired) {
-                if (w.net === 'down') return { data: { session: null }, error: { message: 'offline' } };
-                w.expired = false; tell('TOKEN_REFRESHED');
+                if (w.net === 'down' || w.locked) return { data: { session: null }, error: { message: 'offline' } };
+                w.expired = false; w.renewed = (w.renewed || 0) + 1; tell('TOKEN_REFRESHED');
             }
             return { data: { session: w.session }, error: null };
         },
@@ -88,7 +88,8 @@ const openApp = async (o = {}) => {
                         if (body.some((b) => b.user_id !== who)) return { data: null, error: { code: '42501', message: 'rls' } };
                         for (const b of body) if (!rows.some((r) => r.user_id === b.user_id && r.deal_id === b.deal_id)) rows.push({ ...b });
                     }
-                    return { data: body, error: null };
+                    const wrote = o.wrote?.[name] ? body.map((b) => { const r = o.wrote[name]({ ...b }, w, who); w.tables[name] = [...rows.filter((x) => x.barcode !== r.barcode), r]; return r; }) : body;
+                    return { data: one ? wrote[0] ?? null : wrote, error: null };
                 }
                 if (verb === 'update') hit.forEach((r) => Object.assign(r, body));
                 if (verb === 'delete') w.tables[name] = rows.filter((r) => !hit.includes(r));
@@ -110,14 +111,16 @@ const openApp = async (o = {}) => {
     };
     w.pulse = () => { w.clock.set(() => { w.beat(); w.pulse(); }, 25_000); };
     const rpcs = { browse_notifications: () => ({ ok: true, rows: [], has_more: false, unread_total: 0, total: 0 }), ...o.rpc };
+    /** المكتبةُ تحفظ ما كُتب والمقبسُ ساقط، وتُرسله كلَّه حين يُفتح. */
+    w.sends = []; w.joins = w.refused = 0; const later = () => { if (w.net === 'down' || w.sock) w.sends.push(1); };
     const channel = (name) => {
-        const c = { topic: 'realtime:' + name, state: 'joined', hs: [], on: (k, f, h) => { c.hs.push([f, h, k]); return c; }, subscribe: (f) => { c.say = f; w.clock.set(() => f && f(w.net === 'down' ? 'CHANNEL_ERROR' : 'SUBSCRIBED'), 5); w.clock.set(() => { if (w.net !== 'down' && !w.wordless) hears(c); }, 305); return c; }, unsubscribe() {}, send() {}, track() {}, presenceState: () => ({}) };
+        const c = { topic: 'realtime:' + name, state: 'joined', hs: [], on: (k, f, h) => { c.hs.push([f, h, k]); return c; }, subscribe: (f) => { c.say = f; later(); w.joins++; if (w.net !== 'down' && w.sock !== 'held' && (w.expired || w.refuse?.(name))) { if (w.sock) { w.sock = ''; w.deaf = false; } w.refused++; c.state = 'errored'; w.clock.set(() => f?.('CHANNEL_ERROR'), 5); return c; } if (w.sock === 'held') { c.state = 'joining'; w.clock.set(() => { c.state = 'errored'; f?.('TIMED_OUT'); }, 10_000); return c; } if (w.sock && w.net !== 'down') { w.sock = ''; w.deaf = false; } w.clock.set(() => f && f(w.net === 'down' ? 'CHANNEL_ERROR' : 'SUBSCRIBED'), 5); w.clock.set(() => { if (w.net !== 'down' && !w.wordless) hears(c); }, 305); return c; }, unsubscribe() {}, send() {}, track() {}, presenceState: () => ({}) };
         w.chans.push(c); return c;
     };
     const supabase = {
-        auth, from, channel, getChannels: () => w.chans, removeChannel: (c) => { w.chans = w.chans.filter((x) => x !== c); }, removeAllChannels: () => { w.chans = []; },
+        auth, from, channel, getChannels: () => w.chans, removeChannel: (c) => { later(); w.chans = w.chans.filter((x) => x !== c); }, removeAllChannels: () => { w.chans = []; },
         rpc: (fn, a) => { const p = ask('rpc/' + fn, (who) => { try { return { data: rpcs[fn] ? rpcs[fn](a, w, who) : null, error: null }; } catch (e) { return { data: null, error: { message: e.message, code: e.code || 'P0001' } }; } }); p.abortSignal = () => p; return p; },
-        realtime: { isConnected: () => w.net !== 'down', connect() {}, disconnect() {}, setAuth() {}, onHeartbeat: (f) => { w.hears = f; }, sendHeartbeat: async () => { w.beat(); } },
+        realtime: { sendBuffer: w.sends, isConnected: () => w.net !== 'down' && !w.sock, connect() {}, disconnect: async () => { if (w.sock) w.sock = 'left'; }, setAuth() {}, onHeartbeat: (f) => { w.hears = f; }, sendHeartbeat: async () => { w.beat(); } },
     };
     const client = { supabase, storedTokens: quiet, takeImpersonationBackup: quiet, revokeSessions: async () => {}, hasStoredSession: () => !!w.session, supabaseConfig: { url: 'https://x', anonKey: 'k' }, refreshAccessTokenRaw: async () => null };
 
@@ -156,6 +159,9 @@ const openApp = async (o = {}) => {
         await w.settle();
     };
     w.sever = () => { w.deaf = true; };
+    /** انتهى رمزُ الدخول: يُغلق الخادمُ كلَّ القنوات، وما يُطلب بعده بالرمز نفسِه يُرفض (`w.refused`). */
+    w.lapse = async () => { w.expired = true; for (const c of w.chans.splice(0)) c.say?.('CLOSED'); await w.settle(); };
+    w.cut = async () => { w.sock = 'held'; w.deaf = true; for (const c of [...w.chans]) { c.state = 'errored'; c.say?.('CHANNEL_ERROR'); } await w.settle(); };
     /** ما يقوله الخادمُ عن سمعه بلا انضمامٍ جديد: سقط سمعُه (`error`) ثم عاد (`ok`). */
     w.feed = async (status) => { w.mute = status !== 'ok'; [...w.chans].forEach((c) => hears(c, status)); await w.settle(); };
     w.rejoin = async (after = 300) => {

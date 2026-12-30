@@ -61,7 +61,7 @@ console.log('\n② استطلاعُ العروض مشروطٌ بصحّة الق�
         /isHealthy\(\)/.test(poll),
         'بلا هذا الشرط يعود الاستطلاعُ ٤٠ ك.ب كلَّ ٣٠ ثانية لكلّ جهاز');
     check('ومعه نافذةٌ طويلةٌ حين تكون القناةُ سليمة',
-        /HEALTHY_INTERVAL/.test(poll) && /lastFeedPullAt/.test(poll));
+        /HEALTHY_INTERVAL/.test(poll) && /feedAt\.current/.test(poll));      // وتُقاس بالتشغيل في test-open-orders (`feedOnce`)
     const rts = strip(R('src/services/realtimeService.ts'));
     check('isHealthy موجودةٌ وتقيس القنوات لا الوجود',
         /isHealthy\(\)\s*:\s*boolean\s*\{[\s\S]{0,200}findUnhealthyChannel\(\)\s*===\s*null/.test(rts));

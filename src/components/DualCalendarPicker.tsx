@@ -17,6 +17,9 @@ interface DualCalendarPickerProps {
      *  يُستخدم لحصر عروض الموسم بين تاريخي الحملة اللذين حددهما المالك. */
     minDate?: string;
     maxDate?: string;
+    /** v17.57 — جملةُ المدى وعنوانُ ما يُختار حين لا يكون موسماً ولا تاريخَ انتهاء. */
+    rangeNote?: string;
+    heading?: string;
 }
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -113,7 +116,7 @@ function gregMonthShort(date: Date, ar: boolean) {
 // ─── Component ──────────────────────────────────────────────────────────────
 
 const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
-    isOpen, onClose, onSelect, isRTL, currentHijri, currentGregorian, minDate, maxDate,
+    isOpen, onClose, onSelect, isRTL, currentHijri, currentGregorian, minDate, maxDate, rangeNote, heading,
 }) => {
     const today = new Date();
     const todayH = gregorianToHijri(today);
@@ -142,7 +145,8 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
     useEffect(() => {
         if (!isOpen) return;
         if (currentGregorian) {
-            const d = new Date(currentGregorian);
+            const [y, m, day] = currentGregorian.split('-').map(Number);
+            const d = new Date(y, m - 1, day);      // يومُ الجهاز كخلايا التقويم: `new Date('2027-01-02')` منتصفُ ليل غرينتش
             setSelectedGreg(d);
             setViewGreg({ y: d.getFullYear(), m: d.getMonth() });
             const h = gregorianToHijri(d);
@@ -164,17 +168,13 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
         }
     }, [isOpen, currentHijri, currentGregorian]);
 
-    // Switch mode and CLEAR selected date to avoid cross-calendar confusion
+    // v17.57 — اليومُ المختار نفسُه في التقويمين: التبديلُ يعرضه ولا يمسحه (كان يفرّغ ما اختاره التاجر ثمّ يرتدّ إلى الهجريّ)
     const handleModeSwitch = (newMode: 'hijri' | 'gregorian') => {
-        if (newMode === mode) return; // no-op if same mode
-        // Clear local selection
-        setSelectedGreg(null);
-        // Notify parent to clear stored dates too
-        onSelect({ hijri: '', gregorian: '' });
-        // Sync the view to today in the new mode
-        const h = gregorianToHijri(today);
+        if (newMode === mode) return;
+        const at = selectedGreg ?? today;
+        const h = gregorianToHijri(at);
         setViewH({ y: h.y, m: h.m });
-        setViewGreg({ y: today.getFullYear(), m: today.getMonth() });
+        setViewGreg({ y: at.getFullYear(), m: at.getMonth() });
         setMode(newMode);
     };
 
@@ -250,7 +250,7 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
         const hStr = `${h.d} ${isRTL ? HIJRI_MONTHS[h.m-1].ar : HIJRI_MONTHS[h.m-1].en} ${h.y}${hijriMark(isRTL)}`;
         // 'ar-SA' وحدها تعرض التقويم الهجري (أم القرى) — إجبار gregory حتى
         // يظهر السطر الثاني ميلادياً فعلاً بدل هجريين متطابقين.
-        const gStr = selectedGreg.toLocaleDateString(isRTL ? 'ar-SA-u-ca-gregory' : 'en-US', { day:'numeric', month:'long', year:'numeric' });
+        const gStr = selectedGreg.toLocaleDateString(isRTL ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US', { day:'numeric', month:'long', year:'numeric' });
         return { h: hStr, g: gStr };
     }, [selectedGreg, isRTL]);
 
@@ -334,7 +334,7 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
                     width: 34px; height: 34px; border: none;
                     border-radius: 10px;
                     background: rgba(80, 80, 95, 0.12);
-                    color: white;
+                    color: var(--text-primary);
                     font-size: 1rem; font-weight: 900;
                     cursor: pointer; display: flex;
                     align-items: center; justify-content: center;
@@ -395,16 +395,16 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
                             </button>
                         </div>
 
-                        {/* v12.50 — نطاق الموسم المسموح (يظهر فقط عندما يُمرَّر حد) */}
-                        {(minDate || maxDate) && (
+                        {/* v12.50 — نطاق الموسم المسموح. «لا ماضي» وحدها (minDate) ليست موسماً (v17.57) */}
+                        {(rangeNote || maxDate) && (
                             <div style={{
                                 marginBottom: 10, padding: '6px 10px', borderRadius: 10,
                                 background: 'rgba(255,255,255,0.14)', border: '1px solid rgba(255,255,255,0.25)',
                                 color: 'white', fontSize: '0.75rem', fontWeight: 800, textAlign: 'center',
                             }}>
-                                {isRTL
+                                {rangeNote ?? (isRTL
                                     ? `🌟 المسموح داخل الموسم: ${minDate ? `من ${minDate}` : ''} ${maxDate ? `إلى ${maxDate}` : ''}`
-                                    : `🌟 Season range: ${minDate ? `from ${minDate}` : ''} ${maxDate ? `to ${maxDate}` : ''}`}
+                                    : `🌟 Season range: ${minDate ? `from ${minDate}` : ''} ${maxDate ? `to ${maxDate}` : ''}`)}
                             </div>
                         )}
 
@@ -428,7 +428,7 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
                                 </>
                             ) : (
                                 <div style={{ fontSize: '0.95rem', fontWeight: 800, opacity: 0.8 }}>
-                                    {isRTL ? 'اختر تاريخ الانتهاء' : 'Select an expiry date'}
+                                    {heading ?? (isRTL ? 'اختر تاريخ الانتهاء' : 'Select an expiry date')}
                                 </div>
                             )}
                         </div>

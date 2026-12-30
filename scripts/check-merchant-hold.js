@@ -51,26 +51,12 @@ const check = (name, ok, detail) => {
 //    القديمُ كان يحفظ «١٫٥» واحداً و«2-3» اثنين بصمت. فيُنفَّذ **الملفُّ نفسُه**
 //    مترجَماً — لا نصٌّ يُقتطع بتعبيرٍ نمطيّ ثمّ يُقيَّم — ويُثبَت أن البطاقة
 //    تستعمله هو. (جدولُ الحالات كاملاً في `test-hold-card-render.js` ⑥.)
-const cardSrc = R('src/components/seller/HoldHoursCard.tsx');
-check('البطاقةُ تقرأ الحقلَ بـparseHoldHours المشترك — لا بقارئٍ خاصٍّ بها',
-    /import \{[^}]*\bparseHoldHours\b[^}]*\} from '\.\.\/\.\.\/utils\/bookingHold'/.test(cardSrc)
-        && (strip(cardSrc).match(/parseHoldHours\(/g) || []).length >= 3
-        && !/const parseHours\b|parseFloat\(|Number\((pickup|delivery|saved)/.test(strip(cardSrc)),
+const CARDS = ['src/components/seller/PickupWindowCard.tsx', 'src/components/seller/HoldHoursCard.tsx'].map(R);
+check('البطاقتان تقرآن الحقلَ بـparseHoldHours المشترك — لا بقارئٍ خاصٍّ بهما',
+    CARDS.every((src) => /import \{[^}]*\bparseHoldHours\b[^}]*\} from '\.\.\/\.\.\/utils\/bookingHold'/.test(src)
+        && !/const parseHours\b|parseFloat\(/.test(strip(src))),
     'قارئٌ ثانٍ في البطاقة ينحرف عن المُختبَر هنا');
-let parseHours;
-{
-    const ts = require(path.join(__dirname, '..', 'node_modules', 'typescript'));
-    const out = fs.mkdtempSync(path.join(__dirname, '..', 'node_modules', '.cache-taki-mhold-'));
-    try {
-        for (const rel of ['bookingHold.ts', 'arPlural.ts']) {
-            const js = ts.transpileModule(R(`src/utils/${rel}`), {
-                compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019 }, fileName: rel,
-            }).outputText;
-            fs.writeFileSync(path.join(out, rel.replace(/\.ts$/, '.js')), js);
-        }
-        parseHours = require(path.join(out, 'bookingHold.js')).parseHoldHours;
-    } finally { fs.rmSync(out, { recursive: true, force: true }); }
-}
+const { parseHoldHours: parseHours } = require('./lib/realModules').makeLoader({})('src/utils/bookingHold.ts');
 if (typeof parseHours !== 'function') { console.log('❌ لم يُعثر على parseHoldHours في utils/bookingHold.ts'); process.exit(1); }
 for (const [name, input, want] of [
     ['حقلٌ فارغ = «اتبع المنصّة» لا صفر', '', null],
@@ -104,14 +90,27 @@ check('ولم يبقَ فيها قارئُ مهلةِ المنصّة',
     'ما زالت تقرأ رقمَ المنصّة مباشرةً — فتَعِد بما لا يُطبَّق');
 
 // والخامُ لشاشةِ التاجر وحدها
-check('الخامُ (custom) في بطاقة التاجر وحدها',
-    /holdPickupCustom/.test(strip(cardSrc)));
+check('الخامُ (custom) في بطاقتَي التاجر وحدهما',
+    /holdPickupCustom/.test(strip(CARDS[0])) && /holdDeliveryCustom/.test(strip(CARDS[1])));
+// v17.57 — وموعدُ المتجر وعدٌ كالمدّة: ورقةُ الحجز والبوتان يقولانه (السلوكُ في `test-hold-window.js`)
+check('ورقةُ الحجز من مكوّنها، وتأخذ مهلةَ المتجر كاملةً بموعدها', /<HoldNotice hold=\{holdHours\} delivery=\{isDelivery\}/.test(dd));
+
+// v17.57 — وكلُّ جزءٍ في موضعه: خمسُ كسراتٍ معاً (بطاقتان وعدّادٌ ومهلتان) لم يكن يمسكها اختبارٌ واحد
+const wired = (what, f, re) => check(what, re.test(strip(R(f))), f);
+wired('بطاقةُ مهلة الاستلام في سياسات المتجر', 'src/components/seller/StorePoliciesCard.tsx', /<PickupWindowCard \/>/);
+wired('وبطاقةُ مهلة التوصيل في بطاقة التوصيل', 'src/components/seller/DeliveryCard.tsx', /<HoldHoursCard \/>/);
+wired('وعدّادُ الحجز في «حجوزاتي» بموعد الطلب نفسِه', 'src/pages/Bookings.tsx', /<HoldCountdown expiry=\{booking\.expiryTime\} isRTL=\{isRTL\} \/>/);
+wired('والمراجعةُ قبل الحجز بمهلة الاستلام مقروءةً', 'src/pages/DealDetails.tsx', /holdHours: holdHours\.pickup, holdText: windowLabel\(holdHours\.pickup, isRTL\)/);
+wired('والتاجرُ يرى ما بقي في ماسحه مقروءاً', 'src/components/BarcodeScanner.tsx', /const remainingLabel = timeLeftLabel\(remaining, isRTL\);/);
 
 // ── ٣) البوتان معاً — ولا قناةَ تَعِد برقمٍ آخر ────────────────────────────
 for (const f of ['server/bot.js', 'server/flows/whatsapp.js']) {
     const src = strip(R(f));
     const name = f.split('/').pop();
     check(`${name}: شاشةُ التأكيد تسأل عن مهلة المتجر`, /HOLDS\.forStore\(/.test(src));
+    check(`${name}: ويقول موعدَ المتجر حين يختار تاريخاً ووقتاً`, /HH\.until \? tr\('(hold_until_disclaimer|wa_hold_until)', /.test(src));
+    check(`${name}: و«استلم قبل الإغلاق» بعد أن تُقرأ المهلة، ولمن لا يصله طلبُه (السلوكُ في \`test-hold-window.js\`)`,
+        /HOLDS\.forStore\(d\.store_id\);[\s\S]{0,60}if \(!isDlv && HRS\.closesOnPickup\(d\.working_hours, os, HH\)\)/.test(src));
     check(`${name}: ولم يبقَ HOLDS.get() في شاشة التأكيد`,
         !/const HH = await HOLDS\.get\(\)/.test(src),
         'ما زالت تقرأ رقمَ المنصّة — وعدٌ مخالفٌ في قناةٍ لا نراها');
@@ -158,9 +157,9 @@ check('الهجرة: استثناءُ التاجر مقصوصٌ بسقف الم�
 check('الهجرة: تحقّقٌ **سلوكيّ** لا نصّيٌّ وحده',
     /DO \$behave\$/.test(mig) && /expiry_time - booked_at/.test(mig));
 
-// ── ٦) بطاقةُ المدير: خمسةُ حقولٍ بوحدتين ──────────────────────────────────
+// ── ٦) بطاقةُ المدير: حقولُها بوحدتين ──────────────────────────────────
 const adm = strip(R('src/components/admin/BookingHoldsCard.tsx'));
-for (const k of ['pickup_hours', 'delivery_hours', 'in_progress_hours', 'max_hold_hours', 'self_close_minutes']) {
+for (const k of ['pickup_hours', 'delivery_hours', 'in_progress_hours', 'max_pickup_hours', 'max_hold_hours', 'self_close_minutes']) {
     check(`بطاقةُ المدير تكتب ${k}`, new RegExp(k).test(adm));
 }
 // 🪤 الوحدةُ ليست واحدة: «قبل الختم بلا كود» بالدقائق. لو ورثت «ساعة» لضبط

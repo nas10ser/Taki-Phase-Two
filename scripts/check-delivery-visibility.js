@@ -57,6 +57,7 @@ const STUBS = {
     }) },
     'services/supabaseClient': { supabase },
     'services/pushService': { pushService: { status: () => world.push, enable: async () => 'on', watch: () => () => {} } },
+    'utils/useNowTick': { useNowTick: () => 0 },
     'repositories/refundRepository': { refundRepository: { storePolicies: async () => world.policies, setBookingHolds: async () => ({ ok: true }) } },
     'components/OperatorIdentityBlock': { __esModule: true, default: nothing },
     'components/AnalyticsToggleRow': { __esModule: true, default: nothing },
@@ -138,7 +139,7 @@ const pageCases = (file) => (src) => {
 // ── ③ البطاقات ───────────────────────────────────────────────────────────
 const ADDR = 'src/components/BuyerAddressCard.tsx';
 const PUSH = 'src/components/PushOptIn.tsx';
-const HOLD = 'src/components/seller/HoldHoursCard.tsx';
+const HOLD = 'src/components/seller/PickupWindowCard.tsx';
 const STATUS = 'src/components/seller/DeliveryStatus.tsx';
 const saved = [{ id: 'a1', label: 'المنزل', details: 'شارع الأمير', city: 'الخبر', phone: '0500000000', lat: 26.2, lng: 50.2, is_default: true }];
 const addressCases = async (src) => {
@@ -176,15 +177,15 @@ const pushCases = async (src) => {
     }
     return out;
 };
-const POLICIES = { holdPickupCustom: 3, holdDeliveryCustom: 6, holdPickupHours: 3, holdDeliveryHours: 6, holdMinHours: 1, holdMaxHours: 72, refundPolicy: '', storeTerms: '' };
+const POLICIES = { holdPickupCustom: 3, holdDeliveryCustom: 6, holdPickupHours: 3, holdDeliveryHours: 6, holdMinHours: 1, holdMaxHours: 72, holdPickupMax: 744, refundPolicy: '', storeTerms: '' };
 const holdCases = async (src) => {
     const load = makeLoader({ [HOLD]: src });
-    const Card = load('src/components/seller/HoldHoursCard').default;
+    const Card = load('src/components/seller/PickupWindowCard').default;
     const seen = [];
     let drawn = true;
     for (const lang of ['ar', 'en']) {
         inWorld(load, lang, false, { policies: POLICIES });
-        const { after } = await mounted(Card, { only: 'pickup' });
+        const { after } = await mounted(Card, {});
         if (after.length < 3) drawn = false;
         seen.push(...named(after));
     }
@@ -232,7 +233,7 @@ const staticCases = (src) => ({ silent: !named(src.replace(/<!--[\s\S]*?-->/g, '
 /** ملفّاتٌ كلُّها عن التوصيل: لا تُفحص جملُها بل **مواضعُ رسمها** (`MOUNTED`)، ولبعضها فحصُه أعلاه. */
 const WHOLE = {
     'src/components/BuyerAddressCard.tsx': 'يحرس نفسَه — مقيسٌ في ③',
-    'src/components/seller/HoldHoursCard.tsx': 'نصفُ التوصيل لا يُرسم في بطاقة الاستلام — مقيسٌ في ③',
+    'src/components/seller/HoldHoursCard.tsx': 'مهلةُ التوصيل — تُرسم في بطاقة التوصيل وحدها',
     'src/components/seller/DeliveryCard.tsx': 'بطاقةُ التاجر — موضعُ رسمها مشروط',
     'src/components/seller/DeliveryStatus.tsx': 'من بطاقة التاجر وحدها',
     'src/components/seller/deliveryErrors.ts': 'أخطاءُ حفظ بطاقة التاجر',

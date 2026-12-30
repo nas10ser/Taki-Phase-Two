@@ -89,7 +89,7 @@ const EVENT_META: {
     },
     {
         key: 'booking_reminder', icon: '⏰', name: 'تذكير قبل انتهاء الحجز',
-        desc: 'تصل للمشتري قبل انتهاء حجزه بالمدة التي تحددها هنا.',
+        desc: 'تصل للمشتري قبل انتهاء حجزه بالمدة التي تحددها هنا. ومن بقي طلبه محجوزاً يومين فأكثر تصله قبل انتهائه بيوم.',
         placeholders: ['{item}', '{minutes_text}', '{minutes}', '{next}'],
         numberField: { field: 'minutes_before', label: 'كم دقيقة قبل الانتهاء؟', min: 5, max: 240 },
     },

@@ -69,6 +69,8 @@ const QUIET_REFRESH = 5 * 60_000; // …unless the socket answers its heartbeats
 // وحدّ أدنى بين عمليات إعادة البناء القسرية حتى لا نُرهق شبكة متعثّرة.
 const SETUP_GRACE = 12_000;
 const RECONNECT_MIN_INTERVAL = 20_000;
+/** ما تكتبه صفحةٌ واحدةٌ من طلبات القنوات قبل أن يُفتح مقبسُها، وزيادة. */
+const STALE_SENDS = 16;
 let lastSetupAt = 0;
 let lastForcedReconnectAt = 0;
 
@@ -234,7 +236,8 @@ function handleOnline() {
     if (currentConfig) {
         // Small delay to let the network stabilize
         setTimeout(() => {
-            if (!currentConfig) return;
+            if (!currentConfig || !onDuty()) return;      // مخفيّةٌ لا تنتظر شيئاً: عودتُها تُوصلها وتقرأ (`comeBack`)
+            if (document.visibilityState !== 'visible') return void rejoinHidden(currentConfig);
             teardownChannels();
             setupChannels(currentConfig);
             requestRefresh('online');
@@ -260,7 +263,10 @@ function handleFocus() {
 function startHeartbeat() {
     stopHeartbeat();
     heartbeatTimer = setInterval(() => {
-        if (document.visibilityState !== 'visible') return;
+        if (document.visibilityState !== 'visible') {
+            if (onDuty()) void stayAwake();
+            return;
+        }
 
         // v13.83 — الفحص يجري في **كل** نبضة، لا بعد ٦٠ ثانية صمت فقط.
         // الفحص محلّي بالكامل (حالة الـsocket + حالة القنوات) بلا أي طلب
@@ -389,6 +395,11 @@ function teardownChannels() {
                    topic.includes('rt-favorites-');
         })
         .forEach((c: any) => supabase.removeChannel(c));
+
+    // 🪤 v17.57 — والمقبسُ ساقطٌ: طلبُ ما هُدم وما بُني يبقى عند المكتبة، وكلُّ محاولةٍ تزيد عليه، فيخرج كلُّه دفعةً حين يعود
+    //    الخادم (قِيس ٩٦٠ اشتراكاً من صفحةٍ واحدةٍ بعد ساعة). ما يُبنى بعد هذا يكتب طلبَه من جديد، وقناةُ العرض تعيدها المكتبة.
+    const waiting = supabase.realtime.sendBuffer;
+    if (waiting?.length > STALE_SENDS) waiting.length = 0;
 
     userChannel = null;
     globalChannel = null;
@@ -572,8 +583,7 @@ function setupChannels(config: RealtimeConfig) {
         userChannel.subscribe((status) => {
             if (status === 'SUBSCRIBED') {
                 logger.info('✅ Realtime user channel connected:', userId);
-                isConnected = true;
-                reconnectAttempts = 0;
+                isConnected = true;      // والعدّادُ يصفّره فحصٌ يرى **كلَّ** القنوات سليمة: قناةٌ تُرفض وأختُها تُقبل كانت تُعيد البناءَ كلَّ ثانية
                 unheard = true;
                 if (hearTimer) clearTimeout(hearTimer);
                 hearTimer = setTimeout(() => accountHears(false), HEAR_PATIENCE);
@@ -691,6 +701,45 @@ function setupChannels(config: RealtimeConfig) {
     }
 }
 
+/**
+ * v17.57 — لسانٌ مفتوحٌ في الخلفية على حاسب المتجر ينتظر الطلبات. والمكتبةُ **لا تعيد وصلَ صفحةٍ مخفيّة**: كان أوّلُ انقطاعٍ يُصمّه،
+ * فيصل الطلبُ بلا نغمةٍ حتى يعود إليه صاحبُه. ومن لا ينتظر طلباً لا يُوصل مخفيّاً: عودتُه تقرأ كلَّ شيء.
+ */
+const onDuty = () => document.visibilityState === 'visible' || !!(currentConfig?.userId && currentConfig.awaitsOrders?.());
+
+/**
+ * 🪤 والمكتبةُ تُبقي المقبسَ الساقط في يدها ما دامت الصفحةُ مخفيّة، فيعود طلبُ الاتصال بلا عمل: يُترك أوّلاً، ثم تُبنى القنوات.
+ *    ويقرأ الحسابَ عودُ قناته (`accountHears`) وحده، والبقيّةَ عودةُ صاحب الصفحة (`comeBack`).
+ */
+async function rejoinHidden(config: RealtimeConfig) {
+    const built = lastSetupAt, live = await signedIn();
+    if (config !== currentConfig || !findUnhealthyChannel()) return;
+    if (!live) return scheduleReconnect();
+    try { if (!supabase.realtime.isConnected()) await supabase.realtime.disconnect(); } catch { /* لا مقبسَ يُترك */ }
+    if (config !== currentConfig || built !== lastSetupAt) return;   // خرج من حسابه، أو عاد إلى الصفحة فبُنيت له
+    teardownChannels();
+    setupChannels(config);
+}
+
+let asking: Promise<boolean> | null = null;
+/** هل رمزُ الدخول صالح؟ يُقرأ من الجهاز بلا طلب، ولا يُجدَّد إلا ما انتهى أو أوشك. وسؤالٌ واحدٌ في وقتٍ واحد. */
+const signedIn = (): Promise<boolean> => {
+    if (!asking) asking = supabase.auth.getSession().then(({ data }) => !!data?.session, () => false).finally(() => { asking = null; });
+    return asking;
+};
+
+/**
+ * v17.57 — ورمزُ الدخول عمرُه ساعة، والمكتبةُ توقف تجديدَه ما دامت الصفحةُ مخفيّة، ونداءاتُ الصفحة واقفة: فيُغلق الخادمُ
+ * قنواتِها كلَّها بعد ساعةٍ من مغادرتها، وتبقى صمّاء. فيُسأل عنه مع كلّ نبضة، وما أُغلق (`CLOSED` لا يطلب أحدٌ عودتَه) يُطلب.
+ * 🪤 وقناةٌ تُبنى برمزٍ منتهٍ تُرفض، والمكتبةُ تعيد طلبَها كلَّ ثوانٍ بلا نهاية: لذا يُسأل `rejoinHidden` عنه قبل البناء.
+ */
+async function stayAwake() {
+    await signedIn();
+    if (document.visibilityState !== 'visible' && onDuty() && Date.now() - lastSetupAt >= SETUP_GRACE) {
+        if (findUnhealthyChannel()) scheduleReconnect(); else reconnectAttempts = 0;
+    }
+}
+
 function scheduleReconnect() {
     if (reconnectTimer) return;
 
@@ -703,7 +752,8 @@ function scheduleReconnect() {
     const broke = Date.now();
     reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
-        if (!currentConfig || document.visibilityState !== 'visible') return;
+        if (!currentConfig || !onDuty()) return;
+        if (document.visibilityState !== 'visible') return void rejoinHidden(currentConfig);
         // 🪤 v17.56 — والقنواتُ قد أُعيد بناؤها أثناء الانتظار (عاد من الخلفية): كان خبرُ سقوط القديمة يهدم الجديدةَ السليمة
         //    ويقرأ الموقعَ كلَّه مرّةً ثانية مع كلّ عودة.
         if (findUnhealthyChannel()) {
@@ -821,10 +871,10 @@ export const realtimeService = {
     /** ما على الشاشة قد يكون أقدمَ ممّا عند الخادم: رفض تغييراً، أو غيّر بابٌ آخرُ حالةَ طلب. */
     rereadAccount(reason: string) { account.ask(reason); },
 
-    /** هل وصل كلُّ ما يخصّ الحساب؟ وما لم يصل يُطلب ثانيةً، ويتباعد الطلبُ ما دام لا يصل. والمخفيّةُ لا تطلب: عودتُها تقرأ. */
+    /** هل وصل كلُّ ما يخصّ الحساب؟ وما لم يصل يُطلب ثانيةً، ويتباعد الطلبُ ما دام لا يصل. والمخفيّةُ لا تطلب إلّا لمن ينتظر الطلبات: عودتُها تقرأ. */
     accountRead(ok: boolean) {
         misses = ok ? 0 : misses + 1;
-        if (!ok && document.visibilityState !== 'hidden') account.ask('account read failed', Math.min(60_000, 4_000 * 2 ** misses));
+        if (!ok && onDuty()) account.ask('account read failed', Math.min(60_000, 4_000 * 2 ** misses));
     },
 
     /**

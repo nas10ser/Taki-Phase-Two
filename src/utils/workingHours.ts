@@ -5,7 +5,7 @@
  * في القاعدة. وهذا الملفُّ يصوغه كلاماً بلغتي الواجهة، ولا يحسب وقتاً.
  */
 import { arCount, HOURS, MINUTES } from './arPlural';
-import { DAY, hoursStatus, riyadhNow, timeToMin, viewOf, weekView } from '../../shared/storeHours';
+import { DAY, hoursStatus, opensAgainWithin, riyadhNow, timeToMin, viewOf, weekView } from '../../shared/storeHours';
 
 export type Shift = [string, string];
 export interface WorkingHours {
@@ -23,7 +23,13 @@ export const DAY_NAMES_AR = ['الأحد', 'الإثنين', 'الثلاثاء',
 export const DAY_NAMES_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /** مفتوحٌ أم مغلقٌ الآن بتوقيت الرياض. */
-export const getShopStatus = (wh: unknown, now?: Date): ShopStatus => hoursStatus(wh, riyadhNow(now));
+export const getShopStatus = (wh: unknown, now = new Date()): ShopStatus => hoursStatus(wh, riyadhNow(now));
+
+/** v17.57 — «يغلق قريباً، استلم قبله»: لمن تنتهي مهلةُ طلبه (`until`) قبل أن يفتح المحلُّ ثانيةً، لا لمن يبقى طلبُه أيّاماً. */
+export const closesOnPickup = (wh: unknown, until: number, now = new Date()): boolean => {
+    const at = riyadhNow(now), s = hoursStatus(wh, at);
+    return s.configured && s.open && (s.closesInMin ?? Infinity) <= CLOSING_SOON_MIN && !opensAgainWithin(wh, at, (until - now.getTime()) / 60000);
+};
 
 /** «7:00 ص» — ومنتصفُ الليل «12:00 ص» كُتب `00:00` أو `24:00`. */
 export function fmtClock(hhmm: string, isRTL = true): string {

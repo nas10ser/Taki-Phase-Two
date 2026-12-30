@@ -58,7 +58,7 @@ import { printOrderInvoice, buildBookingInvoice } from '../utils/printInvoice';
 import { directionsLink } from '../utils/mapLinks'; import { telHref } from '../utils/telHref';
 import DealPriceFields from '../components/seller/DealPriceFields';
 import { isValidSaudiVat } from '../utils/zatcaQr'; import { cancelOrderLabels } from '../utils/confirmLabels';
-import RefundPanel from '../components/seller/RefundPanel';
+const RefundPanel = lazyBoundary(() => import('../components/seller/RefundPanel'));
 import SellerSetupCards from '../components/seller/SellerSetupCards';
 import { useVerifyLock, VerifyLock } from '../components/seller/VerifyLock';
 import OrderCloseActions from '../components/seller/OrderCloseActions'; import OrdersToolbar, { emptyOrdersLabel } from '../components/seller/OrdersToolbar'; import DealsToolbar from '../components/seller/DealsToolbar'; import ListSearchRow from '../components/ListSearchRow'; import useListSearch from '../hooks/useListSearch';
@@ -5037,7 +5037,7 @@ const SellerDashboard: React.FC = () => {
                     setExpiryGregorian(gregorian); // gregorian for accurate minutes calc
                     setExpiryHijriDisplay(hijri);  // hijri YYYY-MM-DD for display label
                 }}
-                isRTL={isRTL}
+                isRTL={isRTL} heading={dualPickerTarget === 'start' ? (isRTL ? 'اختر تاريخ البدء' : 'Select a start date') : undefined}
                 currentHijri={dualPickerTarget === 'start' ? startHijriDisplay : expiryHijriDisplay}
                 currentGregorian={dualPickerTarget === 'start' ? startDateG : expiryGregorian}
                 // v12.50 — عرض موسمي: المنتقي نفسه يمنع أي يوم خارج نافذة الموسم

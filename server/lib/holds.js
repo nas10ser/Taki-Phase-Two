@@ -97,24 +97,40 @@ async function forStore(storeId) {
             ...base,
             pickup:   sane(d.hold_pickup_hours,   base.pickup),
             delivery: sane(d.hold_delivery_hours, base.delivery),
+            // v17.57 — متجرٌ اختار تاريخاً ووقتاً: طلباتُ الاستلام تبقى إليه، ولا تُقال مدّة.
+            until: Number(d.hold_pickup_until) || null,
         };
         _storeCache.set(id, { v, at: now });
         return v;
     } catch { return base; }
 }
 
-// 🔴 v15.50 — كانت هاتان نسخةً **رابعةً** للمحرّك، تجاور المحرّكَ المستورد في
-//    هذا الملفّ نفسه. وشرطُها `n <= 10` يشمل الكسورَ فيُنتج «1.5 ساعات» —
-//    والمهلةُ تقبل ١٫٥. و`check-ar-plural.js` لا يراها فنجت. والآن تنادي
-//    `arCount` كبقيّة البيئات الثلاث، فلا صيغةَ خامسة تنحرف.
-/** «ساعتان» / «two hours» — صيغة الرفع. */
-function label(n, lang) {
-    return lang === 'en' ? enCount(n, 'hour', 'hours') : arCount(n, FORMS.hours);
+// 🔴 v15.50 — والعددُ من `arPlural` وحده: كانت هنا نسخةٌ رابعةٌ له تُنتج «1.5 ساعات».
+/**
+ * المدّةُ كما تُقال: من يومين فأكثر بالأيّام («يومان و6 ساعات») — توأمُ `windowLabel` في
+ * `src/utils/pickupWindow.ts`، و`check-merchant-hold.js` يقارنهما. و`gen` بعد «خلال».
+ */
+function windowLabel(hours, lang, gen) {
+    const say = (n, day) => (lang === 'en'
+        ? enCount(n, day ? 'day' : 'hour', day ? 'days' : 'hours')
+        : arCount(n, day ? FORMS.days : FORMS.hours, gen));
+    const days = Math.floor(hours / 24), rest = hours - days * 24;
+    if (days < 2) return say(hours, false);
+    return rest ? `${say(days, true)}${lang === 'en' ? ' and ' : ' و'}${say(rest, false)}` : say(days, true);
 }
-
+/** «ساعتان» / «two hours» — صيغة الرفع. */
+const label = (n, lang) => windowLabel(n, lang, false);
 /** «خلال ساعتين» / «within two hours» — صيغة المجرور العربية. */
-function labelGen(n, lang) {
-    return lang === 'en' ? enCount(n, 'hour', 'hours') : arCount(n, FORMS.hours, true);
+const labelGen = (n, lang) => windowLabel(n, lang, true);
+
+/** «الخميس 2 يناير 2027، الساعة 4:30 م» بتوقيت السعودية — توأمُ `momentLabel` هناك. */
+function momentLabel(ms, lang, now = Date.now()) {
+    const ar = lang !== 'en';
+    const say = (o, at) => new Intl.DateTimeFormat(`${ar ? 'ar-SA' : 'en-US'}-u-ca-gregory-nu-latn`, { timeZone: 'Asia/Riyadh', ...o }).format(at);
+    const year = say({ year: 'numeric' }, ms) !== say({ year: 'numeric' }, now) ? { year: 'numeric' } : {};
+    const day = say({ weekday: 'long', day: 'numeric', month: 'long', ...year }, ms);
+    const time = say({ hour: 'numeric', minute: '2-digit', hour12: true }, ms);
+    return ar ? `${day.replace('،', '')}، الساعة ${time}` : `${day} at ${time}`;
 }
 
 /**
@@ -134,6 +150,9 @@ function isAcknowledged(b) {
                     || b.status === 'acknowledged'));
 }
 
+/** أطولُ انتظارٍ لمن لم يؤكّد له المتجر، ولو بقي طلبُه محجوزاً شهراً — كما في الموقع والقاعدة. */
+const UNCONFIRMED_WAIT_MS = 72 * 3600000;
+
 // 🔴 والسقفُ (`expiry − دقيقة`) لازم: بدونه مهلةٌ قصيرة مع تأكيدٍ متأخّر
 //    تُنتج نافذةً خالية — الزرُّ يُفتح بعد أن يُلغى الطلب.
 function selfCloseOpensAt(b, minutes) {
@@ -148,7 +167,8 @@ function selfCloseOpensAt(b, minutes) {
     const ackAt = (Number.isFinite(ack) && ack > 0)
         ? Math.max(booked + ms, ack + ms)
         : (b && b.status === 'acknowledged') ? booked + ms : Number.POSITIVE_INFINITY;
-    const fallback = Math.max(booked + ms, (expiry > 0 ? expiry : Number.POSITIVE_INFINITY) - ms);
+    const fallback = Math.max(booked + ms, Math.min((expiry > 0 ? expiry : Number.POSITIVE_INFINITY) - ms,
+        booked > 0 ? booked + UNCONFIRMED_WAIT_MS : Number.POSITIVE_INFINITY));
     const raw = Math.min(ackAt, fallback);
     return expiry > 0 ? Math.min(raw, expiry - 60000) : raw;
 }
@@ -165,12 +185,14 @@ async function selfCloseState(booking, lang, nowMs) {
  * ثوانٍ متبقّية ⇒ نصٌّ مصوغ. يستعملها مَن يعرف الثواني من القاعدة
  * (`too_soon` تُرجع `wait_seconds`) ومَن يحسبها من `booked_at` معاً.
  * 🪤 ودقيقةٌ واحدة أرضيّةٌ ما بقيت ثانية: «بعد ٠ دقائق» ثم رفضٌ = كذب.
+ * v17.57 — ومن ساعةٍ فأكثر بالساعات والأيّام، توأمُ `waitLabelGen` في `src/utils/bookingHold.ts`.
  */
 function waitLabel(seconds, lang) {
-    const mins = Math.max(1, Math.ceil(Number(seconds || 0) / 60));
-    return lang === 'en'
-        ? enCount(mins, 'minute', 'minutes')
-        : arCount(mins, 'minutes', true);   // المجرور: «بعد دقيقتين» لا «دقيقتان»
+    const mins = Math.max(1, Math.ceil(Number(seconds || 0) / 60)), rest = mins % 60;
+    const say = (n) => (lang === 'en' ? enCount(n, 'minute', 'minutes') : arCount(n, 'minutes', true));   // المجرور: «بعد دقيقتين» لا «دقيقتان»
+    if (mins < 60) return say(mins);
+    if (mins >= 2880) return labelGen(Math.ceil(mins / 60), lang);
+    return labelGen((mins - rest) / 60, lang) + (rest ? `${lang === 'en' ? ' and ' : ' و'}${say(rest)}` : '');
 }
 
 /**
@@ -189,4 +211,4 @@ function receiptErrKey(error) {
     })[String(error || '')] || 'b_confirm_receipt_failed';
 }
 
-module.exports = { init, get, forStore, label, labelGen, isAcknowledged, selfCloseOpensAt, selfCloseState, waitLabel, receiptErrKey, FALLBACK };
+module.exports = { init, get, forStore, label, labelGen, windowLabel, momentLabel, isAcknowledged, selfCloseOpensAt, selfCloseState, waitLabel, receiptErrKey, FALLBACK };

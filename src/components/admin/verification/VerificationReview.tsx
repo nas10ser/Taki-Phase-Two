@@ -29,8 +29,7 @@ import { lazyBoundary } from '../../../utils/lazyBoundary';
 import { RegistryPanel } from './RegistryPanel';
 import { RevokeVerification } from './RevokeVerification';
 import {
-    REJECT_REASONS, kindLabel, registryUrl, registryMeta, sameName, fmtDate,
-} from './verificationStatus';
+    REJECT_REASONS, kindLabel, registryUrl, registryMeta, sameName, fmtDate, updateLabel } from './verificationStatus';
 import type { RejectCode } from './verificationStatus';
 import { verificationRepository } from '../../../repositories/verificationRepository';
 import type { AdminVerificationRow, CurrentRegister } from '../../../repositories/verificationRepository';
@@ -131,13 +130,14 @@ export const VerificationReview: React.FC<{
     const needAck = differs && !ack;
     // v17.56 — متجرٌ موثّقٌ يُحدّث سجلَّه: الاعتمادُ يستبدل المعتمد، والرفضُ يُبقيه
     const now = decided ? null : row.current;
+    const isCr = row.docKind === 'cr', fresh = isCr ? 'السجل الجديد' : 'الوثيقة الجديدة', held = now?.docKind === 'cr' ? 'بسجله المعتمد' : 'بوثيقته المعتمدة';
 
     const approve = async () => {
         const typed = legalName.trim();
         if (!typed) { setErr('اكتب الاسم النظاميّ كما هو في السجل — هو ما يُطبع على فاتورة هذا المتجر.'); return; }
         if (needAck) { setErr('الاسم النظاميّ يختلف عن اسم المتجر — أقرّ بذلك صراحةً قبل الاعتماد.'); return; }
         const ok = await customConfirm(
-            `✅ ${now ? 'اعتماد السجل الجديد لمتجر' : 'اعتماد توثيق'} «${row.shop || row.storeId}»؟\n\n`
+            `✅ ${now ? `اعتماد ${fresh} لمتجر` : 'اعتماد توثيق'} «${row.shop || row.storeId}»؟\n\n`
             + `الاسم النظاميّ: ${typed}\n`
             + `${kindLabel(row.docKind)}: ${row.docNumber}\n\n`
             + (now ? `يحلّ محلّ المعتمد الآن: ${now.docNumber}${now.legalName ? ` · ${now.legalName}` : ''}\n\nيبقى المتجر موثّقاً، ويُكتب الرقم الجديد في ملفّه، ويُطبع الاسم الجديد على فواتيره.`
@@ -159,7 +159,7 @@ export const VerificationReview: React.FC<{
             setErr(r.msg || `تعذّر الاعتماد (${r.error || 'خطأ غير معروف'}).`);
             return;
         }
-        await customAlert(`✅ ${now ? 'اعتُمد السجل الجديد — وصله إشعار، ومتجره موثّق به.' : 'اعتُمد التوثيق — وصله إشعار، وصار متجره موثّقاً.'}\nولسحبه لاحقاً: اختر «موثّق» من الحالات أعلى الطابور وافتح بطاقته.`);
+        await customAlert(`✅ ${now ? (isCr ? 'اعتُمد السجل الجديد — وصله إشعار، ومتجره موثّق به.' : 'اعتُمدت الوثيقة الجديدة — وصله إشعار، ومتجره موثّق بها.') : 'اعتُمد التوثيق — وصله إشعار، وصار متجره موثّقاً.'}\nولسحبه لاحقاً: اختر «موثّق» من الحالات أعلى الطابور وافتح بطاقته.`);
         onDone();
     };
 
@@ -171,7 +171,7 @@ export const VerificationReview: React.FC<{
             `❌ رفض طلب «${row.shop || row.storeId}»؟\n\n`
             + `الذي سيصل التاجر: ${reason?.merchantAr || ''}\n`
             + (note.trim() ? `وملاحظتك: ${note.trim()}\n` : '')
-            + (now ? '\nويبقى المتجر موثّقاً بسجله المعتمد، وله أن يُصحّح ويُرسل من جديد.' : '\nوله أن يُصحّح ويُرسل من جديد.'));
+            + (now ? `\nويبقى المتجر موثّقاً ${held}، وله أن يُصحّح ويُرسل من جديد.` : '\nوله أن يُصحّح ويُرسل من جديد.'));
         if (!ok) return;
         setBusy('reject'); setErr('');
         const r = await verificationRepository.adminResolve({
@@ -179,7 +179,7 @@ export const VerificationReview: React.FC<{
         });
         setBusy('');
         if (!r.ok) { setErr(r.msg || `تعذّر الرفض (${r.error || 'خطأ غير معروف'}).`); return; }
-        await customAlert(`❌ رُفض الطلب ووصل التاجرَ السبب.${now ? '\nومتجره ما زال موثّقاً بسجله المعتمد.' : ''}`);
+        await customAlert(`❌ رُفض الطلب ووصل التاجرَ السبب.${now ? `\nومتجره ما زال موثّقاً ${held}.` : ''}`);
         onDone();
     };
 
@@ -208,9 +208,9 @@ export const VerificationReview: React.FC<{
             {/* ١-ب) v17.56 — موثّقٌ يطلب التحديث: المعتمدُ الآن، وما الذي تغيّر */}
             {now && (
                 <div style={{ ...panel, display: 'grid', gap: 9, justifyItems: 'start' }}>
-                    <AdmPill tone="info">🔄 تحديث سجل متجر موثّق</AdmPill>
+                    <AdmPill tone="info">{updateLabel(row.docKind)}</AdmPill>
                     <div style={{ fontSize: '.78rem', lineHeight: 1.8, color: 'var(--adm-fg-2)', fontWeight: 600 }}>
-                        يبقى المتجر موثّقا بسجله المعتمد حتى تقرّر. إن اعتمدت الجديد حلّ محلّه، وإن رفضته لم يتغيّر شيء.
+                        يبقى المتجر موثّقا {held} حتى تقرّر. إن اعتمدت الجديد حلّ محلّه، وإن رفضته لم يتغيّر شيء.
                     </div>
                     <Line label={now.decidedAt ? `المعتمد الآن · ${fmtDate(now.decidedAt)}` : 'المعتمد الآن'}>
                         {kindLabel(now.docKind)} · <span dir="ltr" style={{ fontVariantNumeric: 'tabular-nums' }}>{now.docNumber}</span>{now.legalName ? ` · ${now.legalName}` : ''}{now.docExpiry ? ` · ينتهي ${now.docExpiry}` : ''}
@@ -355,7 +355,7 @@ export const VerificationReview: React.FC<{
                     )}
 
                     <ActBtn tone="ok" onClick={approve} disabled={!!busy}>
-                        {busy === 'approve' ? '⏳ جارٍ الاعتماد…' : now ? '✅ اعتماد السجل الجديد' : '✅ اعتماد التوثيق'}
+                        {busy === 'approve' ? '⏳ جارٍ الاعتماد…' : now ? `✅ اعتماد ${fresh}` : '✅ اعتماد التوثيق'}
                     </ActBtn>
 
                     <div style={{ display: 'grid', gap: 7 }}>

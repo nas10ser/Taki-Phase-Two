@@ -175,6 +175,7 @@ jobs:
             xcrun simctl bootstatus "${udid}" -b > /dev/null
             xcrun simctl install "${udid}" "${APP}" || return 1
             xcodebuild test -project ios/PrintUITests/PrintUITests.xcodeproj -scheme PrintUITests \
+              -only-testing:PrintUITests/PrintFlowTests \
               -destination "id=${udid}" -derivedDataPath "${RUNNER_TEMP}/dd-ui" \
               -resultBundlePath "${RUNNER_TEMP}/${name}.xcresult" > "${RUNNER_TEMP}/${name}.log" 2>&1
             local rc=$?

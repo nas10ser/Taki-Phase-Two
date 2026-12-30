@@ -244,6 +244,32 @@ if [ "$CODE" = "200" ] && [ -n "$BODY" ] && [ "$BODY" != "null" ]; then
     bad "🚨 إحصاءات الإدارة متاحة بلا بوّابة: $(printf '%.90s' "$BODY")"
 else ok "إحصاءات الإدارة محميّة ($CODE ${ERRC:-})"; fi
 
+# ── ٥ب) بوّابة الملفّات وحدُّ الخادم (v17.51 وv17.52) ───────────────────
+hdr "بوّابة الملفّات وحدُّ الخادم"
+# ٤٠٤ بلا جسمٍ جوابُ البوّابة وحدها. وخدمةُ الملفّات تجيب بجسمٍ دائماً، فلا يُحسب جوابُها إغلاقاً.
+shut_door() { # ما هو · الطريق
+    : > "$TMP/out"; req POST "/storage/v1/$2"
+    if [ "$CODE" = 404 ] && [ ! -s "$TMP/out" ]; then ok "$1 — مغلقٌ عند البوّابة"
+    else bad "$1 — لم تُغلقه البوّابة (${CODE} ${BODY:0:60})"; fi
+}
+: > "$TMP/out"; req GET "/storage/v1/object/public/deals/__taki_probe__.jpg"
+if [ -s "$TMP/out" ]; then ok "الشاهد: خدمةُ الملفّات تعمل وتجيب ($CODE)"
+else bad "خدمةُ الملفّات لا تجيب (${CODE}) — وما بعده بلا معنى"; fi
+shut_door "الرفعُ المجزّأ" "upload/resumable"
+shut_door "الرفعُ المجزّأ برابطٍ موقّع" "upload/resumable/sign"
+shut_door "واجهةُ S3" "s3"
+shut_door "رابطُ رفعٍ موقّع" "object/upload/sign/deals/x.jpg"
+CODE=$(curl -s -o "$TMP/out" -w '%{http_code}' --max-time 30 -H "apikey: $ANON" -H 'Accept-Profile: storage' "$DB/rest/v1/objects?select=id&limit=1") || CODE=000
+if [ "$CODE" = 406 ]; then ok "جداولُ الملفّات لا تُسأل من واجهة القاعدة"
+else bad "جداولُ الملفّات تُسأل من واجهة القاعدة ($CODE)"; fi
+head -c 11000000 /dev/zero > "$TMP/big"
+CODE=$(curl -s -o "$TMP/out" -w '%{http_code}' --max-time 60 -X POST -H "apikey: $ANON" -H "Authorization: Bearer $ANON" -H 'Content-Type: image/jpeg' --data-binary "@$TMP/big" "$DB/storage/v1/object/deals/__taki_probe__.jpg") || CODE=000
+if [ "$CODE" = 413 ]; then ok "طلبٌ أكبر من الحدّ يُردّ قبل أن يُقرأ"
+else bad "طلبٌ بأحد عشر ميجابايت لم يُردّ لحجمه ($CODE)"; fi
+req POST "/functions/v1/account-files" '{"op":"release-probe"}'
+if [ "$CODE" = 404 ] && printf '%s' "$BODY" | grep -q UNKNOWN_OP; then ok "دالّةُ محو ملفّات الحساب منشورةٌ وترفض ما لا تعرفه"
+else bad "دالّةُ محو ملفّات الحساب: جوابٌ غيرُ متوقّع ($CODE ${BODY:0:60})"; fi
+
 # ── ٦) طبقة الشبكة ──────────────────────────────────────────────────────
 hdr "سطح الهجوم على خادم جدة"
 # ملاحظة: لا يجوز أن يُنتج غيابُ أداةٍ نتيجةَ «مغلق ✅» كاذبة — لذا إن لم

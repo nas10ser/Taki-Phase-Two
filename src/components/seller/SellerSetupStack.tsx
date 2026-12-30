@@ -36,15 +36,19 @@ type Props = React.ComponentProps<typeof SetupPath> & {
     showVerification?: boolean;
 };
 
+/**
+ * 🪤 والمفتاحُ صاحبُ الحساب (v17.57): من دخل بحسابٍ آخر من تبويبٍ ثانٍ تتبدّل صفحتُه في
+ *    مكانها، فكان نموذجُ التوثيق المفتوح — برقم الأوّل وصورة سجلّه — يُرسل باسم الثاني.
+ */
 const SellerSetupStack: React.FC<Props> = ({ showVerification = true, ...props }) => (
-    <>
+    <React.Fragment key={props.userId}>
         {/* 🪤 ومسارُ التهيئة يبقى فوق **كلّ** تبويب (v14.45): نقصٌ يمنع البيع
             لا بطاقةُ حالة — ولا يُخفى مع البطاقتين. */}
         <SetupPath {...props} />
         {/* لا تأخذ خصائص: تقرأ الحساب واللغة وإعدادات المنصّة من السياق،
             ولا تُرسم إطلاقاً حين يكون وضع التوثيق `off`. */}
         {showVerification && <VerificationCard />}
-    </>
+    </React.Fragment>
 );
 
 export default SellerSetupStack;

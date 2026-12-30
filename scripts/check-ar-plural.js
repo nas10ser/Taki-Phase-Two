@@ -196,6 +196,9 @@ const { walk } = require('./lib/walk');
 const HAND_MADE = [
     'src/components/admin/BookingHoldsCard.tsx',
     'src/components/seller/HoldHoursCard.tsx',
+    'src/components/seller/PickupWindowCard.tsx',
+    'src/components/HoldNotice.tsx',
+    'src/components/HoldCountdown.tsx',
     'src/hooks/useStoreHold.ts',
     'server/lib/holds.js',
 ];

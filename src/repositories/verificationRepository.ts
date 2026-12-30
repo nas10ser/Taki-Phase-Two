@@ -399,13 +399,14 @@ export const verificationRepository = {
             .select('id,status,doc_kind,doc_number,claimed_name,doc_expiry,doc_path,reject_code,admin_note,submitted_at')
             .eq('store_id', storeId).order('submitted_at', { ascending: false, nullsFirst: false }).limit(10);
         if (error) { logger.warn('store_verifications (own):', error.message); return undefined; }
-        const last = (...of: string[]): any => (data as any[] | null)?.find((r) => of.includes(r.status));
+        // 🪤 آخرُ ما بُتَّ فيه بترتيبه: وثيقةٌ انتهت أو سُحبت بعد طلبٍ مرفوض هي الأخيرة، لا المرفوضُ قبلها.
+        const past = (...but: string[]): any => (data as any[] | null)?.find((r) => !['submitted', ...but].includes(r.status));
         const sent = (r: any): SentRegister => ({ docKind: r.doc_kind, docNumber: String(r.doc_number ?? ''), name: String(r.claimed_name ?? ''), docExpiry: r.doc_expiry ?? null });
-        const open = last('submitted'), judged = last('approved', 'rejected'), closed = last('approved', 'rejected', 'withdrawn');
+        const open = (data as any[] | null)?.find((r) => r.status === 'submitted'), judged = past('withdrawn'), closed = past();
         return {
             open: open ? { ...sent(open), id: open.id, hasDoc: !!open.doc_path } : null,
             refused: !open && judged?.status === 'rejected' ? { code: judged.reject_code ?? null, note: judged.admin_note ?? null, sentAt: judged.submitted_at ?? null } : null,
-            typed: closed && closed.status !== 'approved' ? sent(closed) : null,
+            typed: ['rejected', 'withdrawn'].includes(closed?.status) ? sent(closed) : null,
         };
     },
 

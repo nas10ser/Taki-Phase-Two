@@ -2,7 +2,10 @@ import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import OperatorIdentityBlock from './OperatorIdentityBlock';
-import ComplaintDialog from './ComplaintDialog';
+import { lazyBoundary } from '../utils/lazyBoundary';
+
+// التذييلُ في كلّ صفحة، ونافذةُ الشكوى تُفتح بضغطة: لا يحملها من لم يطلبها.
+const ComplaintDialog = lazyBoundary(() => import('./ComplaintDialog'));
 
 /**
  * SiteFooter — تذييلُ الموقع (v15.74)

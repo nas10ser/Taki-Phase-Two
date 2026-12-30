@@ -72,6 +72,9 @@ interface Props {
     myRole: 'buyer' | 'seller';
 }
 
+/** آخرُ خبرٍ قُرئت بعده رسائلُ كلّ طلب: محادثةٌ أُغلقت وفُتحت ثانيةً ولم يقع بينهما خبرٌ لا تُقرأ من جديد، وما وقع قبل فتحها قد يكون فاتها. */
+const readAfter = new Map<string, number>();
+
 const BookingThread: React.FC<Props> = ({ barcode, myRole }) => {
     const {
         language,
@@ -84,6 +87,7 @@ const BookingThread: React.FC<Props> = ({ barcode, myRole }) => {
         platformSettings,
         user,
         setBlockMerchant,
+        lastBookingEvent,
     } = useApp();
     const isRTL = language === 'ar';
     /** 0 = بلا حدّ. */
@@ -153,15 +157,25 @@ const BookingThread: React.FC<Props> = ({ barcode, myRole }) => {
     useEffect(() => () => { if (pending) URL.revokeObjectURL(pending.preview); }, [pending]);
     const listRef = useRef<HTMLDivElement | null>(null);
 
+    /** تعذّرت القراءة: لا يُقال «لا توجد رسائل» لمن لم تصله. */
+    const [lost, setLost] = useState(false);
+    const seq = lastBookingEvent?.seq ?? 0;
+    /**
+     * يقرأ الرسائل ثم يُعلّمها «مقروءة». 🪤 v17.57 — وما لم يصل، أو وصل والصفحةُ مخفيّة، لم يره أحد: طلبٌ جديدٌ يصل لوحةَ
+     * التاجر في الخلفية كان يرى المشتري رسالتَه عليه «مقروءة». فتُعلَّم حين تظهر الصفحة.
+     */
+    const readThread = async (known = false, still = () => true) => {
+        const ok = known || (await fetchBookingMessages(barcode)) !== false;
+        if (ok) readAfter.set(barcode, seq);
+        if (!still()) return;
+        setLost(!ok);
+        if (ok && document.visibilityState === 'visible') await markBookingMessagesRead(barcode);
+    };
+
     // Lazy load + mark-read.
     useEffect(() => {
         let cancelled = false;
-        (async () => {
-            if (!haveMessagesFetched) {
-                await fetchBookingMessages(barcode);
-            }
-            if (!cancelled) markBookingMessagesRead(barcode);
-        })();
+        void readThread(haveMessagesFetched && readAfter.get(barcode) === seq, () => !cancelled);
         return () => { cancelled = true; };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [barcode]);
@@ -183,9 +197,7 @@ const BookingThread: React.FC<Props> = ({ barcode, myRole }) => {
         // foregrounded, so on-focus refetch is only needed after a real hide.
         let wasHidden = false;
         const refetch = () => {
-            if (document.visibilityState !== 'visible') return;
-            fetchBookingMessages(barcode);
-            markBookingMessagesRead(barcode);
+            if (document.visibilityState === 'visible') void readThread();
         };
         const onVisibility = () => {
             if (document.visibilityState === 'hidden') { wasHidden = true; return; }
@@ -206,6 +218,18 @@ const BookingThread: React.FC<Props> = ({ barcode, myRole }) => {
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [barcode]);
+
+    // v17.57 — وما كُتب والبثُّ مقطوعٌ والصفحةُ أمامه لا يُعاد بثُّه: يُقرأ حين تعود القناة، كقوائم الطلبات (`SYNC`،
+    // أو خبرٌ سبقه غيرُه ولم نره)
+    const seenSeq = useRef(seq);
+    useEffect(() => {
+        const missed = seq - seenSeq.current > 1 || (seq !== seenSeq.current && lastBookingEvent?.type === 'SYNC');
+        seenSeq.current = seq;
+        if (!missed) return;
+        if (!chatOpen || document.visibilityState !== 'visible') return;      // المخفيّةُ تقرأ حين تظهر
+        void readThread();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [seq]);
 
     // Auto-scroll to the latest message whenever the count grows.
     useEffect(() => {
@@ -354,7 +378,15 @@ const BookingThread: React.FC<Props> = ({ barcode, myRole }) => {
 
             {messages.length === 0 ? (
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary, var(--gray-400))', textAlign: 'center', padding: '12px 6px', fontStyle: 'italic' }}>
-                    {isRTL ? 'لا توجد رسائل بعد — يمكنك إرسال أول رسالة 💬' : 'No messages yet — send the first one 💬'}
+                    {!booking || haveMessagesFetched
+                        ? (isRTL ? 'لا توجد رسائل بعد — يمكنك إرسال أول رسالة 💬' : 'No messages yet — send the first one 💬')
+                        : !lost ? (isRTL ? 'جارٍ تحميل الرسائل…' : 'Loading messages…')
+                            : <>
+                                {isRTL ? 'تعذّر تحميل الرسائل. تأكّد من اتصالك.' : 'Could not load the messages. Check your connection.'}
+                                <button type="button" onClick={() => void readThread()} style={{ display: 'block', margin: '4px auto 0', padding: '8px 14px', border: 0, background: 'none', color: 'var(--primary)', font: 'inherit', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer' }}>
+                                    {isRTL ? 'أعد المحاولة' : 'Try again'}
+                                </button>
+                            </>}
                 </div>
             ) : (
                 <div

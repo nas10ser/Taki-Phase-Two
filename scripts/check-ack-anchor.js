@@ -30,22 +30,8 @@ const check = (name, ok, detail) => {
 };
 
 // ── ١) لحظةُ الفتح تُنفَّذ، ونسختا الموقع والبوت تتطابقان ──────────────────
-const hold = R('src/utils/bookingHold.ts');
-const m = hold.match(/export const selfCloseOpensAt = \(b: SelfCloseInput, minutes: number\): number => \{([\s\S]*?)\n\};/);
-if (!m) { console.log('❌ لم يُعثر على selfCloseOpensAt في bookingHold.ts'); process.exit(1); }
-// eslint-disable-next-line no-eval
-const webOpens = eval(`(b, minutes) => {${m[1]}\n}`);
-// وحالةُ الانتظار نفسُها (للتحقّق من دلالة الصفر في البيئات الثلاث)
-const msState = hold.match(/export const selfCloseState = \([\s\S]*?\n\): SelfCloseState => \{([\s\S]*?)\n\};/);
-const miAck = hold.match(/export const isAcknowledged = \(b: SelfCloseInput\): boolean =>\n([\s\S]*?);\n/);
-if (!msState || !miAck) { console.log('❌ لم يُعثر على selfCloseState/isAcknowledged'); process.exit(1); }
-// eslint-disable-next-line no-eval
-const selfCloseState = eval(`(webOpens) => {
-    const isAcknowledged = (b) => ${miAck[1].trim()};
-    const selfCloseOpensAt = webOpens;
-    return (b, minutes, nowMs) => {${msState[1].replace(/\(isRTL: boolean\)/g, '(isRTL)')}
-    };
-}`)(webOpens);
+// والملفُّ يُحمَّل كما هو لا نصُّ دالّةٍ منه: يستورد ثوابتَه من ملفٍّ آخر.
+const { selfCloseOpensAt: webOpens, selfCloseState } = require('./lib/realModules').makeLoader({})('src/utils/bookingHold.ts');
 
 const NOW = 1_700_000_000_000;
 const M = 10, MS = M * 60000;
@@ -58,6 +44,13 @@ const CASES = [
      { status: 'acknowledged', bookedAt: NOW, expiryTime: NOW + 7200000 }, NOW + MS],
     ['لم يؤكّد · مهلةٌ طويلة ⇒ آخرُ المهلة',
      { status: 'pending', bookedAt: NOW, expiryTime: NOW + 7200000 }, NOW + 7200000 - MS],
+    // v17.57 — المهلةُ تبلغ شهراً، وأطولُ انتظارٍ لمن لم يؤكّد له المتجرُ بقي ثلاثةَ أيّام.
+    ['لم يؤكّد · مهلةُ شهر ⇒ ثلاثةُ أيّامٍ من الحجز',
+     { status: 'pending', bookedAt: NOW, expiryTime: NOW + 744 * 3600000 }, NOW + 72 * 3600000],
+    ['لم يؤكّد · مهلةُ ثلاثة أيّام ⇒ آخرُها كما كان',
+     { status: 'pending', bookedAt: NOW, expiryTime: NOW + 72 * 3600000 }, NOW + 72 * 3600000 - MS],
+    ['لم يؤكّد · ولحظةُ الحجز مجهولة ⇒ آخرُ المهلة لا فوراً',
+     { status: 'pending', expiryTime: NOW + 744 * 3600000 }, NOW + 744 * 3600000 - MS],
     ['لم يؤكّد · مهلةٌ قصيرة ⇒ لا قبل المهلة من الحجز',
      { status: 'pending', bookedAt: NOW, expiryTime: NOW + 15 * 60000 }, NOW + MS],
     ['لم يؤكّد · حجزٌ قديم ومهلةٌ توشك ⇒ مفتوحٌ الآن',
@@ -78,6 +71,10 @@ for (const [name, b, want] of CASES) {
     const got = HOLDS.selfCloseOpensAt(toBot(b), M);
     check(`البوت: ${name}`, got === want, `المتوقّع ${want} والناتج ${got}`);
 }
+
+check('والقاعدةُ بالرقم نفسه (ثلاثةُ أيّامٍ من لحظة الحجز)',
+    /LEAST\(COALESCE\(NULLIF\(p_booking\.booked_at, 0\) \+ 259200000, 9223372036854775807\)/.test(stripSql(R('supabase/migrations/v17_57_pickup_window.sql'))) && 259200000 === 72 * 3600000,
+    'اختلافُها يعني زرّاً يرفضه الخادم');
 
 // 🔴 والقيمةُ رقمٌ لا نصّ: هذا هو العيبُ الذي قتل بوّابةَ v15.42 في القناتين.
 check('ونصُّ وقتٍ مكان الرقم لا يُقبل صامتاً',

@@ -49,27 +49,7 @@ const check = (name, ok, detail) => {
 // ── ١) الحسابُ يُقاس تنفيذاً ───────────────────────────────────────────────
 // 🪤 v15.44 نقلت المرساةَ إلى **تأكيد التاجر** ومعها فتحةٌ احتياطيّة؛ وتفصيلُها
 //    في `check-ack-anchor.js`. وهنا ما بقي خاصّاً بالمهلة نفسِها.
-const holdSrc = R('src/utils/bookingHold.ts');
-const ms = holdSrc.match(/export const selfCloseState = \([\s\S]*?\n\): SelfCloseState => \{([\s\S]*?)\n\};/);
-const mo = holdSrc.match(/export const selfCloseOpensAt = \(b: SelfCloseInput, minutes: number\): number => \{([\s\S]*?)\n\};/);
-const mi = holdSrc.match(/export const isAcknowledged = \(b: SelfCloseInput\): boolean =>\n([\s\S]*?);\n/);
-if (!ms || !mo || !mi) { console.log('❌ لم يُعثر على دوالّ الحالة في bookingHold.ts'); process.exit(1); }
-const { arCount, enCount } = require('../shared/arPlural');
-const minutesLabelGen = (n, isRTL) => (isRTL ? arCount(n, 'minutes', true) : enCount(n, 'minute', 'minutes'));
-let selfCloseState;
-try {
-    // eslint-disable-next-line no-eval
-    selfCloseState = eval(`(minutesLabelGen) => {
-        const isAcknowledged = (b) => ${mi[1].trim()};
-        const selfCloseOpensAt = (b, minutes) => {${mo[1]}
-        };
-        return (b, minutes, nowMs) => {${ms[1].replace(/\(isRTL: boolean\)/g, '(isRTL)')}
-        };
-    }`)(minutesLabelGen);
-} catch (e) {
-    console.log('❌ تعذّر تنفيذ selfCloseState المستخرجة: ' + e.message);
-    process.exit(1);
-}
+const { selfCloseState } = require('./lib/realModules').makeLoader({})('src/utils/bookingHold.ts');
 
 const NOW = 1_700_000_000_000;
 // 🪤 الحجزُ يسبق التأكيد دائماً — وإلّا ردّت الأرضيّةُ حالةً مستحيلة فبدا

@@ -12,19 +12,22 @@
  *    تتبع الافتراض، وشاشةٌ تقول «٠ ساعة» لحظةً أسوأُ من رقمٍ يُصحَّح.
  * 🪤 والنتيجةُ تُحفظ في خريطةٍ على مستوى الوحدة: صفحةُ العرض وورقةُ الحجز
  *    تسألان عن نفس المتجر، وطلبان لنفس الرقم في ثانيةٍ واحدة هدرٌ بلا سبب.
+ * 🪤 v17.57 — ومن اختار تاريخاً ووقتاً ينتهي موعدُه **بمرور الوقت** لا بتعديلٍ يُبثّ: إن بقي عليه أقلُّ من الأرضيّة
+ *    رجع الخادمُ إلى المدّة المعتادة. فيُعاد الرسمُ في تلك اللحظة بها (تصل مع الموعد)، وإلّا وعدت الصفحةُ بموعدٍ فات.
  */
 import { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { refundRepository } from '../repositories/refundRepository';
 import { supabase } from '../services/supabaseClient';
-import { holdLabel } from '../utils/bookingHold';
+import { HOUR_MS } from '../utils/pickupWindow';
 
 export interface StoreHold {
+    /** بالساعات. والصياغةُ في `pickupWindow.windowLabel` وحدها. */
     pickup: number;
     delivery: number;
-    /** الصياغةُ هنا لا في الشاشة: `bookingHold.ts` هو محرّكها الوحيد. */
-    pickupLabelAr: string;
-    deliveryLabelAr: string;
+    /** الموعدُ الذي تبقى إليه طلباتُ الاستلام الجديدة، إن اختار المتجرُ تاريخاً ووقتاً وما زال سارياً. */
+    pickupUntil: number | null;
+    /** وصل الجوابُ، أو تعذّر فتبقى مهلةُ المنصّة: ما يُبنى عليها (تنبيهُ «يغلق قريباً») لا ينتظر جواباً لن يصل. */
     loaded: boolean;
 }
 
@@ -46,7 +49,8 @@ export interface StoreHold {
  *    فالاشتراكُ **بمرشِّح `store_id=eq.<المتجر>`** وعلى المتجر المفتوح وحده.
  */
 const TTL_MS = 45_000;
-const cache = new Map<string, { pickup: number; delivery: number; at: number }>();
+interface Known { pickup: number; delivery: number; until: number | null; usual: number; floor: number; at: number }
+const cache = new Map<string, Known>();
 const inFlight = new Map<string, Promise<void>>();
 
 /** يُبطل متجراً واحداً (أو الكلَّ) فتُعاد القراءةُ عند أقرب استعمال. */
@@ -60,6 +64,8 @@ export const useStoreHold = (storeId?: string | null): StoreHold => {
     const plat = platformSettings.bookingHolds;
     const id = (storeId || '').trim();
     const [hit, setHit] = useState(() => (id ? cache.get(id) : undefined));
+    const [asked, setAsked] = useState('');
+    const [, setPassed] = useState(0);
 
     useEffect(() => {
         if (!id) { setHit(undefined); return; }
@@ -70,15 +76,20 @@ export const useStoreHold = (storeId?: string | null): StoreHold => {
             if (!force && known && Date.now() - known.at < TTL_MS) { setHit(known); return; }
             if (force) cache.delete(id);
             const run = inFlight.get(id) || (async () => {
-                const r = await refundRepository.storePolicies(id);
+                // `force`: تغيّر الصفُّ الآن، وذاكرةُ `storePolicies` عمرُها دقيقة
+                const r = await refundRepository.storePolicies(id, { fresh: force });
                 // 🪤 ولا يُخزَّن فشلٌ عابر: `ok:false` تعني «تعذّرت القراءة» لا
                 //    «يتبع المنصّة» — وتخزينُه يُجمّد رقماً خاطئاً لبقيّة الجلسة.
                 if (r.ok && r.holdPickupHours != null && r.holdDeliveryHours != null) {
-                    cache.set(id, { pickup: r.holdPickupHours, delivery: r.holdDeliveryHours, at: Date.now() });
+                    cache.set(id, {
+                        pickup: r.holdPickupHours, delivery: r.holdDeliveryHours,
+                        until: r.holdPickupUntil ?? null, usual: r.holdPickupUsual ?? r.holdPickupHours,
+                        floor: r.holdMinHours ?? 0, at: Date.now(),
+                    });
                 }
             })().finally(() => inFlight.delete(id));
             inFlight.set(id, run);
-            run.then(() => { if (alive) setHit(cache.get(id)); }).catch(() => { /* يبقى افتراضُ المنصّة */ });
+            run.then(() => { if (alive) setHit(cache.get(id)); }).catch(() => { /* يبقى افتراضُ المنصّة */ }).finally(() => { if (alive) setAsked(id); });
         };
 
         load();
@@ -94,14 +105,19 @@ export const useStoreHold = (storeId?: string | null): StoreHold => {
         return () => { alive = false; try { supabase.removeChannel(ch); } catch { /* أُغلقت */ } };
     }, [id]);
 
-    const pickup = hit ? hit.pickup : plat.pickupHours;
-    const delivery = hit ? hit.delivery : plat.deliveryHours;
+    const ends = hit?.until ? hit.until - hit.floor * HOUR_MS : 0;
+    const live = ends > Date.now();
+    useEffect(() => {
+        if (!live) return undefined;
+        const t = setTimeout(() => setPassed((n) => n + 1), ends - Date.now() + 50);
+        return () => clearTimeout(t);
+    }, [live, ends]);
+
     return {
-        pickup,
-        delivery,
-        pickupLabelAr: holdLabel(pickup, true),
-        deliveryLabelAr: holdLabel(delivery, true),
-        loaded: !!hit,
+        pickup: !hit ? plat.pickupHours : hit.until && !live ? hit.usual : hit.pickup,
+        delivery: hit ? hit.delivery : plat.deliveryHours,
+        pickupUntil: hit?.until && live ? hit.until : null,
+        loaded: !!hit || (!!id && asked === id),
     };
 };
 

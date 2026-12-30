@@ -4767,6 +4767,10 @@
     "ar": "\n⏰ *تنبيه: المحل سيغلق بعد {0}* — تأكد أنك تستلم طلبك قبل الإغلاق\\.\n{1}",
     "en": "\n⏰ *Notice: the shop closes in {0}* — make sure you pick up your order before closing\\.\n{1}"
   },
+  "hold_until_disclaimer": {
+    "ar": "\n⏳ *يبقى طلبك محجوزاً حتى {0}\\.*\nيُرجى استلامه من المتجر قبل هذا الموعد\\. وعند مروره دون استلام، يُلغى حجزك تلقائياً ويعود المنتج للبيع — دون أي التزام عليك\\.\n{1}\nبتأكيدك أنت موافق على ذلك — هل تؤكّد؟",
+    "en": "\n⏳ *Your order stays held until {0}\\.*\nPlease collect it from the store before then\\. If that time passes without pickup, your booking is canceled automatically and the product goes back on sale — with no obligation on you\\.\n{1}\nBy confirming you agree to this — do you confirm?"
+  },
   "q1118_booking_duration_disclaimer": {
     "ar": "\n⏳ *مدة الحجز {0} فقط\\.*\nيُرجى استلام طلبك من المتجر خلال {1} من تأكيد الحجز\\. وعند انتهاء المهلة دون استلام، يُلغى حجزك تلقائياً ويعود المنتج للبيع — دون أي التزام عليك\\.\n{2}\nبتأكيدك أنت موافق على ذلك — هل تؤكّد؟",
     "en": "\n⏳ *The booking lasts only {0}\\.*\nPlease pick up your order from the store within {1} of confirming the booking\\. If the window ends without pickup, your booking is canceled automatically and the product goes back on sale — with no obligation on you\\.\n{2}\nBy confirming you agree to this — do you confirm?"
@@ -7578,6 +7582,10 @@
   "b_confirm_receipt_failed": {
     "ar": "⚠️ تعذّر تأكيد الاستلام — حاول مجدداً\\.",
     "en": "⚠️ Couldn't confirm receipt — please try again\\."
+  },
+  "wa_hold_until": {
+    "ar": "\n⏳ يبقى طلبك محجوزاً حتى {0} — استلمه من المتجر قبل هذا الموعد، وإلا أُلغي تلقائياً وعادت الكمية للبيع.",
+    "en": "\n⏳ Your order stays held until {0} — collect it from the store before then, otherwise it is cancelled automatically and the quantity returns to sale."
   },
   "wa_hold_pickup": {
     "ar": "\n⏳ مدة الحجز {0} — استلم طلبك من المتجر خلالها، وإلا أُلغي تلقائياً وعادت الكمية للبيع.",

@@ -11,6 +11,7 @@ const { openApp, person, row, NOW, APP } = require('./lib/appWorld');
 const { suite } = require('./lib/dealFormKit');
 
 const HOOK = 'src/context/useOpenOrdersBadge.ts', BROWSE = 'src/hooks/useBookingBrowse.ts', LIVE = 'src/services/realtimeService.ts', REPO = 'src/repositories/bookingRepository.ts', PAGE = 'src/pages/ZzOrders.tsx';
+const THREAD = 'src/components/BookingThread.tsx';
 const users = [{ id: 'S', name: 'ت', shop: 'متجر', user_type: 'seller' }, { id: 'S2', name: 'ث', shop: 'متجرٌ آخر', user_type: 'seller' }, { id: 'B', name: 'م', user_type: 'buyer' }];
 const order = (barcode, o = {}) => ({ barcode, backup_code: barcode, deal_id: 'n1', store_id: 'S', user_id: 'B', booked_quantity: 1, status: 'acknowledged', booked_at: NOW, expiry_time: NOW + 864e5, created_at: new Date(NOW - (o.age || 0) * 1000).toISOString(), ...o });
 const past = (b) => ['completed', 'cancelled'].includes(b.status);
@@ -53,6 +54,93 @@ const CASES = {
         await w.live('bookings', 'UPDATE', shut(w, 'A')); await w.wait(1500);
         const after = w.see(); w.ui.close();
         return first(`${before} ⇐ ${after}`, `1 · A/1 | /0 · A:acknowledged ⇐ ${CLOSED}`);
+    }],
+    thread: ['ومحادثةُ الطلب المفتوحة: قراءةٌ تعذّرت لا تُفرّغها، ورسالةُ الانقطاع تظهر حين يعود البثّ والصفحةُ أمامه', async (o) => {
+        const msg = (id, body) => ({ id, barcode: 'A', sender_id: 'B', sender_role: 'buyer', body, created_at: `2026-12-30T10:0${id.slice(1)}:00Z`, read_at: null }), lost = [];
+        const CHAT = "import React from 'react'; import BookingThread from '../components/BookingThread';\nexport default function ZzChat() { return <BookingThread barcode=\"A\" myRole=\"seller\" />; }";
+        const w = await start({ ...o, patched: { ...o.patched, [PAGE]: CHAT } }, [order('A')], { lost, tables: { booking_messages: [msg('m1', 'السلام عليكم')], user_blocks: [] } }), says = () => ['السلام عليكم', 'أين الطلب'].filter((t) => w.text().includes(t)).length, out = [says()];
+        lost.push('booking_messages/read'); await w.away(); await w.back(); await w.wait(3000); out.push(says()); lost.length = 0; await w.wait(20_000);
+        w.sever(); w.tables.booking_messages.push(msg('m2', 'أين الطلب')); await w.wait(2000); const n = w.count('booking_messages/read'); await w.rejoin(); await w.wait(9000); out.push(says(), w.count('booking_messages/read') - n);
+        await w.away(); w.sever(); await w.wait(2000); const m = w.count('booking_messages/read'); await w.rejoin(); await w.wait(9000); out.push(w.count('booking_messages/read') - m); w.ui.close();
+        const z = await start({ ...o, patched: { ...o.patched, [PAGE]: CHAT } }, [order('A', { status: 'cancelled', booked_at: NOW - 12 * 864e5, expiry_time: NOW - 10 * 864e5 })], { tables: { booking_messages: [msg('m1', 'السلام عليكم')], user_blocks: [] } });
+        z.sever(); await z.wait(2000); const k = z.count('booking_messages/read'); await z.rejoin(); await z.wait(9000); out.push(z.count('booking_messages/read') - k); z.ui.close(); return first(out.join(), '1,1,2,1,0,0');
+    }],
+    search: ['و«المزيد» الذي قُطع ببحثٍ جديد لا يُبقي زرَّه «جاري التحميل» في كلّ بحثٍ بعده، ولا يُدخل جوابُه المتأخّر شيئاً', async (o) => {
+        const FIND = "import React, { useState } from 'react'; import { useBookingBrowse } from '../hooks/useBookingBrowse';\nexport default function ZzFind() { const [query, set] = useState(''); const p = useBookingBrowse({ scope: 'seller', state: 'past', query }); (globalThis as any).zzFind = { p, set }; return <b>{p.bookings.length + '/' + p.loadingMore + '/' + p.loading}</b>; }";
+        const w = await start({ ...o, patched: { ...o.patched, [PAGE]: FIND } }, done(70)), Z = () => globalThis.zzFind, out = [w.text().trim()];
+        const go = w.hold('rpc/browse_bookings'); void Z().p.loadMore(); await w.wait(300); out.push(w.text().trim()); Z().set('P01'); await w.wait(900); go(); await w.wait(9000); out.push(w.text().trim());
+        w.ui.close(); return first(out.join(' '), '20/false/false 20/true/false 20/false/false');
+    }],
+    background: ['ولسانُ المتجر في الخلفية ينقطع بثُّه ويبقى فيها: طلبُ الانقطاع وما بعده يصلان بلا عودته إليه', async (o) => {
+        const w = await start(o, []), fresh = (code) => { const b = order(code, { status: 'pending' }); w.tables.bookings.push(b); return b; };
+        await w.away(); await w.wait(20_000); await w.cut(); w.net = 'down'; fresh('A'); await w.wait(20_000); w.net = 'up'; await w.wait(40_000); const gap = w.orders();
+        await w.live('bookings', 'INSERT', fresh('B')); await w.wait(1500); const heard = w.orders(), all = w.count('deals/read'), badge = w.app.storeOpenOrders;
+        await w.wait(120_000); const reads = w.count('deals/read') - all; w.ui.close();
+        return first(`${gap} ⇐ ${heard} · ${badge} · ${reads}`, 'A:pending ⇐ A:pending+B:pending · 2 · 0');
+    }],
+    piled: ['وانقطاعُ الخادم ثلثَ ساعة: لا تتكدّس طلباتُ القنوات عند المكتبة، ظاهرةً كانت الصفحةُ أو مخفيّة', async (o) => {
+        const got = [];
+        for (const hidden of [false, true]) {
+            const w = await start(o, []); if (hidden) await w.away(); await w.cut(); w.net = 'down'; await w.wait(1200_000);
+            got.push(w.sends.length > 0 && w.sends.length <= 24 ? 'ok' : w.sends.length); w.ui.close();
+        }
+        return first(got.join(), 'ok,ok');
+    }],
+    ended: ['وموعدُ الطلب ولحظةُ اكتماله يصلان مع الخبر: ما بقي من المحادثة يُعدّ منهما لا من المهلة الطويلة', async (o) => {
+        const long = NOW + 31 * 864e5, w = await start(o, [order('A', { status: 'pending', expiry_time: long }), order('B', { expiry_time: long })]), is = (code) => { const b = w.app.bookings.find((x) => x.barcode === code); return `${b.status}:${b.expiryTime - NOW}:${b.completedAt ? b.completedAt - NOW : '-'}`; };
+        const was = is('A'); await w.live('bookings', 'UPDATE', { ...order('A'), status: 'cancelled', expiry_time: NOW + 5000 }); await w.live('bookings', 'UPDATE', { ...order('B'), status: 'completed', expiry_time: long, completed_at: new Date(NOW + 7000).toISOString() }); await w.wait(300);
+        const got = `${was} ${is('A')} ${is('B')}`; w.ui.close(); return first(got, `pending:${31 * 864e5}:- cancelled:5000:- completed:${31 * 864e5}:7000`);
+    }],
+    renewed: ['ولسانُ المتجر المخفيّ يبقى يسمع بعد انتهاء رمز الدخول: يُجدَّد، ولا تُطلب قناةٌ برمزٍ منتهٍ', async (o) => {
+        const w = await start(o, []), fresh = (code) => { const b = order(code, { status: 'pending' }); w.tables.bookings.push(b); return b; };
+        await w.away(); await w.wait(60_000); const joins = w.joins; w.expired = true; await w.wait(40_000); const soon = `${w.renewed}·${w.joins - joins}`;       // أوشك أن ينتهي: يُجدَّد والقنواتُ كما هي
+        await w.lapse(); await w.wait(90_000); await w.live('bookings', 'INSERT', fresh('A')); await w.wait(1500); const got = `${w.orders()} ${w.refused}`; w.ui.close();
+        return first(`${soon} ${got}`, '1·0 A:pending 0');
+    }],
+    lapsed: ['وانقطاعٌ يمرّ به انتهاءُ الرمز: لا يُطلب شيءٌ برمزٍ منتهٍ، ومتى جُدّد عاد السمع', async (o) => {
+        const w = await start(o, []), fresh = (code) => { const b = order(code, { status: 'pending' }); w.tables.bookings.push(b); return b; };
+        await w.away(); await w.wait(20_000); await w.cut(); w.net = 'down'; w.expired = true; await w.wait(600_000); w.locked = true; w.net = 'up'; await w.wait(300_000); const shut = w.refused;
+        w.locked = false; await w.wait(60_000); await w.live('bookings', 'INSERT', fresh('A')); await w.wait(1500); const got = `${shut} ${w.orders()} ${w.refused}`; w.ui.close();
+        return first(got, '0 A:pending 0');
+    }],
+    refusing: ['وقناةٌ يرفضها الخادمُ عشرَ دقائق وأختُها مقبولة: يتباعد الطلبُ ولا يُعاد البناءُ كلَّ ثانية', async (o) => {
+        const got = [];
+        for (const hidden of [true, false]) {
+            const w = await start(o, []); if (hidden) await w.away(); await w.wait(20_000); w.refuse = (name) => name === 'rt-global'; const g = w.chans.find((c) => c.topic.endsWith('rt-global')); g.state = 'errored'; g.say('CHANNEL_ERROR'); const from = w.joins; await w.wait(600_000); const n = w.joins - from;
+            w.refuse = null; await w.wait(60_000); got.push(n > 8 && n <= 200 && w.chans.filter((c) => /rt-(user|global|msgs|fav)/.test(c.topic)).every((c) => c.state === 'joined') ? 'ok' : `${n}`); w.ui.close();
+        }
+        return first(got.join(), 'ok,ok');
+    }],
+    network: ['وعودةُ الشبكة والصفحةُ مخفيّة: من لا ينتظر طلباً لا يُوصل، ومن ينتظره يُوصل بلا قراءة الموقع كلّه', async (o) => {
+        const got = [];
+        for (const buyer of [true, false]) {
+            const w = buyer ? await openApp({ ...o, session: person('B', 'buyer'), rpc, tables: { users: [{ id: 'B', user_type: 'buyer' }], deals: [], bookings: [], ratings: [] } }) : await start(o, []); await w.wait(3000); await w.away(); await w.wait(20_000); await w.cut(); const from = w.joins, reads = w.asks.filter((t) => t === 'deals/read').length; await w.fire('online'); await w.wait(8000);
+            got.push(`${w.joins - from > 0 ? 'يُوصل' : 'ساكن'}:${w.asks.filter((t) => t === 'deals/read').length - reads}`); w.ui.close();
+        }
+        return first(got.join(), 'ساكن:0,يُوصل:0');
+    }],
+    reopened: ['ومحادثةٌ فُتحت ثانيةً بعد انقطاع: تُقرأ قبل أن تُعلَّم، وبلا خبرٍ بينهما لا تُقرأ من جديد', async (o) => {
+        const msg = (id, body) => ({ id, barcode: 'A', sender_id: 'B', sender_role: 'buyer', body, created_at: `2026-12-30T10:0${id.slice(1)}:00Z`, read_at: null });
+        const TABS = "import React from 'react'; import BookingThread from '../components/BookingThread';\nexport default function ZzTabs() { const [on, set] = React.useState(true); React.useEffect(() => { const f = () => set((x) => !x); window.addEventListener('zz-tab', f); return () => window.removeEventListener('zz-tab', f); }, []); return on ? <BookingThread barcode=\"A\" myRole=\"seller\" /> : <i>لسانٌ آخر</i>; }";
+        const w = await start({ ...o, patched: { ...o.patched, [PAGE]: TABS } }, [order('A')], { tables: { booking_messages: [msg('m1', 'السلام عليكم')], user_blocks: [] } }), turn = async () => { await w.fire('zz-tab'); await w.wait(1500); }, reads = () => w.count('booking_messages/read');
+        const n = reads(); await turn(); await turn(); const calm = reads() - n; await turn();
+        w.sever(); w.tables.booking_messages.push(msg('m2', 'أين الطلب')); await w.wait(2000); await w.rejoin(); await w.wait(9000); const quiet = reads() - n - calm; await turn(); const got = `${calm} ${quiet} ${w.text().includes('أين الطلب')}`; w.ui.close();
+        return first(got, '0 0 true');
+    }],
+    unseenChat: ['ورسالةٌ وصلت والصفحةُ مخفيّة، أو لم تصل، لا تُعلَّم مقروءة، ولا يُقال «لا توجد رسائل» لمن تعذّرت قراءتُه', async (o) => {
+        const CHATS = "import React from 'react'; import { useApp } from '../context/AppContext'; import BookingThread from '../components/BookingThread';\nexport default function ZzChats() { const { bookings } = useApp(); return <>{bookings.map((b) => <BookingThread key={b.barcode} barcode={b.barcode} myRole=\"seller\" />)}</>; }";
+        const msg = { id: 'm1', barcode: 'A', sender_id: 'B', sender_role: 'buyer', body: 'السلام عليكم', created_at: '2026-12-30T10:01:00Z', read_at: null }, lost = [], fresh = order('A', { status: 'pending' });
+        const w = await start({ ...o, patched: { ...o.patched, [PAGE]: CHATS } }, [], { lost, tables: { booking_messages: [msg], user_blocks: [] } }), marks = () => w.asks.filter((t) => /messages_read|booking_messages\/update/.test(t)).length, has = (t) => (w.text().includes(t) ? 1 : 0);
+        await w.away(); w.tables.bookings.push(fresh); await w.live('bookings', 'INSERT', fresh); await w.wait(3000); const hid = `${has('السلام عليكم')}${marks()}`; await w.back(); await w.wait(3000); const seen = marks() > 0 ? 'ثم تُعلَّم' : 'لا تُعلَّم'; w.ui.close();
+        lost.push('booking_messages/read'); const z = await start({ ...o, patched: { ...o.patched, [PAGE]: CHATS } }, [fresh], { lost, tables: { booking_messages: [msg], user_blocks: [] } }), none = z.asks.filter((t) => /messages_read|booking_messages\/update/.test(t)).length;
+        const says = [z.text().includes('تعذّر تحميل الرسائل'), z.text().includes('لا توجد رسائل')].map(Number).join(''); lost.length = 0; await z.ui.press('أعد المحاولة'); await z.wait(1500); const back = z.text().includes('السلام عليكم') ? 'وصلت' : 'لم تصل'; z.ui.close();
+        return first(`${hid} ${seen} ${none} ${says} ${back}`, '10 ثم تُعلَّم 0 10 وصلت');
+    }],
+    unhurried: ['ومن لا ينتظر طلباً لا يُوصل مخفيّاً ولا يُعيد ما تعذّر: المشتري يقرأ حين يعود', async (o) => {
+        const lost = [], w = await openApp({ ...o, lost, session: person('B', 'buyer'), rpc, tables: { users: [{ id: 'B', user_type: 'buyer' }], deals: [], bookings: [], ratings: [] } }); await w.wait(9000);
+        await w.away(); await w.cut(); const old = [...w.chans], n = w.asks.length; await w.wait(90_000); const cut = w.asks.length - n, fresh = w.chans.filter((c) => !old.includes(c)).length;
+        lost.push('bookings/read', 'rpc/browse_notifications'); await w.back(); await w.wait(5000); await w.away(); await w.wait(70_000); const m = w.asks.length; await w.wait(600_000); const again = w.asks.length - m, tried = m - n - cut;
+        w.ui.close(); return cut || fresh || again || !tried ? JSON.stringify({ cut, fresh, again, tried }) : '';
     }],
     away: ['والتاجرُ خارج التطبيق لحظتَها: يعود فلا علامة (بلاغُ ناصر)، ولا يُغلق التطبيقَ ليفتحه', async (o) => {
         const w = await start(o, [order('A')]);
@@ -344,10 +432,15 @@ const CASES = {
         const lost = [], x = await start(o, [order('A')], { lost }); x.pulse(); await x.wait(90_000); lost.push(...tags); const m = x.asks.length; await x.wait(1_800_000); const asks = x.asks.length - m, news = x.app.lastBookingEvent.seq; x.ui.close();
         return feeds >= 5 && feeds <= 34 && asks / 30 <= 11 && news <= 6 ? '' : JSON.stringify({ feeds, perMinute: Math.round(asks / 30), news });
     }],
-    unseen: ['وصفحةٌ مخفيّةٌ لا تُعيد ما تعذّر، وعودةُ صاحبها تقرؤه', async (o) => {
+    unseen: ['وصفحةُ التاجر المخفيّة تُعيد من المتعذّر طلباتِه وحدها، مرّةً في الدقيقة على الأكثر، وعودتُه تقرأ البقيّة', async (o) => {
         const lost = [], w = await start(o, [order('A')], { lost }); w.pulse(); await w.wait(90_000); lost.push('bookings/read', 'bookings/count', 'rpc/browse_bookings', 'rpc/browse_notifications');
-        await w.away(); await w.back(); await w.wait(5000); await w.away(); await w.wait(70_000); const n = w.asks.length; await w.wait(1_800_000); const idle = w.asks.length - n; shut(w, 'A'); lost.length = 0; await w.back(); await w.wait(9000);
-        const see = w.see(); w.ui.close(); return idle === 0 && see === CLOSED ? '' : `${idle} · ${see}`;
+        await w.away(); await w.back(); await w.wait(5000); await w.away(); await w.wait(70_000); const n = w.asks.length; await w.wait(1_800_000); const hid = w.asks.slice(n), times = hid.filter((t) => t === 'bookings/read').length, other = hid.filter((t) => !['bookings/read', 'rpc/browse_notifications'].includes(t)).length; shut(w, 'A'); lost.length = 0; await w.back(); await w.wait(9000);
+        const see = w.see(); w.ui.close(); return other === 0 && times > 20 && times < 32 && see === CLOSED ? '' : `${times} · ${other} · ${see}`;
+    }],
+    feedOnce: ['واستطلاعُ العروض لا يعيد ما قُرئ قبله بلحظات، ويقرؤها كلَّ خمس دقائق، وما تعذّر عند الفتح يُعاد بعد نصف دقيقة', async (o) => {
+        const w = await start(o, [order('A')]); w.pulse(); const seen = w.count('deals/read'); await w.wait(100_000); const early = w.count('deals/read') - seen; await w.wait(330_000); const later = w.count('deals/read') - seen; w.ui.close();      // والأولى قراءةُ الاطمئنان بعد دقيقةٍ من الفتح
+        const lost = ['deals/read'], x = await start(o, [order('A')], { lost }); const n = x.count('deals/read'); lost.length = 0; await x.wait(45_000); const again = x.count('deals/read') - n; x.ui.close();
+        return first(`${early} ${later} ${again}`, '1 2 1');
     }],
     once: ['والعائدُ ومقبسُه مغلق يُقرأ له كلُّ شيءٍ مرّةً لا مرّتين: خبرُ سقوط القنوات القديمة لا يهدم الجديدة', async (o) => {
         const w = await start(o, [order('A')]); await w.wait(90_000); await w.away(); await w.wait(40_000); const old = [...w.chans], n = w.count('deals/read'); old.forEach((c) => { c.state = 'errored'; });
@@ -376,6 +469,31 @@ const CASES = {
 };
 
 const BREAKS = [
+    ['والاستطلاعُ لا يعلم أن العروض قُرئت الآن (كما كان)', APP, 'if (!page.ok) return false; feedAt.current = Date.now();', 'if (!page.ok) return false;', ['feedOnce', 'outage'], ['once']],
+    ['ويقع مع قراءة النبض لا بعدها', APP, 'const HEALTHY_INTERVAL = 330_000;', 'const HEALTHY_INTERVAL = 300_000;', ['feedOnce'], ['once']],
+    ['ومن تعذّر فتحُه ينتظر خمس دقائق', APP, 'if (!page.ok) return false; feedAt.current = Date.now();', 'feedAt.current = Date.now(); if (!page.ok) return false;', ['feedOnce'], ['once']],
+    ['ومحادثةٌ فُتحت ثانيةً تكتفي بما عندها (كما كان)', THREAD, 'haveMessagesFetched && readAfter.get(barcode) === seq', 'haveMessagesFetched', ['reopened'], ['thread']],
+    ['وتُقرأ مع كلّ فتح', THREAD, 'haveMessagesFetched && readAfter.get(barcode) === seq', 'false', ['reopened'], ['thread']],
+    ['وتُعلَّم مقروءةً والصفحةُ مخفيّة', THREAD, "if (ok && document.visibilityState === 'visible') await", 'if (ok) await', ['unseenChat'], ['thread']],
+    ['وما لم يصل يُعلَّم مقروءاً (كما كان)', THREAD, 'if (ok && document.visibilityState', 'if (document.visibilityState', ['unseenChat'], ['thread']],
+    ['وتعذّرُ القراءة «لا توجد رسائل» (كما كان)', THREAD, '{!booking || haveMessagesFetched\n', '{!booking || true\n', ['unseenChat'], ['thread']],
+    ['والرمزُ لا يُجدَّد والصفحةُ مخفيّة', LIVE, '            if (onDuty()) void stayAwake();\n', '', ['renewed'], ['background']],
+    ['وما أُغلق لا يُطلب', LIVE, 'if (findUnhealthyChannel()) scheduleReconnect(); else reconnectAttempts = 0;', '', ['renewed'], ['background']],
+    ['والقنواتُ تُبنى برمزٍ منتهٍ', LIVE, '    if (!live) return scheduleReconnect();\n', '', ['lapsed'], ['background']],
+    ['والعدّادُ تصفّره قناةٌ واحدة (كما كان)', LIVE, 'isConnected = true;      // والعدّادُ', 'isConnected = true; reconnectAttempts = 0;      // والعدّادُ', ['refusing'], ['background']],
+    ['والمشتري المخفيُّ يُوصل مع عودة الشبكة', LIVE, "            if (!currentConfig || !onDuty()) return;      // مخفيّةٌ", "            if (!currentConfig) return;      // مخفيّةٌ", ['network'], ['background']],
+    ['ومع عودة الشبكة يُقرأ الموقعُ كلُّه والصفحةُ مخفيّة', LIVE, "            if (document.visibilityState !== 'visible') return void rejoinHidden(currentConfig);\n            teardown", '            teardown', ['network'], ['background']],
+    ['وتتكدّس كلَّ نصف دقيقة', LIVE, 'if (waiting?.length > STALE_SENDS) waiting.length = 0;', '', ['piled'], ['background']],
+    ['ويبقى موعدُ ما قبل الإلغاء', APP, ', expiryTime: updated.expiry_time ?? b.expiryTime,', ',', ['ended'], ['background']],
+    ['ولا تُعرف لحظةُ الاكتمال', APP, 'completedAt: updated.completed_at ? Date.parse(updated.completed_at) : b.completedAt }', 'completedAt: b.completedAt }', ['ended'], ['background']],
+    ['والقراءةُ المتعذّرة تُفرّغ المحادثة', REPO, "if (error) throw error;\n        return (data || []).map(mapMessage);", "if (error) return [];\n        return (data || []).map(mapMessage);", ['thread'], ['search']],
+    ['ورسالةُ الانقطاع لا تُقرأ', THREAD, '        if (!missed) return;', '        return;', ['thread'], ['search']],
+    ['والمخفيّةُ والمغلقةُ تُقرآن', THREAD, "if (!chatOpen || document.visibilityState !== 'visible') return;", 'if (!chatOpen) return;', ['thread'], ['search']],
+    ['ومحادثةٌ أُغلقت تُقرأ مع كلّ عودة', THREAD, "if (!chatOpen || document.visibilityState !== 'visible') return;", "if (document.visibilityState !== 'visible') return;", ['thread'], ['search']],
+    ['و«المزيد» يعلق بعد البحث', BROWSE, '        setLoadingMore(false);                          // 🪤', '        // 🪤', ['search'], ['thread']],
+    ['والمخفيّةُ لا يُعاد وصلُها (كما كانت)', LIVE, "document.visibilityState === 'visible' || !!(currentConfig?.userId && currentConfig.awaitsOrders?.())", "document.visibilityState === 'visible'", ['background'], ['live', 'away']],
+    ['والمقبسُ الساقط لا يُترك', LIVE, 'if (!supabase.realtime.isConnected()) await supabase.realtime.disconnect();', '', ['background'], ['live', 'away']],
+    ['ويُوصل كلُّ مخفيّ', LIVE, 'currentConfig.awaitsOrders?.());', 'currentConfig.userId);', ['unhurried'], ['live', 'background']],
     ['العدُّ القديمُ يُثبّتها', HOOK, 'bookings.filter(b => answer.seen.has(b.barcode) && !still.has(b.barcode)).length : 0', '0 : 0', ['blind'], ['live']],
     ['وما غاب عن القائمة يُطرح', HOOK, 'bookings.filter(b => answer.seen.has(b.barcode) && !still.has(b.barcode)).length : 0', '[...answer.seen].filter(b => !still.has(b)).length : 0', ['slide'], ['live', 'blind']],
     ['وعدٌّ لم يصل يصير صفراً', HOOK, 'if (n === null) stop =', 'if (n === null) setAnswer({ who, n: 0, seen: new Set() }); else if (n < 0) stop =', ['blind'], ['live']],
@@ -385,7 +503,7 @@ const BREAKS = [
     ['ما فات لا يُقال للقوائم', APP, "if (news && still(uid)) tellBookings('SYNC');", '', ['away', 'gap'], ['live']],
     ['ويُقال قبل أن تصل الطلبات', APP, "        const read = await Promise.all([loadBookings(uid).then(() => say(true),", "        say(true); const read = await Promise.all([loadBookings(uid).then(() => true,", ['both'], ['away', 'live']],
     ['ولا تُقرأ الطلباتُ عند العودة', APP, 'await Promise.all([loadBookings(uid).then(', 'await Promise.all([Promise.resolve().then(', ['away', 'gap'], ['live', 'own']],
-    ['وما تعذّر منها لا يُعاد', LIVE, "if (!ok && document.visibilityState !== 'hidden') account.ask('account read failed'", "if (false) account.ask('account read failed'", ['hiccup'], ['live']],
+    ['وما تعذّر منها لا يُعاد', LIVE, "if (!ok && onDuty()) account.ask('account read failed'", "if (false) account.ask('account read failed'", ['hiccup'], ['live']],
     ['والقديمةُ تكتب فوق الحديثة', APP, 'if (mine < reads.shown) return; ', '', ['overtaken'], ['live', 'late']],
     ['وحذفُ غيري يُسأل عنه', APP, "payload.eventType === 'DELETE' ? bookingsNow.current.some(b => b.barcode === evRow.barcode)", "payload.eventType === 'DELETE' ? true", ['strangers'], ['live', 'late']],
     ['والتاجرُ لا يقرأ حين تبدأ القناةُ تسمع', APP, 'awaitsOrders: () => sellsRef.current || !bookingReads.current.shown,', '', ['opened'], ['away']],
@@ -448,7 +566,8 @@ const BREAKS = [
     ['والعروضُ المتعذّرة كذلك', APP, 'if (!page.ok) return false;', 'if (!page.ok) return true;', ['partly'], ['live']],
     ['وكلُّ محاولةِ وصلٍ تقرأ الموقعَ كلَّه', LIVE, 'const rebuilt = (reason: string) => requestRefresh(reason, Math.max(crowd(), since(STALE_THRESHOLD)));', 'const rebuilt = (reason: string) => requestRefresh(reason, crowd());', ['outage'], ['gap']],
     ['وكلُّ قراءةٍ فاشلةٍ تقول للقوائم «اقرئي»', APP, 'news = ok || !r.missed;', 'news = true;', ['outage'], ['hiccup']],
-    ['والمخفيّةُ تُعيد قراءةَ الحساب', LIVE, "if (!ok && document.visibilityState !== 'hidden') account", 'if (!ok) account', ['unseen'], ['hiccup']],
+    ['والمخفيّةُ تُعيد قراءةَ حساب من لا ينتظر طلباً', LIVE, 'if (!ok && onDuty()) account', 'if (!ok) account', ['unhurried'], ['hiccup']],
+    ['ولا تُعيدها لمن ينتظر', LIVE, 'if (!ok && onDuty()) account', "if (!ok && document.visibilityState !== 'hidden') account", ['unseen'], ['hiccup']],
     ['وتُعيد العدَّ والقوائم', 'src/utils/retryWhenSeen.ts', "if (document.visibilityState === 'hidden') document.addEventListener('visibilitychange', look); else run();", 'run();', ['unseen'], ['hiccup']],
     ['وخبرُ القديمة يهدم الجديدة', LIVE, 'if (findUnhealthyChannel()) {\n            teardownChannels();', 'if (true) {\n            teardownChannels();', ['once', 'healed'], ['crowd']],
     ['وما عاد وحده لا يُقرأ ما فاته', LIVE, "requestRefresh('reconnect-backoff', soon());", '', ['healed'], ['once', 'brief']],

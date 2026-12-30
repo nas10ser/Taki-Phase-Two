@@ -54,7 +54,7 @@ const emit = (rel, js) => {
 for (const rel of [
     'components/seller/RefundButton.tsx', 'data/refundReasons.ts', 'data/complaints.ts', 'utils/publishError.ts', 'utils/locationCapText.ts',
     'components/admin/verification/VerificationPolicyCard.tsx', 'components/admin/verification/verificationStatus.ts',
-    'repositories/verificationRepository.ts', 'utils/newId.ts', 'utils/memoAsync.ts', 'utils/attachments.ts', 'utils/bookingHold.ts', 'utils/arPlural.ts',
+    'repositories/verificationRepository.ts', 'utils/newId.ts', 'utils/memoAsync.ts', 'utils/attachments.ts', 'utils/bookingHold.ts', 'utils/pickupWindow.ts', 'utils/arPlural.ts',
     'components/admin/ui/adminForms.ts',
 ]) {
     const src = fs.readFileSync(path.join(root, 'src', rel), 'utf8');

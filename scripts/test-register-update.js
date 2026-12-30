@@ -19,7 +19,7 @@ const adminScreen = require('./lib/adminScreen');
 const { suite } = require('./lib/dealFormKit');
 const editor = require('./lib/storeEditorHarness');
 
-const CARD = 'src/components/seller/VerificationCard.tsx', LOCK = 'src/components/seller/VerifyLock.tsx', REPO = 'src/repositories/verificationRepository.ts', NEWS = 'src/hooks/useVerificationNews.ts', LED = '#taki-verification';
+const STACK = 'src/components/seller/SellerSetupStack.tsx', CARD = 'src/components/seller/VerificationCard.tsx', LOCK = 'src/components/seller/VerifyLock.tsx', REPO = 'src/repositories/verificationRepository.ts', NEWS = 'src/hooks/useVerificationNews.ts', LED = '#taki-verification';
 const QUEUE = 'src/pages/admin/AdminVerification.tsx', REVIEW = 'src/components/admin/verification/VerificationReview.tsx', LATE = 'src/hooks/useLateRegisterDoc.ts';
 const BUTTON = { ar: 'تحديث السجل التجاري', en: 'Update commercial registration' }, PILL = 'تحديث سجل متجر موثّق', DUP = 'نفس الرقم في طلبٍ آخر';
 const UNSURE = 'لم نتأكد هل هذا المتجر موثّق';
@@ -274,6 +274,17 @@ const CASES = {
         }
         return say(...out);
     }],
+    renew: ['ومن سُحب توثيقُه أو انتهى يجد في النموذج وثيقتَه الأخيرة، لا ما رُفض قبلها ولا رفضَه', async (o) => {
+        const out = [];
+        for (const status of ['revoked', 'expired']) {
+            const ui = await merchant(o, makeServer([V('v1', 'S1', 'rejected', '05', { doc_number: '1010999999', claimed_name: 'اسمٌ مرفوض', reject_code: 'not_found', decided_at: '2026-12-06T09:00:00Z' }),
+                V('v2', 'S1', status, '10', { legal_name: 'مؤسسة الورد', decided_at: '2026-12-11T09:00:00Z' })]));
+            const button = ['أرسل طلب توثيق جديد', 'جدّد التوثيق'].find((b) => ui.buttons(b).length === 1); if (!button) { out.push([`${status}: لا زرّ — ${ui.text().slice(0, 120)}`, false]); continue; }
+            await ui.press(button); const got = `${ui.field('رقم الوثيقة')?.props.value}/${ui.field('الاسم النظامي')?.props.value}`; ui.close();
+            out.push([`${status} ⇐ ${got}`, got === '1010000001/الورد']);
+        }
+        return say(...out);
+    }],
     typed: ['ومن رُدّ تحديثُه أو سحبه يجد في النموذج ما كتبه هو، لا سجلَّه القديم', async (o) => {
         const out = [], sent = { doc_number: '7001234567', claimed_name: 'شركة الورد', decided_at: '2026-12-21T09:00:00Z' }, held = (ui) => `${ui.field('رقم الوثيقة')?.props.value}/${ui.field('الاسم النظامي')?.props.value}`;
         for (const [how, rows, want] of [['رُدّ', [APPROVED, V('v2', 'S1', 'rejected', '20', { ...sent, reject_code: 'other' })], '7001234567/شركة الورد'], ['سُحب', [APPROVED, V('v2', 'S1', 'withdrawn', '20', sent)], '7001234567/شركة الورد'],
@@ -306,6 +317,24 @@ const CASES = {
         const s = makeServer([APPROVED]), first = await merchant(o, s, { url: null }); let go; s.late.set('my_verification_state', new Promise((r) => { go = r; })); const ui = await first.again('?register=update');
         await ui.press(BUTTON.ar); ui.type(ui.field('رقم الوثيقة'), '7001234567'); go(); await ui.settle(40);
         return say([`ما كتبه ⇐ ${ui.field('رقم الوثيقة')?.props.value}`, ui.field('رقم الوثيقة')?.props.value === '7001234567'], [`ولا تتحرّك صفحتُه ${ui.went.join()}`, ui.went.join() === '=/seller']);
+    }],
+    swap: ['ودخل حسابٌ آخر والبطاقةُ مفتوحة: لا يبقى فيها ما كتبه من قبله، ولا في بطاقات المتجر', async (o) => {
+        const s = makeServer([APPROVED]), who = { S1: { id: 'S1', userType: 'seller' }, S2: { id: 'S2', userType: 'seller' } }, router = { location: { search: '' }, push() {}, replace() {} };
+        const app = { user: who.S1, language: 'ar', platformSettings: { verification: { mode: 'required' } }, platformSettingsReady: true, notifications: [] };
+        const load = makeLoader({ patched: o.patched, globals: { File: FakeFile, crypto: webcrypto }, stubs: {
+            'utils/anchorJump': { jumpToAnchor: () => () => {}, isAnchorOnScreen: () => true }, 'utils/retryWhenSeen': laterOnes().stub, 'services/supabaseClient': { supabase: s.client('S1', false) }, 'utils/logger': quiet,
+            'react-router-dom': { useHistory: () => router }, 'utils/helpers': { normalizeArabicNumerals: (x) => x }, imageCompression: { compressImage: async () => photo(300) },
+            'context/AppContext': { useApp: () => app }, SetupPath: { __esModule: true, default: () => null } } });
+        const Stack = load(STACK).default; let swap;
+        const Host = () => { const [id, set] = React.useState('S1'); swap = set; app.user = who[id]; return React.createElement(Stack, { userId: id, isRTL: true, onGo() {}, showVerification: true }); };
+        const ui = mountScreen(Host); await ui.settle(); await ui.press(BUTTON.ar);
+        const typed = () => ui.all((h) => h.type === 'input' && h.props.value === '7009998887').length;
+        ui.type(ui.all((h) => h.type === 'input' && h.props['aria-label'] === 'رقم الوثيقة')[0], '7009998887'); await ui.settle(); const before = typed();
+        swap('S2'); await ui.settle(); const after = typed(), open = ui.buttons('أرسل التحديث').length; ui.close();
+        const one = () => null, names = ['PaymentDeclarationCard', 'WorkingHoursEditor', 'StorePoliciesCard', 'VatStatusCard', 'GatewayCard', 'StockLinkCard', 'ReferralCard', 'VerifyLock'];
+        const Cards = makeLoader({ patched: o.patched, stubs: { ...Object.fromEntries(names.map((n) => [n, { __esModule: true, [n]: one, default: one }])), 'utils/anchorJump': { jumpToAnchor() {} } } })('src/components/seller/SellerSetupCards.tsx').default;
+        const root = Cards({ userId: 'S2', isRTL: true }).key;
+        return before === 1 && after === 0 && open === 0 && root === 'S2' ? '' : `كُتب ${before} · بعد التبديل ${after} · النموذج ${open} · مفتاح البطاقات ${root}`;
     }],
     lateDoc: ['والمديرُ يفتح الطلبَ من إشعاره قبل أن تصل صورتُه: تظهر وحدها حين تصل، وطلبٌ قديمٌ بلا صورةٍ لا يُسأل عنه بلا نهاية', async (o) => {
         const now = { ...PENDING, submitted_at: new Date(Date.now() - 5000).toISOString() }, s = makeServer([APPROVED, now]), ui = await boss(o, s), WAY = 'وقد تكون في الطريق', NO = 'لا صورة للسجل مع هذا الطلب.';
@@ -353,7 +382,7 @@ const CASES = {
         const s = makeServer([APPROVED, PENDING, V('v3', 'S3', 'submitted', '21', { doc_number: '1010000003' }), V('v4', 'S4', 'submitted', '22', { doc_number: '1010000005' }), V('v5', 'S5', 'approved', '05', { doc_number: '1010000005' })]);
         const ui = await boss(o, s, null), [a, b, c] = ['متجر الورد', 'متجر جديد', 'متجر الركن'].map(ui.card);
         const f = { doc_kind: 'freelance' }, letters = await boss(o, makeServer([{ ...APPROVED, ...f, doc_number: 'FL-77a' }, { ...PENDING, ...f, doc_number: 'fl-77A' }]), null);
-        return say(['بحروفٍ أخرى', letters.card('متجر الورد').includes(PILL) && !letters.card('متجر الورد').includes(DUP)], ['تحديث', a.includes(PILL) && !a.includes(DUP)], ['أوّل طلب', !!b && !b.includes(PILL) && !b.includes(DUP)], ['رقمُ غيره', c.includes(DUP) && !c.includes(PILL)]);
+        return say(['بحروفٍ أخرى', letters.card('متجر الورد').includes('تحديث وثيقة متجر موثّق') && !letters.card('متجر الورد').includes(DUP)], ['تحديث', a.includes(PILL) && !a.includes(DUP)], ['أوّل طلب', !!b && !b.includes(PILL) && !b.includes(DUP)], ['رقمُ غيره', c.includes(DUP) && !c.includes(PILL)]);
     }],
     beside: ['وبطاقةُ القرار تضع المعتمدَ بجانب الجديد وتقول ما الذي تغيّر', async (o) => {
         const see = async (over) => { const ui = await boss(o, makeServer([APPROVED, { ...PENDING, ...over }])); const t = ui.text().replace(/\s+/g, ' '); return t.includes('المعتمد الآن') && t.includes('1010000001') && t.includes('مؤسسة الورد') ? (/ما الذي تغيّر؟ (.*?) نوع الوثيقة/.exec(t) || [])[1] : 'بلا معتمد'; };
@@ -367,6 +396,17 @@ const CASES = {
         const s = makeServer([APPROVED, { ...PENDING, doc_number: '7001234567' }]), ui = await boss(o, s); ui.name('متجر الورد'); await ui.press('✅ اعتماد السجل الجديد'); await ui.settle(40);
         const [q = ''] = ui.asked;
         return say(['السؤال', q.includes('اعتماد السجل الجديد لمتجر «متجر الورد»') && q.includes('يحلّ محلّ المعتمد الآن: 1010000001 · مؤسسة الورد') && q.includes('يبقى المتجر موثّقاً') && !q.includes('سيصبح')], ['القول', (ui.said[0] || '').startsWith('✅ اعتُمد السجل الجديد')], ['الخادم', s.live() === 'v-new:7001234567' && s.one('v-ok').status === 'superseded']);
+    }],
+    worded: ['وما يُحدَّث يُسمّى باسمه: سجلٌّ أو وثيقة، وكذلك المعتمدُ الآن', async (o) => {
+        const F1 = { doc_kind: 'freelance', doc_number: 'FL-1' }, got = [];
+        for (const [was, to] of [[{}, F1], [F1, {}], [F1, { ...F1, doc_number: 'FL-2' }]]) {
+            const s = makeServer([{ ...APPROVED, ...was }, { ...PENDING, doc_number: '7001234567', ...to }]), ui = await boss(o, s), t = ui.text(); ui.name('متجر الورد');
+            const both = [/🔄 تحديث (\S+) متجر/.exec(t), /موثّقا (\S+) المعتمدة? حتى/.exec(t), /✅ اعتماد (\S+) الجديدة?/.exec(t)].map((x) => x?.[1]);
+            await ui.press('✅ اعتماد ' + both[2]); await ui.settle(40); got.push([...both, /اعتماد (\S+) الجديدة? لمتجر/.exec(ui.asked[0] || '')?.[1], /✅ (\S+ \S+) الجديدة? /.exec(ui.said[0] || '')?.[1]].join('/'));
+        }
+        const want = ['وثيقة/بسجله/الوثيقة/الوثيقة/اعتُمدت الوثيقة', 'سجل/بوثيقته/السجل/السجل/اعتُمد السجل', 'وثيقة/بوثيقته/الوثيقة/الوثيقة/اعتُمدت الوثيقة'];
+        const no = makeServer([{ ...APPROVED, ...F1 }, PENDING]), ui = await boss(o, no); ui.type(ui.all((h) => h.type === 'select').pop(), 'not_found'); await ui.press('❌ رفض الطلب'); await ui.settle(40);
+        return got.join() === want.join() ? say(['والرفض', (ui.asked[0] || '').includes('ويبقى المتجر موثّقاً بوثيقته المعتمدة، وله') && (ui.said[0] || '').includes('ومتجره ما زال موثّقاً بوثيقته المعتمدة.')]) : got.join(' · ');
     }],
     reject: ['والرفضُ يقول إن المتجر يبقى موثّقاً، ويبقى', async (o) => {
         const s = makeServer([APPROVED, PENDING]), ui = await boss(o, s);
@@ -386,13 +426,16 @@ const CASES = {
 };
 
 const BREAKS = [
+    ['ومن انتهى توثيقُه يجد المرفوضَ قبله', REPO, "!['submitted', ...but].includes(r.status)", "!['submitted', 'expired', 'revoked', ...but].includes(r.status)", ['renew'], ['button', 'typed']],
+    ['والبطاقةُ تبقى لمن قبله', STACK, '<React.Fragment key={props.userId}>', '<React.Fragment>', ['swap'], ['button']],
+    ['وبطاقاتُ المتجر كذلك', 'src/components/seller/SellerSetupCards.tsx', '<div key={userId} style={{ marginBottom: 16', '<div style={{ marginBottom: 16', ['swap'], ['button']],
     ['بلا زرٍّ في بطاقة الموثّق (كما كان)', CARD, "t('جدّد التوثيق', 'Renew verification') : UPDATE}</button>", "t('جدّد التوثيق', 'Renew verification') : ''}</button>", ['button', 'sent', 'withdraw', 'kinds'], ['first']],
     ['والنموذجُ بما كتبه التاجرُ قبل التصحيح', CARD, "(from.status === 'approved' && from.legalName) || ", '', ['button'], ['sent']],
     ['والموثّقُ يقرأ «طلبك قيد المراجعة» (كما كان)', CARD, "if (s && status === 'submitted' && s.verified) {", 'if (false) {', ['sent'], ['first', 'withdraw']],
     ['ومن لم يُوثَّق يقرأ «موثّق»', CARD, "if (s && status === 'submitted' && s.verified) {", "if (s && status === 'submitted') {", ['first'], ['sent']],
     ['والسحبُ بلا كلمة', CARD, "                        {feedback}\n                        {!noKinds && ", "                        {!noKinds && ", ['withdraw'], ['button', 'refused']],
     ['وسببُ الرفض لا يُقرأ (كما كان)', CARD, 'if (alive) setSends((was) => r ?? was ?? NOTHING_SENT);', '', ['refused', 'decision', 'attach'], ['button', 'past']],
-    ['ورفضٌ قديمٌ يُقال', REPO, "judged = last('approved', 'rejected'),", "judged = last('rejected'),", ['past'], ['refused']],
+    ['ورفضٌ قديمٌ يُقال', REPO, "judged = past('withdrawn')", "judged = past('withdrawn', 'approved')", ['past'], ['refused']],
     ['ورفضُ متجرٍ آخر', REPO, ".eq('store_id', storeId).order('submitted_at', { ascending: false, nullsFirst: false })", ".order('submitted_at', { ascending: false, nullsFirst: false })", ['past'], ['refused']],
     ['وأقدمُ صفٍّ بدل أحدثه', REPO, ".order('submitted_at', { ascending: false, nullsFirst: false }).limit(10);", ".order('submitted_at', { ascending: true, nullsFirst: false }).limit(10);", ['refused', 'past', 'typed'], ['button']],
     ['والبطاقةُ لا تسمع القرار (كما كان)', CARD, '[shouldLoad, load, news]', '[shouldLoad, load]', ['decision'], ['refused']],
@@ -437,8 +480,8 @@ const BREAKS = [
     ['وقرارٌ أثناء الرفع «حدّث الصفحة» (كما كان)', CARD, 'const done = !!now && (res.ok || want(now));', 'const done = !!now && want(now);', ['decided'], ['sent', 'lost']],
     ['ولا تُقرأ طلباتُه بعد ما كتب', CARD, '[userId, known, news, writes]', '[userId, known, news]', ['decided'], ['sent']],
     ['والمرفوضُ يُعاد بسجلّه القديم (كما كان)', CARD, 'const last = kept.current ?? sends?.typed, prev', 'const last = kept.current, prev', ['typed'], ['button']],
-    ['وما كتبه قبل الاعتماد يُملأ به', REPO, "typed: closed && closed.status !== 'approved' ? sent(closed) : null,", 'typed: closed ? sent(closed) : null,', ['button', 'typed'], ['attach']],
-    ['وما سحبه لا يُذكر', REPO, "closed = last('approved', 'rejected', 'withdrawn');", "closed = last('approved', 'rejected');", ['typed'], ['button']],
+    ['وما كتبه قبل الاعتماد يُملأ به', REPO, "typed: ['rejected', 'withdrawn'].includes(closed?.status) ? sent(closed) : null,", 'typed: closed ? sent(closed) : null,', ['button', 'typed'], ['attach']],
+    ['وما سحبه لا يُذكر', REPO, 'closed = past();', "closed = past('withdrawn');", ['typed'], ['button']],
     ['والرابطُ لا ينتظر طلباته', CARD, " || (st.status === 'approved' && !sends)) return;", ') return;', ['typed'], ['link']],
     ['واسمٌ صُحّح يُقال عنه «وصلنا» (كما كان)', REPO, ' && a.name.trim() === b.name.trim()', '', ['another'], ['lost']],
     ['وتاريخٌ تبدّل كذلك', REPO, " && (a.docExpiry || '') === (b.docExpiry || '')", '', ['another'], ['lost']],
@@ -461,7 +504,9 @@ const BREAKS = [
     ['ويفتحه كلّما قُرئت الحال', CARD, 'wanted.current = false;', '', ['link'], ['button']],
     ['ومحرّرُ المتجر بلا زرّ (كما كان)', editor.SD, "history.push('/seller?register=update')", "history.push('/seller')", ['editor'], ['link']],
     ['وزرُّه لمن لا سجلَّ له', editor.SD, "tax.state === 'ready' && !!tax.cr && platform", "tax.state === 'ready' && platform", ['editor'], ['link']],
-    ['والطابورُ بلا علامة', QUEUE, '{r.current && <AdmPill tone="info">🔄 تحديث سجل متجر موثّق</AdmPill>}', '', ['queue'], ['beside']],
+    ['وكلُّ تحديثٍ «سجل»', 'src/components/admin/verification/verificationStatus.ts', "k === 'cr' ? '🔄", "k ? '🔄", ['worded'], ['beside', 'approve']],
+    ['والمعتمدُ يُسمّى بنوع الجديد', REVIEW, "held = now?.docKind === 'cr'", 'held = isCr', ['worded'], ['approve', 'reject']],
+    ['والطابورُ بلا علامة', QUEUE, '{r.current && <AdmPill tone="info">{updateLabel(r.docKind)}</AdmPill>}', '', ['queue'], ['beside']],
     ['ورقمُ المتجر نفسِه إنذار (كما كان)', REPO, 'dupNumber: r.dupNumber && !own', 'dupNumber: r.dupNumber', ['queue'], ['beside']],
     ['ورقمُ غيره بلا إنذار', REPO, 'dupNumber: r.dup_number === true', 'dupNumber: false', ['queue'], ['beside']],
     ['والمعتمدُ لا يُعرض', REVIEW, 'const now = decided ? null : row.current;', 'const now = null as CurrentRegister | null;', ['beside', 'approve', 'reject'], ['fresh', 'queue']],
