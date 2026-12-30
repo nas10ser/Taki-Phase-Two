@@ -39,6 +39,24 @@ static void note(NSString *s) { printf("TAKI_UI %s\n", s.UTF8String); fflush(std
     return [[self.safari.webViews.firstMatch descendantsMatchingType:XCUIElementTypeAny] matchingPredicate:[NSPredicate predicateWithFormat:@"label CONTAINS %@", text]].firstMatch;
 }
 
+/// سفاري في محاكٍ جديد يفتح شاشاتِ ترحيبٍ فوق الصفحة: تُتجاوز بأزرارها هي.
+- (void)passFirstScreens {
+    for (NSString *t in @[@"Continue", @"Get Started", @"Not Now", @"Skip", @"Done"]) {
+        XCUIElement *b = self.safari.buttons[t];
+        if (b.exists && b.hittable) { note([NSString stringWithFormat:@"شاشةُ ترحيب: «%@»", t]); [b tap]; [NSThread sleepForTimeInterval:1]; }
+    }
+}
+
+/// ما على الشاشة حين لا يظهر الشريط: الصورةُ في الحزمة، وهذا في السجلّ.
+- (void)tellScreen {
+    NSMutableArray<NSString *> *seen = [NSMutableArray array];
+    for (XCUIElement *e in [self.safari descendantsMatchingType:XCUIElementTypeAny].allElementsBoundByIndex) {
+        if (seen.count >= 30) break;
+        NSString *t = e.label; if (t.length && ![seen containsObject:t]) [seen addObject:t.length > 60 ? [t substringToIndex:60] : t];
+    }
+    note([NSString stringWithFormat:@"على الشاشة: %@", [seen componentsJoinedByString:@" | "]]);
+}
+
 - (Seen)read {
     Seen s = { 0 };
     XCUIElement *e = [self labelled:@"TAKI_TOUCH"];
@@ -79,7 +97,9 @@ static void note(NSString *s) { printf("TAKI_UI %s\n", s.UTF8String); fflush(std
     self.safari = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.mobilesafari"];
     [self.safari activate];
     XCUIElement *strip = [self labelled:@"TAKI_STRIP"];
-    BOOL there = [strip waitForExistenceWithTimeout:90];
+    BOOL there = [strip waitForExistenceWithTimeout:25];
+    if (!there) { [self passFirstScreens]; there = [strip waitForExistenceWithTimeout:70]; }
+    if (!there) [self tellScreen];
     [NSThread sleepForTimeInterval:4];
     [self keep:old ? @"old-0-open" : @"new-0-open"];
     XCTAssertTrue(there, @"لم يظهر شريطُ التصنيفات");

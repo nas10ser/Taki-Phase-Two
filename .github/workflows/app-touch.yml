@@ -112,8 +112,8 @@ jobs:
           one() {
             local kind="$1" port="$2" old="$3"
             node touchprobe/serve.js "web/web-${kind}" "${port}" > "${RUNNER_TEMP}/serve-${kind}.log" 2>&1 &
-            sleep 2
-            curl -fsS "http://127.0.0.1:${port}/" | grep -c 'touch-probe.js' || { cat "${RUNNER_TEMP}/serve-${kind}.log"; return 1; }
+            # الجهازُ المشغول يبدأ الخادمَ بعد ثوانٍ: يُنتظر حتى يجيب، لا ثانيتين ثابتتين
+            curl -fsS --retry 60 --retry-delay 1 --retry-connrefused --retry-max-time 90 "http://127.0.0.1:${port}/" 2>/dev/null | grep -c 'touch-probe.js' || { cat "${RUNNER_TEMP}/serve-${kind}.log"; return 1; }
             xcrun simctl openurl "${PHONE}" "http://127.0.0.1:${port}/"
             TEST_RUNNER_TAKI_OLD="${old}" xcodebuild test -project ios/PrintUITests/PrintUITests.xcodeproj -scheme PrintUITests \
               -only-testing:PrintUITests/TouchFeelTests \
