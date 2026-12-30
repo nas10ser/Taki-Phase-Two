@@ -38,6 +38,7 @@ jobs:
 
       - name: بناءُ الموقع
         env:
+          TAKI_NATIVE_BUILD: '1'
           V_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           V_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
         run: |

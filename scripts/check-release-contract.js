@@ -183,6 +183,36 @@ for (const wf of ['.github/workflows/build-ios.yml', '.github/workflows/build-an
     }
 }
 
+// ── ٤) ومن نادى `native-env.js` فمعه رايتُه: بلاها يخرج صامتاً ويسقط البناءُ بعده باسمٍ لا يدلّ عليه (v17.57b) ──
+{
+    const DIR = '.github/workflows';
+    let calls = 0;
+    for (const wf of fs.readdirSync(path.join(ROOT, DIR)).filter((n) => /\.ya?ml$/.test(n))) {
+        for (const step of stripYamlComments(read(`${DIR}/${wf}`)).split(/\n(?=\s*- )/)) {
+            if (!step.includes('node scripts/native-env.js')) continue;
+            calls++;
+            if (!/TAKI_NATIVE_BUILD:\s*'1'/.test(step)) problems.push(`${wf} ينادي native-env.js بلا TAKI_NATIVE_BUILD: '1' — فلا يُكتب عنوانُ القاعدة ويسقط البناء.`);
+        }
+    }
+    if (calls < 5) problems.push(`وُجد ${calls} نداءً لـnative-env.js في المسارات — تغيّرت البنيةُ فالحارسُ لا يحرس.`);
+    else notes.push(`نداءاتُ native-env.js: ${calls} وكلُّها بالراية`);
+}
+
+// ── ٥) ومن يشغّل الاختبارات يشغّلها بإصدار Node المكتوب في .nvmrc ───────────
+// نُشر v17.57 والبوتُ بقي على ما قبله: مسارُه كان على Node 20، ومكتبةٌ في الاختبارات لا تعمل عليه.
+{
+    const DIR = '.github/workflows';
+    let testers = 0;
+    for (const wf of fs.readdirSync(path.join(ROOT, DIR)).filter((n) => /\.ya?ml$/.test(n))) {
+        const text = stripYamlComments(read(`${DIR}/${wf}`));
+        if (!/\bnpm (?:run )?test\b/.test(text)) continue;
+        testers++;
+        if (!/node-version-file:\s*\.nvmrc/.test(text) || /node-version:/.test(text)) problems.push(`${wf} يشغّل npm test بإصدار Node غيرِ المكتوب في .nvmrc — فيسقط أو ينجح لغير سبب.`);
+    }
+    if (testers < 2) problems.push(`وُجد ${testers} مساراً يشغّل npm test — تغيّرت البنيةُ فالحارسُ لا يحرس.`);
+    else notes.push(`مساراتُ npm test: ${testers} وكلُّها بإصدار .nvmrc`);
+}
+
 if (problems.length) {
     console.error('\n❌ عقدُ الإصدار مكسور: «أخضر» قد يعني صفرَ ملفّ\n');
     for (const p of problems) console.error('   • ' + p);
