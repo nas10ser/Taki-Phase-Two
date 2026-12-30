@@ -1,4 +1,4 @@
-name: آيفون — تشغيلٌ على المحاكي وقياسُ الحافّة العلويّة
+name: آيفون — التطبيقُ على المحاكي (الحافّةُ العلويّة · قارئُ السجلّ · اللمس)
 
 # ═══════════════════════════════════════════════════════════════════════════
 # 🔴 v17.30 — **`build-ios.yml` يُجمِّع ولا يُشغِّل.** وتعديلُ
@@ -93,6 +93,16 @@ jobs:
             fs.writeFileSync(f, s.includes("</body>") ? s.replace("</body>", tag + "</body>") : s.replace(/\s*$/, "\n" + tag + "\n"));
           ' "${PUB}/index.html"
           grep -c 'ios-smoke-probe.js' "${PUB}/index.html"
+          ls "${PUB}"/models/ocr/*/ | grep -c 'worker.min.js\|tesseract-core-simd-lstm\|arabic_lite\|digits.bin'
+          node touchprobe/inject-reader.js "${PUB}"
+          # مسبارُ اللمس في رأس الصفحة: يكتب ما وصلها من الإصبع، ويختار المدينةَ قبل أن تُسأل
+          cp touchprobe/probe.js "${PUB}/touch-probe.js"
+          node -e '
+            const fs = require("fs"), f = process.argv[1], s = fs.readFileSync(f, "utf8");
+            if (!/<head[^>]*>/i.test(s)) process.exit(1);
+            fs.writeFileSync(f, s.replace(/<head[^>]*>/i, (m) => m + "<script src=\"/touch-probe.js\"></script>"));
+          ' "${PUB}/index.html"
+          grep -c 'touch-probe.js' "${PUB}/index.html"
 
       - name: اختيارُ آيفون بنتوء وتشغيلُه
         id: sim
@@ -165,7 +175,29 @@ jobs:
           kill "${LAUNCH_PID}" 2>/dev/null || true
           tr -d '\r' < "${OUT}/app-console.txt" | grep 'TAKI_SMOKE ' | sed -E 's/^.*TAKI_SMOKE /TAKI_SMOKE /' > "${OUT}/probe.txt" || true
           echo "عددُ القياسات: $(wc -l < "${OUT}/probe.txt")"
+          tr -d '\r' < "${OUT}/app-console.txt" | grep 'TAKI_READER ' | sed -E 's/^.*TAKI_READER /TAKI_READER /' > "${OUT}/reader.txt" || true
+          while IFS= read -r line; do echo "::notice title=reader::${line}"; done < "${OUT}/reader.txt"
+          [ -s "${OUT}/reader.txt" ] || { echo "── لا سطرَ من القارئ. ما قاله التطبيق:"; tr -d '\r' < "${OUT}/app-console.txt" | grep -ai 'error\|worker\|wasm\|reader' | cut -c1-300 | head -30; }
           while IFS= read -r line; do echo "::notice title=smoke::${line}"; done < "${OUT}/probe.txt"
+
+      - name: اللمسُ داخل التطبيق
+        env:
+          PHONE: ${{ steps.sim.outputs.udid }}
+        run: |
+          set -uo pipefail
+          xcrun simctl terminate "${PHONE}" net.takisa.app 2>/dev/null || true
+          sudo mdutil -a -i off > /dev/null 2>&1 || true
+          xcodebuild build-for-testing -project ios/PrintUITests/PrintUITests.xcodeproj -scheme PrintUITests -destination "id=${PHONE}" -derivedDataPath "${RUNNER_TEMP}/dd-touch" > "${RUNNER_TEMP}/touch-build.log" 2>&1 || { tail -30 "${RUNNER_TEMP}/touch-build.log"; exit 1; }
+          for _ in $(seq 1 60); do L=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "${L}" -lt 6 ] && break; sleep 10; done; echo "حِملُ الجهاز قبل القياس: ${L}"
+          # على حِمل ٦٨ لم تصل الصفحةَ ثلاثُ حركاتٍ أفقيّة، وكلُّها وصلت على ١٥ (٣٠ ديسمبر)
+          [ "${L}" -lt 30 ] || echo "::warning title=touch::الجهازُ مشغول (${L})، فقد تضيع حركةٌ لا ذنبَ للصفحة فيها. أعد التشغيل قبل الحكم."
+          TEST_RUNNER_TAKI_APP=net.takisa.app xcodebuild test-without-building -project ios/PrintUITests/PrintUITests.xcodeproj -scheme PrintUITests \
+            -only-testing:PrintUITests/TouchFeelTests -destination "id=${PHONE}" -derivedDataPath "${RUNNER_TEMP}/dd-touch" \
+            -resultBundlePath "${RUNNER_TEMP}/smoke/touch.xcresult" > "${RUNNER_TEMP}/smoke/touch.log" 2>&1
+          rc=$?
+          grep "TAKI_UI" "${RUNNER_TEMP}/smoke/touch.log" | awk '!seen[$0]++' | while IFS= read -r line; do echo "::notice title=touch-app::${line}"; done
+          [ "${rc}" -eq 0 ] || { grep -E "error:|\*\* " "${RUNNER_TEMP}/smoke/touch.log" | cut -c1-300 | head -12; }
+          exit "${rc}"
 
       - name: آثارُ التشغيل
         if: always()
@@ -186,6 +218,7 @@ jobs:
         run: |
           set -euo pipefail
           [ "${ALIVE}" = "yes" ] || { echo "::error title=smoke::التطبيقُ لم يبقَ يعمل بعد التشغيل (انهيار؟) — انظر app-console.txt"; exit 1; }
+          grep -q '"ok":true' "${RUNNER_TEMP}/smoke/reader.txt" || { echo "::error title=reader::قارئُ السجلّ لم يقرأ الورقةَ التجريبيّة داخل التطبيق"; exit 1; }
           node -e '
             const fs = require("fs");
             const lines = fs.readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean)

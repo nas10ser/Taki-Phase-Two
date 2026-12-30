@@ -181,6 +181,10 @@ const buyerFAQ_AR: QA[] = [
         a: <p><strong>المهلة يحدّدها المتجر</strong>، وتظهر لك على صفحة العرض وفي ورقة الحجز قبل التأكيد. وافتراض تاكي لمتجرٍ لم يحدّدها: <strong><HoldHours kind="pickup" /><IfDelivery> لطلب الاستلام من المتجر، و<HoldHours kind="delivery" /> لطلب التوصيل</IfDelivery></strong>. والمدّةُ تُحسب من لحظة التأكيد. وتغييرُ المتجر لمهلته لا يمسّ حجزاً قائماً. وإن انتهت المهلة دون استلام يُلغى الحجز تلقائياً وتعود الكمّية للبيع، دون أيّ التزام عليك. <strong>والطلب المدفوع إلكترونياً لا يُلغى تلقائياً أبداً</strong>. تظهر لك المهلة المتبقّية في صفحة «حجوزاتي».</p>,
     },
     {
+        q: 'ماذا لو عدّل المتجر عرضه بعد أن حجزت؟',
+        a: <p>طلبك يبقى <strong>كما حجزته</strong>: المنتج والنوع والسعر والفرع كما كانت يوم الحجز، وكذلك إيصالك وفاتورتك. والتعديل يسري على من يحجز بعده.</p>,
+    },
+    {
         q: 'لماذا لا أستطيع الحجز أحياناً؟',
         a: <ul className="list-disc ps-5 space-y-1">
             <li><strong>المحلّ مغلق</strong>: الحجز يتقيّد بساعات عمل المتجر المُعلَنة، ويفتح تلقائياً فور فتح المحلّ (يظهر لك موعد الفتح).</li>
@@ -325,6 +329,10 @@ const buyerFAQ_EN: QA[] = [
     {
         q: 'How long does a booking stay valid?',
         a: <p><strong>The window is set by the store</strong> and is shown on the offer page and in the booking sheet before you confirm. The TAKI default, for a store that has not set one: <strong><HoldHours kind="pickup" /><IfDelivery> for store pickup, <HoldHours kind="delivery" /> for delivery</IfDelivery></strong>. A length of time is counted from the moment of confirmation. A store changing its window never affects an existing booking. If the window passes without pickup, the booking is cancelled automatically and the quantity returns to sale, at no obligation to you. <strong>A card-paid order is never auto-cancelled.</strong> The remaining time is shown on your «My Bookings» page.</p>,
+    },
+    {
+        q: 'What if the store edits its offer after I book?',
+        a: <p>Your order stays <strong>as you booked it</strong>: the item, option, price and branch are the ones shown on the day you booked, and so are your receipt and invoice. The edit applies to whoever books after it.</p>,
     },
     {
         q: 'Why am I sometimes unable to book?',
@@ -493,6 +501,10 @@ const merchantFAQ_AR: QA[] = [
         a: <p>تَصِلك إشعارات فورية داخل التطبيق عند كلّ حجز جديد. من «لوحة التاجر» ← «الطلبات» تَرى كل الحجوزات الواردة مع بيانات المشتري الأساسية (الاسم ورقم الجوّال) ووقت الحجز. يمكنك التواصل مع المشتري من محادثة الطلب لتأكيد التفاصيل — وتبقى مفتوحةً للكتابة <ChatWindowHours /> بعد إغلاق الطلب، فتستطيع أن تردّ على استفساره بعد التسليم.</p>,
     },
     {
+        q: 'إذا عدّلت عرضي، ماذا يحدث للطلبات المفتوحة عليه؟',
+        a: <p>تبقى <strong>كما حجزها أصحابها</strong>: المنتج والنوع والسعر والفرع. والتعديل يظهر لمن يحجز بعده.</p>,
+    },
+    {
         q: 'ماذا أفعل عند حضور المشتري لاستلام العرض؟',
         a: <p>تحقّق من رقم الحجز من تطبيق المشتري (يَظهر في «حجوزاتي» عنده)، سلّمه البضاعة أو قدّم له الخدمة، استلم الثمن بالطريقة المناسبة (نقد / بطاقة / تحويل)، ثم اضغط «✓ إكمال الحجز» من لوحتك. هذا يُحدِّث الكمّيّة المتبقّية تلقائياً.</p>,
     },
@@ -614,6 +626,10 @@ const merchantFAQ_EN: QA[] = [
     {
         q: 'How do I receive bookings?',
         a: <p>You receive instant in-app notifications for every new booking. From the «Merchant Dashboard» → «Orders» you can see all incoming bookings with basic buyer details (name and mobile number) and booking time. You can communicate with the buyer through the booking chat to confirm details.</p>,
+    },
+    {
+        q: 'If I edit my offer, what happens to its open orders?',
+        a: <p>They stay <strong>as their buyers booked them</strong>: item, option, price and branch. The edit applies to whoever books after it.</p>,
     },
     {
         q: 'What do I do when the buyer arrives to collect the offer?',

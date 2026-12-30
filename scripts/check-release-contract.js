@@ -127,6 +127,9 @@ for (const wf of ['.github/workflows/build-ios.yml', '.github/workflows/build-an
     }
     if (!/^ {4}needs: gate$/m.test(build) || /^ {4}if:/m.test(build.split('\n    steps:')[0])) problems.push('build-ios.yml: عملُ `build` لا ينتظر `gate` (أو له شرطٌ يتجاوزه).');
     if (!/^ {10}node scripts\/build-web\.js$/m.test(build)) problems.push('build-ios.yml لا يبني بـ`scripts/build-web.js` — وفحوصُ `npm run build` منها ما هو لأدوات لينكس فيسقط على جهاز أبل.');
+    // وما يتخطّاه `build-web.js` تشغّله البوّابةُ نفسُها، وإلّا وصل المتجرَ ما لم يُفحص (v17.60)
+    const quality = stripYamlComments(read('.github/workflows/ci.yml')).split('\n').filter((l) => /^ +run: /.test(l)).map((l) => l.replace(/^ +run: /, '').split('&&').map((s) => s.trim())).flat();
+    for (const s of ['npm run lint', 'npm run typecheck', 'npm test', 'node scripts/build-web.js']) if (!quality.includes(s)) problems.push(`ci.yml لا يشغّل \`${s}\` — ورفعُ التطبيق يكتفي بنجاحه.`);
     // 🔴 وفحصُ الهويّات لا يجوز أن يعود إلى الصيغة التي لا تفشل:
     //    `find-identity | grep -c 'valid identities'` يعدّ سطرَ الخلاصة الذي
     //    تطبعه الأداةُ دائماً — فيطبع ١ على سلسلةٍ فارغة.

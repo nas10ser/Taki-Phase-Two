@@ -149,7 +149,8 @@ const CASES = {
         const out = []; for (const how of ['touchend', 'touchcancel']) { const w = await page(o); w.touch(w.on.page); await w.move(0, 90, 300); const drawn = w.looks[w.looks.length - 1] > 0; w.removed = true; await w.lift(how); const left = w.looks[w.looks.length - 1]; if (!drawn || left !== 0 || w.asked) out.push(`${how}: ${drawn} ${left} ${w.asked}`); }
         return out.join(' · ');
     }],
-    android: ['وأندرويد لا يُعيد تحميلَ الصفحة من عنده', async (o) => (/@supports not \(-webkit-touch-callout: none\) \{\s*html \{ overscroll-behavior-y: none; \}/.test(o.patched?.[STYLE] || read(STYLE)) ? '' : 'القاعدةُ ليست على html')],
+    // قِيس على محاكي آيفون (`app-touch.yml`): ارتدادُ الصفحة يبدأ قبل المنع، فيصل من ٢٦٠ نقطةً نزلها الإصبعُ ١٠٨ ولا تُحدّث سحبةٌ مقصودة
+    bounce: ['ولا ترتدّ الصفحةُ ولا يُعيد متصفّحٌ تحميلَها من عنده: آيفون وأندرويد معاً', async (o) => (/^html \{ overscroll-behavior-y: none; \}$/m.test(o.patched?.[STYLE] || read(STYLE)) ? '' : 'القاعدةُ ليست على html لكلّ المتصفّحات')],
     busy: ['وسحبةٌ ثانيةٌ أثناء التحديث لا تُرسل طلباً آخر، وبعده تعمل', async (o) => {
         const w = await page(o); await pull(w, w.on.page, 0, 220, 800); await pull(w, w.on.page, 0, 220, 800); if (w.asked !== 1) return `طلب ${w.asked}`;
         w.answer(); await w.clock.run(600); await w.ui.settle(); await pull(w, w.on.page, 0, 220, 800); return w.asked === 2 ? '' : `ثمّ ${w.asked}`;
@@ -205,7 +206,8 @@ const BREAKS = [
     ['ويُطلب منعُ ما لا يُمنع', SCREEN, ' && e.cancelable) e.preventDefault();', ') e.preventDefault();', ['native'], ['long']],
     ['وما لا يُمنع يُسقط السحبة', SCREEN, 'if (t && pull.move(', 'if (!e.cancelable) pull.cancel(); if (t && pull.move(', ['native'], ['long']],
     ['ونهايةُ لمسةٍ حُذف ما تحتها تضيع (كما كانت)', SCREEN, "e.target?.addEventListener('touchend', onEnd, ONCE); e.target?.addEventListener('touchcancel', onCancel, ONCE);", '', ['vanished'], ['long']],
-    ['والمنعُ على `body` وحده', STYLE, '  html { overscroll-behavior-y: none; }', '  body { overscroll-behavior-y: none; }', ['android'], ['long']],
+    ['والمنعُ على `body` وحده', STYLE, '\nhtml { overscroll-behavior-y: none; }', '\nbody { overscroll-behavior-y: none; }', ['bounce'], ['long']],
+    ['وآيفون خارجه (كما كان)', STYLE, '\nhtml { overscroll-behavior-y: none; }', '\n@supports not (-webkit-touch-callout: none) {\n  html { overscroll-behavior-y: none; }\n}', ['bounce'], ['long']],
     ['نافذةٌ مفتوحةٌ لا تمنع', SCREEN, '!busy.current && !overlayOpen() && atTop()', '!busy.current && atTop()', ['over'], ['long', 'busy']],
     ['التحديثُ الجاري لا يمنع ثانياً', SCREEN, 'free: () => !busy.current && ', 'free: () => ', ['busy'], ['over', 'strip']],
     ['الجوابُ لا يُنتظر', SCREEN, 'await Promise.race([Promise.all([done, pause(SPIN_MIN_MS)]), pause(SPIN_MAX_MS)]);', 'await pause(SPIN_MIN_MS);', ['long', 'dead'], ['fast']],
