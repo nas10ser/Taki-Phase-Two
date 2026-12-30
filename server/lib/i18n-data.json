@@ -1316,8 +1316,8 @@
     "en": "🚩 Report"
   },
   "b1213_older_hidden": {
-    "ar": "\n_يوجد {0} حجز أقدم غير معروض_",
-    "en": "\n_There are {0} older bookings not shown_"
+    "ar": "\n_حجوزات أقدم: {0}_",
+    "en": "\n_Older bookings: {0}_"
   },
   "b1218_confirm_cancel": {
     "ar": "⚠️ *تأكيد الإلغاء*\nإلغاء الحجز `{0}`؟",
@@ -2116,8 +2116,8 @@
     "en": "📞 Call the customer"
   },
   "b1952_older_hidden": {
-    "ar": "\n_يوجد {0} حجز أقدم غير معروض._",
-    "en": "\n_There are {0} older bookings not shown._"
+    "ar": "\n_حجوزات أقدم: {0}_",
+    "en": "\n_Older bookings: {0}_"
   },
   "b1952_refresh": {
     "ar": "🔄 تحديث",
@@ -5027,9 +5027,17 @@
     "ar": "📦 المتبقّي: {0} قطعة",
     "en": "📦 Remaining: {0} left"
   },
-  "w1186_latest_n": {
-    "ar": " — أحدث {0}",
-    "en": " — latest {0}"
+  "bk_range": {
+    "ar": " — من {0} إلى {1}",
+    "en": " — {0} to {1}"
+  },
+  "bk_older": {
+    "ar": "📜 الحجوزات الأقدم",
+    "en": "📜 Older bookings"
+  },
+  "bk_older_n": {
+    "ar": "عددها {0}",
+    "en": "{0} more"
   },
   "w1186_each_booking_own_card": {
     "ar": "_كل حجز في بطاقة مستقلة وأزراره تحته 👇_",

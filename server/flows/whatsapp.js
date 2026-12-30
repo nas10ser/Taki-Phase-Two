@@ -761,12 +761,13 @@ function create(deps) {
             menuBtn(),
         ] });
     }
-    async function showBuyerBookings(from, s, scope) {
+    /** صفوفُ صفحةٍ من الطلبات: سقفُ واتساب عشرة، فإن زادت فثمانيةٌ ثمّ «الأقدم» ثمّ القائمة (v17.59: كان ما بعد التاسع لا طريقَ إليه). */
+    const orderRows = (list, at, id, toRow) => { const i = at < list.length ? at : 0, n = list.length - i > 9 ? 8 : 9, left = list.length - i - n; return [...list.slice(i, i + n).map(toRow), ...(left > 0 ? [row(`${id}:${i + n}`, tr('bk_older'), tr('bk_older_n', left))] : []), menuRow()]; };
+    async function showBuyerBookings(from, s, scope, at = 0) {
         const list0 = await rpc('bot_get_my_bookings', aid(from, { p_scope: scope })) || [];
         if (!list0.length) return sendButtons(from, { body: tr(scope === 'previous' ? 'wa_bk_none_prev' : 'wa_bk_none_cur'), buttons: [{ id: 'wa:bookings', title: tr('menu_bookings_buyer') }, menuBtn()] });
         s.temp.bkCache = {}; list0.forEach(b => { s.temp.bkCache[b.barcode] = b; });
-        const rows = list0.slice(0, 9).map(b => row(`wa:bk1:${b.barcode}`, b.deal_name || b.barcode, tr('wa_bk_row', statusLabel(b.status), b.quantity, b.unread ? tr('wa_bk_unread', b.unread) : (b.shop_name || ''))));
-        rows.push(menuRow());
+        const rows = orderRows(list0, at, `wa:bk:${scope === 'previous' ? 'prev' : 'cur'}`, b => row(`wa:bk1:${b.barcode}`, b.deal_name || b.barcode, tr('wa_bk_row', statusLabel(b.status), b.quantity, b.unread ? tr('wa_bk_unread', b.unread) : (b.shop_name || ''))));
         await sendList(from, { header: tr(scope === 'previous' ? 'wa_bk_previous' : 'wa_bk_current'), body: tr('wa_bk_pick'), button: tr('wa_menu_btn'), sections: [{ rows }] });
     }
     function bkVal(s, bc) { return (s.temp.bkCache || {})[bc] || null; }
@@ -826,7 +827,7 @@ function create(deps) {
             extra += `\n${tr('dlv_booked_line', [b.delivery_label, b.delivery_details].filter(x => x && String(x).trim()).join(' — ') || tr('inv_delivery'))}`;
             if (Number(b.delivery_fee) > 0) extra += `\n🚚 ${tr('inv_delivery_fee')}: ${money(b.delivery_fee)} ${cur()}`;
         } else if (b.fulfillment === 'pickup') {
-            extra += `\n${tr('dlv_pickup_line')}`;
+            extra += `\n${tr('dlv_pickup_line')}${b.location_name ? ` — ${b.location_name}` : ''}`;
         }
         extra += bkStatusLines(b);
         if (payInfo && payInfo.paid) extra += `\n${tr('pay_paid_line')}`;
@@ -1352,13 +1353,12 @@ function create(deps) {
             { id: 'wa:so:cur', title: tr('wa_bk_current') }, { id: 'wa:so:prev', title: tr('wa_bk_previous') }, menuBtn(),
         ] });
     }
-    async function showSellerOrders(from, s, scope) {
+    async function showSellerOrders(from, s, scope, at = 0) {
         if (!sellerGate(from, s)) return;
         const list0 = await rpc('bot_get_seller_bookings', aid(from, { p_scope: scope })) || [];
         if (!list0.length) return sendButtons(from, { body: tr(scope === 'previous' ? 'wa_so_none_prev' : 'wa_so_none_cur'), buttons: [{ id: 'wa:s:orders', title: tr('menu_seller_bookings') }, menuBtn()] });
         s.temp.soCache = {}; list0.forEach(b => { s.temp.soCache[b.barcode] = b; });
-        const rows = list0.slice(0, 9).map(b => row(`wa:so1:${b.barcode}`, b.deal_name || b.barcode, tr('wa_so_row', statusLabel(b.status), b.user_name || '—', b.quantity)));
-        rows.push(menuRow());
+        const rows = orderRows(list0, at, `wa:so:${scope === 'previous' ? 'prev' : 'cur'}`, b => row(`wa:so1:${b.barcode}`, b.deal_name || b.barcode, tr('wa_so_row', statusLabel(b.status), b.user_name || '—', b.quantity)));
         await sendList(from, { header: tr(scope === 'previous' ? 'wa_bk_previous' : 'wa_bk_current'), body: tr('wa_so_pick'), button: tr('wa_menu_btn'), sections: [{ rows }] });
     }
     function soVal(s, bc) { return (s.temp.soCache || {})[bc] || null; }
@@ -1394,7 +1394,7 @@ function create(deps) {
                 if (url) dlv += `\n${tr('dlv_seller_map')}: ${url}`;
             }
         } else if (b.fulfillment === 'pickup') {
-            dlv += `\n${tr('dlv_pickup_line')}`;
+            dlv += `\n${tr('dlv_pickup_line')}${b.location_name ? ` — ${b.location_name}` : ''}`;
         }
         const extra = (b.notes ? tr('wa_bk_note', b.notes) : '') + dlv + bkStatusLines(b);
         const body = tr('wa_so_detail', bc, b.deal_name, b.user_name || '—', b.user_phone || '—', b.quantity, prepLabel(b.prep_time), statusLabel(b.status), extra);
@@ -2395,8 +2395,7 @@ function create(deps) {
         if (id === 'wa:ful:pickup') { s.temp.fulfillment = 'pickup'; s.temp.dlvFee = 0; return bookConfirm(from, s); }
         if (id === 'wa:ful:delivery') { s.temp.fulfillment = 'delivery'; return bookConfirm(from, s); }
         // حجوزاتي
-        if (id === 'wa:bk:cur') return showBuyerBookings(from, s, 'current');
-        if (id === 'wa:bk:prev') return showBuyerBookings(from, s, 'previous');
+        if (/^wa:bk:(cur|prev)(:\d+)?$/.test(id)) return showBuyerBookings(from, s, id.startsWith('wa:bk:cur') ? 'current' : 'previous', Number(id.split(':')[3]) || 0);
         if (id.startsWith('wa:bk1:')) return bookingDetail(from, s, id.slice(7));
         if (id.startsWith('wa:pay:')) return sendPayLink(from, s, id.slice(7));
         if (id.startsWith('wa:inv:')) return sendInvoice(from, s, id.slice(7));
@@ -2442,8 +2441,7 @@ function create(deps) {
         // ── التاجر ──
         if (id === 'wa:s:stats') return sellerStats(from, s);
         if (id === 'wa:s:orders') return sellerOrdersMenu(from, s);
-        if (id === 'wa:so:cur') return showSellerOrders(from, s, 'current');
-        if (id === 'wa:so:prev') return showSellerOrders(from, s, 'previous');
+        if (/^wa:so:(cur|prev)(:\d+)?$/.test(id)) return showSellerOrders(from, s, id.startsWith('wa:so:cur') ? 'current' : 'previous', Number(id.split(':')[3]) || 0);
         if (id.startsWith('wa:so1:')) return sellerOrderDetail(from, s, id.slice(7));
         if (id.startsWith('wa:scancel:')) return askSellerCancel(from, s, id.slice(11));
         if (id.startsWith('wa:sdcancel:')) return doSellerCancel(from, s, id.slice(12));

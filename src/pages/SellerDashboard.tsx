@@ -53,7 +53,7 @@ import { changedColumns, dealRow } from '../repositories/dealRow'; import { base
 import { validationService } from '../services/validationService'; import { authService } from '../services/authService';
 import { logger } from '../utils/logger'; import { jumpToAnchor, anchorJumpLive } from '../utils/anchorJump';
 import { normalizeArabicNumerals, toHijri, withTimeout, TimeoutError, sanitizeDecimalInput, getCurrentPositionSafe, geoErrorMessage, dealExpiryTs, isDealExpiredByTime } from '../utils/helpers';
-import { arCount, PHOTOS, FILES, DAYS, SECTIONS, PIECES, TIMES, MINUTES, WORDS } from '../utils/arPlural'; import { shownName } from '../utils/pageLang';
+import { arCount, PHOTOS, FILES, DAYS, SECTIONS, PIECES, TIMES, WORDS } from '../utils/arPlural'; import { prepText } from '../utils/bookedItem'; import { orderNotes } from '../utils/buyerNote'; import { shownName } from '../utils/pageLang';
 import { storageService, uploadFailureMessage, uploadPhotoAsking } from '../services/storageService';
 import NumericField from '../components/NumericField';
 import { printOrderInvoice, buildBookingInvoice } from '../utils/printInvoice';
@@ -4422,7 +4422,7 @@ const SellerDashboard: React.FC = () => {
                                             </div>
                                             {order.notes && (
                                                 <div style={{ marginTop: 12, padding: '10px 14px', background: 'rgba(59, 130, 246, 0.08)', borderRadius: 12, fontSize: '0.85rem', color: 'var(--text-primary)', fontWeight: 600, whiteSpace: 'pre-line', lineHeight: 1.7 }}>
-                                                    📝 {order.notes}
+                                                    📝 {orderNotes(order.notes, isRTL)}
                                                 </div>
                                             )}
                                             {order.merchantNote && (
@@ -4554,12 +4554,9 @@ const SellerDashboard: React.FC = () => {
                                         );
                                     })()}
                                 </div>
-                                {order.prepTime && (
+                                {prepText(order.prepTime, isRTL) && (
                                     <div style={{ marginBottom: 12, padding: '8px 14px', background: '#e0f2fe', borderRadius: 12, display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 800, color: '#0369a1', fontSize: '0.85rem' }}>
-                                        🕒 {isRTL ? 'وقت التجهيز / الوصول:' : 'Prep / ETA:'}{' '}
-                                        {order.prepTime === 'arrival'
-                                            ? (isRTL ? 'عند الوصول' : 'On Arrival')
-                                            : isRTL ? arCount(Number(order.prepTime), MINUTES) : `${order.prepTime} min`}
+                                        🕒 {isRTL ? 'وقت التجهيز / الوصول:' : 'Prep / ETA:'} {prepText(order.prepTime, isRTL)}
                                     </div>
                                 )}
                                 {order.notes && (
@@ -4568,7 +4565,7 @@ const SellerDashboard: React.FC = () => {
                                             📝 {isRTL ? 'ملاحظات المشتري:' : 'Buyer Notes:'}
                                         </div>
                                         <div style={{ fontSize: '1rem', fontWeight: 900, color: 'var(--text-primary)', lineHeight: 1.6, whiteSpace: 'pre-line' }}>
-                                            {order.notes}
+                                            {orderNotes(order.notes, isRTL)}
                                         </div>
                                     </div>
                                 )}

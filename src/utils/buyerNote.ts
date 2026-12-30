@@ -49,4 +49,26 @@ export const buyerNoteFromNotes = (notes?: string | null): string | undefined =>
     return raw.trim() || undefined;
 };
 
+/** سطرُ قطعةٍ من قطعٍ لكلٍّ منها اختياراتُها: لا يقولها إلا هذا النصّ، فأسطرُ الورقة تجمعها. */
+const PIECES = /^\s*(?:▪️|↳ \()/mu;
+
+/**
+ * v17.59 — الملاحظاتُ كما يقرؤها صاحبُ الشاشة. التفاصيلُ تُكتب مرّةً بلغة المشتري يومَ الحجز، ويقرؤها التاجرُ والإيصالُ
+ * بلغتيهما: فكلماتُ النظام وحدَها (العنوانُ والعملةُ وسطرُ الإجماليّ) تتبع القارئ، وما كتبه الناسُ لا يُمسّ.
+ */
+export const orderNotes = (notes: string | null | undefined, isRTL: boolean): string => {
+    let mine = false;      // من `📝` إلى سطر الإجماليّ كلامُ المشتري
+    const raw = String(notes ?? '');
+    return !MACHINE.test(raw) ? raw : raw.split('\n').map((line) => {
+        if (line.startsWith('📝')) mine = true; else if (line.startsWith('💰')) mine = false;
+        if (mine) return line;
+        const said = line.replace(/^📦 (?:تفاصيل الطلب|Order details):/u, `📦 ${isRTL ? 'تفاصيل الطلب' : 'Order details'}:`).replace(/(\d) (?:ر\.س|SAR)(?![A-Za-z])/g, `$1 ${isRTL ? 'ر.س' : 'SAR'}`);
+        if (!line.startsWith('💰')) return said;
+        return said.replace(/^💰 (?:الإجمالي|Total):/u, `💰 ${isRTL ? 'الإجمالي' : 'Total'}:`).replace(/(\d) (?:إضافات|extras)/, `$1 ${isRTL ? 'إضافات' : 'extras'}`).replace(/(\d) (?:توصيل|delivery)/, `$1 ${isRTL ? 'توصيل' : 'delivery'}`);
+    }).join('\n');
+};
+
+/** ملاحظةُ الإيصال: أنواعُه وإجماليُّه في أسطرهما، فلا يُعاد النصُّ إلا إن كان لكلّ قطعةٍ اختيارُها. */
+export const receiptNote = (notes: string | null | undefined, isRTL: boolean): string | undefined => (PIECES.test(String(notes ?? '')) ? orderNotes(notes, isRTL) : buyerNoteFromNotes(notes));
+
 export default buyerNoteFromNotes;

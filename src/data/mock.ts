@@ -92,6 +92,8 @@ export interface Booking {
     expiryTime: number;
     bookedAt: number;
     bookedQuantity: number;
+    /** ما كتبه الخادم لحظةَ الحجز: بضاعةٌ وإضافاتٌ وتوصيل. */
+    totalAmount?: number;
     userId: string;
     prepTime?: string;
     notes?: string;

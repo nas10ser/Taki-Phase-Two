@@ -135,6 +135,23 @@ const settle = async (fn: string, args: Record<string, unknown>): Promise<void> 
     realtimeService.bookingSettled(data);
 };
 
+/**
+ * v17.59 — عرضُ الطلب كما كان يوم الحجز. `booked_item` صفٌّ ناقصٌ من جدول العروض تكتبه القاعدةُ لحظةَ الحجز، فيه ما
+ * اختاره المشتري وحدَه: الاسمُ والصورةُ والسعرُ والنوعُ والإضافاتُ والمكان. والتاجرُ يعدّل عرضَه بعدها كما يشاء، والطلبُ
+ * يقول ما حُجز. واسمُ المتجر من العرض الحيّ إن كان في اليد: قد يتغيّر اسمُه، وهو المتجرُ نفسُه.
+ * وخادمٌ لم تصله الهجرةُ لا يرسل النسخة: يُعرض العرضُ الحيّ كما كان.
+ */
+const BOOKED = ['itemName', 'discountedPrice', 'originalPrice', 'discountPercentage', 'posSku', 'variants', 'options', 'locations', 'city', 'region'] as const;
+const bookedDeal = (b: any, live?: any): any => {
+    const copy = b.booked_item;
+    if (!copy?.item_name) return live || { id: b.deal_id, storeId: b.store_id, itemName: unnamedDeal() };
+    const was: any = dealRepository.mapRowToDeal({ ...copy, id: b.deal_id, store_id: b.store_id, shop_name: live?.shopName || copy.shop, original_price: copy.discounted_price });
+    if (!live) return was;
+    const deal = { ...live, shopName: was.shopName, images: was.images.length ? was.images : live.images };
+    for (const k of BOOKED) deal[k] = was[k];
+    return deal;
+};
+
 /** صفّ طلب من القاعدة → كائن الطلب في الواجهة. مصدر تحويل واحد لكل المسارات. */
 /**
  * صفّ `bookings` الخام → كائن الطلب في الواجهة.
@@ -146,7 +163,7 @@ const settle = async (fn: string, args: Record<string, unknown>): Promise<void> 
 export const mapBookingRow = (b: any, deal?: any): Booking => ({
     barcode: b.barcode,
     backupCode: b.backup_code,
-    deal: deal || { id: b.deal_id, storeId: b.store_id, itemName: unnamedDeal() },
+    deal: bookedDeal(b, deal),
     userId: b.user_id,
     userName: b.user_name || undefined,
     userPhone: b.user_phone || undefined,
@@ -257,10 +274,11 @@ export const bookingRepository = {
                 // on the critical path every time bookings loaded. Now: reuse
                 // the caller's already-loaded deals; if absent, fetch only the
                 // handful of deal rows these bookings actually reference.
+                // v17.59 — وطلبٌ معه ما حُجز لا يحتاج عرضَه: كان صاحبُ مئات الطلبات يقرأ مئات العروض كلَّ مرّة.
                 let deals: any[] = Array.isArray(knownDeals) ? knownDeals : [];
                 const haveIds = new Set(deals.map(d => d.id));
                 const missingIds = Array.from(
-                    new Set(data.map(b => b.deal_id).filter(id => id && !haveIds.has(id)))
+                    new Set(data.filter(b => !b.booked_item?.item_name).map(b => b.deal_id).filter(id => id && !haveIds.has(id)))
                 );
                 // مئةٌ مئة كما في `dealRepository.getByIds`: `.in()` تذهب في سطر العنوان وله حدّ طول، وصاحبُ مئات الطلبات
                 // القائمة كانت تُردّ قائمتُه كلُّها فتُعرض طلباتُه بلا أسماء
@@ -268,41 +286,8 @@ export const bookingRepository = {
                 for (const { data: dealRows } of await Promise.all(parts.map(ids => supabase.from('deals').select('*').in('id', ids)))) {
                     if (Array.isArray(dealRows)) deals = deals.concat(dealRows.map(dealRepository.mapRowToDeal));
                 }
-                const remoteBookings: Booking[] = data.map(b => ({
-                    barcode: b.barcode,
-                    backupCode: b.backup_code,
-                    deal: deals.find(d => d.id === b.deal_id) || { id: b.deal_id, storeId: b.store_id, itemName: unnamedDeal() },
-                    userId: b.user_id,
-                    userName: b.user_name || undefined,
-                    userPhone: b.user_phone || undefined,
-                    bookedQuantity: b.booked_quantity,
-                    prepTime: b.prep_time,
-                    notes: b.notes,
-                    merchantNote: b.merchant_note,
-                    status: b.status as Booking['status'],
-                    bookedAt: b.booked_at,
-                    acknowledgedAt: b.acknowledged_at ? new Date(b.acknowledged_at).getTime() : undefined,
-                    completedAt: b.completed_at ? new Date(b.completed_at).getTime() : undefined,
-                    paidAt: b.paid_at ? new Date(b.paid_at).getTime() : undefined,
-                    paymentProvider: b.payment_provider || undefined,
-                    paidAmount: b.paid_amount != null ? Number(b.paid_amount) : undefined,
-                    // v13.11 — نية الدفع وقت الحجز (يخفي «ادفع الآن» عن حجوزات COD)
-                    paymentMethod: (b.payment_method === 'cod' || b.payment_method === 'online') ? b.payment_method : undefined,
-                    // v13.13 — من ألغى الطلب (للفاتورة)
-                    cancelledBy: b.cancelled_by || undefined,
-                    // v14.06 — التوصيل: الطريقة والعنوان والرسوم (كلها من الخادم)
-                    fulfillment: b.fulfillment === 'delivery' ? 'delivery' : 'pickup',
-                    deliveryAddress: (b.delivery_address && typeof b.delivery_address === 'object') ? b.delivery_address : null,
-                    deliveryFee: b.delivery_fee != null ? Number(b.delivery_fee) : undefined,
-                    totalAmount: b.total_amount != null ? Number(b.total_amount) : undefined,
-                    // v12.88 — الاختيارات المهيكلة تُقرأ لبناء باركود الكاشير في الفاتورة
-                    selectedOptions: Array.isArray(b.selected_options) ? b.selected_options : undefined,
-                    // v12.91 — الفرع المختار
-                    locationId: b.location_id || undefined,
-                    expiryTime: b.expiry_time
-                } as Booking));
-
-                return remoteBookings;
+                const byId = new Map(deals.map(d => [d.id, d]));
+                return data.map(b => mapBookingRow(b, byId.get(b.deal_id)));
             }
             throw error ?? new Error('bookings: no answer');
         } catch (e) {
@@ -321,33 +306,7 @@ export const bookingRepository = {
         try {
             const { data, error } = await supabase.from('bookings').select('*').or(`barcode.eq.${barcode},backup_code.eq.${barcode}`).single();
             if (data && !error) {
-                const deal = await dealRepository.getById(data.deal_id).catch(() => undefined);
-                return {
-                    barcode: data.barcode,
-                    backupCode: data.backup_code,
-                    deal: deal || { id: data.deal_id, storeId: data.store_id, itemName: unnamedDeal() },
-                    userId: data.user_id,
-                    userName: data.user_name || undefined,
-                    userPhone: data.user_phone || undefined,
-                    bookedQuantity: data.booked_quantity,
-                    prepTime: data.prep_time,
-                    notes: data.notes,
-                    merchantNote: data.merchant_note,
-                    status: data.status as Booking['status'],
-                    bookedAt: data.booked_at,
-                acknowledgedAt: data.acknowledged_at ? new Date(data.acknowledged_at).getTime() : undefined,
-                    completedAt: data.completed_at ? new Date(data.completed_at).getTime() : undefined,
-                    paidAt: data.paid_at ? new Date(data.paid_at).getTime() : undefined,
-                    paymentProvider: data.payment_provider || undefined,
-                    paidAmount: data.paid_amount != null ? Number(data.paid_amount) : undefined,
-                    paymentMethod: (data.payment_method === 'cod' || data.payment_method === 'online') ? data.payment_method : undefined,
-                    cancelledBy: data.cancelled_by || undefined,
-                    fulfillment: data.fulfillment === 'delivery' ? 'delivery' : 'pickup',
-                    deliveryAddress: (data.delivery_address && typeof data.delivery_address === 'object') ? data.delivery_address : null,
-                    deliveryFee: data.delivery_fee != null ? Number(data.delivery_fee) : undefined,
-                    totalAmount: data.total_amount != null ? Number(data.total_amount) : undefined,
-                    expiryTime: data.expiry_time
-                };
+                return mapBookingRow(data, data.booked_item?.item_name ? undefined : await dealRepository.getById(data.deal_id).catch(() => undefined));
             }
         } catch (e) {
             console.error('Remote fetch by barcode failed:', e);

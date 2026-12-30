@@ -12,6 +12,7 @@
  */
 import React from 'react';
 import { directionsLink } from '../../utils/mapLinks';
+import { bookedPlace } from '../../utils/bookedItem';
 import { telHref } from '../../utils/telHref';
 import { HOUR_MS, momentLabel } from '../../utils/pickupWindow';
 
@@ -50,6 +51,7 @@ const Where: React.FC<{ order: any; isRTL: boolean }> = ({ order, isRTL }) => {
     const lat = Number(addr?.lat), lng = Number(addr?.lng);
     const hasGeo = Number.isFinite(lat) && Number.isFinite(lng);
     if (!delivery) {
+        const branch = bookedPlace(order, isRTL).name;
         return (
             <div style={{
                 display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12,
@@ -58,7 +60,7 @@ const Where: React.FC<{ order: any; isRTL: boolean }> = ({ order, isRTL }) => {
             }}>
                 <span style={{ fontSize: '1.05rem' }}>🏪</span>
                 <span style={{ fontWeight: 900, fontSize: '0.84rem', color: 'var(--text-primary)' }}>
-                    {isRTL ? 'استلام من المتجر' : 'Pickup at store'}
+                    {isRTL ? 'استلام من المتجر' : 'Pickup at store'}{branch && ` — ${branch}`}
                 </span>
             </div>
         );
