@@ -53,7 +53,7 @@ jobs:
           if [ -n "${V_SUPABASE_URL:-}" ];      then export SUPABASE_URL="${V_SUPABASE_URL}"; fi
           if [ -n "${V_SUPABASE_ANON_KEY:-}" ]; then export SUPABASE_ANON_KEY="${V_SUPABASE_ANON_KEY}"; fi
           node scripts/native-env.js
-          node printprobe/build-web.js > "${RUNNER_TEMP}/web.log" 2>&1 || { tail -40 "${RUNNER_TEMP}/web.log"; exit 1; }
+          node scripts/build-web.js > "${RUNNER_TEMP}/web.log" 2>&1 || { tail -40 "${RUNNER_TEMP}/web.log"; exit 1; }
           node printprobe/inject.js dist
 
       - name: المستندُ في وسط الورقة — آيفون وآيباد، بلغتين، ومستندان
@@ -126,7 +126,7 @@ jobs:
           if [ -n "${V_SUPABASE_URL:-}" ];      then export SUPABASE_URL="${V_SUPABASE_URL}"; fi
           if [ -n "${V_SUPABASE_ANON_KEY:-}" ]; then export SUPABASE_ANON_KEY="${V_SUPABASE_ANON_KEY}"; fi
           node scripts/native-env.js
-          node printprobe/build-web.js > "${RUNNER_TEMP}/web.log" 2>&1 || { tail -40 "${RUNNER_TEMP}/web.log"; exit 1; }
+          node scripts/build-web.js > "${RUNNER_TEMP}/web.log" 2>&1 || { tail -40 "${RUNNER_TEMP}/web.log"; exit 1; }
           tail -3 "${RUNNER_TEMP}/web.log"
           node scripts/native-sync.js
           node scripts/ios-project-patch.js

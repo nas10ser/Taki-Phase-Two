@@ -68,7 +68,7 @@ jobs:
           if [ -n "${V_SUPABASE_URL:-}" ];      then export SUPABASE_URL="${V_SUPABASE_URL}"; fi
           if [ -n "${V_SUPABASE_ANON_KEY:-}" ]; then export SUPABASE_ANON_KEY="${V_SUPABASE_ANON_KEY}"; fi
           node scripts/native-env.js
-          npm run build
+          node scripts/build-web.js
 
       - name: مزامنةٌ وترقيعُ سياسة التطبيق
         run: node scripts/native-sync.js
