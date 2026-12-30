@@ -157,7 +157,7 @@ const cases = async (t) => {
     }
     { // ⑥ شاشةُ المراجعة: `window.open` لا تفتح شيئاً في التطبيق المثبَّت، بلا خطأ
         const r = strip(t.review); const repo = strip(t.repo);
-        out.review = /row\.docPath && <DocLink/.test(r) && /docUrl\(/.test(r) && /openExternalUrl\(url\)/.test(r) && !/window\.open\(/.test(r)
+        out.review = /row\.docPath && <RegisterDoc path=\{row\.docPath\} \/>/.test(r) && !/window\.open\(/.test(r)
             && !/ownerNid|هوية المالك/.test(r) && /createSignedUrl\(path, 3600\)/.test(repo);
     }
     { // ⑦ القاعدةُ والتخزين
@@ -211,7 +211,7 @@ const NAMES = {
     await breakIt('ولا سقفَ بعد الضغط', 'doc', 'if (out.size > CR_DOC_MAX_BYTES) {', 'if (false) {', ['limits']);
     await breakIt('وتصير الصورةُ مصغّرةً لا تُقرأ', 'doc', 'maxDim: 1600', 'maxDim: 600', ['shrinks']);
     await breakIt('وPDF يُضغط فيصير صورةً بيضاء', 'doc', 'if (!isPdf) {', 'if (file) {', ['limits']);
-    await breakIt('والأدمنُ يفتحها بنافذةٍ لا تفتح في التطبيق', 'review', 'openExternalUrl(url)', 'window.open(url)', ['review']);
+    await breakIt('والأدمنُ يفتحها بنافذةٍ لا تفتح في التطبيق', 'review', '<RegisterDoc path={row.docPath} />', '<button onClick={() => window.open(row.docPath!)} />', ['review']);
     await breakIt('والرابطُ يوماً', 'repo', 'createSignedUrl(path, 3600)', 'createSignedUrl(path, 86400)', ['review']);
     await breakIt('والمستودعُ عامّ', 'bucket', 'SET public = false, file_size_limit', 'SET public = true, file_size_limit', ['bucket']);
     await breakIt('والعمودُ باقٍ في القاعدة', 'noId', 'ALTER TABLE public.store_verifications DROP COLUMN IF EXISTS owner_nid;', '', ['dropped']);

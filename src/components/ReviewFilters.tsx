@@ -44,8 +44,8 @@ export interface ReviewFiltersProps {
     value: ReviewFilter;
     onChange: (next: ReviewFilter) => void;
     isRTL: boolean;
-    /** عددُ النتائج بعد الترشيح — يُعرض وحده حين يكون المرشِّحُ عاملاً. */
-    matched: number;
+    /** عددُ النتائج بعد الترشيح — يُعرض وحده حين يكون المرشِّحُ عاملاً. `null`: لم يُجب الخادمُ عن هذا الترشيح. */
+    matched: number | null;
     active: boolean;
 }
 
@@ -85,8 +85,7 @@ export const ReviewFilters: React.FC<ReviewFiltersProps> = ({ value, onChange, i
             </div>
             {active && (
                 <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-secondary)' }}>
-                    {isRTL ? `النتائج: ${matched}` : `Results: ${matched}`}
-                    {' · '}
+                    {matched !== null && (isRTL ? `النتائج: ${matched} · ` : `Results: ${matched} · `)}
                     <button type="button" onClick={() => onChange({ sort: 'new', minScore: null, maxScore: null, query: '' })}
                         style={{ background: 'none', border: 'none', color: 'var(--accent)', fontWeight: 800, cursor: 'pointer', textDecoration: 'underline', fontSize: '0.78rem', padding: 0 }}>
                         {isRTL ? 'إلغاء الترشيح' : 'Clear filters'}

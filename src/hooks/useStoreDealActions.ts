@@ -1,7 +1,9 @@
+import { dealRepository } from '../repositories/dealRepository';
 import { useState } from 'react';
 import { useHistory } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { dealLocationCount, refreshDealLifespan, needsLifespanRefresh, fetchStoreMaxBranches, clearSoldOut } from '../utils/dealRenewal';
+import { renewalStop } from '../utils/dealExpiryEdit';
 import { dealOverCapText } from '../utils/locationCapText';
 
 /**
@@ -37,6 +39,12 @@ export const useStoreDealActions = ({ ownerMaxLocations, setOwnerMaxLocations, s
             history.push(`/seller?tab=form&edit=${deal.id}&origin=expired&source=store&told=1`);
             return null;
         }
+        const stop = opts.restoreQuantity ? renewalStop(deal, isRTL, await dealRepository.heldIfOut(deal)) : null;
+        if (stop) {
+            await customAlert(stop);
+            history.push(`/seller?tab=form&edit=${deal.id}&origin=expired&source=store&told=1`);
+            return null;
+        }
         let out = deal;
         if (opts.restoreQuantity || needsLifespanRefresh(out)) {
             out = refreshDealLifespan(out, opts.restoreQuantity);
@@ -57,10 +65,7 @@ export const useStoreDealActions = ({ ownerMaxLocations, setOwnerMaxLocations, s
             //    تكتبه حمولةُ الحفظ، و`isDealSoldOut` تقرؤه قبل الكمّية. (راجع
             //    `clearSoldOut` في `utils/dealRenewal.ts` للقصّة كاملةً.)
             await clearSoldOut(deal);
-            const ok = await updateDeal({
-                ...prepared,
-                status: 'active'
-            });
+            const ok = await updateDeal({ ...prepared, status: 'active' }, deal, 'active');
             if (!ok) {
                 // Renew REJECTED by the DB (almost always: the deal's old
                 // location slot was deleted/changed and the location-cap
@@ -97,10 +102,8 @@ export const useStoreDealActions = ({ ownerMaxLocations, setOwnerMaxLocations, s
         setBusyDealId(deal.id);
         try {
             // v12.72 — الفشل يعرض سببه من updateDeal نفسه (كان يَعِد بالنجاح دائماً).
-            const ok = await updateDeal({
-                ...payload,
-                status: isCurrentlyPaused ? 'active' : 'paused'
-            });
+            const status = isCurrentlyPaused ? 'active' : 'paused';
+            const ok = await updateDeal({ ...payload, status }, deal, status);
             if (!ok) {
                 // v13.16 (طلب ناصر): «تفعيل» المرفوض بحد المواقع كان يقف عند
                 // الرسالة — الآن ينقل التاجر لنموذج التعديل بكامل بيانات العرض

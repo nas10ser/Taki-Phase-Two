@@ -12,8 +12,8 @@ export const validationService = {
 
     sanitizeText: (text: string, maxLength: number = 500): string => {
         if (!text) return '';
-        // Basic HTML tag removal to prevent simple XSS
-        let sanitized = text.replace(/<[^>]*>?/gm, '');
+        // وسومُ HTML وحدها. 🪤 كانت «<» في «للأعمار < 12 سنة» تحذف ما بعدها إلى آخر النص
+        const sanitized = text.replace(/<\/?[a-z][^<>]*>/gi, '');
         // Trim and limit length
         return sanitized.trim().substring(0, maxLength);
     },

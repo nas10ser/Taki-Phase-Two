@@ -33,8 +33,9 @@ const { walk } = require('./lib/walk');   // 🪤 لا git: Vercel تبني من
 const ROOT = path.resolve(__dirname, '..');
 const SELF = path.relative(ROOT, __filename);
 
+// 🪤 v17.54 — تعليقُ JSX ينتهي عند أوّل `*/`: كان النمطُ يعبره إلى `*/}` بعيدٍ بعده، فتغيب عن الحارس مئاتُ الأسطر (٢٢ موضعاً).
 const strip = (src) => src
-    .replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, '')
+    .replace(/\{\s*\/\*(?:(?!\*\/)[\s\S])*\*\/\s*\}/g, '')
     .replace(/(^[ \t]*|\{)\/\*[\s\S]*?\*\//gm, '$1')
     .replace(/^[ \t]*\/\/[^\n]*$/gm, '');
 
@@ -198,7 +199,7 @@ if (rawHits > RAW_CENSUS) {
 {
     const ctxSrc = fs.existsSync(CTX) ? strip(fs.readFileSync(CTX, 'utf8')) : '';
     for (const fn of ['addDeal', 'updateDeal']) {
-        const re = new RegExp(`${fn}:\\s*\\(deal: Deal\\) => Promise<boolean>`);
+        const re = new RegExp(`${fn}:\\s*\\(deal: Deal[^)]*\\) => Promise<boolean>`);
         if (ctxSrc && !re.test(ctxSrc)) {
             errors.push(`src/context/AppContext.tsx — \`${fn}\` لا تُعلن \`Promise<boolean>\`؛ فالمنادي لا يستطيع أن يعرف أن الحفظ رُفض.`);
         }
@@ -206,7 +207,7 @@ if (rawHits > RAW_CENSUS) {
     const SD = path.join(ROOT, 'src/pages/SellerDashboard.tsx');
     if (fs.existsSync(SD)) {
         const sd = strip(fs.readFileSync(SD, 'utf8'));
-        if (!/const\s+saved\s*=/.test(sd) || !/if\s*\(!saved\)\s*return;/.test(sd)) {
+        if (!/const\s+saved\s*=/.test(sd) || !/if\s*\(!saved\)\s*(?:return;|\{(?:[^{}]|\$\{[^{}]*\})*\breturn;\s*\})/.test(sd)) {
             errors.push(
                 'src/pages/SellerDashboard.tsx — نتيجةُ الحفظ لا تُقرأ قبل «✅ تم الحفظ بنجاح».\n'
                 + '     يلزم `const saved = …` ثمّ `if (!saved) return;` قبل `setSubmitted(true)`.'

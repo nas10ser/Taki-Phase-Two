@@ -70,6 +70,16 @@ export const capFullText = (cap: number, isRTL: boolean): string => {
         : `⚠️ Your store has reached its location limit${cap > 1 ? ` (${placesText(cap, false)})` : ''}.\n\nPick one of your current locations, or pause all products at one of them to free its place. ${moreText(false)}`;
 };
 
+/** فوق أزرار الحفظ: نُقل عرضٌ محفوظٌ إلى مكانٍ لا يسعه السقف، وموقعُه الأوّلُ ما زال له. */
+export const placeMovedText = (cap: number, isRTL: boolean): string => isRTL
+    ? `تغيّر موقع هذا العرض، ومواقع متجرك مكتملة (${placesText(cap, true)}). أبقِ موقعه كما كان، أو اختر موقعاً من مواقعك الحالية.`
+    : `This offer’s location changed, and your store already uses all its locations (${placesText(cap, false)}). Keep it where it was, or pick one of your current locations.`;
+
+/** ومثلُها لعرضٍ جديد، أو لعرضٍ لم يعد موقعُه لك. */
+export const placeTakenText = (cap: number, isRTL: boolean): string => isRTL
+    ? `مواقع متجرك مكتملة (${placesText(cap, true)})، والموقع المختار ليس منها. اختر موقعاً من مواقعك الحالية.`
+    : `Your store already uses all its locations (${placesText(cap, false)}), and this place is not one of them. Pick one of your current locations.`;
+
 /** ما يقوله النموذجُ حين يُنزع من العرض ما زاد على السقف. */
 export const trimmedToCapText = (cap: number, isRTL: boolean): string => isRTL
     ? `⚠️ كان هذا العرض منشوراً في مواقع أكثر من سقف متجرك (${placesText(cap, true)})، فأزلنا ما زاد من قسم ${SECTION_AR}. راجع اختيارك ثم احفظ.`

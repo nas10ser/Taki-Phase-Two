@@ -98,16 +98,16 @@ const cases = (patched = {}) => {
     const capOf = (server) => new Function('serverCap', 'CAP_UNKNOWN', `return ${/const maxLocations = ([^;\n]+);/.exec(dash)[1]};`)(server, cap.CAP_UNKNOWN);
     const spot = dash.indexOf('const allowedExtras = Math.max(0, MAX_LOCATIONS - 1);');
     const effect = dash.slice(dash.lastIndexOf('useEffect(() => {', spot) + 'useEffect(() => {'.length, dash.indexOf('}, [view, MAX_LOCATIONS', spot));
-    const trim = (server) => {
+    const trim = (server, user = { userType: 'seller' }) => {
         const out = { kept: 5, said: 0 }, chips = [1, 2, 3, 4, 5].map((n) => ({ key: `k${n}`, branchId: `b${n}` }));
-        new Function('view', 'MAX_LOCATIONS', 'extraLocKeys', 'mergedLocationChips', 'currentCandidateKey', 'setExtraLocKeys', '_skipTrimNoticeRef', '_trimNoticeRef', 'editingDealId', 'customAlert', 'trimmedToCapText', 'isRTL', 'chipId', effect)(
-            'form', capOf(server), chips.map((c) => c.branchId), chips, 'main', (v) => { out.kept = v.length; }, { current: null }, { current: null }, 'd1', () => { out.said++; }, cap.trimmedToCapText, true, (c) => c.branchId);
+        new Function('view', 'MAX_LOCATIONS', 'extraLocKeys', 'mergedLocationChips', 'currentCandidateKey', 'mainName', 'setExtraLocKeys', '_skipTrimNoticeRef', '_trimNoticeRef', 'editingDealId', 'customAlert', 'trimmedToCapText', 'isRTL', 'chipId', 'user', effect)(
+            'form', capOf(server), chips.map((c) => c.branchId), chips, 'main', 'primary', (v) => { out.kept = v.length; }, { current: null }, { current: null }, 'd1', () => { out.said++; }, cap.trimmedToCapText, true, (c) => c.branchId, user);
         return `${out.kept}|${out.said}`;
     };
     const unknown = [true, false].flatMap((ar) => [cap.outOf(2, cap.CAP_UNKNOWN, ar), cap.inUseText(2, cap.CAP_UNKNOWN, ar), cap.askMoreOnSaveText(cap.CAP_UNKNOWN, ar)].map((t) => [ar, t]));
 
     return {
-        trim: trim(null) === '5|0' && trim(10) === '5|0' && trim(6) === '5|0' && trim(3) === '2|1',
+        trim: trim(null) === '5|0' && trim(10) === '5|0' && trim(6) === '5|0' && trim(3) === '2|1' && trim(3, { userType: 'admin' }) === '5|0',
         capUnknown: unknown.every(([ar, t]) => !/Infinity|∞|[013-9]/.test(t) && !BROKEN.test(t) && (ar || !AR.test(t))) && unknown[2][1].includes('اكتملت مواقع متجرك.') && unknown[5][1].includes('has reached its location limit.')
             && cap.outOf(2, 3, true) === '2 من 3' && cap.outOf(2, 3, false) === '2 of 3' && cap.inUseText(2, 3, true) === 'سقف متجرك 3 مواقع • المستعمل الآن 2' && cap.inUseText(1, 3, false) === 'Your store can use 3 locations • 1 in use now',
         parse: read_({}).maxLocations === 3 && [null, 'x', raw({ state: 'trial' }), raw({ required: 'true' }), raw({ max_locations: null }), raw({ max_locations: 0 })].every((r) => T.parseSubscription(r) === null)
@@ -216,7 +216,7 @@ const NAMES = {
         on(REFUND, 'وصفحتُنا لا توقف إلّا ما دُفع عندنا (كما كان)', 'Refunds for a technical error', 'turning renewal off from our page, and refunds for a technical error', ['remind']),
         on(REFUND, 'وسياسةُ الاسترداد لا تقول إن ما فعّلته الإدارةُ ينتهي', '، وما دُفع مرة واحدة أو فعّلته الإدارة للتاجر ينتهي في تاريخه ولا يتجدَّد وحده', '', ['legal']),
         on(DASH, 'السقفُ يُخمَّن ثلاثةً حتى يصل', 'serverCap ?? CAP_UNKNOWN', 'serverCap ?? 3', ['trim']),
-        on(DASH, 'ما زاد على السقف يبقى مختاراً والقاعدةُ سترفضه', 'setExtraLocKeys(trimmed);', '', ['trim']),
+        on(DASH, 'ما زاد على السقف يبقى مختاراً والقاعدةُ سترفضه', 'setExtraLocKeys(extraLocKeys.includes(mainName) ? [mainName, ...trimmed] : trimmed);', '', ['trim']),
         on(CAP, 'السقفُ المجهولُ يُكتب «Infinity»', 'cap === CAP_UNKNOWN ? `${used}` : isRTL', 'isRTL', ['capUnknown']),
         on(CAP, 'المفردُ يُكتب رقماً', 'arCount(n, LOCATIONS, genitive)', '`${n} مواقع`', ['caps', 'capWay']),
         on(GRANT, 'اليومُ بتوقيت لندن: منحُ الليل ينقص يوماً', 'const RIYADH_MS = 3 * 60 * 60 * 1000;', 'const RIYADH_MS = 0;', ['draft', 'wrong', 'sent']),

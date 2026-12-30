@@ -98,7 +98,7 @@ console.log('\n① شارةُ الطلبات المفتوحة تُقاس بعد 
 console.log('\n② استطلاعُ العروض مشروطٌ بصحّة القناة');
 {
     const ctx = strip(R('src/context/AppContext.tsx'));
-    const eff = effectAround(ctx, 'الاستطلاع الدوري') || effectAround(ctx, 'getFeedPage()\n                .then(({ deals: firstPage }) =>');
+    const eff = effectAround(ctx, 'void refreshDeals();');   // v17.54: والطلبُ نفسُه لِـ`refreshDeals` (تُقاس في `test-deal-feed.js`)
     const poll = eff ? eff.block : '';
     check('الاستطلاعُ يسأل عن صحّة الريل‑تايم قبل أن يطلب',
         /isHealthy\(\)/.test(poll),

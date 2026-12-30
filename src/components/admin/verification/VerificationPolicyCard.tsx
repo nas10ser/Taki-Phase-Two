@@ -28,6 +28,7 @@ import { AdmSection, AdmButton, AdmStat, AdmStatGrid, AdmSettingRow, AdmSwitch }
 import { verificationRepository, DOC_KINDS, DocKind } from '../../../repositories/verificationRepository';
 import type { VerificationStats } from '../../../repositories/verificationRepository';
 import { arCount } from '../../../utils/arPlural';
+import { clearAsyncMemo } from '../../../utils/memoAsync';
 import { DAYS, DEALS, LIVE_DEALS, MERCHANTS, UNVERIFIED_MERCHANTS } from './verificationStatus';
 
 const KEY = 'verification';
@@ -47,6 +48,16 @@ const KIND_NOTES: Record<DocKind, string> = {
     business_sa: 'منشأةٌ مسجّلةٌ في المركز السعودي للأعمال — أسرعُ طريقٍ إن كان رقمُ التاجر جاهزاً.',
     freelance: 'البائعُ الفردُ بائعٌ نظاميّ. وهذه الوثيقةُ تنتهي صلاحيتُها، فنُلزم التاجرَ بتاريخها ونُنبّهه قبله ليُجدّد.',
 };
+
+/** السياسةُ كما هي محفوظة، أو `null` إن لم تُقرأ: لا يُعرض حقلٌ بقيمةٍ افتراضيّة. */
+const policyOf = (v: any): Policy | null => (!['off', 'advisory', 'required'].includes(v?.mode) ? null : {
+    mode: v.mode, sla_hours: Number(v.sla_hours) || 24,
+    vacation: v.vacation === true, show_badge: v.show_badge === true,
+    // 🪤 غيابُ المفتاح = «الثلاثةُ مفتوحة»، وهو ما كانت عليه المنصّةُ قبل v16.52. والمقارنةُ بـ`!== false` لا `=== true`:
+    //    القيمةُ قد تكون غائبةً تماماً لا مكتوبةً `true`.
+    kinds: { cr: v.kinds?.cr !== false, business_sa: v.kinds?.business_sa !== false, freelance: v.kinds?.freelance !== false },
+});
+const readPolicy = () => supabase.from('platform_settings').select('value').eq('key', KEY).maybeSingle();
 
 const MODES: { id: Mode; label: string; hint: string }[] = [
     { id: 'off', label: '⚪️ مُطفأ', hint: 'لا شيء يظهر للتاجر ولا شيء يُمنع. الحالة الحالية قبل أن تبدأ.' },
@@ -77,13 +88,13 @@ export const VerificationPolicyCard: React.FC<{ locked?: string }> = ({ locked }
     const load = useCallback(async () => {
         setReadErr('');
         const [{ data, error }, s] = await Promise.all([
-            supabase.from('platform_settings').select('value').eq('key', KEY).maybeSingle(),
+            readPolicy(),
             verificationRepository.adminStats(),
         ]);
-        const v: any = data?.value || {};
+        const v = policyOf(data?.value);
         // 🪤 لا يُعرض حقلٌ بقيمةٍ افتراضية قبل وصول الحقيقية: الحفظ حينها يدهس
         //    ضبطَ ناصر بضبطي (درس «حقل تحرير يُهيَّأ بنصٍّ افتراضي»).
-        if (!['off', 'advisory', 'required'].includes(v.mode)) {
+        if (!v) {
             // 🪤 ولا يُترك الأمر عند «جارٍ القراءة…» إلى الأبد: سياسةُ القراءة على
             //    `platform_settings` تحمل **قائمة سماحٍ بأسماء المفاتيح**، ومفتاحٌ
             //    خارجها يعود بصفر صفوفٍ **لا بخطأ** (درس v14.92) — فتبدو الشاشة
@@ -94,23 +105,12 @@ export const VerificationPolicyCard: React.FC<{ locked?: string }> = ({ locked }
                 : 'لم تصل سياسةُ التوثيق من القاعدة — المفتاح غائبٌ أو لا تراه سياسةُ القراءة.');
             return;
         }
-        setP({
-            mode: v.mode, sla_hours: Number(v.sla_hours) || 24,
-            vacation: v.vacation === true, show_badge: v.show_badge === true,
-            // 🪤 غيابُ المفتاح = «الثلاثةُ مفتوحة»، وهو ما كانت عليه المنصّةُ
-            //    قبل v16.52 بالضبط. والمقارنةُ بـ`!== false` لا `=== true`
-            //    لأن القيمةَ قد تكون غائبةً تماماً لا مكتوبةً `true`.
-            kinds: {
-                cr: v?.kinds?.cr !== false,
-                business_sa: v?.kinds?.business_sa !== false,
-                freelance: v?.kinds?.freelance !== false,
-            },
-        });
+        setP(v);
         // v16.33 — تُفتح الشاشةُ على الوحدة التي **يقرأ بها التاجرُ** الوعدَ
         // نفسَه: `hoursOrDaysGen` يصوغ أياماً من ٤٨ فأعلى عند مضاعفِ يومٍ
         // كامل، فتُطابقه الوحدةُ هنا حرفياً — وإلّا رأى ناصر «٧٢ ساعة» بينما
         // بطاقةُ التاجر تقول «٣ أيام»، وهو عينُ الانحراف الذي يُصلحه هذا.
-        const h = Number(v.sla_hours) || 24;
+        const h = v.sla_hours;
         const asDays = h >= 48 && Number.isInteger(h / 24);
         setSlaUnit(asDays ? 'day' : 'hour');
         setSla(String(asDays ? h / 24 : h));
@@ -119,10 +119,14 @@ export const VerificationPolicyCard: React.FC<{ locked?: string }> = ({ locked }
 
     useEffect(() => { load(); }, [load]);
 
-    const save = async (patch: Partial<Policy>, label: string) => {
+    const save = async (patch: (now: Policy) => Partial<Policy>, label: string) => {
         if (!p) return;
         setBusy(label);
-        const next = { ...p, ...patch };
+        // 🪤 الكتابةُ تستبدل السياسةَ كلَّها: يُغيَّر المطلوبُ وحده فوق المحفوظ الآن، لا فوق ما رُسم حين فُتحت الصفحة — وإلّا
+        //    أعاد مفتاحُ الشارة ما غيّره مديرٌ آخر من مهلةٍ أو إلزام (v17.54، قِيس).
+        const { data } = await readPolicy(), now = policyOf(data?.value);
+        if (!now) { setBusy(''); await customAlert('❌ لم يُحفظ: تعذّرت قراءة الإعداد الحالي. تأكّد من الإنترنت ثم أعد المحاولة.'); return; }
+        const next = { ...now, ...patch(now) };
         const err = await writePlatformSetting(KEY, {
             mode: next.mode, sla_hours: next.sla_hours,
             vacation: next.vacation, show_badge: next.show_badge,
@@ -140,7 +144,7 @@ export const VerificationPolicyCard: React.FC<{ locked?: string }> = ({ locked }
 
     if (!p) {
         return (
-            <AdmSection title="سياسة التوثيق" icon="🎚" desc="مستوى الإلزام ومهلة المراجعة." collapsible defaultOpen={false}>
+            <AdmSection title="شارة «متجر موثّق» وسياسة التوثيق" icon="🎚">
                 {readErr ? (
                     <div style={{ display: 'grid', gap: 9, justifyItems: 'start' }}>
                         <p role="alert" style={{ fontSize: '.78rem', fontWeight: 800, lineHeight: 1.8, color: 'var(--adm-bad-fg)', margin: 0 }}>
@@ -184,8 +188,8 @@ export const VerificationPolicyCard: React.FC<{ locked?: string }> = ({ locked }
                 `والتراجع ضغطةٌ واحدة إلى «نصيحة».\n\nهل تفعّل الإلزام؟`);
             if (!ok) return;
         }
-        if (await save({ mode: m }, m)) {
-            await customAlert(m === 'off' ? '✅ أُطفئ التوثيق — لا شيء يظهر ولا شيء يُمنع.'
+        if (await save(() => ({ mode: m }), m)) {
+            await customAlert(m === 'off' ? `✅ أُطفئ التوثيق: لا يُطلب من التجّار، ولا يُمنع شيء.${p.show_badge ? '\nوالشارة تبقى على المتاجر الموثّقة حتى تطفئ مفتاحها في أعلى الصفحة.' : ''}`
                 : m === 'advisory' ? '✅ صار «نصيحة» — يظهر للتجّار ويصلك طلبهم، والنشر مفتوح.'
                 : '✅ صار «إلزام» — لا يُنشر عرضٌ جديد إلا من متجرٍ موثّق.');
         }
@@ -208,7 +212,7 @@ export const VerificationPolicyCard: React.FC<{ locked?: string }> = ({ locked }
         if (n > 720) {
             await customAlert('⚠️ أقصى مهلة ٣٠ يوماً (٧٢٠ ساعة).'); return;
         }
-        if (await save({ sla_hours: n }, 'sla')) {
+        if (await save(() => ({ sla_hours: n }), 'sla')) {
             await customAlert(`✅ صار الوعد «نردّ خلال ${hoursOrDaysGen(n, true)}».`);
         }
     };
@@ -261,7 +265,40 @@ export const VerificationPolicyCard: React.FC<{ locked?: string }> = ({ locked }
         border: '1px solid var(--adm-border)', background: 'var(--adm-surface-2)',
     };
 
+    const shown = p.show_badge;
     return (
+        <>
+        <AdmSection
+            title="شارة «متجر موثّق» أمام المشترين"
+            icon="✅"
+            badge={{ text: shown ? 'ظاهرة الآن' : 'مخفية الآن', tone: shown ? 'ok' : 'neutral' }}
+        >
+            <AdmSettingRow
+                icon={shown ? '👁' : '🙈'}
+                title="إظهار الشارة على صفحات المتاجر"
+                desc={shown
+                    ? 'تظهر على صفحة كل متجر اعتمدتَ توثيقه، ولا تظهر على متجر لم يوثَّق. أطفئ المفتاح فتختفي من كل المتاجر.'
+                    : 'لا تظهر على صفحة أيّ متجر، ولو كان موثّقاً. شغّل المفتاح فتظهر على المتاجر التي اعتمدتَ توثيقها.'}
+                note={<div style={{ fontSize: '.73rem', lineHeight: 1.75, color: 'var(--adm-fg-3)', marginTop: 5 }}>
+                    التوثيق نفسه لا يتغيّر{p.mode === 'off' ? '.' : '، والتاجر يبقى يرى حالته في لوحته.'}{!canSet && locked ? ` ${locked}` : ''}
+                </div>}
+                right={canSet && (
+                    <AdmSwitch
+                        on={shown} disabled={!!busy}
+                        label={`شارة «متجر موثّق» للمشترين: ${shown ? 'ظاهرة' : 'مخفية'}`}
+                        onToggle={async () => {
+                            if (!(await save(() => ({ show_badge: !shown }), 'badge'))) return;
+                            // جوابُ «هل المتجر موثّق؟» يُحفظ في الصفحة دقيقة: بلا هذا يفتح المديرُ متجراً
+                            // بعد الضغط فيجد الشارة على حالها ويظنّ المفتاحَ لا يعمل.
+                            clearAsyncMemo();
+                            await customAlert(shown
+                                ? '✅ أُخفيت الشارة عن المشترين في كل المتاجر.'
+                                : '✅ صارت الشارة ظاهرة للمشترين على المتاجر الموثّقة.');
+                        }}
+                    />
+                )}
+            />
+        </AdmSection>
         <AdmSection
             title="سياسة التوثيق"
             icon="🎚"
@@ -334,7 +371,7 @@ export const VerificationPolicyCard: React.FC<{ locked?: string }> = ({ locked }
                         variant={p.vacation ? 'primary' : undefined}
                         disabled={!!busy}
                         onClick={async () => {
-                            if (await save({ vacation: !p.vacation }, 'vac')) {
+                            if (await save(() => ({ vacation: !p.vacation }), 'vac')) {
                                 await customAlert(!p.vacation
                                     ? '🧳 فُعّل وضع السفر — الإلزام موقوفٌ مؤقتاً.'
                                     : '✅ أُلغي وضع السفر — عاد الإلزام.');
@@ -351,7 +388,6 @@ export const VerificationPolicyCard: React.FC<{ locked?: string }> = ({ locked }
                     {!canSet && (
                         <p style={{ fontSize: '.8rem', fontWeight: 800, color: 'var(--adm-fg)', margin: '12px 0 0', lineHeight: 1.85 }}>
                             المهلة المعلنة للتاجر: نراجع خلال {hoursOrDaysGen(p.sla_hours, true)}.
-                            {' '}وشارة «متجر موثّق» {p.show_badge ? 'ظاهرة للمشترين' : 'مخفية عن المشترين'}.
                         </p>
                     )}
                     {canSet && <div style={{ ...box, marginTop: 12 }}>
@@ -440,8 +476,7 @@ export const VerificationPolicyCard: React.FC<{ locked?: string }> = ({ locked }
                                                             `والطلباتُ التي في طابورك تبقى كما هي.\n\nأتابع؟`);
                                                         if (!ok) return;
                                                     }
-                                                    const next = { ...p.kinds, [k.kind]: !on };
-                                                    if (await save({ kinds: next }, 'kind:' + k.kind)) {
+                                                    if (await save((now) => ({ kinds: { ...now.kinds, [k.kind]: !on } }), 'kind:' + k.kind)) {
                                                         await customAlert(on
                                                             ? `🚫 أُخفي «${k.ar}» — لم يعد التاجرُ يراه ولا يستطيع إرساله.`
                                                             : `✅ صار «${k.ar}» متاحاً للتجّار.`);
@@ -454,24 +489,6 @@ export const VerificationPolicyCard: React.FC<{ locked?: string }> = ({ locked }
                             })}
                         </div>
                     </div>
-
-                    {canSet && <div style={{ ...box, marginTop: 12 }}>
-                        <div style={{ fontSize: '.84rem', fontWeight: 800, color: 'var(--adm-fg)', marginBottom: 4 }}>✅ شارة «متجر موثّق» للمشتري</div>
-                        <div style={{ fontSize: '.73rem', lineHeight: 1.85, color: 'var(--adm-fg-3)', marginBottom: 9 }}>
-                            مكسبُ ثقةٍ للموثّق، وثمنُه أن غير الموثّق يبدو أسوأ — وهو ضغطٌ مفيد إن كان الإلزام قادماً،
-                            ومؤذٍ إن بقيتَ على «نصيحة» طويلاً.
-                        </div>
-                        <AdmButton
-                            variant={p.show_badge ? 'primary' : undefined} disabled={!!busy}
-                            onClick={async () => {
-                                if (await save({ show_badge: !p.show_badge }, 'badge')) {
-                                    await customAlert(!p.show_badge ? '✅ صارت الشارة ظاهرة للمشترين.' : '✅ أُخفيت الشارة.');
-                                }
-                            }}
-                        >
-                            {p.show_badge ? '🙈 أخفِ الشارة' : '👁 أظهِر الشارة'}
-                        </AdmButton>
-                    </div>}
 
                     <div style={{ ...box, marginTop: 12 }}>
                         <div style={{ fontSize: '.84rem', fontWeight: 800, color: 'var(--adm-fg)', marginBottom: 4 }}>🕊 المهلة الانتقالية والكنس</div>
@@ -491,6 +508,7 @@ export const VerificationPolicyCard: React.FC<{ locked?: string }> = ({ locked }
                 </>
             )}
         </AdmSection>
+        </>
     );
 };
 

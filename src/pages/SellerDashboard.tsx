@@ -12,13 +12,15 @@ const DeliveryCard = lazyBoundary(() => import('../components/seller/DeliveryCar
 // v14.08 — إقرار طريقة الحساب: بلا إجابةٍ عليه لا تُقبل حجوزات المتجر أصلاً
 import { qtyGiven, qtyNum, planLocationDrop, dropAskText, dropKeepText, allZeroText } from '../utils/locationQty';
 import LocationQtyGroups from '../components/seller/LocationQtyGroups';
+import LoadFailed from '../components/LoadFailed';
+import { useStoreDeals } from '../hooks/useStoreDeals';
 // v14.45 — لافتة نواقص الإعداد: تظهر في كل تبويبات اللوحة ولا تُغلَق حتى يُكمل
 import SetupPath, { SetupAnchor, notifySetupGapsChanged, showsTopCards } from '../components/seller/SellerSetupStack';
 import PendingOrdersBanners from '../components/seller/PendingOrdersBanners';
 // v14.07 — تحكّم التاجر ببثّ موقعه للمشتري أثناء التوصيل (بدء · وصلت · تم التسليم)
 const DeliveryTrackerCard = lazyBoundary(() => import('../components/seller/DeliveryTrackerCard'));
 const SellerAnalytics = lazyBoundary(() => import('../components/seller/SellerAnalytics'));
-import { REGIONS, CITIES, LOCATIONS, Category, GenderTarget, Deal, DealOptionGroup, DealVariant, DealLocation, findNearestCity, findNearestLocation, CATEGORIES, GENDERS , geoName } from '../data/mock';
+import { calculateDistance, REGIONS, CITIES, LOCATIONS, Category, GenderTarget, Deal, DealOptionGroup, DealVariant, DealLocation, findNearestCity, findNearestLocation, CATEGORIES, GENDERS, geoName, type City } from '../data/mock';
 import { isDealSoldOut } from '../utils/dealAvailability'; import { SoldOutButton } from '../components/seller/SoldOutButton';
 import DailyWindowsField from '../components/seller/DailyWindowsField';
 import ScheduleHint from '../components/seller/ScheduleHint';
@@ -34,15 +36,21 @@ import { useBookingBrowse } from '../hooks/useBookingBrowse';
 import { useBooking } from '../hooks/useBooking';
 import useMySubscription from '../hooks/useMySubscription';
 import { isEnded } from '../utils/subscription';
-import { askMoreInFormText, askMoreOnSaveText, CAP_UNKNOWN, capFullText, dealOverCapText, inUseText, outOf, trimmedToCapText } from '../utils/locationCapText';
-import { chipId, withDealPlaces, type LocationChip } from '../utils/dealPlaces';
-import { dealLocationCount, refreshDealLifespan, needsLifespanRefresh, fetchStoreMaxBranches, clearSoldOut } from '../utils/dealRenewal';
-import { isSpanRunning, startChanged, keepSpan, keptEndTs, expiryFields, fullStock, keptStock, hijriOf, stockGap, stockGapText, zeroStockText, endedWhileEditingText, backOnSaleAsk } from '../utils/dealExpiryEdit';
-import { ExpiryKept, ExpiryNote, StockGone } from '../components/seller/ExpiryKept';
+import { askMoreInFormText, askMoreOnSaveText, CAP_UNKNOWN, capFullText, dealOverCapText, inUseText, outOf, placeMovedText, placeTakenText, trimmedToCapText } from '../utils/locationCapText';
+import { chipId, cityFor, isNearCity, placesAsStored, RIYADH, storeStart, withDealPlaces, type LocationChip } from '../utils/dealPlaces';
+import { dealLocationCount, dealPlaceKeys, locKey, refreshDealLifespan, needsLifespanRefresh, fetchStoreMaxBranches, clearSoldOut } from '../utils/dealRenewal';
+import { heldAway, stockGap } from '../utils/dealLiveStock';
+import { dealRepository } from '../repositories/dealRepository';
+import { isSpanRunning, startChanged, keepSpan, keptEndTs, expiryFields, keptStock, hijriOf, stockGapText, renewalStop, zeroStockText, endedWhileEditingText, backOnSaleAsk } from '../utils/dealExpiryEdit';
+import { AwayHeld, ExpiryKept, ExpiryNote, StockGone } from '../components/seller/ExpiryKept';
+import { PlaceBack, PlaceKept } from '../components/seller/PlaceKept';
+import { DealSaveBar, type SaveMode } from '../components/seller/DealSaveBar'; import { leftFormText, PLACE_ID, PRICE_ID, saveStops, unheardText } from '../utils/dealSaveStops';
+import { exceedsCap, otherPlaceKeys, placeState } from '../utils/locationCap';
+import { changedColumns, dealRow } from '../repositories/dealRow'; import { baselineOf, type Typed } from '../utils/dealTouched'; import { readMapLink, unreadLinkAsk, type LatLng } from '../utils/mapLink';
 import { validationService } from '../services/validationService'; import { authService } from '../services/authService';
 import { logger } from '../utils/logger'; import { jumpToAnchor, anchorJumpLive } from '../utils/anchorJump';
-import { normalizeArabicNumerals, toHijri, withTimeout, TimeoutError, sanitizeDecimalInput, getCurrentPositionSafe, geoErrorMessage, isDealExpiredByTime } from '../utils/helpers';
-import { arCount, PHOTOS, FILES, DAYS, SECTIONS, PIECES, TIMES, MINUTES } from '../utils/arPlural'; import { shownName } from '../utils/pageLang';
+import { normalizeArabicNumerals, toHijri, withTimeout, TimeoutError, sanitizeDecimalInput, getCurrentPositionSafe, geoErrorMessage, dealExpiryTs, isDealExpiredByTime } from '../utils/helpers';
+import { arCount, PHOTOS, FILES, DAYS, SECTIONS, PIECES, TIMES, MINUTES, WORDS } from '../utils/arPlural'; import { shownName } from '../utils/pageLang';
 import { storageService, uploadFailureMessage, uploadPhotoAsking } from '../services/storageService';
 import NumericField from '../components/NumericField';
 import { printOrderInvoice, buildBookingInvoice } from '../utils/printInvoice';
@@ -302,23 +310,12 @@ const SellerOrderProgress: React.FC<{
 const SellerDashboard: React.FC = () => {
     const history = useHistory();
     const location = useLocation();
-    const { addDeal, deleteDeal, updateDeal, deals, language, user, loading, notifications, markNotifRead, addNotification, bookings, customAlert, customConfirm, customPrompt, addReply, acknowledgeBooking, updateProfile, updateStoreProfile, branches, saveBranch, updateBranchCard, removeBranch, platformSettings, ingestDeals, darkMode } = useApp();
+    const { addDeal, deleteDeal, updateDeal, deals, language, user, loading, notifications, markNotifRead, addNotification, bookings, customAlert, customConfirm, customPrompt, addReply, acknowledgeBooking, updateProfile, updateStoreProfile, branches, saveBranch, updateBranchCard, removeBranch, platformSettings, darkMode } = useApp();
     const { completeBooking, cancelBooking } = useBooking();
     const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم طلاءَ الرأس
     const isRTL = language === 'ar';
 
-    // v13.22 — بعد ترقيم الواجهة لم تعد `deals` تحوي الكتالوج كله، فنجلب عروض
-    // هذا المتجر باستعلام موجّه (فهرس store_id) وندخلها للنافذة — فتبقى كل
-    // مواضع `deals.filter(d => d.storeId === user.id)` صحيحة ومكتملة.
-    useEffect(() => {
-        if (!user?.id) return;
-        let alive = true;
-        import('../repositories/dealRepository')
-            .then(({ dealRepository: dr }) => dr.getByStore(user.id))
-            .then(list => { if (alive && list.length) ingestDeals(list); })
-            .catch(() => { /* الاستطلاع الدوري يغطّي */ });
-        return () => { alive = false; };
-    }, [user?.id, ingestDeals]);
+    const ownDeals = useStoreDeals(user?.id);   // كلُّ عروضه: مواضعُ `deals.filter(d => d.storeId === user.id)` تعتمد على اكتمالها
     // v14.65 — أُزيلت `notifications` من النوع: شاشةٌ لا وجود لها، وكان
     // `?tab=notifications` (من رابطٍ قديم) يفتح تبويباً **فارغاً**. التبويب
     // نفسه أُزيل من الشريطين في v13.72، وهذه بقيّته.
@@ -526,6 +523,13 @@ const SellerDashboard: React.FC = () => {
             setView('form');
             return null;
         }
+        const stop = opts.restoreQuantity ? renewalStop(deal, isRTL, await dealRepository.heldIfOut(deal)) : null;
+        if (stop) {
+            await customAlert(stop);
+            handleEdit(deal);
+            setView('form');
+            return null;
+        }
         // تجديد العمر: عند التجديد دائماً، وعند التفعيل فقط إن كان منتهياً زمنياً
         // (وإلا عاد نشطاً واختفى فوراً — كان عيباً حقيقياً في «تفعيل»).
         let out = deal;
@@ -554,10 +558,7 @@ const SellerDashboard: React.FC = () => {
             //    ويبقى في المنتهية»). الكمّيةُ وحدها لا تكفي: `deals.sold_out`
             //    عمودٌ ثالثٌ لا تكتبه حمولةُ الحفظ، و`isDealSoldOut` تقرؤه أوّلاً.
             await clearSoldOut(deal);
-            const ok = await updateDeal({
-                ...prepared,
-                status: 'active' as const
-            });
+            const ok = await updateDeal({ ...prepared, status: 'active' as const }, deal, 'active');
             if (!ok) {
                 // The renew was REJECTED by the DB (most commonly: this
                 // deal's location slot was deleted/changed, so the
@@ -606,10 +607,8 @@ const SellerDashboard: React.FC = () => {
         setBusyDealId(dealId);
         try {
             // v12.32 — الفشل (اشتراك منتهٍ / حد المواقع) يعرض سببه من updateDeal.
-            const ok = await updateDeal({
-                ...payload,
-                status: (isCurrentlyPaused ? 'active' : 'paused') as any
-            });
+            const status = isCurrentlyPaused ? 'active' as const : 'paused' as const;
+            const ok = await updateDeal({ ...payload, status }, deal, status);
             if (!ok) {
                 // v13.16 (طلب ناصر): «تفعيل» المرفوض بحد المواقع كان يعرض الرسالة
                 // ويقف — بينما «تجديد» يفتح نموذج التعديل. الآن كلاهما يفتحه
@@ -652,6 +651,8 @@ const SellerDashboard: React.FC = () => {
     const [discountedPrice, setDiscountedPrice] = useState('');
     const [quantity, setQuantity] = useState<number | string>('');
     const [isUnlimited, setIsUnlimited] = useState(false);
+    /** الرقمُ في الكمّية العامّة مجموعُ الأنواع، لم يكتبه التاجر. */
+    const [quantitySummed, setQuantitySummed] = useState(false);
     // v12.48 — «حملة الموسم»: وسم العرض ليظهر في صفحة عروض الموسم الحصرية.
     // التفعيل الجديد ممكن فقط داخل نافذة التجار التي حددها المالك (يحرسها
     // DB trigger أيضاً)؛ عرض موسوم سابقاً يظهر التوغل مفعّلاً ويمكن إزالته.
@@ -689,12 +690,13 @@ const SellerDashboard: React.FC = () => {
         if (withQty.length === 0 || withQty.length !== completeVariants.length) return null;
         return withQty.reduce((s, v) => s + qtyNum(v.qty), 0);
     })();
+    /** سعرُ العرض ذي الأنواع سعرُ أرخصها. وكلٌّ من السعرين هو: السعرُ الأصليُّ يساوي السعرَ (انظر `DealPriceFields`). */
+    const cheapest = variantsDriving ? String(Math.min(...completeVariants.map(v => Number(v.price)))) : null;
+    // الخاناتُ تعرض ما تقوله الأنواع. والحفظُ لا ينتظرها: `compose` تقرأ الأنواعَ نفسَها، وإلّا بدا فتحُ العرض تعديلاً.
     useEffect(() => {
-        if (!variantsDriving) return;
-        const cheapest = completeVariants.reduce((a, b) => (Number(b.price) < Number(a.price) ? b : a));
-        setDiscountedPrice(String(cheapest.price));
-        if (Number(cheapest.originalPrice) > 0) setOriginalPrice(String(cheapest.originalPrice));
-        if (variantQtySum != null) { setIsUnlimited(false); setQuantity(variantQtySum); }
+        if (!cheapest) return;
+        setDiscountedPrice(cheapest); setOriginalPrice(cheapest);
+        if (variantQtySum != null) { setIsUnlimited(false); setQuantity(variantQtySum); setQuantitySummed(true); }
     }, [JSON.stringify(variants)]);
     // v12.28 — حدود الحجز للمشتري (منع السوق السوداء): '' أو 0 = بلا حد
     const [maxPerBooking, setMaxPerBooking] = useState<number | string>('');
@@ -709,8 +711,26 @@ const SellerDashboard: React.FC = () => {
     // v17.47 (بلاغ ناصر) — عرضٌ وقتُه باقٍ يُعدَّل وموعدُ انتهائه كما هو؛ لا يُسأل
     // عن المدّة إلّا إن انتهت أو طلب تغييرَها. القاعدةُ في utils/dealExpiryEdit.ts.
     const [expiryKept, setExpiryKept] = useState(false);
-    const openedStock = useRef<number | 'unlimited' | null>(null);   // كمّيةُ العرض لحظةَ فتح النموذج
-    const editingDeal = editingDealId ? deals.find(d => d.id === editingDealId) : undefined;
+    /**
+     * العرضُ المفتوح في النموذج كما كان لحظةَ فتحه، و`null` لعرضٍ جديد.
+     * 🪤 v17.54 — مرجعٌ لا حالة: «تعديل» من صفحة المتجر يفتحه أثرٌ (`?edit=`)، والآثارُ التي بعده في الرسمة نفسِها ما زالت
+     *    ترى نموذجاً فارغاً، فكانت تكتب في العرض مكانَ المتجر ورابطَه ومدينتَه — ويُحفظ فيها.
+     */
+    const opened = useRef<Deal | null>(null);
+    /** ما يكتبه حفظُه لو لم يُمسّ (`compose` عند الفتح): يُكتب الفرقُ عنه وحده. */
+    const asOpened = useRef<Deal | null>(null);
+    const typedThen = useRef<Typed | null>(null);   // وخاناتُ أقسامه لحظةَ فتحه (`utils/dealTouched.ts`)
+    const unsure = useRef<Deal | null>(null);       // وحفظٌ لم يُعرف هل وصل: ما كُتب فيه يُكتب ثانيةً ولو أُعيد إلى أصله
+    /** رقمُ فتح النموذج: جوابٌ متأخّر (موقعُ الجهاز، صورةٌ تُرفع) لنموذجٍ أُغلق لا يُكتب في الذي فُتح بعده. */
+    const formTurn = useRef(0);
+    const [formNo, setFormNo] = useState(0);
+    /** معرّفُ العرض الجديد من لحظة فتح نموذجه: إعادةُ المحاولة بعد انقطاعٍ تكتبه نفسَه ولا تنشره مرّتين. */
+    const stamp = useRef(Date.now());
+    /** اختير للعرض مكانٌ (فرعٌ، رابط، نقرة): لا يُكتب فوقه مكانُ المتجر. */
+    const placeChosen = useRef(false);
+    /** المدينةُ التي اختارها التاجرُ بيده، أو المحفوظةُ في العرض: لا يبدّلها دبّوسٌ قريبٌ منها. */
+    const picked = useRef('');
+    const editingDeal = editingDealId ? deals.find(d => d.id === editingDealId) ?? opened.current ?? undefined : undefined;
     const openExpiry = (deal: Deal) => {
         const f = expiryFields(deal);
         setExpiryKept(isSpanRunning(deal));
@@ -723,7 +743,6 @@ const SellerDashboard: React.FC = () => {
     // enforced both here (max attribute) AND inside submitAction so even a
     // tampered input can't sneak in a year-out date.
     const [scheduledEnabled, setScheduledEnabled] = useState(false);
-    const [scheduledAt, setScheduledAt] = useState(''); // YYYY-MM-DDTHH:mm
     // v12.55 — توحيد شكل التواريخ (طلب ناصر): تاريخ البدء صار بنفس منتقي
     // الهجري+الميلادي المستخدم للانتهاء + حقل وقت مطابق. scheduledAt يُشتق
     // منهما تلقائياً فتبقى كل فحوصات النشر كما هي.
@@ -731,14 +750,8 @@ const SellerDashboard: React.FC = () => {
     const [startDateG, setStartDateG] = useState('');            // YYYY-MM-DD ميلادي
     const [startHijriDisplay, setStartHijriDisplay] = useState(''); // للعرض
     const [startTimeStr, setStartTimeStr] = useState('');        // HH:mm
-    useEffect(() => {
-        // «يبدأ لاحقاً» + تاريخ ووقت مكتملان → scheduledAt (كل فحوصات النشر تقرؤه)
-        if (scheduledEnabled && startDateG && /^\d{2}:\d{2}$/.test(startTimeStr)) {
-            setScheduledAt(`${startDateG}T${startTimeStr}`);
-        } else if (!scheduledEnabled) {
-            setScheduledAt('');
-        }
-    }, [scheduledEnabled, startDateG, startTimeStr]);
+    // YYYY-MM-DDTHH:mm — من الحقلين مباشرةً. (كان حالةً يكتبها أثر، فتتأخّر رسمةً عن الحقلين.)
+    const scheduledAt = scheduledEnabled && startDateG && /^\d{2}:\d{2}$/.test(startTimeStr) ? `${startDateG}T${startTimeStr}` : '';
     const [category, setCategory] = useState<Category | ''>('');
     const [gender, setGender] = useState<GenderTarget>('all');
     const [size, setSize] = useState('');
@@ -764,26 +777,75 @@ const SellerDashboard: React.FC = () => {
     // button, not every save button on the form. Without this, clicking
     // "Save & Add Deal" makes "Add Another" also spin (both read isSaving),
     // which looks like the form has frozen.
-    const [submitMode, setSubmitMode] = useState<'publish' | 'addAnother' | 'saveOnly' | null>(null);
-    // Re-entrance guard for handleMapLinkUpdate. The auto-resolve effect
-    // and a manual Save click can both call it within the same render
-    // window, kicking off two parallel proxy cascades. Ref instead of
-    // state so it's immediately visible to the concurrent caller.
-    const resolutionInFlightRef = useRef(false);
-    const [mapPos, setMapPosRaw] = useState<[number, number]>([24.7136, 46.6753]);
+    const [submitMode, setSubmitMode] = useState<SaveMode | null>(null);
+    /** الرابطُ الذي يُقرأ الآن وجوابُه: من احتاجه انتظره ولم يسأل ثانيةً. */
+    const reading = useRef<{ link: string; done: Promise<LatLng | null>; raw: Promise<LatLng | null> } | null>(null);
+    /** يزيد مع كلّ تغييرٍ للموقع: جوابُ رابطٍ بدأت قراءتُه قبله لا يُكتب فوقه (v17.54). */
+    const placeTurn = useRef(0);
+    /** v17.54 — حقولُ الموقع كما فُتح عليها العرضُ الذي يُعدَّل؛ و`null` لعرضٍ جديد، ولعرضٍ بلا مكانٍ ولا مدينة. */
+    const [savedPlace, setSavedPlace] = useState<{ link: string; region: string; city: string; id: string; pin: LatLng } | null>(null);
+    /** طلب التاجرُ تغييرَ الموقع: تُفتح حقولُه. */
+    const [placeOpen, setPlaceOpen] = useState(false);
+    const [mapPos, setMapPosRaw] = useState<LatLng>(RIYADH);
+    /**
+     * موقعُ العرض باقٍ كما هو محفوظٌ فيه ما دامت الحقولُ كما فُتحت.
+     * 🪤 يُقاس ولا يُسجَّل: من سجّله في حالةٍ احتاج أن يُطفئها في كلّ بابٍ يغيّر الموقع (فرع، رابط، نقرة، قائمة)، وما نُسي
+     *    منها يُحفظ العرضُ بعده في مكانه القديم والشاشةُ تعرض الجديد.
+     */
+    const placeKept = !!savedPlace && savedPlace.link === googleMapsLink && savedPlace.id === locationId
+        && savedPlace.region === selectedRegion && savedPlace.city === selectedCity
+        && savedPlace.pin[0] === mapPos[0] && savedPlace.pin[1] === mapPos[1];
     /** يزيد مع كل كتابةٍ من **خارج** الخريطة، فتتحرّك الكاميرا عندها وحدها (v14.63). */
     const [mapNonce, setMapNonce] = useState(0);
+    /** المكانُ الذي يدلّ عليه الرابطُ المكتوب (`null` ما لم يُقرأ)، والدبّوسُ الآن، ورقمُ تغيير الموقع حين كُتب الرابط. */
+    const linkAt = useRef<LatLng | null>(null), knownAt = useRef<LatLng | null>(null), linkTyped = useRef(false), pinAt = useRef<LatLng>(RIYADH), linkTurn = useRef(0);
+    /** ما في خانة الرابط الآن: الحفظُ ينتظر قراءتَه، وقد يُفرَّغ في أثناء انتظاره. */
+    const linkNow = useRef('');
+    const [linkDropped, setLinkDropped] = useState(false);
+    /**
+     * رابطٌ يدلّ على غير مكان الدبّوس يُفرَّغ ويُقال: زرُّ «الاتجاهات» عند المشتري يتبع الرابطَ قبل الدبّوس، فكان العرضُ
+     * الذي نُقل دبّوسُه يُرسل المشتريَ إلى مكانه القديم. والتحريكُ اليسيرُ ضبطٌ للموضع نفسِه فيبقى رابطُه.
+     */
+    const dropFarLink = useCallback(() => {
+        const at = linkAt.current;
+        if (!at || calculateDistance(at[0], at[1], pinAt.current[0], pinAt.current[1]) <= 0.5) return;
+        linkAt.current = null; linkNow.current = '';
+        setGoogleMapsLink(''); setLinkDropped(true);
+    }, []);
+    /** يكتب الرابطَ في خانته بعد كتابة الدبّوس. `at` مكانُه إن عُرف، و`typed` كتبه التاجرُ الآن بيده. */
+    const putLink = (link: string, at: LatLng | null = null, typed = false) => {
+        if (reading.current && reading.current.link !== link) { reading.current = null; setResolvingLink(false); }
+        if (!typed) knownAt.current = at;
+        else if (link && link === lastResolvedLink && knownAt.current) {   // أعاده كما كان: مكانُه معروف
+            const [lat, lng] = knownAt.current;
+            if (calculateDistance(lat, lng, pinAt.current[0], pinAt.current[1]) <= 0.5) { at = knownAt.current; typed = false; }
+            else setLastResolvedLink('');   // ونُقل الدبّوسُ في أثنائه: يُقرأ من جديد
+        }
+        linkAt.current = link ? at : null; linkTyped.current = typed;
+        linkTurn.current = placeTurn.current; linkNow.current = link;
+        setGoogleMapsLink(link); setLinkDropped(false);
+    };
     /**
      * 🪤 الافتراض هنا مقصود: **كل** كتابةٍ تُحرّك الكاميرا إلا ما يُعلَن صراحةً
      * أنه من داخل الخريطة. عشرة مواضع تكتب `mapPos` (رابط مُحلَّل، مزامنة ملف
      * المتجر، اختيار مدينة أو مول، تحرير عرضٍ قائم، إعادة ضبط…) وكلها يجب أن
      * تُحرّكها — ولو جعلنا الأصل «لا تتحرّك» لسقط أكثرها بصمت.
      */
-    const setMapPos = useCallback((pos: [number, number], fromMap = false) => {
+    const setMapPos = useCallback((pos: LatLng, fromMap = false) => {
+        placeTurn.current++;
+        pinAt.current = pos;
         setMapPosRaw(pos);
         if (!fromMap) setMapNonce(n => n + 1);
-    }, []);
+        dropFarLink();
+    }, [dropFarLink]);
     const [submitted, setSubmitted] = useState(false);
+    /** حُفظ العرضُ ويُغلق النموذجُ بعد لحظة. ومن غادره قبلها فُرِّغ له ولم يُسحب من حيث ذهب. */
+    const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    React.useEffect(() => () => clearTimeout(leaving.current), []);
+    const leftAlready = () => {
+        if (view !== 'form' && submitted) resetForm();
+    };
+    React.useEffect(leftAlready, [view, submitted]);
 
     // Auto-resolve link with debounce
     useEffect(() => {
@@ -795,181 +857,61 @@ const SellerDashboard: React.FC = () => {
         return () => clearTimeout(timer);
     }, [googleMapsLink, lastResolvedLink]);
 
-    const handleMapLinkUpdate = async (force: boolean = false) => {
-        if (!googleMapsLink) return;
-        if (!force && googleMapsLink === lastResolvedLink) return;
-        // Prevent parallel resolutions. Otherwise the debounced auto-resolve
-        // and a Save click both spin up proxy cascades, doubling network
-        // traffic and (worse) racing each other into setLastResolvedLink.
-        if (resolutionInFlightRef.current) return;
-        resolutionInFlightRef.current = true;
+    /**
+     * يقرأ الرابطَ المكتوب وينقل إليه الدبّوس، ويعيد إحداثيّاته (أو `null`). `force` ضغطةُ «تحديد»: وحدها تتكلّم.
+     *
+     * 🪤 v17.54 — رابطُ المتجر يُقرأ منذ تُفتح اللوحة، وكان جوابُه المتأخّر ينقل دبّوسَ العرض الذي فتحه التاجر للتعديل
+     *    في أثنائه. ⇒ ما تغيّر الموقعُ بعد السؤال لا يُكتب فوقه.
+     */
+    const handleMapLinkUpdate = (force: boolean = false): Promise<LatLng | null> => {
+        const link = googleMapsLink;
+        if (!link || (!force && link === lastResolvedLink)) return Promise.resolve(null);
+        if (reading.current?.link === link) return reading.current.done;
+        const turn = force ? placeTurn.current : linkTurn.current;   // من نقل الدبّوسَ بعد كتابة الرابط فمكانُه ما اختار
         setResolvingLink(true);
-
-        try {
-            const cleanLink = normalizeArabicNumerals(googleMapsLink.trim());
-
-            // 0. Direct coordinates: "24.71,46.67" — fast path, no network.
-            const directCoord = cleanLink.match(/^\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*$/);
-            if (directCoord) {
-                const lat = parseFloat(directCoord[1]);
-                const lng = parseFloat(directCoord[2]);
-                if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
-                    setMapPos([lat, lng]);
-                    setLastResolvedLink(googleMapsLink);
-                    autoUpdateLocation(lat, lng);
-                    return [lat, lng];
-                }
+        const raw = readMapLink(link);
+        const done = raw.then((at) => {
+            if (reading.current?.done !== done) return null;   // فُتح عرضٌ آخر، أو كُتب رابطٌ غيرُه
+            reading.current = null;
+            setResolvingLink(false);
+            setLastResolvedLink(link);   // ولو تعذّر: لا يُعاد السؤالُ عنه مع كلّ حفظ
+            if (at) linkAt.current = at;
+            knownAt.current = at;
+            if (at && turn === placeTurn.current) {
+                autoUpdateLocation(at[0], at[1]);
+                if (force) customAlert(isRTL ? '✅ تم تحديد الموقع على الخريطة بنجاح!' : '✅ Location successfully pinned on the map!');
+                return at;
             }
-
-            const tryExtract = (text: string) => {
-                if (!text || typeof text !== 'string' || text.length < 5) return null;
-                
-                let decoded = text;
-                try { decoded = decodeURIComponent(text); } catch(e) {}
-
-                const isValidKSA = (lat: number, lng: number) => {
-                    return lat > 15 && lat < 33 && lng > 33 && lng < 56;
-                };
-
-                let bestMatch: any = null;
-                const trySet = (latStr: string, lngStr: string) => {
-                    const lat = parseFloat(latStr);
-                    const lng = parseFloat(lngStr);
-                    if (isValidKSA(lat, lng)) {
-                        bestMatch = [null, latStr, lngStr];
-                        return true;
-                    }
-                    return false;
-                };
-
-                const patterns = [
-                    /@(-?\d+\.\d+)\s*(?:,|%2C)\s*(-?\d+\.\d+)/gi,
-                    /[?&](?:q|ll|query|center|markers|latlng|daddr|destination)=(-?\d+\.\d+)\s*(?:,|%2C)\s*(-?\d+\.\d+)/gi
-                ];
-
-                for (const p of patterns) {
-                    for (const m of [...text.matchAll(p)]) if (trySet(m[1], m[2])) return bestMatch;
-                    const pNoG = new RegExp(p.source, 'gi');
-                    for (const m of [...decoded.matchAll(pNoG)]) if (trySet(m[1], m[2])) return bestMatch;
-                }
-
-                const latM1 = text.match(/!3d(-?\d+\.\d+)/) || decoded.match(/!3d(-?\d+\.\d+)/);
-                const lngM1 = text.match(/!(?:2d|4d)(-?\d+\.\d+)/) || decoded.match(/!(?:2d|4d)(-?\d+\.\d+)/);
-                if (latM1 && lngM1 && trySet(latM1[1], lngM1[1])) return bestMatch;
-
-                const brute = [...text.matchAll(/(-?\d+\.\d+)\s*(?:,|%2C)\s*(-?\d+\.\d+)/g), ...decoded.matchAll(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/g)];
-                for (const b of brute) {
-                    if (trySet(b[1], b[2])) return bestMatch;
-                }
-
-                return null;
-            };
-
-            let match = tryExtract(cleanLink);
-
-            if (!match && cleanLink.includes('http')) {
-                const target = cleanLink.startsWith('http') ? cleanLink : `https://${cleanLink}`;
-
-                // First try our own serverless function — same-origin, no CSP
-                // friction, follows redirects server-side. This is the only
-                // reliable path for `maps.app.goo.gl` short links pasted from
-                // mobile — وهو المسار **الوحيد** منذ v14.79.
-                try {
-                    // v14.54 — البوّابة صارت تشترط هوية: كانت مفتوحة للإنترنت
-                    // كلّه بلا توثيق ولا حدّ معدّل. نمرّر جلسة التاجر نفسها
-                    // (لا سرّ جديد)، والقاعدة هي من يقرّر: تاجرٌ غير موقوف،
-                    // وعشرون نداءً في الساعة.
-                    const { supabase } = await import('../services/supabaseClient');
-                    const { data: sess } = await supabase.auth.getSession();
-                    const jwt = sess?.session?.access_token;
-                    // 🪤 v14.63 — كان `AbortSignal.timeout ? … : undefined`:
-                    // على iOS Safari قبل 16.4 لا وجود لها، فيرتدّ إلى **بلا
-                    // مهلة إطلاقاً** — الزرّ يدور إلى الأبد والحقل يبقى مقفلاً.
-                    // AbortController مدعوم في كل متصفّح نستهدفه.
-                    const ownAc = new AbortController();
-                    const ownTimer = setTimeout(() => ownAc.abort(), 8000);
-                    const ownRes = await fetch(`/api/resolve-map?url=${encodeURIComponent(target)}`, {
-                        headers: jwt ? { Authorization: `Bearer ${jwt}` } : undefined,
-                        signal: ownAc.signal,
-                    }).finally(() => clearTimeout(ownTimer));
-                    if (ownRes.ok) {
-                        const data = await ownRes.json();
-                        if (typeof data?.lat === 'number' && typeof data?.lng === 'number') {
-                            match = [null, data.lat.toString(), data.lng.toString()] as any;
-                        } else if (data?.url) {
-                            const m = tryExtract(data.url);
-                            if (m) match = m;
-                        }
-                    }
-                } catch { /* تعذّر فكّ الرابط — يُقال للتاجر ويختار من الخريطة */ }
-
-                // v14.79 — 🔴 حُذف سباقُ **سبعة وسطاء عامّين** كان يُرسل رابط
-                // موقع محلّ التاجر إلى `api.microlink.io` و`api.dub.co` و
-                // `r.jina.ai` و`api.allorigins.win` و`corsproxy.io` و
-                // `api.codetabs.com` و`thingproxy.freeboard.io` **دفعةً واحدة**
-                // ومن متصفّح التاجر مباشرةً — سبع جهاتٍ مجهولة تُسجّل الرابط
-                // وعنوان التاجر في سجلّاتها، مقابل خدمةٍ نملكها.
-                //
-                // و`/api/resolve-map` أعلاه تفعل كل ما كانت تفعله وأكثر: تتبع
-                // كل قفزة بفحص نطاقٍ لكل واحدة، وتستخرج الإحداثيات بنفس
-                // الأنماط، **وتُرمّز اسم المكان عبر Nominatim على الخادم** —
-                // فالمحاولة الأخيرة التي كانت هنا مكرّرة لا مفقودة.
-                // وهي موثَّقة ومحدودة بعشرين نداءً/ساعة، والوسطاء كانوا بلا حدّ.
-                //
-                // وإن عجزت: يبقى اختيار الموقع من الخريطة يدوياً — وهو المسار
-                // الذي يستعمله أكثر التجار أصلاً.
-            }
-
-            if (match) {
-                const lat = parseFloat(match[1]);
-                const lng = parseFloat(match[2]);
-                if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
-                    setMapPos([lat, lng]);
-                    setLastResolvedLink(googleMapsLink);
-                    autoUpdateLocation(lat, lng);
-                    if (force) {
-                        customAlert(isRTL ? '✅ تم تحديد الموقع على الخريطة بنجاح!' : '✅ Location successfully pinned on the map!');
-                    }
-                    return [lat, lng];
-                }
-            }
-
-            // Mark this link as attempted (even on failure) so we don't
-            // re-resolve on every subsequent submit / save click.
-            // Without this, the user pastes a link that can't be resolved,
-            // then every "Save" button waits another 3s on the same failed
-            // resolution. Now: try once, remember the attempt, move on.
-            setLastResolvedLink(googleMapsLink);
-
-            // Only nag the user with the error toast on explicit attempts
-            // ("Set" button or Enter key). Silent failures from the debounced
-            // auto-resolve would otherwise pop up unprompted while typing.
-            if (force) {
+            if (!at && force) {
                 customAlert(isRTL
-                    ? '❌ تعذّر فتح الرابط المختصر. جرّب نسخ الرابط الطويل من المتصفح، أو الصق الإحداثيات مباشرة بصيغة: 24.7136, 46.6753'
+                    ? '❌ تعذّر فتح الرابط المختصر. جرّب نسخ الرابط الطويل من المتصفح، أو الصق الإحداثيات مباشرة مثل: 24.7136, 46.6753'
                     : '❌ Could not resolve the short link. Try the full URL from your browser, or paste coordinates directly as: 24.7136, 46.6753'
                 );
             }
-        } catch (err) {
-            console.error('Resolution error:', err);
-            // Same belt-and-braces: don't retry on the next click.
-            setLastResolvedLink(googleMapsLink);
-        } finally {
-            setResolvingLink(false);
-            resolutionInFlightRef.current = false;
-        }
+            dropFarLink();
+            return null;
+        });
+        reading.current = { link, done, raw };
+        return done;
     };
 
-    React.useEffect(() => {
+    const showCity = (city: City | undefined) => {
+        if (city) { setSelectedCity(city.id); setSelectedRegion(city.regionId); }
+    };
+
+    const startFromStore = () => {
         if (user?.shop && !shopName) setShopName(user.shop);
-        // Sync map position with remote profile if available
-        if (user?.lat && user?.lng && mapPos[0] === 24.7136 && mapPos[1] === 46.6753) {
-            setMapPos([user.lat, user.lng]);
+        if (opened.current || placeChosen.current || picked.current) return;
+        const start = storeStart(user);
+        if (mapPos[0] === RIYADH[0] && mapPos[1] === RIYADH[1] && start.at !== RIYADH) {
+            setMapPos(start.at);
+            showCity(start.city);
         }
         if (user?.googleMapsLink && !googleMapsLink) {
-            setGoogleMapsLink(user.googleMapsLink);
+            putLink(user.googleMapsLink);
         }
-    }, [user, shopName, mapPos]);
+    };
+    React.useEffect(startFromStore, [user, shopName, mapPos, editingDealId]);
 
     const [savingShopLocation, setSavingShopLocation] = useState(false);
 
@@ -980,17 +922,10 @@ const SellerDashboard: React.FC = () => {
             let lat = mapPos[0];
             let lng = mapPos[1];
 
-            // Only try resolving if we genuinely haven't tried THIS link yet.
-            // handleMapLinkUpdate now stamps lastResolvedLink on every attempt
-            // (success OR failure), so a second click on a broken link won't
-            // re-burn 3 seconds chasing the same dead proxies. Cap at 2s so
-            // even the first attempt feels instant on a slow link.
+            // رابطٌ لم يُقرأ بعد: يُنتظر جوابُه (ويكفّ وحده بعد ثوانٍ). وكان يُقطع عند الثانية الثانية فيُحفظ ومعه دبّوسُ مكانٍ آخر.
             if (googleMapsLink && googleMapsLink !== lastResolvedLink) {
-                const resolved = await Promise.race([
-                    handleMapLinkUpdate(),
-                    new Promise<null>(r => setTimeout(() => r(null), 2000))
-                ]);
-                if (resolved && Array.isArray(resolved)) {
+                const resolved = await handleMapLinkUpdate();
+                if (resolved) {
                     lat = resolved[0];
                     lng = resolved[1];
                 }
@@ -1158,21 +1093,10 @@ const SellerDashboard: React.FC = () => {
     // nothing is blocked or trimmed on a guess). The hard block is enforced server-side by
     // enforce_seller_location_cap; this just powers the hint + chip colors.
     const MAX_LOCATIONS = maxLocations;
-    const locKeyOf = (d: { locationId?: string | null; mapLocation?: { lat?: number; lng?: number } }): string => {
-        const lid = d.locationId;
-        if (lid && typeof lid === 'string' && !lid.startsWith('custom_') && lid !== 'other') {
-            return `loc:${lid}`;
-        }
-        const lat = Math.round((d.mapLocation?.lat ?? 0) * 1000) / 1000;
-        const lng = Math.round((d.mapLocation?.lng ?? 0) * 1000) / 1000;
-        return `geo:${lat},${lng}`;
-    };
-    const activeLocationKeys = React.useMemo(() => {
-        if (!user?.id) return new Set<string>();
-        return new Set(
-            deals.filter(d => d.storeId === user.id && d.status === 'active').map(locKeyOf)
-        );
-    }, [deals, user?.id]);
+    const locKeyOf = (d: { locationId?: string | null; mapLocation?: { lat?: number; lng?: number } }): string =>
+        locKey(d.locationId, d.mapLocation?.lat, d.mapLocation?.lng);
+    const activeLocationKeys = React.useMemo(() => otherPlaceKeys(deals, user?.id, null), [deals, user?.id]);
+    const otherLocationKeys = React.useMemo(() => otherPlaceKeys(deals, user?.id, editingDealId), [deals, user?.id, editingDealId]);
     // Pick one sample deal per active location so we can render selectable
     // chips ("📍 الراشد مول") elsewhere in the form — used for the renewal
     // banner when a seller's expired deal points to a now-deleted slot.
@@ -1242,6 +1166,7 @@ const SellerDashboard: React.FC = () => {
                 cityId: b.cityId,
                 lat: b.mapLat ?? undefined,
                 lng: b.mapLng ?? undefined,
+                link: b.googleMapsLink,
             });
         }
         for (const { key, deal: d } of activeLocationsList) {
@@ -1255,21 +1180,28 @@ const SellerDashboard: React.FC = () => {
                 cityId: d.city,
                 lat: d.mapLocation?.lat,
                 lng: d.mapLocation?.lng,
+                link: d.googleMapsLink,
             });
         }
         return out;
     }, [branches, activeLocationsList, user?.id, isRTL]);
     const mergedLocationChips = React.useMemo(() => withDealPlaces(storeLocationChips, dealPlaces), [storeLocationChips, dealPlaces]);
-    const currentCandidateKey = locKeyOf({
+    const currentCandidateKey = placeKept && editingDeal ? dealPlaceKeys(editingDeal)[0] : locKeyOf({
         locationId: locationId === 'other' ? null : locationId,
         mapLocation: { lat: mapPos[0], lng: mapPos[1] }
     });
     // v13.03 — قائمة الفروع المختارة للنشر (الأساسي + الإضافية) بمفاتيحها وأسمائها،
     // مشتركة بين محرّر الأنواع (مجموعات الكمية) ومنطق الحفظ.
-    const _primaryLabelTop = (locationId && locationId !== 'other' ? LOCATIONS.find(l => l.id === locationId)?.name : '')
-        || (selectedCity ? (CITIES.find(c => c.id === selectedCity)?.name || '') : '')
+    const _primaryPlace = (locationId && locationId !== 'other' && LOCATIONS.find(l => l.id === locationId)) || CITIES.find(c => c.id === selectedCity);
+    const _primaryLabelTop = (_primaryPlace && geoName(_primaryPlace, language))
         || (isRTL ? 'الموقع الأساسي' : 'Primary location');
     const _selectedExtraChips = mergedLocationChips.filter(c => c.key !== currentCandidateKey && extraLocKeys.includes(chipId(c)));
+    // الكمّيةُ باسم مكانها: فرعٌ من مواقع العرض صار الرئيسيَّ تبقى باسمه هو، و`primary` كمّيةُ الرئيسيّ الذي ليس من فروعه، تنتقل
+    // معه إلى مكانٍ جديد. 🪤 وكانت تُبدَّل بين الاثنين عند الضغط، فمن رجع إلى مكانه الأوّل وجد كمّيةَ غيره (v17.54).
+    const _mainChip = mergedLocationChips.find(c => c.key === currentCandidateKey);
+    const hasQty = (name: string) => Object.values(variantLocGroups).some(list => list.some(g => g.locs.includes(name)));
+    const _mainId = _mainChip ? chipId(_mainChip) : '';
+    const mainName = _mainId && hasQty(_mainId) && (extraLocKeys.includes(_mainId) || !hasQty('primary')) ? _mainId : 'primary';
     // v13.16 (طلب ناصر): بعد تخفيض الباقة، فتح عرض قديم منشور على فروع أكثر مما
     // تسمح به الباقة كان يبقيها كلها مختارة (والقاعدة سترفض الحفظ). الآن نقصّها
     // تلقائياً لسقف الباقة ونخبر التاجر مرة واحدة — فيحفظ مباشرة بلا رفض.
@@ -1278,12 +1210,13 @@ const SellerDashboard: React.FC = () => {
     const _skipTrimNoticeRef = useRef<string | null>(null);
     useEffect(() => {
         if (view !== 'form') return;
+        if (user?.userType === 'admin') return;   // خارج السقف في القاعدة أيضاً
         const allowedExtras = Math.max(0, MAX_LOCATIONS - 1);   // الأساسي يحتسب
         const validKeys = extraLocKeys.filter(k => mergedLocationChips.some(c => chipId(c) === k && c.key !== currentCandidateKey));
         if (validKeys.length <= allowedExtras) return;
         const trimmed = validKeys.slice(0, allowedExtras);
         const dropped = validKeys.length - trimmed.length;
-        setExtraLocKeys(trimmed);
+        setExtraLocKeys(extraLocKeys.includes(mainName) ? [mainName, ...trimmed] : trimmed);
         if (editingDealId && _skipTrimNoticeRef.current === editingDealId) return;
         const noticeId = `${editingDealId || 'new'}:${MAX_LOCATIONS}:${dropped}`;
         if (_trimNoticeRef.current === noticeId) return;
@@ -1291,10 +1224,17 @@ const SellerDashboard: React.FC = () => {
         customAlert(trimmedToCapText(MAX_LOCATIONS, isRTL));
     }, [view, MAX_LOCATIONS, extraLocKeys, mergedLocationChips, currentCandidateKey, editingDealId, isRTL, customAlert]);
     const selectedBranches: Array<{ key: string; label: string }> = [
-        { key: 'primary', label: _primaryLabelTop },
+        { key: mainName, label: _primaryLabelTop },
         ..._selectedExtraChips.map(c => ({ key: chipId(c), label: c.label })),
     ];
     const isMultiLocSel = _selectedExtraChips.length > 0;
+    // كمّيةٌ واحدةٌ لكلّ المواقع (كُتبت قبل اختيار الموقع الثاني، أو حُفظ العرضُ بها): خانتُها تبقى أمام التاجر ما لم يكتب كمّيةً لموقعٍ
+    // بعينه، وتبقى وهو يمسح رقمَها ليكتب غيره. 🪤 كانت تختفي والكمّيةُ محفوظة: لا يجد أين يزيدها، ومن نفدت يُطلب منه رقمٌ لا خانةَ له (v17.54).
+    const [sharedAt, setSharedAt] = useState(-1);
+    const sharedStock = isMultiLocSel && sharedAt === formNo    // وكمّيةٌ لا مكانَ لها (أُزيل فرعُها) لا تُخفيها: كان يُكتب «مفتوح» ويُحفظ سقفٌ لا يراه
+        && !(variantLocGroups['__base__'] || []).some(g => qtyGiven(g.qty) && g.locs.some(k => selectedBranches.some(b => b.key === k)));
+    useEffect(() => { if ((isMultiLocSel || (variantsDriving && !quantitySummed)) && !isUnlimited && quantity !== '') setSharedAt(formNo); }, [isMultiLocSel, variantsDriving, quantitySummed, isUnlimited, quantity, formNo]);
+    const sharedNow = sharedStock && !isUnlimited && qtyGiven(quantity);   // وكُتبت: كلُّ المواقع تبيع منها
     // v13.03/06 — «كمية لكل موقع» = وجود نوع (ولو لم يكتمل سعره بعد) + عدة مواقع، فتظهر
     // «مجموعات الكمية» لكل نوع مباشرةً وهو يُعبّئ (لا ننتظر إكمال السعر). بلا أنواع =
     // كمية عامة/مجموعات المنتج الأساسي.
@@ -1317,22 +1257,55 @@ const SellerDashboard: React.FC = () => {
     };
     // كمية نوعٍ في فرعٍ مشتقّة من مجموعاته (>0)، أو undefined = مفتوح في ذلك الفرع
     const cellFromGroups = (vId: string, branchKey: string): number | undefined => {
+        const name = branchKey === 'primary' ? mainName : branchKey;
         for (const g of (variantLocGroups[vId] || [])) {
             // v15.33 — كان `Number(g.qty) > 0`: مجموعةُ الصفر تُعامَل كأنها غير
             // موجودة ⇒ الموقعُ «مفتوح» والشاشةُ تقول «✅ كل المواقع محدّدة».
-            if (g.locs.includes(branchKey) && qtyGiven(g.qty)) return Number(g.qty);
+            if (g.locs.includes(name) && qtyGiven(g.qty)) return Number(g.qty);
         }
         return undefined;
     };
+    /** لكلّ نوعٍ كمّيةٌ في كلّ موقع: مجموعُها كمّيةُ العرض. */
+    const allCounted = isMultiLocSel && selectedBranches.every(b => completeVariants.every(v => cellFromGroups(v.id, b.key) !== undefined));
+    /** عددٌ كتبه التاجرُ مرّةً لكلّ الأنواع. 🪤 وكان يختفي بإضافة فرعٍ ويصير العرضُ بلا حدّ (v17.54). */
+    const stockOfTypes = variantsDriving && !allCounted && variantQtySum == null && !quantitySummed && sharedAt === formNo;
+    /**
+     * أُضيف موقعٌ ثانٍ: ما في الخانات الآن كمّيةُ موقعه الأوّل (كانت كمّياتُ الأنواع تختفي ويصير العرضُ كلُّه بلا حدّ).
+     * ومن أزال الفرعَ وكتب كمّيةً ثمّ أعاده: ما كتبه، لا ما كان قبل إزالته. وبلا أنواعٍ فالعددُ مشتركٌ ما لم تكن له كمّيةٌ لكلّ موقع.
+     */
+    const keepFirstPlace = (name: string) => setVariantLocGroups(g => {
+        const first = (id: string, qty: unknown) => ({
+            [id]: [...(qtyGiven(qty) ? [{ qty: Number(qty), locs: [name] }] : []),
+                ...(g[id] || []).map(x => ({ ...x, locs: x.locs.filter(k => k !== name) })).filter(x => x.locs.length)],
+        });
+        return variants.length ? variants.reduce((all, v) => ({ ...all, ...first(v.id, v.qty) }), g)
+            : (g['__base__'] || []).some(x => qtyGiven(x.qty)) ? { ...g, ...first('__base__', isUnlimited ? '' : quantity) } : g;
+    });
+    /** كمّياتُ المكان المسمّى `from` صار اسمُها `to`. */
+    const renamePlace = (from: string, to: string) => setVariantLocGroups(g => Object.fromEntries(Object.entries(g).map(([id, list]) =>
+        [id, list.map(x => ({ ...x, locs: x.locs.map(k => (k === from ? to : k)) }))])));
+    /** ما كان عليه النموذجُ في رسمته السابقة، و`seat` آخرُ مكانٍ رئيسيٍّ كانت كمّيتُه باسم `primary`. */
+    const lead = useRef({ turn: -1, many: false, name: 'primary', id: '', seat: '' });
+    React.useLayoutEffect(() => {
+        const last = lead.current, same = last.turn === formNo;
+        lead.current = { turn: formNo, many: isMultiLocSel, name: mainName, id: _mainId, seat: mainName === 'primary' ? currentCandidateKey : same ? last.seat : '' };
+        if (!same) return;   // نموذجٌ آخر
+        if (mainName !== 'primary' && !extraLocKeys.includes(mainName)) renamePlace(mainName, 'primary');   // لم يعد من الفروع: كمّيتُه كمّيةُ الرئيسيّ
+        else if (mainName !== 'primary' && last.name === 'primary' && extraLocKeys.includes(last.id)) renamePlace('primary', last.id);   // وفرعٌ كان الرئيسيَّ وأخذ كمّيتَه تبقى له
+        if (!last.many && isMultiLocSel) { keepFirstPlace(last.name); return; }
+        if (!last.many || isMultiLocSel) return;
+        // بقي موقعٌ واحدٌ من عرضٍ لكلّ موقعٍ فيه كمّيتُه: كمّيتُه هو، لا مجموعُ ما كان في المواقع كلِّها.
+        // ومن مُسح عددُه وللموقع الذي أُزيل عددُه: فارغٌ كما تركه صاحبُه.
+        const all = cellFromGroups('__base__', 'primary'), perPlace = (id: string) => (variantLocGroups[id] || []).some(g => qtyGiven(g.qty));
+        if (all !== undefined) { setQuantity(all); setIsUnlimited(false); } else if (perPlace('__base__')) setQuantity('');
+        setVariants(prev => prev.map(v => { const n = cellFromGroups(v.id, 'primary'); return n === undefined && !perPlace(v.id) ? v : { ...v, qty: n }; }));
+    }, [isMultiLocSel, mainName, currentCandidateKey, formNo]);
+    /** موقعٌ يُضاف إلى مواقع العرض. ومن كان الرئيسيَّ قبل أن يحلّ محلّه فرعٌ منها يعود ومعه كمّيتُه. */
+    const addPlace = (c: LocationChip) => {
+        if (mainName !== 'primary' && lead.current.seat === c.key) renamePlace('primary', chipId(c));
+        setExtraLocKeys(prev => [...prev, chipId(c)]);
+    };
     const locationIsExisting = activeLocationKeys.has(currentCandidateKey);
-    // The cap applies on edits too: moving an existing deal to a brand-new
-    // location is blocked if the seller is already at 3 distinct locations.
-    // (If they kept the same location, locationIsExisting is true and the
-    // edit goes through unimpeded.) Admin still bypasses.
-    const wouldExceedLimit = !locationIsExisting
-        && activeLocationKeys.size >= MAX_LOCATIONS
-        && user?.userType !== 'admin';
-
     // Renewal-of-deleted-location case: the seller hit "Renew" on an
     // expired deal whose original location slot got freed because every
     // other deal in that location also expired. The form opens pre-filled
@@ -1340,19 +1313,25 @@ const SellerDashboard: React.FC = () => {
     // and the seller has no idea why. Detect this exact shape so we can
     // show a specific banner with the 3 current location chips for
     // one-tap reassignment.
-    const editingDealRef = editingDealId ? deals.find(d => d.id === editingDealId) : null;
+    const editingDealRef = editingDeal ?? null;
+    /** بعدِّ القاعدة نفسِه (`utils/locationCap`): مواقعُ العروض الأخرى مع مواقع هذا العرض. */
+    const place = placeState({
+        others: otherLocationKeys, mine: [currentCandidateKey, ..._selectedExtraChips.map(c => c.key)],
+        saved: editingDealRef && savedPlace ? dealPlaceKeys(editingDealRef) : null,
+        cap: MAX_LOCATIONS, admin: user?.userType === 'admin', kept: placeKept && !placeOpen, live: editingDealRef?.status === 'active',
+    });
     const editingFromDeletedLocation = !!(
         editingDealRef
         && editingDealRef.status !== 'active'
         && !activeLocationKeys.has(currentCandidateKey)
-        && activeLocationKeys.size >= MAX_LOCATIONS
-        && user?.userType !== 'admin'
+        && place.full
     );
 
     // Shared "adopt this location into the form" helper. Both the renewal
     // banner (Deal source) and the always-on chip picker (LocationChip
     // source) funnel through here so they can't drift.
-    const adoptLocationChip = (c: { locationId?: string | null; regionId?: string | null; cityId?: string | null; lat?: number; lng?: number }) => {
+    const adoptLocationChip = (c: { key?: string; locationId?: string | null; cityId?: string | null; lat?: number; lng?: number; link?: string | null }) => {
+        placeChosen.current = true;
         const lid = c.locationId;
         const isCustom = !lid || lid === 'other' || (typeof lid === 'string' && lid.startsWith('custom_'));
         if (isCustom) {
@@ -1365,14 +1344,15 @@ const SellerDashboard: React.FC = () => {
             }
             setLocationId(lid);
         }
-        if (c.regionId) setSelectedRegion(c.regionId);
-        if (c.cityId) setSelectedCity(c.cityId);
-        if (c.lat != null && c.lng != null) {
-            setMapPos([c.lat, c.lng]);
-        }
-        // Clear any pasted Google Maps link so it doesn't fight the new pin.
-        setGoogleMapsLink('');
-        setLastResolvedLink('');
+        const city = CITIES.find(x => x.id === c.cityId) || (c.lat != null && c.lng != null ? findNearestCity(c.lat, c.lng) : undefined);
+        picked.current = city?.id || '';
+        showCity(city);
+        const at: LatLng | null = c.lat != null && c.lng != null ? [c.lat, c.lng] : null;
+        linkAt.current = null;
+        if (at) setMapPos(at);
+        // رابطُ الفرع نفسِه، ولا يُقرأ: دبّوسُه محفوظ. (كان يُفرَّغ، فيحلّ محلَّه رابطُ المتجر بعد ثوانٍ وينقل العرضَ إليه.)
+        putLink(c.link || '', at);
+        setLastResolvedLink(c.link || '');
     };
     // v12.94 — العرض الجديد يبدأ من موقع التاجر الحقيقي (فرعه الأساسي/الأول) بدل
     // «الرياض» الافتراضية التي كانت تظهر كـ«أساسي» فتربك (بلاغ ناصر: «كيف صارت
@@ -1380,15 +1360,14 @@ const SellerDashboard: React.FC = () => {
     // جديد، ولا يمسّ التعديل، ولا يفرض شيئاً إن كان التاجر قد حدّد موقعاً بالفعل.
     const didAutoLocateRef = React.useRef(false);
     useEffect(() => {
-        if (editingDealId) { didAutoLocateRef.current = true; return; }
-        if (didAutoLocateRef.current) return;
+        if (opened.current || didAutoLocateRef.current) return;
         if (locationId) return; // التاجر (أو أنا) حدّد موقعاً محدداً بالفعل
         const mine = branches.filter(b => b.merchantId === user?.id && b.isActive !== false
             && (b.mapLat != null || (b.locationId && b.locationId !== 'other')));
         if (mine.length === 0) return; // انتظر تحميل الفروع، أو لا فروع → تبقى الافتراضية
         const pick = mine.find(b => b.isPrimary) || mine[0];
         didAutoLocateRef.current = true;
-        adoptLocationChip({ locationId: pick.locationId, regionId: pick.regionId, cityId: pick.cityId, lat: pick.mapLat ?? undefined, lng: pick.mapLng ?? undefined });
+        adoptLocationChip({ locationId: pick.locationId, cityId: pick.cityId, lat: pick.mapLat ?? undefined, lng: pick.mapLng ?? undefined, link: pick.googleMapsLink });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [branches, editingDealId, user?.id, locationId]);
     // Delete confirmation for a saved branch (the X button on a chip).
@@ -1531,8 +1510,10 @@ const SellerDashboard: React.FC = () => {
         // Decode each file sequentially. Successful ones land in the crop
         // queue (and the editor pops as soon as the first one is ready);
         // decode failures get uploaded as-is.
+        const turn = formTurn.current;
         for (const f of toProcess) {
             const decoded = await preDecodeFile(f);
+            if (turn !== formTurn.current) return;
             if (decoded) {
                 setCropQueue(prev => {
                     // Reset the displayed counter to 1 for a fresh batch
@@ -1549,11 +1530,13 @@ const SellerDashboard: React.FC = () => {
 
     // Upload one cropped/original File to storage, then advance the queue.
     const uploadCroppedFile = async (cropped: File) => {
+        const turn = formTurn.current;
         setUploadingImages(true);
         try {
             // 🔴 v17.42 — ما تعذّر رفعُه كان يدخل العرضَ نفسَه نصّاً بمئات الكيلوبايت: يُثقل كلَّ قائمةٍ يظهر فيها ولا مصغّرةَ له،
             //    وصيغةٌ لا يفتحها المتصفّح لا تظهر لأحد. فيُقال سببُه، وما سببُه الاتصالُ يُعاد من هنا والصورةُ كما قصّها.
             const url = await uploadPhotoAsking(cropped, isRTL, customConfirm);
+            if (turn !== formTurn.current) return;   // الصورةُ لعرضٍ أُغلق نموذجُه
             if (url) {
                 setImages(prev => [...prev, url].slice(0, 4));
             } else if (storageService.lastBlockReason === 'nsfw') {
@@ -1565,7 +1548,7 @@ const SellerDashboard: React.FC = () => {
                 customAlert(`❌ ${uploadFailureMessage(isRTL)}`);
             }
         } finally {
-            setUploadingImages(false);
+            if (turn === formTurn.current) setUploadingImages(false);
         }
     };
 
@@ -1634,28 +1617,15 @@ const SellerDashboard: React.FC = () => {
     }, [view, uploadingImages]);
 
     const autoUpdateLocation = (lat: number, lng: number, fromMap = false) => {
+        placeChosen.current = true;
         // النقرة والسحب داخل الخريطة لا يحرّكان الكاميرا، وكل ما عداهما يحرّكها.
         setMapPos([lat, lng], fromMap);
-        
-        // 1. Check if near a known Mall/Market
-        const nearestLoc = findNearestLocation(lat, lng);
-        if (nearestLoc) {
-            setLocationType(nearestLoc.type);
-            setLocationId(nearestLoc.id);
-            setSelectedCity(nearestLoc.cityId);
-            const city = CITIES.find(c => c.id === nearestLoc.cityId);
-            if (city) setSelectedRegion(city.regionId);
-        } else {
-            // 2. Not in a mall, find nearest city
-            const nearestCity = findNearestCity(lat, lng);
-            if (nearestCity) {
-                setSelectedCity(nearestCity.id);
-                setSelectedRegion(nearestCity.regionId);
-            }
-            // Default to "Store" (محل) as requested
-            setLocationType('store');
-            setLocationId('other');
-        }
+
+        const known = findNearestLocation(lat, lng);
+        if (known) picked.current = '';
+        showCity(known ? CITIES.find(c => c.id === known.cityId) : cityFor(lat, lng, picked.current));
+        setLocationType(known ? known.type : 'store');
+        setLocationId(known ? known.id : 'other');
     };
 
     // v11.41 — geolocation via the cross-browser helper so it NEVER hangs on
@@ -1672,12 +1642,14 @@ const SellerDashboard: React.FC = () => {
             return;
         }
         setLocating(true);
+        const turn = formTurn.current;
         try {
             const { lat, lng } = await getCurrentPositionSafe();
+            if (turn !== formTurn.current) return;   // أُغلق النموذجُ الذي سأل، أو فُتح غيرُه
             autoUpdateLocation(lat, lng);
             customAlert(isRTL ? '✅ تم تحديد موقعك!' : '✅ Location captured!');
         } catch (e) {
-            customAlert(geoErrorMessage(e, isRTL));
+            if (turn === formTurn.current) customAlert(geoErrorMessage(e, isRTL));
         } finally {
             setLocating(false);
         }
@@ -1686,13 +1658,32 @@ const SellerDashboard: React.FC = () => {
     const [productsTab, setProductsTab] = useState<'active' | 'expired'>('active');
     const [originTab, setOriginTab] = useState<'active' | 'expired'>('active');
 
+    /** بدايةُ كلّ نموذج: ما عُلّق للذي قبله (رابطٌ يُقرأ، صورةٌ تُقصّ، إغلاقٌ بعد الحفظ) لا يلحق به. */
+    const begin = (deal: Deal | null) => {
+        opened.current = deal;
+        asOpened.current = unsure.current = null;
+        formTurn.current += 1;
+        setFormNo(formTurn.current);
+        stamp.current = Math.max(Date.now(), stamp.current + 1);
+        placeChosen.current = !!deal;
+        picked.current = '';
+        reading.current = null;
+        clearTimeout(leaving.current);
+        setSubmitted(false); setResolvingLink(false); setIsSaving(false); setSubmitMode(null);
+        setCropQueue([]); setCropIndex(0); setUploadingImages(false);
+    };
+
     const resetForm = () => {
+        begin(null);
+        delete (window as any).editSource;
+        didAutoLocateRef.current = false;   // عرضٌ جديدٌ يبدأ من الفرع الرئيسيّ، لا من مكان العرض الذي كان مفتوحاً
+        setLocationId(''); setLocationType('mall'); setGender('all'); setIsUnlimited(false);
         setEditingDealId(null);
         setItemName('');
         setOriginalPrice('');
         setDiscountedPrice('');
         setImages([]);
-        setQuantity('');
+        setQuantity(''); setQuantitySummed(false);
         setSeasonTag(false);
         setOptionGroups([]);
         setVariants([]);
@@ -1717,21 +1708,53 @@ const SellerDashboard: React.FC = () => {
         setExpiryHijriDisplay('');
         // v11.20 — reset Coming Soon scheduling
         setScheduledEnabled(false);
-        setScheduledAt('');
         setStartDateG(''); setStartTimeStr(''); setStartHijriDisplay(''); // v12.55
         setExpiryTimeStr('23:59');
-        setExpiryKept(false); openedStock.current = null;
+        setExpiryKept(false);
+        setSavedPlace(null); setPlaceOpen(false);
 
         // Reset location to shop defaults
-        if (user?.lat && user?.lng) {
-            setMapPos([user.lat, user.lng]);
-        } else {
-            setMapPos([24.7136, 46.6753]);
-        }
-        setGoogleMapsLink(user?.googleMapsLink || '');
+        const start = storeStart(user);
+        linkAt.current = null;
+        setMapPos(start.at);
+        showCity(start.city);
+        putLink(user?.googleMapsLink || '');
+        setLastResolvedLink('');
+    };
+
+    /** إغلاقُ النموذج: يعود من جاء من صفحة متجره إليها، وغيرُه إلى القائمة التي فتح منها. */
+    const closeForm = () => {
+        const toStore = (window as any).editSource === 'store', tab = opened.current && originTab;
+        resetForm();
+        if (toStore) { history.goBack(); return; }
+        setView('products');
+        if (tab) setProductsTab(tab);
+    };
+
+    /** موقعُ العرض كما هو محفوظٌ فيه: عند فتحه، وعند الرجوع إليه. */
+    const openPlace = (deal: Deal) => {
+        reading.current = null;   // جوابُ رابطٍ سُئل عنه قبل هذا لا يخصّه
+        setResolvingLink(false);
+        const known = LOCATIONS.find(l => l.id === deal.locationId);
+        const at = deal.mapLocation || known;
+        const city = CITIES.find(c => c.id === (deal.city || known?.cityId)) || (at && findNearestCity(at.lat, at.lng));
+        const pin = at || city;
+        const now = {
+            link: deal.googleMapsLink || '', region: city?.regionId || '', city: city?.id || '',
+            id: deal.locationId || 'other', pin: pin ? [pin.lat, pin.lng] as LatLng : RIYADH,
+        };
+        picked.current = now.city;
+        setSelectedRegion(now.region); setSelectedCity(now.city);
+        linkAt.current = null;
+        setMapPos(now.pin);
+        putLink(now.link, deal.mapLocation ? now.pin : null); setLastResolvedLink(now.link);
+        setLocationId(now.id); setLocationType(known ? known.type : 'store');
+        setPlaceOpen(false);
+        setSavedPlace(deal.mapLocation || deal.city || known ? now : null);   // بلا مكانٍ ولا مدينةٍ لا يُقال «باقٍ»: تُفتح الحقولُ ليحدّده
     };
 
     const handleEdit = (deal: Deal, forceOrigin?: 'active' | 'expired') => {
+        begin(deal);
         _skipTrimNoticeRef.current = _trimNoticeRef.current = null; // كلُّ فتحٍ يقول ما نُزع فيه
         setOriginTab(forceOrigin || productsTab);
         setEditingDealId(deal.id);
@@ -1740,13 +1763,13 @@ const SellerDashboard: React.FC = () => {
         setOriginalPrice(deal.originalPrice.toString());
         setDiscountedPrice(deal.discountedPrice.toString());
         setQuantity(deal.quantity === 'unlimited' ? '' : (deal.onHand ?? deal.quantity)); // v15.02 — الكامل لا المتاح
-        setIsUnlimited(deal.quantity === 'unlimited');
+        setIsUnlimited(deal.quantity === 'unlimited'); setQuantitySummed(false);
         setMaxPerBooking(deal.maxPerBooking || '');
         setMaxBookingsPerBuyer(deal.maxBookingsPerBuyer || '');
         setRebookCooldownMinutes(deal.rebookCooldownMinutes || 0);
-        setSeasonTag(!!deal.seasonId); // v12.48 — وسم الموسم الحالي للعرض
+        setSeasonTag(!!deal.seasonId && deal.seasonId === platformSettings.seasonCampaign?.seasonId); // v12.48 — وسم الموسم الحالي للعرض
         setOptionGroups(deal.options ? JSON.parse(JSON.stringify(deal.options)) : []); // v12.53 — نسخة قابلة للتحرير
-        setVariants(deal.variants ? JSON.parse(JSON.stringify(deal.variants)).map((v: DealVariant) => ({ ...v, qty: v.onHand ?? v.qty })) : []); // v12.61 نسخ المنتج · v15.02 الكامل لا المتاح
+        setVariants(deal.variants ? JSON.parse(JSON.stringify(deal.variants)).map((v: DealVariant) => ({ ...v, qty: qtyGiven(v.qty) ? v.onHand ?? v.qty : undefined })) : []); // v12.61 نسخ المنتج · v15.02 الكامل لا المتاح
         setVariantsOpen(!!(deal.variants && deal.variants.length)); // v12.92 — افتح الأقسام المعبّأة عند التعديل
         setOptionsOpen(!!(deal.options && deal.options.length));
         setPosSku(deal.posSku || ''); // v12.88 — رمز الكاشير للمنتج الأساسي
@@ -1760,7 +1783,8 @@ const SellerDashboard: React.FC = () => {
             const noVariants = !(deal.variants && deal.variants.length);
             for (const l of deal.locations) {
                 // أنواع×مواقع → variantQtys
-                const vq = (l.variantOnHand && typeof l.variantOnHand === 'object') ? l.variantOnHand : ((l.variantQtys && typeof l.variantQtys === 'object') ? l.variantQtys : {}); // v15.02 — الكامل أوّلاً
+                const vq = (l.variantQtys && typeof l.variantQtys === 'object') ? { ...l.variantQtys } : {};
+                for (const id of Object.keys(vq)) vq[id] = l.variantOnHand?.[id] ?? vq[id];   // v15.02 — الكامل لا المتاح
                 for (const vId of Object.keys(vq)) {
                     // 🔴 v15.34 — كان `qv > 0` فيُسقط الصفرَ المحفوظ عند فتح
                     //    العرض ⇒ يعود الفرعُ «بلا حدّ» (الشرحُ في utils/locationQty.ts).
@@ -1787,7 +1811,6 @@ const SellerDashboard: React.FC = () => {
             setExtraLocKeys([]); setDealPlaces([]); setVariantLocGroups({});
         }
 
-        openedStock.current = fullStock(deal);
         openExpiry(deal);
 
         // v11.20 — restore Coming Soon scheduling when editing.
@@ -1798,77 +1821,33 @@ const SellerDashboard: React.FC = () => {
             const d = new Date(deal.startsAt);
             const pad = (n: number) => n.toString().padStart(2, '0');
             const g = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-            setScheduledAt(`${g}T${pad(d.getHours())}:${pad(d.getMinutes())}`);
             // v12.55 — المنتقي الموحد: تاريخ + وقت + العرض الهجري
             setStartDateG(g);
             setStartTimeStr(`${pad(d.getHours())}:${pad(d.getMinutes())}`);
             setStartHijriDisplay(hijriOf(g));
         } else {
             setScheduledEnabled(false);
-            setScheduledAt('');
             setStartDateG(''); setStartTimeStr(''); setStartHijriDisplay('');
         }
 
         setCategory(deal.category);
-        setGender(deal.gender);
+        setGender(deal.gender || 'all');
         setSize(deal.size || '');
         setDescription(deal.description);
         const _dw = hasWindows(deal.dailyWindows);
         setWindowsOn(_dw);
         setWinShifts(_dw ? windowsOf(deal.dailyWindows) : [['09:00', '14:00']]);
         setImages(deal.images);
-        setGoogleMapsLink(deal.googleMapsLink || '');
-        setLastResolvedLink(deal.googleMapsLink || '');
-        
-        // Restore Location State
-        if (deal.mapLocation) {
-            setMapPos([deal.mapLocation.lat, deal.mapLocation.lng]);
-        }
-        
-        if (deal.locationId) {
-            setLocationId(deal.locationId);
-            // Try to find the city/region from the locationId
-            const foundLoc = LOCATIONS.find(l => l.id === deal.locationId);
-            if (foundLoc) {
-                setLocationType(foundLoc.type);
-                setSelectedCity(foundLoc.cityId);
-                const city = CITIES.find(c => c.id === foundLoc.cityId);
-                if (city) setSelectedRegion(city.regionId);
-            } else if (deal.locationId.startsWith('custom_')) {
-                setLocationType('store');
-                // For custom locations, we rely on the saved lat/lng to find the nearest city
-                if (deal.mapLocation) {
-                    const nearestCity = findNearestCity(deal.mapLocation.lat, deal.mapLocation.lng);
-                    if (nearestCity) {
-                        setSelectedCity(nearestCity.id);
-                        setSelectedRegion(nearestCity.regionId);
-                    }
-                }
-            }
-        }
-        
+        openPlace(deal);
+
         setView('form');
         window.scrollTo({ top: 0, behavior: 'auto' });
     };
 
-    const submitAction = async (stayOnForm: boolean, forcePublish: boolean = true) => {
-        if (isSaving) return;
-
-        // === SYNCHRONOUS VALIDATION FIRST — no spinner, no network ===
-        // The previous flow flipped isSaving=true, then waited up to 5s
-        // resolving the Maps link, THEN ran validation. So if any field
-        // was missing the user stared at a spinner for 5 seconds before
-        // seeing an alert. Validate everything cheap first — only enter
-        // the saving state once we know we're actually going to write.
-        const existingDeal = editingDeal ?? null;
-        const keepEnd = expiryKept && !!existingDeal;
-        if (keepEnd && !isSpanRunning(existingDeal!)) {   // انتهت والنموذجُ مفتوح
-            openExpiry(existingDeal!);
-            await customAlert(endedWhileEditingText(isRTL));
-            return;
-        }
-
-        const rawQuantity = isUnlimited ? 'unlimited' : (Number(normalizeArabicNumerals(quantity.toString())) || 0);
+    /** أرقامُ الكمّية والمدّة كما كُتبت في خاناتها. */
+    const typedNumbers = () => {
+        // نوعٌ بلا كمّيةٍ مفتوح ⇒ لا مجموعَ يُحفظ. 🪤 كان آخرُ مجموعٍ يبقى سقفاً للعرض كلِّه لا يراه التاجر
+        const rawQuantity = variantQtySum ?? (isUnlimited || (variantsDriving && quantitySummed) ? 'unlimited' : (Number(normalizeArabicNumerals(quantity.toString())) || 0));
         // Time-based offers (hours/duration/date) without an explicit quantity
         // are treated as unlimited stock — the timer is what ends them, not a
         // sold-out counter. If the seller picks 'stock' mode the validator
@@ -1878,6 +1857,277 @@ const SellerDashboard: React.FC = () => {
             : rawQuantity;
         const finalDays = days ? Number(normalizeArabicNumerals(days)) : 0;
         const finalHours = expiryHours ? Number(normalizeArabicNumerals(expiryHours)) : 0;
+        return { rawQuantity, finalQuantity, finalHours, finalDays };
+    };
+
+    /**
+     * العرضُ كما يُكتب من النموذج الآن. ما لا يُمرَّر يُقرأ من خاناته: `lat/lng/placeId/cityId/link` من رابطٍ قُرئ عند الحفظ،
+     * و`dropped/baseQty/varQty` ما نُزع بعد سؤال التاجر. وما فُتح عليه النموذجُ مأخوذٌ من لحظة فتحه (`opened`) لا ممّا
+     * صار إليه: يُركَّب مرّةً عند الفتح ومرّةً عند الحفظ، ولا يُكتب إلّا الفرقُ بينهما.
+     */
+    const compose = ({ lat = mapPos[0], lng = mapPos[1], placeId = locationId, cityId = selectedCity, link = googleMapsLink, dropped = new Set<string>(), baseQty, varQty = {}, startsAt, was = opened.current, stamped = stamp.current }: {
+        lat?: number; lng?: number; placeId?: string; cityId?: string; link?: string; dropped?: ReadonlySet<string>;
+        baseQty?: number | 'unlimited'; varQty?: Record<string, number | undefined>; startsAt?: number; was?: Deal | null; stamped?: number;
+    } = {}): Deal => {
+        const keepEnd = expiryKept && !!was;
+        const { finalQuantity, finalHours, finalDays } = typedNumbers(), season = platformSettings.seasonCampaign?.seasonId;
+        const calcExpiryMinutes = () => {
+            if (expiryType === 'hours') {
+                return finalHours * 60;
+            }
+            if (expiryType === 'date') {
+                // v11.21 — anchor a date-based expiry to the scheduled launch
+                // (if any) so a Coming Soon deal expires EXACTLY on the picked
+                // date instead of drifting past it. `startsAt` is
+                // undefined for non-scheduled deals → falls back to now, which
+                // preserves the original behaviour.
+                // v12.54 — التاريخ + وقت اليوم الذي اختاره التاجر (بتوقيت جهازه
+                // المحلي — new Date('YYYY-MM-DD') وحدها كانت منتصف ليل UTC).
+                const anchor = startsAt ?? Date.now();
+                const t = /^\d{2}:\d{2}$/.test(expiryTimeStr) ? expiryTimeStr : '23:59';
+                if (expiryGregorian) {
+                    return Math.max(1, Math.floor((new Date(`${expiryGregorian}T${t}:00`).getTime() - anchor) / 60000));
+                }
+            }
+            return expiryType === 'stock' || !finalDays ? 525600 : finalDays * 24 * 60;   // «بالكمية» لا موعدَ لها، ولو بقي في خانة الأيام رقم
+        };
+
+        const normOrig = Number(normalizeArabicNumerals((cheapest ?? originalPrice).toString())) || 0;
+        const normDisc = Number(normalizeArabicNumerals((cheapest ?? discountedPrice).toString())) || 0;
+        const discountPerc = normOrig > 0 ? Math.round((1 - normDisc / normOrig) * 100) : 0;
+
+        const known = LOCATIONS.find(l => l.id === placeId);
+        const city = CITIES.find(c => c.id === (known ? known.cityId : cityId));
+        const near = city || selectedRegion ? undefined : findNearestCity(lat, lng);
+        /** مكانُ العرض: كما هو محفوظٌ فيه ما لم يطلب التاجرُ تغييرَه، وإلّا فما على الشاشة — والمدينةُ التي اختارها لا يبدّلها الدبّوس. */
+        const place = was && placeKept
+            ? { locationId: was.locationId, region: was.region, city: was.city, googleMapsLink: was.googleMapsLink, mapLocation: was.mapLocation }
+            : {
+                locationId: !placeId || placeId === 'other' ? `custom_${stamped}` : placeId,
+                region: city?.regionId || selectedRegion || near?.regionId, city: city?.id || near?.id,
+                googleMapsLink: link, mapLocation: { lat, lng },
+            };
+
+        // v12.91/93 — العرض الواحد في عدة مواقع: نبني قائمة المواقع (الأساسي +
+        // الفروع المختارة). في وضع «كمية لكل موقع» كل فرع كميته أو «مفتوح» (بلا
+        // حقل كمية = بلا حد). لو كل الفروع مسقوفة → الكمية الإجمالية = مجموعها؛ لو
+        // فيها مفتوح → الإجمالي «غير محدود» (ينتهي بالوقت) والفروع المسقوفة تفرض سقفها.
+        // v15.33 — `setExtraLocKeys` لا تُحدّث المُغلِقَ داخل نفس النداء، فالإسقاط
+        // يُطبَّق هنا صراحةً وإلا حُفظ الموقعُ الذي وافق التاجر على حذفه.
+        const multiOthers = mergedLocationChips.filter(c => c.key !== currentCandidateKey
+            && extraLocKeys.includes(chipId(c)) && !dropped.has(chipId(c)));
+        const isMultiLoc = multiOthers.length > 0;
+        const allBranchKeys = ['primary', ...multiOthers.map(chipId)];
+        // v13.03 — «مجموعات الكمية»: مصفوفة نوع×فرع مصدرها variantLocGroups (لا الشبكة).
+        //  • تُفعّل مع أنواع + عدة مواقع. خلية = كمية النوع في الفرع (>0) أو مفتوح.
+        //  • كمية الفرع (quantity) تُكتب فقط إن كانت كل خلاياه مسقوفة (لا انحراف بالقاعدة).
+        //  • منتج واحد بعدة مواقع = مخزون مشترك (loc_qty_mode='shared'، بلا كمية للفرع).
+        const varIdsSave = completeVariants.map(v => v.id);
+        const matrixActive = isMultiLoc && varIdsSave.length > 0;
+        const cellSave = (k: string, vId: string): number | undefined => cellFromGroups(vId, k);
+        const branchVarQtysSave = (k: string): Record<string, number> | undefined => {
+            const o: Record<string, number> = {};
+            for (const vId of varIdsSave) { const c = cellSave(k, vId); if (c !== undefined) o[vId] = c; }
+            return Object.keys(o).length ? o : undefined;
+        };
+        const branchAllCappedSave = (k: string) => varIdsSave.every(vId => cellSave(k, vId) !== undefined);
+        const branchCellSum = (k: string) => varIdsSave.reduce((s, vId) => s + (cellSave(k, vId) || 0), 0);
+        // v13.06 — «مجموعات كمية» للمنتج الواحد (بلا أنواع) عبر عدة مواقع (طلب ناصر):
+        // تُسطَّح إلى locations[branch].quantity (آلية v12.91)، والفرع غير المُغطّى = مفتوح.
+        const baseKey = '__base__';
+        const baseCellOf = (k: string): number | undefined => cellFromGroups(baseKey, k);
+        const baseGroupsActive = !matrixActive && isMultiLoc && allBranchKeys.some(k => baseCellOf(k) !== undefined);
+        const capFields = (k: string) => {
+            if (matrixActive) {
+                const vq = branchVarQtysSave(k);
+                const qty = branchAllCappedSave(k) ? branchCellSum(k) : undefined;
+                return {
+                    ...(vq ? { variantQtys: vq } : {}),
+                    // v15.33 — صفرٌ يُكتب. حذفُ المفتاح يعني «مفتوح» في حارس القاعدة
+                    // (`e ? 'variantQtys'`)، فإسقاطُ الصفر كان يفتح الفرع بلا حدّ.
+                    ...(qty !== undefined ? { quantity: qty, initialQuantity: qty } : {}),
+                };
+            }
+            if (baseGroupsActive) {
+                const q = baseCellOf(k);
+                return (q !== undefined) ? { quantity: q, initialQuantity: q } : {}; // غير مُغطّى = مفتوح · والصفر مُغطّى (v15.33)
+            }
+            return {}; // منتج واحد متعدد المواقع بلا مجموعات = مخزون مشترك عام
+        };
+        const multiAllCapped = matrixActive
+            ? allBranchKeys.every(k => branchAllCappedSave(k))
+            : (baseGroupsActive && allBranchKeys.every(k => baseCellOf(k) !== undefined));
+        let dealLocations: DealLocation[] | undefined;
+        if (isMultiLoc) {
+            // v13.16 — الاسم الذي سمّاه التاجر لهذا الفرع (إن كان محفوظاً) يسبق
+            // الاسم المشتق من المول/المدينة، فيرى المشتري «فرع حي الريان».
+            const primaryName = mergedLocationChips.find(c => c.key === currentCandidateKey && c.branchId)?.label
+                || (placeKept && was?.locations?.find(l => l.id === 'primary')?.name)
+                || known?.name
+                || (selectedCity ? (CITIES.find(c => c.id === selectedCity)?.name || '') : '')
+                || (isRTL ? 'الموقع الأساسي' : 'Primary');
+            const primaryLoc: DealLocation = {
+                id: 'primary',
+                locationId: known?.id ?? (was && placeKept ? was.locationId : null),
+                name: primaryName,
+                lat: place.mapLocation?.lat ?? lat, lng: place.mapLocation?.lng ?? lng,
+                region: place.region, city: place.city,
+                googleMapsLink: place.googleMapsLink || null,
+                ...capFields('primary'),
+            };
+            const rest: DealLocation[] = multiOthers.map(c => {
+                const cid = chipId(c), before = was?.locations?.find(l => l.id === cid);
+                return {
+                    id: cid,
+                    locationId: c.locationId || null,
+                    name: (!c.branchId && before?.name) || c.label,
+                    lat: c.lat, lng: c.lng,
+                    region: c.regionId || undefined, city: c.cityId || undefined,
+                    ...(before?.googleMapsLink && locKey(before.locationId, before.lat, before.lng) === c.key && { googleMapsLink: before.googleMapsLink }),
+                    ...capFields(cid),
+                };
+            });
+            // بترتيبها المحفوظ: قائمةُ الفروع تصل متأخّرةً وبأيّ ترتيب، وليس ذلك تغييراً من التاجر
+            const turn = (l: DealLocation) => { const i = was?.locations?.findIndex(x => x.id === l.id) ?? -1; return i < 0 ? 1e6 : i; };
+            dealLocations = [primaryLoc, ...rest.sort((a, b) => turn(a) - turn(b))];
+        }
+        // الكمية الإجمالية:
+        // v13.03 — مع المصفوفة (أنواع×مواقع): مجموع الخلايا إن غُطّي الكل، وإلا غير محدود.
+        // v13.06 — مع مجموعات المنتج الواحد لكل موقع: مجموع كميات الفروع إن غُطّي الكل، وإلا غير محدود.
+        //          غير ذلك (منتج واحد بموقع/عدة مواقع مشترك): الكمية العامة كما هي.
+        const effQuantity: number | 'unlimited' = matrixActive
+            ? (multiAllCapped ? allBranchKeys.reduce((s, k) => s + branchCellSum(k), 0) : variantQtySum == null ? baseQty ?? finalQuantity : 'unlimited')
+            : baseGroupsActive
+                ? (multiAllCapped ? allBranchKeys.reduce((s, k) => s + (baseCellOf(k) || 0), 0) : 'unlimited')
+                : baseQty ?? finalQuantity;
+
+        return {
+            id: was?.id || String(stamped),
+            storeId: user?.id || was?.storeId || 'manual',
+            shopName,
+            itemName: itemName.trim(),
+            category: category as Category,
+            gender,
+            size,
+            originalPrice: normOrig,
+            discountedPrice: normDisc,
+            discountPercentage: Math.max(0, Math.min(100, discountPerc)),
+            images,
+            description: validationService.sanitizeText(description, 1000),
+            ...place,
+            // v12.91 — مواقع العرض المتعددة (undefined = موقع واحد كالمعتاد)
+            locations: dealLocations,
+            // v13.03 — الوضع مشتقّ: أنواع+عدة مواقع = per_location (خلايا variantQtys)؛
+            // منتج واحد بعدة مواقع = shared (مخزون عام)؛ موقع واحد = undefined.
+            locQtyMode: isMultiLoc ? ((matrixActive || baseGroupsActive) ? 'per_location' : 'shared') : undefined,
+            reliabilityScore: was?.reliabilityScore ?? 100,
+            // v17.47 — العمرُ يُكتب معاً أو يبقى معاً: الوقتُ الباقي كما هو، والمدّةُ
+            // الجديدة من لحظة الحفظ. (وعرضٌ انطلق لا يعود إلى المستقبل إلّا بموعدٍ يختاره.)
+            ...(keepEnd ? keepSpan(was!, startsAt) : {
+                expiresInMinutes: calcExpiryMinutes(),
+                expiryType,
+                expiryDate: expiryType === 'date' ? (expiryGregorian || undefined) : undefined,
+                createdAt: Date.now(),
+                startsAt,
+            }),
+            dailyWindows: windowsOn && windowsAllowed(expiryType) ? buildDailyWindows(winShifts) : null,  // v17.25 — «بالأيام»/«بالتاريخ» وحدهما
+            ...(keepEnd ? keptStock(was!, effQuantity) : { quantity: effQuantity, initialQuantity: effQuantity }),
+            ratings: was?.ratings ?? [],
+            status: was?.status ?? 'active',
+            // v12.28 — حدود الحجز: undefined = بلا حد (يُحفظ NULL في القاعدة)
+            maxPerBooking: Number(normalizeArabicNumerals(String(maxPerBooking))) || undefined,
+            maxBookingsPerBuyer: Number(normalizeArabicNumerals(String(maxBookingsPerBuyer))) || undefined,
+            rebookCooldownMinutes: rebookCooldownMinutes || undefined,
+            // v12.48 — وسم حملة الموسم: وسم جديد فقط داخل نافذة التجار المفتوحة؛
+            // عرض موسوم سابقاً يحتفظ بوسمه القائم (يمرّ من الحارس لأنه لم يتغير)،
+            // وإيقاف التوغل يزيل الوسم (مسموح دائماً).
+            // v17.54 — والمفتاحُ للموسم المفتوح وحده: وسمُ موسمٍ مضى كان يُظهره مشغّلاً، ولا يدخل به العرضُ صفحةَ الموسم الجديد
+            seasonId: seasonTag
+                ? (was?.seasonId === season || campaignSellerOpen(platformSettings.seasonCampaign) ? season : undefined)
+                : undefined,
+            // v12.53 — تُحفظ الأقسام المكتملة فقط (عنوان + خيارٌ بنصّ)؛ وv16.91 تمنع بلوغَ هذا السطر بقسمٍ بلا عنوان
+            options: (() => {
+                const cleaned = optionGroups
+                    .map(g => ({
+                        ...g,
+                        title: g.title.trim(),
+                        choices: g.choices
+                            .map(c => ({ ...c, label: c.label.trim(), qty: qtyGiven(c.qty) ? Number(c.qty) : undefined, posSku: (c.posSku || '').trim() || undefined }))
+                            .filter(c => c.label),
+                    }))
+                    .filter(g => g.title && g.choices.length > 0);
+                return cleaned.length ? cleaned : undefined;
+            })(),
+            // v12.61-62 — نسخ المنتج (تجريبي): تُحفظ النسخ المكتملة فقط
+            // (اسم + سعر أصلي + سعر بعد الخصم)
+            variants: (() => {
+                const cleaned = variants
+                    .map(v => ({
+                        ...v,
+                        label: v.label.trim(),
+                        price: Number(v.price) || 0,
+                        // السعرُ الأصليُّ يساوي السعرَ: العمودُ قائمٌ والفواتيرُ المجمّدة تقرؤه.
+                        originalPrice: Number(v.price) || undefined,
+                        // v12.94/97 — عند «كمية لكل موقع»: بلا مصفوفة تُلغى كمية النوع
+                        // العامة (المخزون لكل فرع). مع مصفوفة نوع×فرع نضبط كمية النوع
+                        // العامة = مجموع خلاياه عبر الفروع — لكن فقط إن كانت كل خلاياه
+                        // مسقوفة (وإلا يبقى النوع «مفتوحاً» بلا سقف عام) ليبقى الخصم في
+                        // القاعدة متسقاً (خلية + كمية النوع العامة تنخفضان معاً بنفس القدر).
+                        qty: matrixActive
+                            ? (allBranchKeys.every(k => cellSave(k, v.id) !== undefined)
+                                ? allBranchKeys.reduce((s, k) => s + (cellSave(k, v.id) || 0), 0)
+                                : undefined)
+                            : varQty[v.id] ?? (qtyGiven(v.qty) ? Number(v.qty) : undefined),
+                        imageIndex: (typeof v.imageIndex === 'number' && v.imageIndex >= 0 && v.imageIndex < images.length) ? v.imageIndex : undefined,
+                        posSku: (v.posSku || '').trim() || undefined, // v12.88 — رمز الكاشير
+                    }))
+                    .filter(v => v.label && v.price > 0);
+                return cleaned.length ? cleaned : undefined;
+            })(),
+            // v12.88 — رمز الكاشير (SKU) للمنتج الأساسي
+            posSku: posSku.trim() || undefined
+        };
+    };
+    const typedNow = (): Typed => ({
+        time: JSON.stringify([expiryKept, expiryType, days, expiryHours, expiryGregorian, expiryTimeStr]),
+        // كمّيةُ العرض ذي الأنواع مجموعُها: خانتُها تُملأ منها بعد فتحه، وليس ذلك لمساً
+        stock: JSON.stringify([variantQtySum ?? (isUnlimited || (variantsDriving && quantitySummed) || quantity), variants.map(v => [v.id, v.qty]), variantLocGroups]),
+        place: JSON.stringify([placeTurn.current, locationId, selectedRegion, selectedCity, googleMapsLink]),
+    });
+    // ما يكتبه حفظُه لو لم يُمسّ، برسمة فتحه نفسِها قبل أن يغيّر أحدٌ شيئاً.
+    React.useEffect(() => {
+        const deal = opened.current, drawn = deal && compose({ startsAt: scheduledEnabled ? new Date(scheduledAt).getTime() : undefined });
+        asOpened.current = drawn && { ...drawn, locations: placesAsStored(drawn.locations, deal!.locations) };
+        typedThen.current = typedNow();
+    }, [formNo]);
+
+    const submitAction = async (stayOnForm: boolean, forcePublish: boolean = true) => {
+        if (isSaving || submitted) return;
+        // ما يُقرأ بعد انتظارٍ قد يخصّ نموذجاً فُتح أثناءه: يُحفظ الآن ما يخصّ هذا
+        const turn = formTurn.current, here = () => turn === formTurn.current, opening = opened.current, city = picked.current, missed = unsure.current, stamped = stamp.current;
+        /** ما يُقال بعد أن بدأ الحفظ: ومن ترك النموذجَ قبله يُقال له باسم عرضه. */
+        const say = (text: string) => customAlert(here() ? text : leftFormText(itemName.trim(), !opening, text, isRTL));
+
+        // === SYNCHRONOUS VALIDATION FIRST — no spinner, no network ===
+        // The previous flow flipped isSaving=true, then waited up to 5s
+        // resolving the Maps link, THEN ran validation. So if any field
+        // was missing the user stared at a spinner for 5 seconds before
+        // seeing an alert. Validate everything cheap first — only enter
+        // the saving state once we know we're actually going to write.
+        const existingDeal = editingDeal ?? null;
+        const keepEnd = expiryKept && !!existingDeal, now = typedNow(), then = typedThen.current ?? now;
+        const was = existingDeal && (asOpened.current ? baselineOf(asOpened.current, opened.current ?? existingDeal, then, now, !keepEnd && (forcePublish || then.time !== now.time)) : existingDeal);
+        if (uploadingImages) {   // كان الحفظُ ينجح والصورةُ لا تُكتب
+            await customAlert(isRTL ? '📷 الصورة ما زالت تُرفع. احفظ بعد أن تظهر بين صور العرض.' : '📷 The photo is still uploading. Save once it appears with the deal’s photos.');
+            return;
+        }
+        if (keepEnd && !isSpanRunning(existingDeal!)) {   // انتهت والنموذجُ مفتوح
+            openExpiry(existingDeal!);
+            await customAlert(endedWhileEditingText(isRTL));
+            return;
+        }
+
+        const { rawQuantity, finalQuantity, finalHours, finalDays } = typedNumbers();
         const hasDate = expiryType === 'date' && expiryGregorian;
         const hasHours = expiryType === 'hours' && finalHours > 0;
         const hasDuration = expiryType === 'duration' && finalDays > 0;
@@ -1899,7 +2149,9 @@ const SellerDashboard: React.FC = () => {
             ? planLocationDrop({ extras: _multiOthersRaw.map(c => ({ key: chipId(c), label: c.label })), variantIds: completeVariants.map(v => v.id), cell: cellFromGroups })
             : null;
         if (_plan) {
-            if (!(await customConfirm(dropAskText(_plan.names, isRTL)))) { await customAlert(dropKeepText(isRTL)); return; }
+            // بحذفه قد يبقى مكانٌ واحدٌ يُطرح منه محجوزُه: يُقال هنا، فالسطرُ الذي يقوله تحت الكمّية لم يظهر بعد
+            const there = existingDeal ? heldAway(existingDeal, compose({ dropped: new Set(_plan.dropKeys), baseQty: _plan.qtyOverride, varQty: _plan.varQtyOverride, was: opening, stamped })) : 0;
+            if (!(await customConfirm(dropAskText(_plan.names, isRTL, there)))) { await customAlert(dropKeepText(isRTL)); return; }
             _plan.dropKeys.forEach(k => _droppedLocKeys.add(k));
             if (_plan.qtyOverride !== undefined) { _qtyOverride = _plan.qtyOverride; setQuantity(_plan.qtyOverride); }
             Object.assign(_varQtyOverride, _plan.varQtyOverride);
@@ -1907,6 +2159,13 @@ const SellerDashboard: React.FC = () => {
             setExtraLocKeys(prev => prev.filter(k => !_droppedLocKeys.has(k)));
         }
 
+        const trimmed = { dropped: _droppedLocKeys, baseQty: _qtyOverride, varQty: _varQtyOverride, was: opening, stamped };
+        /** ما غيّره التاجرُ في هذه الأعمدة؟ ما لم يلمسه لا يُحاكَم من جديد: لا يُطلب منه تغييرُ وصفٍ قديم ليبدّل صورة. */
+        const touched = (now: Deal, ...columns: (keyof ReturnType<typeof dealRow>)[]) => {
+            const changed = was && changedColumns(was, now);
+            return !changed || columns.some(c => c in changed);
+        };
+        const typed = compose(trimmed);
         const _multiOthersEarly = _multiOthersRaw.filter(c => !_droppedLocKeys.has(chipId(c)));
         const _isMultiLocEarly = _multiOthersEarly.length > 0;
         const _multiKeysEarly = ['primary', ..._multiOthersEarly.map(chipId)];
@@ -1941,7 +2200,7 @@ const SellerDashboard: React.FC = () => {
         // نهائياً؛ هذا الفحص يمنع الرحلة الضائعة ويشرح السبب بدقة قبل الحفظ.
         {
             const _dealLocCount = 1 + _multiOthersEarly.length;
-            if (_dealLocCount > MAX_LOCATIONS) {
+            if (user?.userType !== 'admin' && _dealLocCount > MAX_LOCATIONS) {
                 await customAlert(dealOverCapText(_dealLocCount, MAX_LOCATIONS, 'form', isRTL));
                 return;
             }
@@ -1966,14 +2225,16 @@ const SellerDashboard: React.FC = () => {
         // 🔴 v16.79 — كان يشترط لكلّ نوعٍ «سعراً أصلياً أعلى»، وقد سقط السعرُ
         // الأصليُّ ⇒ الشرطُ القديم كان سيرفض **كلّ** عرضٍ له أنواع. وما بقي
         // له معنى: سعرٌ موجبٌ لكلّ نوع.
+        const stored = (v: DealVariant) => !touched(typed, 'variants') && existingDeal?.variants?.some(x => x.id === v.id && x.label === v.label && Number(x.price) === Number(v.price) && (x.onHand ?? x.qty) === v.qty);
+        const half = variants.find(v => !completeVariants.includes(v) && (v.label.trim() || Number(v.price) > 0 || qtyGiven(v.qty)) && !stored(v));
+        if (half) {   // كان يسقط من العرض بصمتٍ فوق «تم الحفظ بنجاح»
+            const name = half.label.trim();
+            await customAlert(name
+                ? (isRTL ? `⛔ النوع «${name}»: اكتب سعراً أكبر من صفر، أو احذف النوع.` : `⛔ Version “${name}”: enter a price greater than zero, or delete it.`)
+                : (isRTL ? '⛔ في الأنواع نوعٌ بلا اسم: اكتب اسمه، أو احذفه.' : '⛔ One of the versions has no name: name it, or delete it.'));
+            return;
+        }
         if (completeVariants.length) {
-            const badPrice = completeVariants.find(v => !(Number(v.price) > 0));
-            if (badPrice) {
-                await customAlert(isRTL
-                    ? `⛔ النوع «${badPrice.label}»: اكتب سعراً أكبر من صفر.`
-                    : `⛔ Version "${badPrice.label}": enter a price greater than zero.`);
-                return;
-            }
             const withQty = completeVariants.filter(v => qtyGiven(v.qty));
             // v12.63 (قاعدة ناصر): انتهاء «بالكمية» = كمية كل نسخة إلزامية (المجموع
             // = الكمية الإجمالية). v12.87 (تصويب ناصر): مع انتهاء بالساعات/الأيام/
@@ -1982,7 +2243,8 @@ const SellerDashboard: React.FC = () => {
             // «الكل أو لا شيء» إلا في وضع «بالكمية».
             // v13.03 — مع عدة مواقع كمية النوع تُدار عبر «مجموعات الكمية» لا هنا،
             // فنتجاوز فحص كمية النوع العامة (يُغطّى بفحص «كل الخلايا مسقوفة» أدناه).
-            if (expiryType === 'stock' && !_matrixEarly && withQty.length !== completeVariants.length) {
+            if (expiryType === 'stock' && !_matrixEarly && withQty.length !== completeVariants.length
+                && touched(typed, 'variants', 'expiry_type', 'locations')) {
                 await customAlert(isRTL
                     ? '⛔ نظام الانتهاء «بالكمية» مفعّل: حدد كمية لكل نوع — المجموع يصبح الكمية الإجمالية تلقائياً. (أو غيّر نظام الانتهاء إلى الساعات/الأيام/التاريخ لتصبح الكميات اختيارية.)'
                     : '⛔ Stock-based expiry is on: set a qty for EVERY variant — the sum becomes the deal total. (Or switch expiry to hours/days/date to make quantities optional.)');
@@ -2003,11 +2265,13 @@ const SellerDashboard: React.FC = () => {
 
         // v17.47 — ما نفدت كمّيتُه لا يعود إلّا بكمّية: كان الصفرُ مع مدّةٍ زمنيّة
         // يُحفظ «لامحدود» بصمت، فيُباع ما ليس عند التاجر.
-        const _nextQty: number | 'unlimited' = (_matrixEarly || _baseEarly) ? (_multiAllCapped ? _multiSumEarly : 'unlimited') : _effBaseQty;
-        const _typedZero = !isUnlimited && variants.length === 0 && !_isMultiLocEarly && quantity !== '' && rawQuantity === 0;
-        const _held = stockGap(existingDeal, _typedZero ? 0 : _nextQty);
-        if (_held !== null) { await customAlert(stockGapText(_held, isRTL)); return; }
-        if (_typedZero) { await customAlert(zeroStockText(isRTL)); return; }
+        const _nextQty: number | 'unlimited' = (_matrixEarly || _baseEarly) ? (_multiAllCapped ? _multiSumEarly : _matrixEarly && stockOfTypes ? _effBaseQty : 'unlimited') : _effBaseQty;
+        const _typedZero = !isUnlimited && !(_matrixEarly && !stockOfTypes) && !_baseEarly && (variantQtySum ?? (variantsDriving && !stockOfTypes ? null : quantity !== '' && rawQuantity)) === 0;
+        if (_typedZero) {
+            const held = stockGap(existingDeal, 0);
+            await customAlert(held === null ? zeroStockText(isRTL, variantQtySum != null) : stockGapText(held, isRTL));
+            return;
+        }
 
         // 2. If Stock-based -> MUST have quantity
         if (expiryType === 'stock' && _multiAllCapped && _multiSumEarly === 0) { await customAlert(allZeroText(isRTL)); return; } // v15.34
@@ -2093,7 +2357,7 @@ const SellerDashboard: React.FC = () => {
 
         // v16.83 — نوافذُ الإتاحة اليوميّة: نفسُ قواعدِ رفضِ القاعدة، فلا
         //          يرى التاجرُ حقلاً أخضرَ ثمّ يُرفض حفظُه برسالةٍ لا يفهمها.
-        if (windowsOn && windowsAllowed(expiryType)) {
+        if (windowsOn && windowsAllowed(expiryType) && touched(typed, 'daily_windows')) {
             const _winErr = windowsError(winShifts, isRTL);
             if (_winErr) { await customAlert('⚠️ ' + _winErr); return; }
         }
@@ -2104,14 +2368,20 @@ const SellerDashboard: React.FC = () => {
             return;
         }
 
-        if (optionGroups.some(g => !g.title.trim() && g.choices.some(c => c.label.trim()))) { await customAlert(isRTL ? '✨ اكتب «عنوان القسم» فوق خياراتك في «إضافات المنتج» (مثال: نوع الكوب) — بدونه لا تُحفظ الخيارات.' : '✨ Name the options group (e.g. Cup type) above your choices — without a title they are not saved.'); return; }   // v16.91 — كان يُسقطها بصمت
+        if (touched(typed, 'options') && optionGroups.some(g => g.choices.some(c => !c.label.trim() && Number(c.price) > 0))) {
+            await customAlert(isRTL ? '⛔ في «إضافات المنتج» خيارٌ له سعر وليس له اسم. اكتب اسمه أو احذفه.' : '⛔ An option in “Product add-ons” has a price but no name. Name it or remove it.');
+            return;
+        }
+        if (touched(typed, 'options') && optionGroups.some(g => !g.title.trim() && g.choices.some(c => c.label.trim()))) { await customAlert(isRTL ? '✨ اكتب «عنوان القسم» فوق خياراتك في «إضافات المنتج» (مثال: نوع الكوب) — بدونه لا تُحفظ الخيارات.' : '✨ Name the options group (e.g. Cup type) above your choices — without a title they are not saved.'); return; }   // v16.91 — كان يُسقطها بصمت
+        // «نفد» رفعه بيده: كمّيةٌ أكبرُ ممّا كان أمامه جوابٌ، وما عداها يُسأل (موعدٌ جديد، أو فرعٌ أُزيل، أو أُضيف بلا كمّيةٍ فصار بلا حدّ)
+        const opens = asOpened.current?.quantity, shown = typeof opens === 'number' ? opens : existingDeal?.quantity === 'unlimited' ? Infinity : 0;     // وخانةُ النافد فارغة
         const backOnSale = existingDeal?.soldOut === true
-            && (_nextQty !== openedStock.current || await customConfirm(backOnSaleAsk(isRTL)));
+            && ((typeof _nextQty === 'number' && _nextQty > shown) || await customConfirm(backOnSaleAsk(isRTL)));
         const claim = priceClaimGuard([   // v16.79 — تجربةُ مستخدمٍ لا حماية (المانعُ مشغّلُ القاعدة): يُسمّي الحقل
-            { label: isRTL ? 'اسم العرض' : 'the offer name', value: [itemName, ...completeVariants.map(v => v.label)].join(' · ') },
-            { label: isRTL ? 'وصف العرض' : 'the description', value: description },
-            { label: isRTL ? 'إضافات المنتج' : 'the add-ons', value: optionGroups.flatMap(g => [g.title, ...g.choices.map(c => c.label)]).join(' · ') },   // v16.92
-        ], isRTL);
+            touched(typed, 'item_name', 'variants') && { label: isRTL ? 'اسم العرض' : 'the offer name', value: [itemName, ...completeVariants.map(v => v.label)].join(' · ') },
+            touched(typed, 'description') && { label: isRTL ? 'وصف العرض' : 'the description', value: description },
+            touched(typed, 'options') && { label: isRTL ? 'إضافات المنتج' : 'the add-ons', value: optionGroups.flatMap(g => [g.title, ...g.choices.map(c => c.label)]).join(' · ') },   // v16.92
+        ].filter(field => field !== false), isRTL);
         if (claim) { await customAlert(claim); return; }
 
         // v16.79 — سعرٌ واحدٌ موجب. (الشرطُ القديم «أقلُّ من الأصليّ» صار
@@ -2121,7 +2391,7 @@ const SellerDashboard: React.FC = () => {
             return;
         }
 
-        if (images.length === 0) {
+        if (images.length === 0 && touched(typed, 'images')) {
             await customAlert(isRTL ? 'يرجى إضافة صورة واحدة على الأقل' : 'Please add at least one image');
             return;
         }
@@ -2131,116 +2401,60 @@ const SellerDashboard: React.FC = () => {
         // callbacks set this before calling submitAction.
         setIsSaving(true);
         try {
-            // Auto-resolve link if changed and not resolved yet. 3s cap (was
-            // 5s) — the cheaper proxies usually answer well inside this and
-            // we'd rather save with the user's current pin than make them
-            // stare at a spinner.
-            let finalLat = mapPos[0];
-            let finalLng = mapPos[1];
-
+            /** مكانٌ من رابطٍ كُتب للتوّ، لا من الذي كان مختاراً حين ضُغط الزرّ. */
+            let read: { lat?: number; lng?: number; placeId?: string; cityId?: string } = {};
             if (googleMapsLink && googleMapsLink !== lastResolvedLink) {
-                // 2s cap (was 3s). The proxy cascade either resolves in
-                // under a second or fails — there's no middle case worth
-                // waiting for. If it times out the seller's current map
-                // pin is what we save.
-                const resolutionPromise = handleMapLinkUpdate();
-                const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000));
-
-                const resolved = await Promise.race([resolutionPromise, timeoutPromise]);
-                if (resolved && Array.isArray(resolved)) {
-                    finalLat = resolved[0];
-                    finalLng = resolved[1];
+                // القارئُ يكفّ وحده بعد ثوانٍ. وكان يُقطع عند الثانية الثانية، فيُحفظ رابطُ مكانٍ ومعه دبّوسُ مكانٍ آخر.
+                const pinned = linkTurn.current !== placeTurn.current, asked = handleMapLinkUpdate(), raw = reading.current?.raw;
+                const resolved = await asked ?? (here() || pinned ? null : await raw);   // وغادر النموذجَ وهو يُقرأ: مكانُه حيث يشير رابطُه
+                if (resolved) {
+                    const [lat, lng] = resolved;
+                    read = { lat, lng, placeId: findNearestLocation(lat, lng)?.id || 'other', cityId: cityFor(lat, lng, city)?.id };
                 }
             }
+            // رابطٌ كتبه ولم يُقرأ، ولم ينقل الدبّوسَ بعده: مكانُ العرض هو القديم، فيُسأل قبل أن يُحفظ معه.
+            if (here() && linkTyped.current && linkNow.current && !linkAt.current && linkTurn.current === placeTurn.current
+                && !(await customConfirm(unreadLinkAsk(isRTL)))) return;
+            const draft = compose({ ...trimmed, ...read, link: here() ? linkNow.current : googleMapsLink, startsAt: computedStartsAt });
+            const moved = touched(draft, 'location_id', 'map_lat', 'map_lng', 'locations');
+            const goesLive = forcePublish || existingDeal?.status === 'active';
 
-            // === LOCATION-LIMIT enforcement (base plan: 3 distinct locations) ===
-            // Distinct = unique catalogued mall/store ID, or unique rounded
-            // coords (~110m) for custom pins. Two custom pins inside the same
-            // building therefore don't split into two "locations".
-            //
-            // Applies to BOTH new deals AND edits — the cap is on the seller's
-            // set of distinct locations, not on the operation. If they want to
-            // move a deal to a 4th location they have to free a slot first
-            // (delete every deal in one of their existing locations).
-            // Admins bypass entirely.
-            if (user?.userType !== 'admin') {
-                const MAX_LOCATIONS = maxLocations;
+            // ونفدت كمّيتُه: ما كتبه لا يُعيده إلى البيع؟ يُحسب ممّا في الحجوزات الآن
+            const held = stockGap(existingDeal, draft, was, await dealRepository.heldIfOut(existingDeal));
+            if (held !== null) { await say(stockGapText(held, isRTL)); return; }
 
-                const locKeyOf = (d: { locationId?: string | null; mapLocation?: { lat?: number; lng?: number } }): string => {
-                    const lid = d.locationId;
-                    if (lid && typeof lid === 'string' && !lid.startsWith('custom_') && lid !== 'other') {
-                        return `loc:${lid}`;
-                    }
-                    const lat = Math.round((d.mapLocation?.lat ?? 0) * 1000) / 1000;
-                    const lng = Math.round((d.mapLocation?.lng ?? 0) * 1000) / 1000;
-                    return `geo:${lat},${lng}`;
-                };
-
-                // Active set INCLUDES the deal being edited (so saving an edit
-                // that keeps the same location is always allowed — the deal's
-                // existing key is in the set). The block fires only when the
-                // *new* key isn't in the set AND the set is already full.
-                const myActive = deals.filter(d => d.storeId === user?.id && d.status === 'active');
-                const activeKeys = new Set(myActive.map(locKeyOf));
-
-                const candidateKey = locKeyOf({
-                    locationId: locationId === 'other' ? null : locationId,
-                    mapLocation: { lat: finalLat, lng: finalLng }
-                });
-
-                if (!activeKeys.has(candidateKey) && activeKeys.size >= MAX_LOCATIONS) {
-                    await customAlert(capFullText(MAX_LOCATIONS, isRTL));
-                    return;
-                }
+            // سقفُ المواقع بعدِّ القاعدة نفسِه (`utils/locationCap`)، والإدارةُ خارجه.
+            if (user?.userType !== 'admin' && goesLive && (moved || existingDeal?.status !== 'active')
+                && exceedsCap(otherLocationKeys, dealPlaceKeys(moved ? draft : existingDeal!), MAX_LOCATIONS)) {
+                await say(capFullText(MAX_LOCATIONS, isRTL));
+                return;
             }
-
-        const calcExpiryMinutes = () => {
-            if (expiryType === 'hours') {
-                return finalHours * 60;
-            }
-            if (expiryType === 'date') {
-                // v11.21 — anchor a date-based expiry to the scheduled launch
-                // (if any) so a Coming Soon deal expires EXACTLY on the picked
-                // date instead of drifting past it. computedStartsAt is
-                // undefined for non-scheduled deals → falls back to now, which
-                // preserves the original behaviour.
-                // v12.54 — التاريخ + وقت اليوم الذي اختاره التاجر (بتوقيت جهازه
-                // المحلي — new Date('YYYY-MM-DD') وحدها كانت منتصف ليل UTC).
-                const anchor = computedStartsAt ?? Date.now();
-                const t = /^\d{2}:\d{2}$/.test(expiryTimeStr) ? expiryTimeStr : '23:59';
-                if (expiryGregorian) {
-                    return Math.max(1, Math.floor((new Date(`${expiryGregorian}T${t}:00`).getTime() - anchor) / 60000));
-                }
-            }
-            return (finalDays ? finalDays * 24 * 60 : 525600);
-        };
 
         // v12.50 — «حصر عرض الموسم»: عرض مفعَّل عليه «شارك في عروض الموسم» يجب
         // أن تقع نهايته بين تاريخي النافذة العامة اللذين حددهما المالك — التاجر
         // حر في المدة (يوم أو أسبوع…) طالما لم يتجاوز الحدين. إيقاف التفعيل
         // يعيد النموذج طبيعياً بلا أي قيد. (بالكمية بلا مؤقّت زمني — تستثنى.)
-        if (seasonTag) {
+        if (seasonTag && touched(draft, 'season_id', 'created_at', 'starts_at', 'expires_in_minutes', 'expiry_type')) {
             const seasonCamp = platformSettings.seasonCampaign;
             if (seasonCamp?.publicFrom && seasonCamp?.publicTo) {
                 const seasonStartMs = new Date(`${seasonCamp.publicFrom}T00:00:00`).getTime();
                 const seasonEndMs = new Date(`${seasonCamp.publicTo}T23:59:59`).getTime();
-                const anchor = computedStartsAt ?? Date.now();
                 if (computedStartsAt && computedStartsAt > seasonEndMs) {
-                    await customAlert(isRTL
+                    await say(isRTL
                         ? `⚠️ موعد بدء العرض المجدول بعد نهاية الموسم (${seasonCamp.publicTo}). قدّم الموعد أو عطّل «شارك في عروض الموسم».`
                         : `⚠️ Scheduled launch is after the season ends (${seasonCamp.publicTo}).`);
                     return;
                 }
                 if (expiryType !== 'stock') {
-                    const endMs = keepEnd ? keptEndTs(existingDeal!, computedStartsAt) : anchor + calcExpiryMinutes() * 60000;
+                    const endMs = dealExpiryTs(draft);
                     if (endMs > seasonEndMs) {
-                        await customAlert(isRTL
+                        await say(isRTL
                             ? `⚠️ عرض الموسم لا يمكن أن يمتد بعد نهاية الموسم (${seasonCamp.publicTo}). قصّر المدة أو اختر تاريخاً داخل الموسم — أو عطّل «شارك في عروض الموسم» ليعود العرض حراً.`
                             : `⚠️ A seasonal deal cannot extend past the season end (${seasonCamp.publicTo}). Shorten it or turn off the season toggle.`);
                         return;
                     }
                     if (endMs < seasonStartMs) {
-                        await customAlert(isRTL
+                        await say(isRTL
                             ? `⚠️ عرضك ينتهي قبل بداية الموسم (${seasonCamp.publicFrom}) فلن يظهر في صفحة الموسم أبداً. مدّد المدة أو عطّل «شارك في عروض الموسم».`
                             : `⚠️ Your deal ends before the season starts (${seasonCamp.publicFrom}) so it would never appear on the seasonal page.`);
                         return;
@@ -2249,206 +2463,8 @@ const SellerDashboard: React.FC = () => {
             }
         }
 
-        const normOrig = Number(normalizeArabicNumerals(originalPrice.toString())) || 0;
-        const normDisc = Number(normalizeArabicNumerals(discountedPrice.toString())) || 0;
-        const discountPerc = normOrig > 0 ? Math.round((1 - normDisc / normOrig) * 100) : 0;
-
-        // v12.26 — المنطقة/المدينة تتبع أقوى إشارة موقع (مول → دبوس → قائمة).
-        const derivedGeo: { region?: string; city?: string } = (() => {
-            const chosenLoc = LOCATIONS.find(l => l.id === locationId);
-            if (chosenLoc) { const c = CITIES.find(c2 => c2.id === chosenLoc.cityId); return { region: c?.regionId, city: chosenLoc.cityId }; }
-            const pinMoved = Math.abs(finalLat - 24.7136) > 1e-6 || Math.abs(finalLng - 46.6753) > 1e-6;
-            if (pinMoved) { const nearest = findNearestCity(finalLat, finalLng); if (nearest) return { region: nearest.regionId, city: nearest.id }; }
-            return { region: selectedRegion || undefined, city: selectedCity || undefined };
-        })();
-
-        // v12.91/93 — العرض الواحد في عدة مواقع: نبني قائمة المواقع (الأساسي +
-        // الفروع المختارة). في وضع «كمية لكل موقع» كل فرع كميته أو «مفتوح» (بلا
-        // حقل كمية = بلا حد). لو كل الفروع مسقوفة → الكمية الإجمالية = مجموعها؛ لو
-        // فيها مفتوح → الإجمالي «غير محدود» (ينتهي بالوقت) والفروع المسقوفة تفرض سقفها.
-        // v15.33 — `setExtraLocKeys` لا تُحدّث المُغلِقَ داخل نفس النداء، فالإسقاط
-        // يُطبَّق هنا صراحةً وإلا حُفظ الموقعُ الذي وافق التاجر على حذفه.
-        const multiOthers = mergedLocationChips.filter(c => c.key !== currentCandidateKey
-            && extraLocKeys.includes(chipId(c)) && !_droppedLocKeys.has(chipId(c)));
-        const isMultiLoc = multiOthers.length > 0;
-        const allBranchKeys = ['primary', ...multiOthers.map(chipId)];
-        // v13.03 — «مجموعات الكمية»: مصفوفة نوع×فرع مصدرها variantLocGroups (لا الشبكة).
-        //  • تُفعّل مع أنواع + عدة مواقع. خلية = كمية النوع في الفرع (>0) أو مفتوح.
-        //  • كمية الفرع (quantity) تُكتب فقط إن كانت كل خلاياه مسقوفة (لا انحراف بالقاعدة).
-        //  • منتج واحد بعدة مواقع = مخزون مشترك (loc_qty_mode='shared'، بلا كمية للفرع).
-        const varIdsSave = completeVariants.map(v => v.id);
-        const matrixActive = isMultiLoc && varIdsSave.length > 0;
-        const cellSave = (k: string, vId: string): number | undefined => cellFromGroups(vId, k);
-        const branchVarQtysSave = (k: string): Record<string, number> | undefined => {
-            const o: Record<string, number> = {};
-            for (const vId of varIdsSave) { const c = cellSave(k, vId); if (c !== undefined) o[vId] = c; }
-            return Object.keys(o).length ? o : undefined;
-        };
-        const branchAllCappedSave = (k: string) => varIdsSave.every(vId => cellSave(k, vId) !== undefined);
-        const branchCellSum = (k: string) => varIdsSave.reduce((s, vId) => s + (cellSave(k, vId) || 0), 0);
-        // v13.06 — «مجموعات كمية» للمنتج الواحد (بلا أنواع) عبر عدة مواقع (طلب ناصر):
-        // تُسطَّح إلى locations[branch].quantity (آلية v12.91)، والفرع غير المُغطّى = مفتوح.
-        const baseKey = '__base__';
-        const baseCellOf = (k: string): number | undefined => cellFromGroups(baseKey, k);
-        const baseGroupsActive = !matrixActive && isMultiLoc && allBranchKeys.some(k => baseCellOf(k) !== undefined);
-        const capFields = (k: string) => {
-            if (matrixActive) {
-                const vq = branchVarQtysSave(k);
-                const qty = branchAllCappedSave(k) ? branchCellSum(k) : undefined;
-                return {
-                    ...(vq ? { variantQtys: vq } : {}),
-                    // v15.33 — صفرٌ يُكتب. حذفُ المفتاح يعني «مفتوح» في حارس القاعدة
-                    // (`e ? 'variantQtys'`)، فإسقاطُ الصفر كان يفتح الفرع بلا حدّ.
-                    ...(qty !== undefined ? { quantity: qty, initialQuantity: qty } : {}),
-                };
-            }
-            if (baseGroupsActive) {
-                const q = baseCellOf(k);
-                return (q !== undefined) ? { quantity: q, initialQuantity: q } : {}; // غير مُغطّى = مفتوح · والصفر مُغطّى (v15.33)
-            }
-            return {}; // منتج واحد متعدد المواقع بلا مجموعات = مخزون مشترك عام
-        };
-        const multiAllCapped = matrixActive
-            ? allBranchKeys.every(k => branchAllCappedSave(k))
-            : (baseGroupsActive && allBranchKeys.every(k => baseCellOf(k) !== undefined));
-        let dealLocations: DealLocation[] | undefined;
-        if (isMultiLoc) {
-            // v13.16 — الاسم الذي سمّاه التاجر لهذا الفرع (إن كان محفوظاً) يسبق
-            // الاسم المشتق من المول/المدينة، فيرى المشتري «فرع حي الريان».
-            const primaryName = mergedLocationChips.find(c => c.key === currentCandidateKey && c.branchId)?.label
-                || (locationId && locationId !== 'other' ? LOCATIONS.find(l => l.id === locationId)?.name : '')
-                || (selectedCity ? (CITIES.find(c => c.id === selectedCity)?.name || '') : '')
-                || (isRTL ? 'الموقع الأساسي' : 'Primary');
-            const primaryLoc: DealLocation = {
-                id: 'primary',
-                locationId: (locationId && locationId !== 'other') ? locationId : null,
-                name: primaryName,
-                lat: finalLat, lng: finalLng,
-                region: derivedGeo.region, city: derivedGeo.city,
-                googleMapsLink: googleMapsLink || null,
-                ...capFields('primary'),
-            };
-            const rest: DealLocation[] = multiOthers.map(c => {
-                const cid = chipId(c);
-                return {
-                    id: cid,
-                    locationId: c.locationId || null,
-                    name: c.label,
-                    lat: c.lat, lng: c.lng,
-                    region: c.regionId || undefined, city: c.cityId || undefined,
-                    ...capFields(cid),
-                };
-            });
-            dealLocations = [primaryLoc, ...rest];
-        }
-        // الكمية الإجمالية:
-        // v13.03 — مع المصفوفة (أنواع×مواقع): مجموع الخلايا إن غُطّي الكل، وإلا غير محدود.
-        // v13.06 — مع مجموعات المنتج الواحد لكل موقع: مجموع كميات الفروع إن غُطّي الكل، وإلا غير محدود.
-        //          غير ذلك (منتج واحد بموقع/عدة مواقع مشترك): الكمية العامة كما هي.
-        const effQuantity: number | 'unlimited' = matrixActive
-            ? (multiAllCapped ? allBranchKeys.reduce((s, k) => s + branchCellSum(k), 0) : 'unlimited')
-            : baseGroupsActive
-                ? (multiAllCapped ? allBranchKeys.reduce((s, k) => s + (baseCellOf(k) || 0), 0) : 'unlimited')
-                : _effBaseQty;
-
-        const newDeal: Deal = {
-            id: editingDealId || Date.now().toString(),
-            storeId: user?.id || (existingDeal ? existingDeal.storeId : 'manual'),
-            shopName,
-            itemName: itemName.trim(),
-            category: category as Category,
-            gender,
-            size,
-            originalPrice: normOrig,
-            discountedPrice: normDisc,
-            discountPercentage: Math.max(0, Math.min(100, discountPerc)),
-            images: await storageService.uploadInlineImages(images),   // صورةٌ من نسخةٍ سابقة محفوظةٌ نصّاً تُرفع الآن
-            description: validationService.sanitizeText(description, 1000),
-            locationId: locationId === 'other' ? `custom_${Date.now()}` : locationId,
-            // v12.26 — denormalized region/city follow the STRONGEST location
-            // signal, not the dropdowns:
-            //   1. A real catalogued mall/market → its exact city+region.
-            //   2. An explicitly-set pin (GPS/link/map tap — anything that moved
-            //      it off the default Riyadh center) → nearest city to the pin.
-            //   3. Only with no mall and no pin → the dropdown selection.
-            // Was: dropdowns first — selectedCity defaults to riyadh_city, so a
-            // deal pinned in Dammam saved as «الرياض» and surfaced under the
-            // wrong region in every filter (web + bots read these columns).
-            ...derivedGeo,
-            googleMapsLink,
-            mapLocation: { lat: finalLat, lng: finalLng },
-            // v12.91 — مواقع العرض المتعددة (undefined = موقع واحد كالمعتاد)
-            locations: dealLocations,
-            // v13.03 — الوضع مشتقّ: أنواع+عدة مواقع = per_location (خلايا variantQtys)؛
-            // منتج واحد بعدة مواقع = shared (مخزون عام)؛ موقع واحد = undefined.
-            locQtyMode: isMultiLoc ? ((matrixActive || baseGroupsActive) ? 'per_location' : 'shared') : undefined,
-            reliabilityScore: existingDeal ? existingDeal.reliabilityScore : 100,
-            // v17.47 — العمرُ يُكتب معاً أو يبقى معاً: الوقتُ الباقي كما هو، والمدّةُ
-            // الجديدة من لحظة الحفظ. (وعرضٌ انطلق لا يعود إلى المستقبل إلّا بموعدٍ يختاره.)
-            ...(keepEnd ? keepSpan(existingDeal!, computedStartsAt) : {
-                expiresInMinutes: calcExpiryMinutes(),
-                expiryType,
-                expiryDate: expiryType === 'date' ? (expiryGregorian || undefined) : undefined,
-                createdAt: Date.now(),
-                startsAt: computedStartsAt,
-            }),
-            dailyWindows: windowsOn && windowsAllowed(expiryType) ? buildDailyWindows(winShifts) : null,  // v17.25 — «بالأيام»/«بالتاريخ» وحدهما
-            ...(keepEnd ? keptStock(existingDeal!, openedStock.current, effQuantity) : { quantity: effQuantity, initialQuantity: effQuantity }),
-            ratings: existingDeal ? existingDeal.ratings : [],
-            status: forcePublish ? 'active' : (existingDeal?.status || 'active') as any,
-            // v12.28 — حدود الحجز: undefined = بلا حد (يُحفظ NULL في القاعدة)
-            maxPerBooking: Number(normalizeArabicNumerals(String(maxPerBooking))) || undefined,
-            maxBookingsPerBuyer: Number(normalizeArabicNumerals(String(maxBookingsPerBuyer))) || undefined,
-            rebookCooldownMinutes: rebookCooldownMinutes || undefined,
-            // v12.48 — وسم حملة الموسم: وسم جديد فقط داخل نافذة التجار المفتوحة؛
-            // عرض موسوم سابقاً يحتفظ بوسمه القائم (يمرّ من الحارس لأنه لم يتغير)،
-            // وإيقاف التوغل يزيل الوسم (مسموح دائماً).
-            seasonId: seasonTag
-                ? (existingDeal?.seasonId
-                    || (campaignSellerOpen(platformSettings.seasonCampaign) ? platformSettings.seasonCampaign!.seasonId : undefined))
-                : undefined,
-            // v12.53 — تُحفظ الأقسام المكتملة فقط (عنوان + خيارٌ بنصّ)؛ وv16.91 تمنع بلوغَ هذا السطر بقسمٍ بلا عنوان
-            options: (() => {
-                const cleaned = optionGroups
-                    .map(g => ({
-                        ...g,
-                        title: g.title.trim(),
-                        choices: g.choices
-                            .map(c => ({ ...c, label: c.label.trim(), qty: qtyGiven(c.qty) ? Number(c.qty) : undefined, posSku: (c.posSku || '').trim() || undefined }))
-                            .filter(c => c.label),
-                    }))
-                    .filter(g => g.title && g.choices.length > 0);
-                return cleaned.length ? cleaned : undefined;
-            })(),
-            // v12.61-62 — نسخ المنتج (تجريبي): تُحفظ النسخ المكتملة فقط
-            // (اسم + سعر أصلي + سعر بعد الخصم)
-            variants: (() => {
-                const cleaned = variants
-                    .map(v => ({
-                        ...v,
-                        label: v.label.trim(),
-                        price: Number(v.price) || 0,
-                        // السعرُ الأصليُّ يساوي السعرَ: العمودُ قائمٌ والفواتيرُ المجمّدة تقرؤه.
-                        originalPrice: Number(v.price) || undefined,
-                        // v12.94/97 — عند «كمية لكل موقع»: بلا مصفوفة تُلغى كمية النوع
-                        // العامة (المخزون لكل فرع). مع مصفوفة نوع×فرع نضبط كمية النوع
-                        // العامة = مجموع خلاياه عبر الفروع — لكن فقط إن كانت كل خلاياه
-                        // مسقوفة (وإلا يبقى النوع «مفتوحاً» بلا سقف عام) ليبقى الخصم في
-                        // القاعدة متسقاً (خلية + كمية النوع العامة تنخفضان معاً بنفس القدر).
-                        qty: matrixActive
-                            ? (allBranchKeys.every(k => cellSave(k, v.id) !== undefined)
-                                ? allBranchKeys.reduce((s, k) => s + (cellSave(k, v.id) || 0), 0)
-                                : undefined)
-                            : _varQty(v),
-                        imageIndex: (typeof v.imageIndex === 'number' && v.imageIndex >= 0 && v.imageIndex < images.length) ? v.imageIndex : undefined,
-                        posSku: (v.posSku || '').trim() || undefined, // v12.88 — رمز الكاشير
-                    }))
-                    .filter(v => v.label && v.price > 0);
-                return cleaned.length ? cleaned : undefined;
-            })(),
-            // v12.88 — رمز الكاشير (SKU) للمنتج الأساسي
-            posSku: posSku.trim() || undefined
-        };
+        // صورةٌ من نسخةٍ سابقة محفوظةٌ نصّاً تُرفع الآن.
+        const newDeal: Deal = { ...draft, images: await storageService.uploadInlineImages(images), status: forcePublish ? 'active' : draft.status };
 
             // 20s ceiling per DB write. Without this, a stalled Supabase
             // call (auth refresh hung in the inTabLock, or a flaky mobile
@@ -2459,16 +2475,13 @@ const SellerDashboard: React.FC = () => {
                 // 🔴 v15.85 — تُقرأ النتيجة: كانت تُهمَل فيظهر «✅ تم الحفظ بنجاح»
                 //    فوق نافذةِ الرفض نفسها، ويبقى العرضُ غيرَ محفوظ. و`finally`
                 //    يُطفئ دوّارةَ الحفظ، فالعودةُ هنا لا تترك الزرَّ معلّقاً.
-                if (backOnSale && !(await clearSoldOut(existingDeal!))) {
-                    await customAlert(isRTL ? '❌ لم يُحفظ — حدّث الصفحة وحاول مجدداً.' : '❌ Not saved — refresh and retry.');
+                const saved = was
+                    ? await withTimeout(updateDeal(backOnSale ? { ...newDeal, soldOut: false } : newDeal, backOnSale ? { ...was, soldOut: true } : was, forcePublish ? 'active' : undefined, missed ?? undefined), 40000)
+                    : await withTimeout(addDeal(newDeal), 40000);
+                if (!saved) {
+                    if (here()) unsure.current = newDeal; else await customAlert(unheardText(newDeal.itemName, !was, isRTL));
                     return;
                 }
-                const saved = editingDealId
-                    ? await withTimeout(updateDeal(newDeal), 40000)
-                    : await withTimeout(addDeal(newDeal), 40000);
-                if (!saved) return;
-                if (editingDealId && !stayOnForm) setEditingDealId(null);
-                if (editingDealId && stayOnForm) { setExpiryKept(true); openedStock.current = effQuantity; }   // سارٍ الآن بما حُفظ
                 // Auto-save this deal's location as a re-usable branch so it
                 // shows up in the "📍 لوكيشن سابق" chip picker next time.
                 // Skipped if a branch already exists at the same locKey
@@ -2487,7 +2500,7 @@ const SellerDashboard: React.FC = () => {
                         });
                         return bk === newKey;
                     });
-                    if (!already && user?.id) {
+                    if (!already && user?.id && touched(draft, 'location_id', 'map_lat', 'map_lng')) {
                         const labelDeal: Deal = newDeal;
                         const branchLabel = (() => {
                             const direct = locNameOf(labelDeal);
@@ -2513,13 +2526,14 @@ const SellerDashboard: React.FC = () => {
                             cityId: newDeal.city ?? null,
                             mapLat: newDeal.mapLocation?.lat ?? null,
                             mapLng: newDeal.mapLocation?.lng ?? null,
-                            googleMapsLink: googleMapsLink || null,
+                            googleMapsLink: newDeal.googleMapsLink || null,
                         }).catch(() => {});
                     }
                 } catch {}
             } catch (e: any) {
+                if (here()) unsure.current = newDeal;
                 if (e instanceof TimeoutError) {
-                    await customAlert(isRTL
+                    await customAlert(!here() ? unheardText(newDeal.itemName, !was, isRTL) : isRTL
                         ? '⏱️ تأخر الحفظ. تأكد من اتصال الإنترنت ثم حاول مرة أخرى.'
                         : '⏱️ Save timed out. Check your connection and try again.');
                     return;
@@ -2527,32 +2541,16 @@ const SellerDashboard: React.FC = () => {
                 throw e;
             }
 
-            setSubmitted(true);
+            if (here()) setSubmitted(true);
             // v14.69 — «انشر عرضك الأول» خطوةٌ في المسار المرشد، فتُحدَّث فور
             // نجاح الحفظ بدل أن تنتظر إعادة تحميل الصفحة.
             notifySetupGapsChanged();
-            setTimeout(() => {
-                setSubmitted(false);
-                if (!stayOnForm) {
-                    resetForm();
-                    
-                    const source = (window as any).editSource;
-                    if (source === 'store') {
-                        delete (window as any).editSource;
-                        history.goBack();
-                    } else {
-                        setView('products');
-                        if (editingDealId) setProductsTab(originTab); // Return to previous tab
-                    }
-                } else {
-                    // If staying on form during edit, don't reset everything, just show success
-                    if (!editingDealId) resetForm();
-                }
+            if (here()) leaving.current = setTimeout(() => {
+                if (stayOnForm) resetForm(); else closeForm();
             }, 1500);
 
         } finally {
-            setIsSaving(false);
-            setSubmitMode(null);
+            if (here()) { setIsSaving(false); setSubmitMode(null); }
         }
     };
 
@@ -2760,6 +2758,7 @@ const SellerDashboard: React.FC = () => {
                             <button key={tab} type="button" onClick={() => {
                                 // Flip view IMMEDIATELY so the tab feels instant —
                                 // not waiting for the URL effect to round-trip.
+                                if (tab === 'form' && view !== 'form' && isSaving && !editingDealId) resetForm();   // عرضٌ آخر، والأوّلُ ما زال يُحفظ
                                 setView(tab);
                                 history.push(`/seller?tab=${tab}`);
                                 window.scrollTo({ top: 0, behavior: 'auto' });
@@ -2886,46 +2885,34 @@ const SellerDashboard: React.FC = () => {
                             </div>
                         )}
 
-                        <div style={{ marginBottom: 15 }}>
+                        <div id={PLACE_ID} style={{ marginBottom: 15 }}>
                             <label style={labelStyle}>{isRTL ? 'الموقع والمكان' : 'Location & Venue'}</label>
+                            {place.shut ? (
+                                <PlaceKept name={mergedLocationChips.find(c => c.key === currentCandidateKey)?.label || _primaryLabelTop} isRTL={isRTL} onChange={() => setPlaceOpen(true)} />
+                            ) : (<>
+                            {place.canKeep && editingDealRef && <PlaceBack isRTL={isRTL} onBack={() => openPlace(editingDealRef)} />}
 
-                            {/* Location-limit hint. Computed from the seller's active
-                                deals (rounded coords / location IDs). Turns amber on
-                                3/3 with a new pin and red when blocked. Visible during
-                                edits too — the cap applies to both create and edit. */}
                             {user?.userType !== 'admin' && (
                                 <div
                                     style={{
                                         display: 'flex', alignItems: 'center', gap: 8,
                                         padding: '8px 12px', borderRadius: 10, marginBottom: 10,
-                                        background: wouldExceedLimit
-                                            ? 'rgba(239, 68, 68, 0.12)'
-                                            : (activeLocationKeys.size >= MAX_LOCATIONS && !locationIsExisting
-                                                ? 'rgba(245, 158, 11, 0.12)'
-                                                : 'rgba(16, 185, 129, 0.10)'),
-                                        border: '1px solid ' + (wouldExceedLimit
-                                            ? 'rgba(239, 68, 68, 0.35)'
-                                            : 'rgba(16, 185, 129, 0.25)'),
+                                        background: place.full ? 'rgba(245, 158, 11, 0.12)' : 'rgba(16, 185, 129, 0.10)',
+                                        border: `1px solid ${place.full ? 'rgba(245, 158, 11, 0.5)' : 'rgba(16, 185, 129, 0.25)'}`,
                                         fontSize: '0.78rem', fontWeight: 800,
-                                        color: wouldExceedLimit ? 'var(--danger)' : 'var(--text-primary)',
+                                        color: 'var(--text-primary)',
                                         lineHeight: 1.5
                                     }}
                                 >
                                     <span style={{ fontSize: '1rem' }}>📍</span>
                                     <span style={{ flex: 1 }}>
                                         {inUseText(activeLocationKeys.size, MAX_LOCATIONS, isRTL)}
-                                        {wouldExceedLimit && (
+                                        {place.full && (
                                             <span style={{ display: 'block', fontWeight: 700, fontSize: '0.75rem', marginTop: 3 }}>
-                                                {isRTL
-                                                    ? (editingDealId
-                                                        ? '⚠️ نقل المنتج لموقع جديد ممنوع — وصلت للحد. اختر أحد مواقعك الحالية، أو احذف كل منتجات أحد المواقع لتفريغ خانة.'
-                                                        : '⚠️ موقع جديد ممنوع — وصلت للحد. اختر أحد مواقعك الحالية، أو احذف كل منتجات أحد المواقع لتفريغ خانة.')
-                                                    : (editingDealId
-                                                        ? '⚠️ Moving this deal to a new location is blocked — pick an existing one or empty a slot first.'
-                                                        : '⚠️ This is a new location — limit reached. Pick an existing one or free a slot.')}
+                                                ⚠️ {(place.canKeep ? placeMovedText : placeTakenText)(MAX_LOCATIONS, isRTL)}
                                             </span>
                                         )}
-                                        {!wouldExceedLimit && locationIsExisting && activeLocationKeys.size > 0 && (
+                                        {!place.full && locationIsExisting && activeLocationKeys.size > 0 && (
                                             <span style={{ display: 'block', fontWeight: 700, fontSize: '0.75rem', marginTop: 3, color: 'var(--primary)' }}>
                                                 {isRTL ? '✓ موقع مستخدم من قبل — لن يُحسب كخانة جديدة.' : '✓ Existing location — no new slot used.'}
                                             </span>
@@ -2962,17 +2949,19 @@ const SellerDashboard: React.FC = () => {
                             )}
 
                             <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-                                <select style={{ ...fieldInputStyle, flex: 1 }} value={selectedRegion} onChange={e => { setSelectedRegion(e.target.value); setSelectedCity(''); }}>
+                                <select style={{ ...fieldInputStyle, flex: 1 }} value={selectedRegion} onChange={e => { setSelectedRegion(e.target.value); setSelectedCity(''); picked.current = ''; }}>
                                     <option value="">{isRTL ? 'اختر المنطقة' : 'Region'}</option>
                                     {REGIONS.map(r => <option key={r.id} value={r.id}>{geoName(r, language)}</option>)}
                                 </select>
                                 <select style={{ ...fieldInputStyle, flex: 1 }} value={selectedCity} onChange={e => {
                                     const val = e.target.value;
+                                    const city = CITIES.find(c => c.id === val);
                                     setSelectedCity(val);
-                                    if (val !== 'other') {
-                                        const city = CITIES.find(c => c.id === val);
-                                        if (city) setMapPos([city.lat, city.lng]);
-                                    }
+                                    picked.current = city?.id || '';
+                                    if (!city) return;
+                                    setSelectedRegion(city.regionId);
+                                    // مكانٌ محدَّدٌ داخل المدينة يبقى: تصحيحُ اسمها لا ينقل العرضَ إلى وسطها.
+                                    if (!placeChosen.current || !isNearCity(city, mapPos[0], mapPos[1])) setMapPos([city.lat, city.lng]);
                                 }}>
                                     <option value="">{isRTL ? 'اختر المدينة' : 'City'}</option>
                                     {CITIES.filter(c => !selectedRegion || c.regionId === selectedRegion).map(c => <option key={c.id} value={c.id}>{geoName(c, language)}</option>)}
@@ -2987,12 +2976,12 @@ const SellerDashboard: React.FC = () => {
                                     <option value="store">{isRTL ? 'محل 🏪' : 'Store 🏪'}</option>
                                     <option value="other">{isRTL ? 'أخرى 📍' : 'Other 📍'}</option>
                                 </select>
-                                <select style={{ ...fieldInputStyle, flex: 2 }} value={locationId} onChange={e => {
+                                <select style={{ ...fieldInputStyle, flex: 2 }} value={locationId.startsWith('custom_') ? 'other' : locationId} onChange={e => {
                                     const val = e.target.value;
                                     setLocationId(val);
                                     if(val !== 'other') {
                                         const loc = LOCATIONS.find(l => l.id === val);
-                                        if (loc) setMapPos([loc.lat, loc.lng]);
+                                        if (loc) { placeChosen.current = true; setMapPos([loc.lat, loc.lng]); }
                                     }
                                 }}>
                                     <option value="">{isRTL ? 'اختر المكان...' : 'Select Location...'}</option>
@@ -3016,7 +3005,7 @@ const SellerDashboard: React.FC = () => {
                                     style={{ ...fieldInputStyle, flex: 1 }}
                                     placeholder={isRTL ? 'رابط قوقل ماب أو إحداثيات' : 'Google Maps link or coordinates'}
                                     value={googleMapsLink}
-                                    onChange={e => setGoogleMapsLink(e.target.value)}
+                                    onChange={e => { placeChosen.current = true; putLink(e.target.value, null, true); }}
                                     onKeyDown={e => {
                                         if (e.key === 'Enter') {
                                             e.preventDefault();
@@ -3049,6 +3038,13 @@ const SellerDashboard: React.FC = () => {
                                     {isRTL ? (resolvingLink ? 'جاري..' : 'تحديد') : (resolvingLink ? 'Wait..' : 'Set')}
                                 </button>
                             </div>
+                            {linkDropped && !googleMapsLink && (
+                                <div style={{ fontSize: '0.78rem', color: 'var(--text-primary)', fontWeight: 700, lineHeight: 1.7, marginBottom: 8 }}>
+                                    {isRTL
+                                        ? '🔗 أزلنا رابط الخريطة لأنه يدلّ على مكان آخر غير الدبوس. ضع رابط المكان الجديد، أو اتركه فارغاً فيتبع المشتري الدبوس.'
+                                        : '🔗 We removed the map link because it points somewhere other than the pin. Paste a link for the new place, or leave it empty and buyers will follow the pin.'}
+                                </div>
+                            )}
                             {/* Always-on "previous location" picker — saved branches
                                 from store_branches (DB-backed, X to delete) merged
                                 with active-deal locations (auto-derived, no delete).
@@ -3335,6 +3331,7 @@ const SellerDashboard: React.FC = () => {
                             <div style={{ marginTop: 8, fontSize: '0.75rem', color: 'var(--text-muted)', textAlign: 'center', fontWeight: 600 }}>
                                 {isRTL ? 'سيتم تحديث المنطقة والمدينة ونوع الموقع تلقائياً' : 'Region, City, and Venue Type will update automatically'}
                             </div>
+                            </>)}
                         </div>
 
                         {/* v12.91 — العرض الواحد في عدة مواقع (طلب ناصر): يختار التاجر
@@ -3345,9 +3342,6 @@ const SellerDashboard: React.FC = () => {
                             if (others.length === 0) return null;
                             // v13.03 — قسم المواقع صار لاختيار الفروع فقط (بلا كميات).
                             // الكميات تُدار بالأسفل: كمية عامة للمنتج، أو لكل نوع/موقع من «أنواع المنتج».
-                            const primaryLabel = (locationId && locationId !== 'other' ? LOCATIONS.find(l => l.id === locationId)?.name : '')
-                                || (selectedCity ? (CITIES.find(c => c.id === selectedCity)?.name || '') : '')
-                                || (isRTL ? 'الموقع الأساسي' : 'Primary location');
                             return (
                                 <div style={{ marginTop: 20, background: 'var(--gray-50)', border: '1px solid var(--border-color)', borderRadius: 16, padding: 14 }}>
                                     <label style={labelStyle}>{isRTL ? '📍 انشر نفس العرض في عدة مواقع (اختياري)' : '📍 Publish this deal at multiple locations (optional)'}</label>
@@ -3357,7 +3351,7 @@ const SellerDashboard: React.FC = () => {
                                             : 'Pick only the branches to publish at (within your store limit). Quantities are set below — one product quantity, or per variant & branch under “Product variants”. One card on Home; per-branch pins on Nearby.'}
                                     </div>
                                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'var(--notif-unread-bg)', border: '1.5px solid var(--primary)', color: 'var(--text-primary)', borderRadius: 999, padding: '7px 13px', fontSize: '0.8rem', fontWeight: 800, marginBottom: 6 }}>
-                                        ✅ {primaryLabel} <span style={{ opacity: 0.7, fontSize: '0.75rem' }}>{isRTL ? '• الأساسي' : '• primary'}</span>
+                                        ✅ {_primaryLabelTop} <span style={{ opacity: 0.7, fontSize: '0.75rem' }}>{isRTL ? '• الأساسي' : '• primary'}</span>
                                     </div>
                                     {/* v12.94 — توضيح «الأساسي» (لبس ناصر: من أين جاءت «الرياض»؟) */}
                                     <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 10, lineHeight: 1.6 }}>
@@ -3371,7 +3365,7 @@ const SellerDashboard: React.FC = () => {
                                         المختارة (نفس منطق حارس القاعدة enforce_seller_location_cap). */}
                                     {(() => {
                                         const usedNow = 1 + extraLocKeys.filter(k => others.some(c => chipId(c) === k)).length;
-                                        const full = usedNow >= MAX_LOCATIONS;
+                                        const full = user?.userType !== 'admin' && usedNow >= MAX_LOCATIONS;
                                         return (
                                             <>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: '0.75rem', fontWeight: 800, marginBottom: 8, color: full ? '#b45309' : 'var(--text-secondary)' }}>
@@ -3396,7 +3390,7 @@ const SellerDashboard: React.FC = () => {
                                                                         if (goUpgrade) history.push('/subscription');
                                                                         return;
                                                                     }
-                                                                    setExtraLocKeys(prev => on ? prev.filter(k => k !== chipId(c)) : [...prev, chipId(c)]);
+                                                                    if (on) setExtraLocKeys(prev => prev.filter(k => k !== chipId(c))); else addPlace(c);
                                                                 }}
                                                                 style={{ background: on ? 'var(--primary)' : 'var(--body-bg)', color: on ? '#fff' : 'var(--text-primary)', border: `1.5px solid ${on ? 'var(--primary)' : 'var(--gray-200)'}`, borderRadius: 999, padding: '7px 13px', fontSize: '0.8rem', fontWeight: 800, cursor: locked ? 'not-allowed' : 'pointer', opacity: locked ? 0.45 : 1, WebkitTapHighlightColor: 'transparent' }}>
                                                                 {on ? '✅' : locked ? '🔒' : '➕'} {c.label}
@@ -3496,7 +3490,7 @@ const SellerDashboard: React.FC = () => {
                         />
                         {priceInvalid && (
                             <div
-                                role="alert"
+                                id={PRICE_ID} role="alert"
                                 style={{
                                     margin: '-12px 0 16px',
                                     padding: '10px 14px',
@@ -3511,7 +3505,7 @@ const SellerDashboard: React.FC = () => {
                             >
                                 ⚠️ {isRTL
                                     ? 'السعر يجب أن يكون أكبر من صفر. تاكي لعروض اليوم فقط.'
-                                    : 'Discount price must be lower than the original price. TAKI is for real offers only.'}
+                                    : 'The price must be greater than zero. TAKI is for today’s offers only.'}
                             </div>
                         )}
 
@@ -3523,7 +3517,7 @@ const SellerDashboard: React.FC = () => {
                             <label style={labelStyle}>{isRTL ? '🚀 موعد بدء العرض' : '🚀 Launch time'}</label>
                             <div style={{ display: 'flex', gap: 8 }}>
                                 <button type="button"
-                                    onClick={() => { setScheduledEnabled(false); setScheduledAt(''); setStartDateG(''); setStartTimeStr(''); setStartHijriDisplay(''); }}
+                                    onClick={() => { setScheduledEnabled(false); setStartDateG(''); setStartTimeStr(''); setStartHijriDisplay(''); }}
                                     style={{
                                         flex: 1, padding: '13px 10px', borderRadius: 12, fontWeight: 900, fontSize: '0.84rem', cursor: 'pointer',
                                         border: !scheduledEnabled ? '1.5px solid var(--primary)' : '1px solid var(--gray-200)',
@@ -3640,7 +3634,7 @@ const SellerDashboard: React.FC = () => {
                             ) : <>
                             <ExpiryNote deal={editingDeal} type={expiryType} scheduled={scheduledEnabled} isRTL={isRTL} onKeep={() => editingDeal && openExpiry(editingDeal)} />
                             <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-                                <button type="button" onClick={() => { setExpiryType('hours'); setWindowsOn(false); }} style={{ flex: 1, padding: '10px', borderRadius: 12, border: '1.5px solid', borderColor: expiryType === 'hours' ? 'var(--primary)' : 'var(--gray-200)', background: expiryType === 'hours' ? 'var(--primary)' : 'transparent', color: expiryType === 'hours' ? 'white' : 'var(--text-primary)', fontWeight: 800, fontSize: '0.75rem' }}>
+                                <button type="button" onClick={() => setExpiryType('hours')} style={{ flex: 1, padding: '10px', borderRadius: 12, border: '1.5px solid', borderColor: expiryType === 'hours' ? 'var(--primary)' : 'var(--gray-200)', background: expiryType === 'hours' ? 'var(--primary)' : 'transparent', color: expiryType === 'hours' ? 'white' : 'var(--text-primary)', fontWeight: 800, fontSize: '0.75rem' }}>
                                     {isRTL ? 'بالساعات' : 'By Hours'}
                                 </button>
                                 <button type="button" onClick={() => setExpiryType('duration')} style={{ flex: 1, padding: '10px', borderRadius: 12, border: '1.5px solid', borderColor: expiryType === 'duration' ? 'var(--primary)' : 'var(--gray-200)', background: expiryType === 'duration' ? 'var(--primary)' : 'transparent', color: expiryType === 'duration' ? 'white' : 'var(--text-primary)', fontWeight: 800, fontSize: '0.75rem' }}>
@@ -3649,7 +3643,7 @@ const SellerDashboard: React.FC = () => {
                                 <button type="button" onClick={() => setExpiryType('date')} style={{ flex: 1, padding: '10px', borderRadius: 12, border: '1.5px solid', borderColor: expiryType === 'date' ? 'var(--primary)' : 'var(--gray-200)', background: expiryType === 'date' ? 'var(--primary)' : 'transparent', color: expiryType === 'date' ? 'white' : 'var(--text-primary)', fontWeight: 800, fontSize: '0.75rem' }}>
                                     {isRTL ? 'بالتاريخ' : 'By Date'}
                                 </button>
-                                <button type="button" disabled={isUnlimited} onClick={() => { setExpiryType('stock'); setWindowsOn(false); }} style={{ flex: 1, padding: '10px', borderRadius: 12, border: '1.5px solid', borderColor: expiryType === 'stock' ? 'var(--primary)' : 'var(--gray-200)', background: expiryType === 'stock' ? 'var(--primary)' : 'transparent', color: expiryType === 'stock' ? 'white' : 'var(--text-primary)', fontWeight: 800, fontSize: '0.75rem', opacity: isUnlimited ? 0.3 : 1 }}>
+                                <button type="button" disabled={isUnlimited} onClick={() => setExpiryType('stock')} style={{ flex: 1, padding: '10px', borderRadius: 12, border: '1.5px solid', borderColor: expiryType === 'stock' ? 'var(--primary)' : 'var(--gray-200)', background: expiryType === 'stock' ? 'var(--primary)' : 'transparent', color: expiryType === 'stock' ? 'white' : 'var(--text-primary)', fontWeight: 800, fontSize: '0.75rem', opacity: isUnlimited ? 0.3 : 1 }}>
                                     {isRTL ? 'بالكمية' : 'By Stock'}
                                 </button>
                             </div>
@@ -3755,10 +3749,11 @@ const SellerDashboard: React.FC = () => {
                               لكل موقع لمنتج واحد) عبر المفتاح '__base__' → تُسطَّح إلى
                               locations[].quantity، والمواقع غير المحدّدة تبقى مفتوحة. */}
                         <StockGone deal={editingDeal} isRTL={isRTL} />
-                        {variants.length === 0 && !isMultiLocSel && (
+                        <AwayHeld deal={editingDeal} now={compose} isRTL={isRTL} />
+                        {(variants.length ? stockOfTypes : !isMultiLocSel || sharedStock) && (
                             <div style={{ marginBottom: 20, background: 'var(--gray-50)', border: '1px solid var(--border-color)', borderRadius: 16, padding: 14 }}>
                                 <label style={labelStyle}>
-                                    {isRTL ? '📦 كمّيتك الكاملة' : '📦 Your full stock'}
+                                    {stockOfTypes ? (isRTL ? `📦 كمّية واحدة لكل الأنواع${isMultiLocSel ? ' والمواقع' : ''}` : `📦 One stock for all versions${isMultiLocSel ? ' and branches' : ''}`) : isMultiLocSel ? (isRTL ? '📦 كمّية واحدة لكل المواقع' : '📦 One stock for all branches') : (isRTL ? '📦 كمّيتك الكاملة' : '📦 Your full stock')}
                                     <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, float: isRTL ? 'left' : 'right', color: '#38bdf8', cursor: 'pointer', fontSize: '0.75rem' }}>
                                         <input type="checkbox" checked={isUnlimited} onChange={e => {
                                             setIsUnlimited(e.target.checked);
@@ -3769,20 +3764,21 @@ const SellerDashboard: React.FC = () => {
                                 </label>
                                 <input type="tel" style={{ ...fieldInputStyle, opacity: isUnlimited ? 0.5 : 1 }} value={isUnlimited ? '' : quantity} disabled={isUnlimited} placeholder={isRTL ? 'مثال: 50' : 'e.g. 50'} onChange={e => {
                                     const val = normalizeArabicNumerals(e.target.value).replace(/\D/g, '');
-                                    setQuantity(val === '' ? '' : Number(val));
-                                    if (!expiryKept && !isUnlimited && val && expiryType === 'hours') setExpiryType('stock'); // v17.25 — لا يقلب «بالأيام/بالتاريخ»: كان يُخفي التكرارَ ويُسقط التاريخ
+                                    setQuantity(val === '' ? '' : Number(val)); setQuantitySummed(false);
+                                    if (!expiryKept && !isUnlimited && val && expiryType === 'hours' && !expiryHours) setExpiryType('stock'); // v17.25 — لا يقلب «بالأيام/بالتاريخ»: كان يُخفي التكرارَ ويُسقط التاريخ
                                 }} />
                                 <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', marginTop: 6, lineHeight: 1.6 }}>
-                                    💡 {isRTL ? 'اكتب ما عندك كاملاً — تاكي تطرح المحجوز وتعرض المتبقّي للمشترين، فحفظُك لا يُعيد قطعةً محجوزة إلى البيع. منتج بشكل واحد؟ اكتب كميته هنا وتجاهل «أنواع المنتج». والكمية إلزامية فقط مع الانتهاء «بالكمية».' : 'Enter your FULL stock — TAKI subtracts open holds and shows buyers what is left, so saving never resells a held unit. One-form product? Just enter its quantity here. Required only with “by stock” expiry.'}
+                                    💡 {stockOfTypes ? (isRTL ? 'هذا العدد مشترك: كل حجز من أي نوع ينقص منه. ولكمية مختلفة لكل نوع اكتبها عند النوع نفسه.' : 'This number is shared: a booking of any version reduces it. For a different stock per version, write it at the version itself.') : isMultiLocSel ? (isRTL ? 'هذا العدد مشترك: كل حجز من أي موقع ينقص منه. ولكمية مختلفة لكل موقع اكتبها في «الكمية لكل موقع» بالأسفل.' : 'This stock is shared: a booking at any branch takes from it. For a different stock at each branch, use “Quantity per branch” below.')
+                                        : isRTL ? 'اكتب ما عندك كاملاً — تاكي تطرح المحجوز وتعرض المتبقّي للمشترين، فحفظُك لا يُعيد قطعةً محجوزة إلى البيع. منتج بشكل واحد؟ اكتب كميته هنا وتجاهل «أنواع المنتج». والكمية إلزامية فقط مع الانتهاء «بالكمية».' : 'Enter your FULL stock — TAKI subtracts open holds and shows buyers what is left, so saving never resells a held unit. One-form product? Just enter its quantity here. Required only with “by stock” expiry.'}
                                 </div>
                             </div>
                         )}
                         {variants.length === 0 && isMultiLocSel && (
                             <LocationQtyGroups
                                 groups={variantLocGroups['__base__'] || []} branches={selectedBranches} isRTL={isRTL}
-                                requireQty={expiryType === 'stock'} tone="base"
+                                requireQty={expiryType === 'stock' && !sharedNow} shared={sharedNow} tone="base"
                                 title={`📦 ${isRTL ? 'الكمية لكل موقع' : 'Quantity per branch'}`}
-                                hint={`💡 ${isRTL ? 'اخترت عدة مواقع. أضف كمية واختر المواقع التي تشترك فيها، واضغط «➕ أضف كمية» لكمية مختلفة لمواقع أخرى. و«صفر» مقبول ويعني «لا يوجد في هذا الموقع». أمّا الموقع الذي لا تضع له أي مجموعة فيبقى مفتوحاً بلا حد.' : 'Pick a quantity and the branches that share it; “➕ Add quantity” for a different amount elsewhere. 0 is allowed and means “none at this branch”. A branch in no group stays open.'}`}
+                                hint={sharedNow ? (isRTL ? '💡 كل المواقع التي اخترتها تبيع الآن من الكمية الواحدة المكتوبة فوق. وإن كان لكل موقع كميته فأضفها هنا.' : '💡 All the branches you picked now sell from the one stock above. If each branch has its own, add it here.') : `💡 ${isRTL ? 'اخترت عدة مواقع. اكتب الكمية واختر المواقع التي عند كل واحد منها هذه الكمية، واضغط «➕ أضف كمية» لكمية مختلفة لمواقع أخرى. و«صفر» مقبول ويعني «لا يوجد في هذا الموقع». أمّا الموقع الذي لا تضع له أي مجموعة فيبقى مفتوحاً بلا حد.' : 'Enter a quantity and pick the branches that each have it; “➕ Add quantity” for a different amount elsewhere. 0 is allowed and means “none at this branch”. A branch in no group stays open.'}`}
                                 usedElsewhere={gi => branchesUsedElsewhere('__base__', gi)}
                                 onQty={(gi, n) => setVarGroupQty('__base__', gi, n)} onToggle={(gi, k) => toggleVarGroupLoc('__base__', gi, k)}
                                 onRemove={gi => removeVarGroup('__base__', gi)} onAdd={() => addVarGroup('__base__')} />
@@ -3858,7 +3854,7 @@ const SellerDashboard: React.FC = () => {
                                             groups={variantLocGroups[v.id] || []} branches={selectedBranches} isRTL={isRTL}
                                             requireQty={expiryType === 'stock'} tone="variant"
                                             title={`📍 ${isRTL ? `كميات المواقع لنوع «${v.label || `النوع ${vi + 1}`}»` : `Per-location quantities for "${v.label || `Variant ${vi + 1}`}"`}`}
-                                            hint={isRTL ? 'أضف كمية واختر المواقع التي تشترك فيها، و«➕ أضف كمية» لكمية أخرى لمواقع أخرى (نفس النوع). و«صفر» مقبول ويعني «لا يوجد هذا النوع في ذلك الموقع». والموقع بلا أي مجموعة يبقى مفتوحاً بلا حد.' : 'Pick a quantity and the branches that share it; “➕ Add quantity” for another set. 0 is allowed and means “not available at that branch”. A branch in no group stays open.'}
+                                            hint={isRTL ? 'اكتب الكمية واختر المواقع التي عند كل واحد منها هذه الكمية، و«➕ أضف كمية» لكمية أخرى لمواقع أخرى (نفس النوع). و«صفر» مقبول ويعني «لا يوجد هذا النوع في ذلك الموقع». والموقع بلا أي مجموعة يبقى مفتوحاً بلا حد.' : 'Enter a quantity and pick the branches that each have it; “➕ Add quantity” for another set. 0 is allowed and means “not available at that branch”. A branch in no group stays open.'}
                                             usedElsewhere={gi => branchesUsedElsewhere(v.id, gi)}
                                             onQty={(gi, n) => setVarGroupQty(v.id, gi, n)} onToggle={(gi, k) => toggleVarGroupLoc(v.id, gi, k)}
                                             onRemove={gi => removeVarGroup(v.id, gi)} onAdd={() => addVarGroup(v.id)} />
@@ -4240,6 +4236,9 @@ const SellerDashboard: React.FC = () => {
                                                 e.preventDefault();
                                                 e.stopPropagation();
                                                 setImages(prev => prev.filter((_, i) => i !== idx));
+                                                // الأنواعُ تشير إلى صورها بالترتيب: ما بعد المحذوفة يتقدّم معها، ونوعُ المحذوفة يبقى بلا صورة (v17.54)
+                                                setVariants(prev => prev.map(v => v.imageIndex === undefined || v.imageIndex < idx ? v
+                                                    : { ...v, imageIndex: v.imageIndex === idx ? undefined : v.imageIndex - 1 }));
                                             }}
                                             style={{
                                                 position: 'absolute', top: 6,
@@ -4336,96 +4335,18 @@ const SellerDashboard: React.FC = () => {
                             <textarea maxLength={1000} style={{ ...fieldInputStyle, minHeight: 120 }} value={description}
                                 onChange={e => setDescription(e.target.value)}
                                 placeholder={isRTL ? 'اكتب تفاصيل منتجك هنا بحرية...' : 'Write your product details here...'} />
-                            <div style={{ fontSize: '0.75rem', textAlign: 'left', opacity: 0.6, marginTop: 4 }}>{description.split(/\s+/).filter(w => w.length > 0).length} {isRTL ? 'كلمة' : 'words'}</div>
+                            <div style={{ fontSize: '0.75rem', textAlign: 'left', opacity: 0.6, marginTop: 4 }}>{(() => { const n = description.split(/\s+/).filter(Boolean).length; return isRTL ? arCount(n, WORDS) : `${n} ${n === 1 ? 'word' : 'words'}`; })()}</div>
                         </div>
 
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 20 }}>
-                                <div style={{ display: 'flex', gap: 10 }}>
-                                    <button
-                                        type="button"
-                                        onClick={() => { setSubmitMode('publish'); submitAction(false, true); }}
-                                        disabled={isSaving || resolvingLink || priceInvalid || wouldExceedLimit}
-                                        style={{
-                                            flex: 2, padding: '16px', borderRadius: 16,
-                                            background: (isSaving || priceInvalid || wouldExceedLimit) ? 'var(--gray-300)' : 'linear-gradient(135deg, var(--primary), var(--primary-dark))',
-                                            color: 'white', fontWeight: 900, border: 'none', fontSize: '1rem',
-                                            boxShadow: (isSaving || priceInvalid || wouldExceedLimit) ? 'none' : '0 6px 20px var(--primary-glow)',
-                                            cursor: (isSaving || priceInvalid || wouldExceedLimit) ? 'not-allowed' : 'pointer',
-                                            opacity: (priceInvalid || wouldExceedLimit) ? 0.6 : 1,
-                                            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10
-                                        }}
-                                    >
-                                        {(isSaving && submitMode === 'publish') ? (
-                                            <div className="spinner" style={{ width: 20, height: 20, border: '3px solid white', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.6s linear infinite' }} />
-                                        ) : (
-                                            isRTL ? (editingDealId ? 'حفظ التعديلات والنشر' : 'حفظ وإضافة العرض') : (editingDealId ? 'Save & Publish' : 'Save & Add Deal')
-                                        )}
-                                    </button>
-
-                                    {editingDealId && (
-                                        <button
-                                            type="button"
-                                            onClick={() => { setSubmitMode('saveOnly'); submitAction(false, false); }}
-                                            disabled={isSaving || priceInvalid || wouldExceedLimit}
-                                            style={{
-                                                flex: 1, padding: '16px', borderRadius: 16, border: '1.5px solid var(--border-color)',
-                                                background: 'var(--card-bg)', color: 'var(--text-primary)', fontWeight: 800, fontSize: '0.85rem',
-                                                cursor: (isSaving || priceInvalid || wouldExceedLimit) ? 'not-allowed' : 'pointer',
-                                                opacity: (priceInvalid || wouldExceedLimit) ? 0.6 : 1,
-                                                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6
-                                            }}
-                                        >
-                                            {(isSaving && submitMode === 'saveOnly') ? (
-                                                <div className="spinner" style={{ width: 18, height: 18, border: '2.5px solid var(--text-secondary)', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.6s linear infinite' }} />
-                                            ) : (
-                                                <>💾 {isRTL ? 'حفظ التعديل فقط' : 'Save Only'}</>
-                                            )}
-                                        </button>
-                                    )}
-                                </div>
-
-                                {editingDealId && (
-                                    <button 
-                                        type="button" 
-                                        onClick={() => {
-                                            resetForm();
-                                            const source = (window as any).editSource;
-                                            if (source === 'store') {
-                                                delete (window as any).editSource;
-                                                history.goBack();
-                                            } else {
-                                                setView('products');
-                                                setProductsTab(originTab);
-                                            }
-                                            setEditingDealId(null);
-                                        }} 
-                                        style={{ width: '100%', padding: '14px', borderRadius: 16, border: 'none', background: 'var(--body-bg)', color: 'var(--text-secondary)', fontWeight: 800, fontSize: '0.9rem', cursor: 'pointer' }}
-                                    >
-                                        ❌ {isRTL ? 'إلغاء التعديل والعودة' : 'Cancel & Go Back'}
-                                    </button>
-                                )}
-
-                                {!editingDealId && (
-                                    <button
-                                        type="button"
-                                        onClick={() => { setSubmitMode('addAnother'); submitAction(true); }}
-                                        disabled={isSaving || resolvingLink || priceInvalid || wouldExceedLimit}
-                                        style={{
-                                            flex: 1, padding: '16px', borderRadius: 16, border: '1.5px solid var(--border-color)',
-                                            background: 'var(--card-bg)', color: 'var(--text-primary)', fontWeight: 800, fontSize: '0.85rem',
-                                            cursor: (isSaving || priceInvalid || wouldExceedLimit) ? 'not-allowed' : 'pointer',
-                                            opacity: (priceInvalid || wouldExceedLimit) ? 0.6 : 1,
-                                            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6
-                                        }}
-                                    >
-                                        {(isSaving && submitMode === 'addAnother') ? (
-                                            <div className="spinner" style={{ width: 18, height: 18, border: '2.5px solid var(--text-secondary)', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.6s linear infinite' }} />
-                                        ) : (
-                                            isRTL ? 'إضافة وتكرار' : 'Add Another'
-                                        )}
-                                    </button>
-                                )}
-                            </div>
+                            <DealSaveBar
+                                isRTL={isRTL} editing={!!editingDealId} saving={isSaving ? submitMode : null} saved={submitted} reading={resolvingLink}
+                                stops={saveStops({
+                                    isRTL, priceInvalid, place, cap: MAX_LOCATIONS, keepPlace: () => { if (editingDealRef) openPlace(editingDealRef); },
+                                    goTo: (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
+                                })}
+                                onSave={(mode) => { setSubmitMode(mode); submitAction(mode === 'addAnother', mode !== 'saveOnly'); }}
+                                onCancel={closeForm}
+                            />
                     </form></VerifyLock>
                 ) : view === 'products' ? (
                     <div>
@@ -4434,7 +4355,9 @@ const SellerDashboard: React.FC = () => {
                             activeCount={activeDeals.length} expiredCount={expiredDeals.length}
                             query={dealSearch.q} onQuery={dealSearch.set} isRTL={isRTL}
                         />
-                        <div className="taki-deals-grid" style={{ display: 'grid', gap: 12 }}>
+                        {ownDeals.state === 'failed' && <LoadFailed isRTL={isRTL} what={{ ar: 'عروضك', en: 'your deals' }} onRetry={ownDeals.retry} />}
+                        <div className="taki-deals-grid" style={{ display: 'grid', gap: 12 }} aria-busy={ownDeals.state === 'loading'}>
+                            {ownDeals.state === 'loading' && myDeals.length === 0 && [0, 1].map(i => <div key={i} aria-hidden="true" className="animate-pulse" style={{ height: 160, borderRadius: 20, background: 'var(--gray-100)' }} />)}
                             {dealSearch.active && dealSearch.rows.length === 0 && (<div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: 40, fontWeight: 800, color: 'var(--text-secondary)' }}>🔍 {isRTL ? 'لا عرض يطابق بحثك' : 'No deal matches your search'}</div>)}
                             {dealSearch.rows.map(deal => {
                                 const isActiveDeal = activeDeals.some(d => d.id === deal.id);

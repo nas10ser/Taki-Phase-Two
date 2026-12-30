@@ -19,8 +19,8 @@ const PC = 'src/utils/priceClaim.ts';
 const SP = 'src/hooks/useStorePage.ts';
 const HK = 'src/hooks/useStoreCardFields.ts';
 const ROW = 'src/components/store/StoreBranchRow.tsx';
-const REAL = new Set([SD, PW, PWS, ACC, HELPERS, PC, 'src/data/mock.ts', 'src/utils/tgLocation.ts', 'src/utils/geoLabel.ts',
-    'src/utils/arPlural.ts', 'src/utils/locationCapText.ts', 'src/utils/pageLang.ts', 'src/utils/telHref.ts', 'src/utils/saudiVat.ts', 'src/hooks/useStoreTaxFields.ts', 'src/hooks/useStoreDealActions.ts', SP, HK, ROW]);
+const REAL = new Set([SD, PW, PWS, ACC, 'src/utils/phoneNotVerified.ts', HELPERS, PC, 'src/data/mock.ts', 'src/utils/tgLocation.ts', 'src/utils/geoLabel.ts',
+    'src/utils/arPlural.ts', 'src/utils/locationCapText.ts', 'src/utils/pageLang.ts', 'src/utils/telHref.ts', 'src/utils/saudiVat.ts', 'src/hooks/useStoreTaxFields.ts', 'src/hooks/useStoreDealActions.ts', 'src/components/LoadFailed.tsx', SP, HK, ROW]);
 
 const OLD_BIO = 'متجرٌ للقهوة المختصّة في الخبر.';
 const OLD_ADDRESS = 'الخبر — حي العليا';
@@ -221,9 +221,10 @@ const makeWorld = (mutations = {}, opts = {}) => {
             .map((n) => ['src/components/' + n, { __esModule: true, default: Comp(n) }])),
         'src/components/MyStoreRatings': { __esModule: true, MyStoreRatings: Comp('MyStoreRatings') },
         'src/context/AppContext': { __esModule: true, useApp: () => w.ctx },
+        'src/hooks/useStoreDeals': { __esModule: true, useStoreDeals: () => ({ state: 'ready', retry() {} }) },   // فحصُه في test-deal-pages.js
         'src/hooks/useListSearch': { __esModule: true, default: (rows) => ({ q: '', set() {}, active: false, rows }) },
         'src/components/SellerTopBar': { __esModule: true, SellerTopBar: Comp('SellerTopBar') },
-        'src/repositories/userRepository': { __esModule: true, followerCountKey: (s) => 'store_follower_count:' + s,
+        'src/repositories/userRepository': { __esModule: true, followerCountKey: (s) => 'store_follower_count:' + s, mapPublicSellerRow: () => ({}),      // ما في البطاقة العامّة تجرّبه test-store-page.js
             userRepository: { getFollowerCount: async () => 0, followerCountAfter: async () => 0 } },
         'src/repositories/refundRepository': { __esModule: true, storePoliciesKey: (s) => 'store_policies:' + s },
         'src/utils/memoAsync': { __esModule: true, reserveAsyncMemo: (k, p) => { void Promise.resolve(p).catch(() => {}); } },
@@ -252,6 +253,7 @@ const makeWorld = (mutations = {}, opts = {}) => {
         'src/utils/publishError': { __esModule: true, crByVerificationText: () => '' },
         'src/utils/dealRenewal': { __esModule: true, dealLocationCount: () => 0, refreshDealLifespan: (d) => d,
             needsLifespanRefresh: () => false, fetchStoreMaxBranches: async () => null, clearSoldOut: (d) => d },
+        'src/utils/dealExpiryEdit': { __esModule: true, partsGoneText: () => '' },
         'src/utils/lazyBoundary': { __esModule: true, lazyBoundary: () => Comp('Lazy') },
         'src/utils/imageCompression': { __esModule: true, AVATAR: { maxWidth: 400 } },
         'src/utils/mapLinks': { __esModule: true, placeLink: () => '', directionsLink: () => '', coordsOf: () => null },
@@ -307,7 +309,8 @@ const makeWorld = (mutations = {}, opts = {}) => {
         const mod = { exports: {} };
         cache.set(abs, mod);
         const timers = r === HELPERS ? [w.clock.setTimeout, w.clock.clearTimeout] : [setTimeout, clearTimeout];
-        new Function('module', 'exports', 'require', 'setTimeout', 'clearTimeout', transpile(code, abs))(mod, mod.exports, reqFrom(abs), ...timers);
+        const window = /^src\/(hooks|pages)\//.test(r) ? { addEventListener() {}, removeEventListener() {} } : undefined;      // «عاد الإنترنت»: يُسأل عنها ولا تقع هنا
+        new Function('module', 'exports', 'require', 'setTimeout', 'clearTimeout', 'window', transpile(code, abs))(mod, mod.exports, reqFrom(abs), ...timers, window);
         return mod.exports;
     };
     w.mod = (r) => loadFile(path.join(ROOT, r));

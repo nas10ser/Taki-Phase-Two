@@ -668,9 +668,9 @@ const M_FIELD_OWNER_NOT_DEP = { [HOOK]: [{ anchor: '    }, [stored, owner]);\n',
     const FLOWS = [
         { n: '①', run: loginCases, ok: loginOk, files: [ACC, AUTH] },
         { n: '②', run: cardTexts, ok: (o) => cardOk(o, pc), files: [ACC, HOOK, PWS] },
-        { n: '③', run: mirrorFlow, ok: mirrorOk, files: [ACC, PWS] },
+        { n: '③', run: mirrorFlow, ok: mirrorOk, files: [PWS] },
         { n: '④', run: fieldFlow, ok: fieldOk, files: [ACC, HOOK, PWS] },
-        { n: '⑥', run: taxFlow, ok: taxOk, files: [ACC, PWS, TAX] },
+        { n: '⑥', run: taxFlow, ok: taxOk, files: [PWS, TAX] },
     ];
 
     const lt = await attempt('①', loginCases);

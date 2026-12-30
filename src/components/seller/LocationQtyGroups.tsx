@@ -26,6 +26,8 @@ interface Props {
     isRTL: boolean;
     /** الكمية إلزامية (ويحمرّ الحقل الفارغ) مع الانتهاء «بالكمية» وحده. */
     requireQty: boolean;
+    /** كمّيةٌ واحدةٌ كُتبت لكلّ المواقع: فلا يُقال إنها «بلا حدّ». */
+    shared?: boolean;
     /** 'base' = المنتج بلا أنواع (بطاقة كبيرة) · 'variant' = داخل نوع (بطاقة مُدمجة) */
     tone: 'base' | 'variant';
     title: string;
@@ -37,7 +39,7 @@ interface Props {
     onAdd: () => void;
 }
 
-const LocationQtyGroups: React.FC<Props> = ({ groups, branches, isRTL, requireQty, tone, title, hint, usedElsewhere, onQty, onToggle, onRemove, onAdd }) => {
+const LocationQtyGroups: React.FC<Props> = ({ groups, branches, isRTL, requireQty, shared = false, tone, title, hint, usedElsewhere, onQty, onToggle, onRemove, onAdd }) => {
     const base = tone === 'base';
     // الموقعُ مفتوحٌ ما لم يكن في مجموعةٍ ذاتِ كمّية — نفسُ شرط الحفظ بالضبط.
     const covered = new Set<string>(groups.filter(g => qtyGiven(g.qty)).flatMap(g => g.locs));
@@ -56,6 +58,7 @@ const LocationQtyGroups: React.FC<Props> = ({ groups, branches, isRTL, requireQt
                 {hint}
             </div>
             {groups.map((g, gi) => {
+                if (g.locs.length && !g.locs.some(k => branches.some(b => b.key === k))) return null;   // كمّيةُ موقعٍ أُزيل: تعود معه إن أُعيد
                 const used = usedElsewhere(gi);
                 return (
                     <div key={gi} style={{ border: '1px solid var(--border-color)', borderRadius: 10, padding: 8, marginBottom: 8, background: rowBg }}>
@@ -64,7 +67,7 @@ const LocationQtyGroups: React.FC<Props> = ({ groups, branches, isRTL, requireQt
                                 placeholder={isRTL ? `الكمية${requireQty ? ' *' : ''}` : 'qty'}
                                 title={isRTL ? 'اكتب «0» إن لم يكن متوفراً في هذه المواقع — ويبقى الموقع ظاهراً للمشتري «نفد».' : 'Enter 0 if it is not available at these branches — the branch stays visible as sold out.'}
                                 style={{ width: 92, padding: '8px 9px', borderRadius: 10, border: `1px solid ${requireQty && !qtyGiven(g.qty) ? 'var(--danger)' : 'var(--border-color)'}`, background: fieldBg, color: 'var(--text-primary)', fontSize: '0.82rem', fontWeight: 800, textAlign: 'center' }} />
-                            <span style={{ flex: 1, fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-secondary)' }}>{isRTL ? 'لهذه المواقع:' : 'for these branches:'}</span>
+                            <span style={{ flex: 1, fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-secondary)' }}>{isRTL ? 'في كل موقع تختاره:' : 'at each branch you pick:'}</span>
                             <button type="button" onClick={() => onRemove(gi)} aria-label={isRTL ? 'حذف المجموعة' : 'Remove group'}
                                 style={{ background: 'var(--danger-light)', color: 'var(--danger)', border: 'none', borderRadius: 9, padding: '5px 9px', fontWeight: 900, cursor: 'pointer', flexShrink: 0 }}>✕</button>
                         </div>
@@ -88,11 +91,11 @@ const LocationQtyGroups: React.FC<Props> = ({ groups, branches, isRTL, requireQt
                 style={{ width: '100%', padding: base ? '10px' : '9px', borderRadius: 10, border: '1.5px dashed var(--primary)', background: 'var(--notif-unread-bg)', color: 'var(--primary)', fontSize: base ? '0.82rem' : '0.78rem', fontWeight: 900, cursor: 'pointer' }}>
                 {isRTL ? '➕ أضف كمية' : '➕ Add quantity'}
             </button>
-            <div style={{ fontSize: '0.75rem', fontWeight: 800, color: open.length ? 'var(--secondary)' : 'var(--primary)', marginTop: 7, lineHeight: 1.6 }}>
+            {!shared && <div style={{ fontSize: '0.75rem', fontWeight: 800, color: open.length ? 'var(--secondary)' : 'var(--primary)', marginTop: 7, lineHeight: 1.6 }}>
                 {open.length
                     ? `🔓 ${isRTL ? 'مواقع مفتوحة (بلا حد)' : 'Open branches'}: ${open.map(b => b.label).join(isRTL ? '، ' : ', ')}`
                     : `✅ ${isRTL ? 'كل المواقع محدّدة بكمية' : 'All branches have a quantity'}`}
-            </div>
+            </div>}
         </div>
     );
 };

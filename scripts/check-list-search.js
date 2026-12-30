@@ -124,7 +124,7 @@ for (const [file, name] of [
 //    سبعةُ عروض. فكلُّ فرعِ فراغٍ فوق قائمةٍ مُرشَّحة يُكتم أثناء البحث.
 for (const [file, name, needles] of [
     ['src/pages/StoreDetails.tsx', 'صفحةُ المتجر',
-        ['activeSearch.active ? null : (', 'pastSearch.active ? null : (', 'reviewSearch.active ? null : (']],
+        ['activeSearch.active ? null :', 'pastSearch.active ? null :', 'reviewSearch.active ? null :']],
     ['src/pages/Profile.tsx', 'المتاجر المتابَعة', ['followedSearch.active ? null : (']],
 ]) {
     const src = strip(R(file));

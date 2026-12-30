@@ -64,7 +64,7 @@ check('تنبيهُ المستخدم الذكيّ مُستثنى',
 
 // ⑤ السطحان الترويجيّان يُعلنان نفسَهما
 check('دعوةُ الموسم تُعلن أنها ترويج',
-    /p_type: 'system',\s*\n\s*p_meta: \{ promo: true \}/.test(strip(read('src/pages/admin/AdminTools.tsx'))));
+    /p_type: 'system',\s*p_meta: \{\s*promo: true,/.test(strip(read('src/pages/admin/AdminTools.tsx'))));
 check('إعلانُ المسابقة يُعلن أنه ترويج',
     /promo: true/.test(strip(read('src/repositories/contestRepository.ts'))));
 

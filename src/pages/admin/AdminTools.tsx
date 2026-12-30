@@ -434,7 +434,11 @@ const AdminTools: React.FC = () => {
             p_body_ar: `أضف منتجاتك لصفحة عروض ${s.ar} الحصرية: من لوحة التاجر عند إضافة أو تعديل أي منتج فعّل «شارك في عروض ${s.ar}». باب الإضافة مفتوح من ${camp.seller_from} حتى ${camp.seller_to} فقط.`,
             p_audience: 'sellers',
             p_type: 'system',
-            p_meta: { promo: true },
+            p_meta: {
+                promo: true,
+                title_en: `${s.emoji} ${s.en} deals are open for your store!`,
+                body_en: `Add your products to the exclusive ${s.en} deals page: in your dashboard, when you add or edit a product, turn on “Join ${s.en} deals”. You can add them from ${camp.seller_from} until ${camp.seller_to} only.`,
+            },
         });
         setSavingCamp(false);
         if (error) { await customAlert('❌ ' + error.message); return; }

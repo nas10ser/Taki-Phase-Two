@@ -3,11 +3,14 @@
  *   · `ExpiryKept`  الوقتُ باقٍ: موعدُ الانتهاء كما هو، وزرٌّ لمن يريد تغييرَه.
  *   · `ExpiryNote`  فوق الحقول: انتهى الوقتُ فتلزم مدّة، أو طريقُ الرجوع إلى الموعد.
  *   · `StockGone`   نفدت الكمّيةُ فتلزم كمّية.
+ *   · `AwayHeld`    محجوزُ موقعٍ أُزيل يُطرح ممّا بقي.
  * والقرارُ نفسُه في `utils/dealExpiryEdit.ts`؛ هنا العرضُ وحده.
  */
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type { Deal } from '../../data/mock';
-import { ExpiryType, isSpanRunning, keptEndTs, stockGap, stockGapText, wholeMinute } from '../../utils/dealExpiryEdit';
+import { ExpiryType, isSpanRunning, keptEndTs, stockGapText, awayHeldText, wholeMinute } from '../../utils/dealExpiryEdit';
+import { heldAway, leavesOne, ranOut, stockGap, type OpenHold } from '../../utils/dealLiveStock';
+import { dealRepository } from '../../repositories/dealRepository';
 
 const box: React.CSSProperties = {
     background: 'var(--gray-50)', border: '1px solid var(--border-color)', borderRadius: 16, padding: 14,
@@ -22,6 +25,7 @@ const alert: React.CSSProperties = {
     ...line, background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.45)',
     borderRadius: 14, padding: '10px 14px', marginBottom: 12,
 };
+const apart: React.CSSProperties = { ...alert, marginTop: 12 };
 
 /** `start` موعدُ البدء في النموذج الآن — فيتبعه الموعدُ المعروض كما سيُحفظ. */
 export const ExpiryKept: React.FC<{ deal: Deal; start?: number; isRTL: boolean; onChange: () => void }> =
@@ -77,8 +81,27 @@ export const ExpiryNote: React.FC<{ deal?: Deal; type: ExpiryType; scheduled: bo
     );
 };
 
+/** محجوزُ العرض `id` من الحجوزات نفسِها. وقبل الجواب، أو إن تعذّر، بلا قيمة: فيبقى ما يقوله صفُّه. */
+const useHolds = (id: string | undefined): OpenHold[] | undefined => {
+    const [read, setRead] = useState<{ id: string; holds: OpenHold[] }>();
+    useEffect(() => {
+        let here = true;
+        if (id) dealRepository.openHolds(id).then((holds) => { if (here) setRead({ id, holds }); }, () => { /* يبقى ما يقوله الصفّ */ });
+        return () => { here = false; };
+    }, [id]);
+    return id && read?.id === id ? read.holds : undefined;
+};
+
 /** فوق حقل الكمّية حين يُعدَّل عرضٌ نفدت كمّيتُه. */
 export const StockGone: React.FC<{ deal?: Deal; isRTL: boolean }> = ({ deal, isRTL }) => {
-    const held = stockGap(deal, 0);
-    return held === null ? null : <div role="status" style={alert}>{stockGapText(held, isRTL)}</div>;
+    const held = stockGap(deal, 0, undefined, useHolds(deal && ranOut(deal) ? deal.id : undefined));
+    return held === null ? null : <div role="status" style={apart}>{stockGapText(held, isRTL)}</div>;
+};
+
+/** وتحته: بقي للعرض مكانٌ واحد، وفي مكانٍ أزاله محجوزٌ يُطرح ممّا بقي. و`now` العرضُ كما على الشاشة. */
+export const AwayHeld: React.FC<{ deal?: Deal; now: () => Deal; isRTL: boolean }> = ({ deal, now, isRTL }) => {
+    const next = deal && now(), id = next && leavesOne(deal, next) ? deal.id : undefined;
+    const read = useHolds(id);      // محجوزُ موقعٍ بلا كمّيةٍ لا يقوله صفُّ العرض
+    const held = id ? heldAway(deal!, next!, read) : 0;
+    return held > 0 ? <div role="status" style={apart}>{awayHeldText(held, isRTL)}</div> : null;
 };

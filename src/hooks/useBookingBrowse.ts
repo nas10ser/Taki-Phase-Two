@@ -62,12 +62,19 @@ export const useBookingBrowse = (
     const genRef = useRef(0);
     const busyRef = useRef(false);
 
-    const sig = [enabled, pageSize, typedQuery, params.scope, params.state]
+    // 🔴 v17.54 — ومن تركها مفتوحةً ثمّ خرج ودخل غيرُه من لسانٍ آخر بقيت أمامه طلباتُ الأوّل وأرقامُ استلامها.
+    const { lastBookingEvent, user } = useApp();
+    const me = user?.id ?? '';
+    const [owner, setOwner] = useState(me);
+    const mine = owner === me;
+
+    const sig = [me, enabled, pageSize, typedQuery, params.scope, params.state]
         .map(v => String(v ?? '')).join('|');
 
     useEffect(() => {
-        if (!enabled) { setBookings([]); setLoading(false); return; }
         const gen = ++genRef.current;
+        if (!mine) { setBookings([]); setTotal(0); setHasMore(false); setOwner(me); }
+        if (!enabled || !me) { setBookings([]); setLoading(enabled); return; }     // لم يُعرف صاحبُها بعد: يُنتظر، ولا يُقال «لا توجد حجوزات»
         cursorRef.current = null;
         busyRef.current = false;
         setLoading(true);
@@ -125,7 +132,6 @@ export const useBookingBrowse = (
     // تعريف «الجارية/السابقة» هنا يطابق `browse_bookings` حرفياً:
     // مكتمل أو ملغى = سابق، وما عداه = جارٍ.
     // ─────────────────────────────────────────────────────────────
-    const { lastBookingEvent, user } = useApp();
     const listRef = useRef<Booking[]>(bookings);
     listRef.current = bookings;
     const seenSeqRef = useRef(0);
@@ -181,6 +187,8 @@ export const useBookingBrowse = (
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [lastBookingEvent?.seq, enabled, user?.id]);
 
+    // وقبل أن يصل جوابُه لا يُرسم له شيءٌ من قائمة من سبقه، ولا رسمةً واحدة
+    if (!mine) return { bookings: [], total: 0, totalCapped: false, hasMore: false, loading: enabled, loadingMore: false, loadMore, reload };
     return { bookings, total, totalCapped, hasMore, loading, loadingMore, loadMore, reload };
 };
 

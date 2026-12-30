@@ -9,9 +9,12 @@ import { useApp } from '../context/AppContext';
 import SearchField from '../components/SearchField';
 import useListSearch from '../hooks/useListSearch';
 import { SellerTopBar } from '../components/SellerTopBar';
-import { userRepository } from '../repositories/userRepository';
+import { userRepository, mapPublicSellerRow } from '../repositories/userRepository';
+import type { UserProfile } from '../services/authService';
 import { branchRepository, StoreBranch } from '../repositories/branchRepository';
-import { useStorePage } from '../hooks/useStorePage';
+import { storeDoor, storeOf, useStorePage } from '../hooks/useStorePage';
+import { useStoreDeals } from '../hooks/useStoreDeals';
+import LoadFailed from '../components/LoadFailed';
 import { dealService } from '../services/dealService';
 import ReportDialog from '../components/ReportDialog';
 import { blockService } from '../services/blockService';
@@ -48,18 +51,10 @@ const StoreDetails: React.FC = () => {
     const { id } = useParams<{ id: string }>();
     const history = useHistory();
     const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم طلاءَ الرأس
-    const { deals, language, user, effectiveUserType, followedMerchants, setFollowMerchant, blockedMerchants, setBlockMerchant, storeProfiles, updateStoreProfile, updateProfile, ensureStoreProfiles, customAlert, customConfirm, addReply, ingestDeals, platformSettings } = useApp();
+    const { deals, language, user, effectiveUserType, followedMerchants, setFollowMerchant, blockedMerchants, setBlockMerchant, storeProfiles, updateStoreProfile, updateProfile, ensureStoreProfiles, customAlert, customConfirm, addReply, platformSettings } = useApp();
 
-    // v13.22 — عروض هذا المتجر باستعلام موجّه (النافذة المُرقّمة قد لا تحويها كلها)
-    useEffect(() => {
-        if (!id) return;
-        let alive = true;
-        import('../repositories/dealRepository')
-            .then(({ dealRepository: dr }) => dr.getByStore(id))
-            .then(list => { if (alive && list.length) ingestDeals(list); })
-            .catch(() => { /* غير قاتل */ });
-        return () => { alive = false; };
-    }, [id, ingestDeals]);
+    const page = useStorePage(id);      // بطاقتُه وفروعُه وعددُ متابعيه: نداءٌ واحد (v16.20)
+    const loaded = useStoreDeals(id);   // عروضُ هذا المتجر كلُّها: القائمةُ المشتركة قد لا تحويها
     const isRTL = language === 'ar';
     const isFollowed = followedMerchants.includes(id);
     const isBlocked = blockedMerchants.includes(id);
@@ -71,7 +66,9 @@ const StoreDetails: React.FC = () => {
     // برابط مباشر كان سيظهر بلا اسم ولا شعار. نطلب ملفه بمعرّفه فور الدخول.
     useEffect(() => { if (id) ensureStoreProfiles([id]); }, [id, ensureStoreProfiles]);
 
-    const profile = storeProfiles[id] || {};
+    // الدليلُ العامّ قد لا يصله هذا المتجر (انقطاعٌ عند الفتح)، وبطاقتُه نفسُها في حمولة الصفحة. وإلّا قيل «لم يحدّد ساعات عمل» لمن حدّدها.
+    const publicRow = page.store?.id === id ? page.store : null;
+    const profile: Partial<UserProfile> = useMemo(() => storeProfiles[id] || (publicRow ? mapPublicSellerRow(publicRow) : {}), [storeProfiles, id, publicRow]);
     /**
      * v16.52 — رقمُ المتجر الموحّد: ما يرتدّ إليه أيُّ فرعٍ بلا رقمٍ خاصّ، وما تعرضه بطاقةُ التواصل أسفل
      * الصفحة والمحرّرُ — فلا رقمان مختلفان في شاشةٍ واحدة.
@@ -98,7 +95,10 @@ const StoreDetails: React.FC = () => {
     const [branchDraft, setBranchDraft] = useState<{ nameAr: string; address: string; phone: string }>({ nameAr: '', address: '', phone: '' });
     // v13.66 — خريطة «اعرض كل المواقع» داخل التطبيق (بدل بحث قوقل بالاسم).
     const [showBranchMap, setShowBranchMap] = useState(false);
-    const [followerCount, setFollowerCount] = useState<number | null>(null);
+    /** عددُ المتابعين لهذا المتجر. `missed`: تعذّر آخرُ سؤالٍ عنه، فيُسأل حين يعود الإنترنت، ويبقى ما عُرف قبله (v17.54). */
+    const [followers, setFollowers] = useState<{ of?: string; n: number | null; missed: boolean }>({ n: null, missed: false });
+    const [countTurn, setCountTurn] = useState(0);
+    const followerCount = followers.of === id ? followers.n : null;
     const avatarInputRef = useRef<HTMLInputElement>(null);
 
     /**
@@ -117,12 +117,18 @@ const StoreDetails: React.FC = () => {
     useEffect(() => {
         let cancelled = false;
         const after = followWrite?.store === id ? followWrite.done : null;
-        const read: Promise<number> = after
+        const read: Promise<number | null> = after
             ? userRepository.followerCountAfter(id, after)
             : userRepository.getFollowerCount(id);
-        void read.then((c) => { if (!cancelled) setFollowerCount(c); });
+        void read.then((c) => { if (!cancelled) setFollowers((was) => ({ of: id, n: c ?? (was.of === id ? was.n : null), missed: c === null })); });
         return () => { cancelled = true; };
-    }, [id, followWrite]);
+    }, [id, followWrite, page.failed, countTurn]);
+    useEffect(() => {
+        if (!followers.missed) return;
+        const ask = () => setCountTurn((n) => n + 1);
+        window.addEventListener('online', ask);
+        return () => window.removeEventListener('online', ask);
+    }, [followers]);
 
     // v12.38 — «المحلل الذكي»: سجّل زيارة صفحة المتجر (مرة لكل متجر في الجلسة؛
     // القاعدة تمنع التكرار خلال ٣٠ دقيقة أيضاً). صامتة تماماً ولا تعطل شيئاً،
@@ -163,13 +169,12 @@ const StoreDetails: React.FC = () => {
     // الآن: المربّع يبدأ بما كتبه هو فعلاً (أو فارغاً)، ويُزامَن عند كل فتح؛
     // و`defaultBio` تبقى للعرض وحده.
     /**
-     * 🔴 v16.20 — حمولةُ صفحة المتجر في نداءٍ واحد بدل سبعة.
+     * 🔴 v16.20 — صفُّ المالك من حمولة الصفحة (`page` أعلاه).
      * وكان هنا `userRepository.findById(id)` ⇒ `users?select=*`، وقِيس أنها
      * تعود **`[]` لكلّ زائر** (RLS تحصر `users` في صفّك أو الأدمن) — جولةُ
      * شبكةٍ كاملةٌ في كلّ فتحةٍ بلا بايتٍ مفيد. الآن `owner` يأتي داخل
      * الحمولة، وRLS تحكمه كما كانت تماماً: صفُّ المالك له، و`null` للزائر.
      */
-    const page = useStorePage(id);
     // v13.94 — SEO لصفحة المتجر: LocalBusiness يخدم البحث المحلّي («أفضل عروض
     // <المتجر> في <المدينة>») وهو أقرب ما يقتبسه جوجل في نتائج الخرائط.
     // 🪤 المدينةُ من فروعه المعروضة (إن كانت واحدة): الدليلُ العامّ بلا عمود مدينة، فلم تُكتب في الوصف قطّ حتى v17.41.
@@ -179,12 +184,12 @@ const StoreDetails: React.FC = () => {
         const name = (profile as any)?.shop || (profile as any)?.name;
         if (!id || !name) return;
         const p = profile as any;
-        const cleanupSeo = applyPageSeo(storePageSeo({ id, name, bio: p.bio, city: seoCity, image: p.avatarUrl }, isRTL), isRTL);
+        const cleanupSeo = applyPageSeo(storePageSeo({ id, name, bio: p.bio, city: seoCity, image: p.avatar_url }, isRTL), isRTL);
         const cleanupBiz = applyJsonLd('store', storeJsonLd({
             id,
             shop: name,
             bio: (profile as any)?.bio,
-            avatarUrl: (profile as any)?.avatarUrl,
+            avatarUrl: (profile as any)?.avatar_url,
             city: seoCity,
             lat: (profile as any)?.lat,
             lng: (profile as any)?.lng,
@@ -350,7 +355,7 @@ const StoreDetails: React.FC = () => {
             } as any;
         }
         const inferDeal = deals.find(d => d.storeId === id);
-        if (inferDeal) {
+        if (inferDeal && (!page.ready || page.failed)) {      // أجاب الخادم: متجرٌ لا يُعرض للناس (موقوف) لا يُركَّب من عروضه
             return {
                 id,
                 name: inferDeal.shopName || (isRTL ? 'متجر غير معروف' : 'Unknown store'),
@@ -362,26 +367,12 @@ const StoreDetails: React.FC = () => {
             } as any;
         }
         return null;
-    }, [id, user, deals, isRTL]);
+    }, [id, user, deals, isRTL, page.ready, page.failed]);
 
     // v17.32 (AUD-STORECARD-2) — الحمولةُ (`page`، v16.20) تُطلب أعلاه: حقلُ العنوان في المحرّر يقرأ صفَّ صاحبها.
-    const storeFetchDone = page.ready;
-    const fetchedStore = React.useMemo(() => {
-        const u = page.owner;
-        if (!u) return null;
-        return {
-            id: u.id,
-            name: u.shop || u.name || (isRTL ? 'متجر' : 'Store'),
-            rating: 5,
-            lat: Number(u.lat) || 0,
-            lng: Number(u.lng) || 0,
-            googleMapsLink: u.google_maps_link || '',
-            address: u.address || '',
-        };
-    }, [page.owner, isRTL]);
-
-    const store = (fetchedStore && fetchedStore.id === id) ? fetchedStore : localStore;
-    const loadingStore = !store && !storeFetchDone;
+    const fetchedStore = React.useMemo(() => storeOf(page, id, isRTL), [page.owner, page.store, id, isRTL]);
+    const store = fetchedStore ?? localStore;
+    const door = store ? 'open' : storeDoor(page, loaded.state);
 
     const handleSaveProfile = async () => {
         if (savingRef.current || !ownerNow()) return;
@@ -663,15 +654,17 @@ const StoreDetails: React.FC = () => {
         );
     }, [deals, id]);
 
+    // العرضُ الموقوف مؤقّتاً لصاحبه والمدير: نافذةُ الإيقاف تقول «ولن يراه المشترون».
+    const seesPaused = isOwner || user?.userType === 'admin';
     const pastStoreDeals = useMemo(() => {
         return deals.filter(d =>
             d.storeId === id && (
                 d.status === 'expired' ||
-                d.status === 'paused' ||
+                (seesPaused && d.status === 'paused') ||
                 (d.status === 'active' && (isSoldOut(d) || isTimedOut(d)))
             )
         );
-    }, [deals, id]);
+    }, [deals, id, seesPaused]);
 
     const allStoreReviews = useMemo(() => {
         return deals
@@ -703,7 +696,7 @@ const StoreDetails: React.FC = () => {
             const n = d.ratingCount ?? 0;
             if (n > 0) { sum += (d.ratingAvg || 0) * n; count += n; }
         }
-        if (count > 0) return { average: sum / count, count };
+        if (count > 0) return { average: Math.round((sum / count) * 10) / 10, count };
         // مسار احتياطي للعروض التي لم تصلها العدّادات بعد (بيانات قديمة)
         return dealService.calculateRating(mine.flatMap(d => d.ratings || []));
     }, [deals, id]);
@@ -721,7 +714,20 @@ const StoreDetails: React.FC = () => {
             && getLovedBadge(d.authReal, d.authFake, isRTL).show).length,
         [deals, id, isRTL]);
 
-    if (loadingStore) {
+    // «لا توجد عروض» جوابٌ من الخادم، لا صمتُه: قبله يُقال «يُحمَّل»، وعند تعذّره يُقال «تعذّر».
+    const lost = page.failed
+        ? (loaded.state === 'failed' ? { ar: 'بيانات المتجر وعروضه', en: 'the store and its deals' } : { ar: 'بيانات المتجر', en: 'the store details' })
+        : loaded.state === 'failed' ? { ar: 'عروض المتجر', en: "this store's deals" } : null;
+    const again = () => { if (page.failed) page.retry(); return loaded.state === 'failed' || loaded.unrated ? loaded.retry() : undefined; };
+    /** في البطاقة عددٌ وما أمامه أقلّ: تقييماتُ بعض عروضه لم تصل. */
+    const unrated = loaded.unrated && storeRating.count > allStoreReviews.length;
+    const dealsGap = loaded.state === 'failed'
+        ? <></>
+        : loaded.state === 'loading'
+            ? <>{[0, 1].map(i => <div key={i} aria-hidden="true" className="animate-pulse" style={{ height: 250, borderRadius: 24, background: 'var(--gray-100)' }} />)}</>
+            : null;
+
+    if (door === 'wait') {
         return (
             <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--body-bg)' }}>
                 <div style={{ width: 40, height: 40, border: '4px solid var(--border-color)', borderTopColor: 'var(--accent)', borderRadius: '50%', animation: 'taki-spin 1s linear infinite' }} />
@@ -731,6 +737,7 @@ const StoreDetails: React.FC = () => {
     }
 
     if (!store) {
+        if (door === 'retry') return <div style={{ minHeight: '100vh', display: 'grid', alignContent: 'center', padding: 24 }}><LoadFailed isRTL={isRTL} what={{ ar: 'صفحة المتجر', en: 'this store' }} onRetry={() => { page.retry(); loaded.retry(); }} onHome={() => history.push('/')} /></div>;
         return (
             <div className="empty-state animate-fade-in" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
                 <div style={{ fontSize: '4rem', marginBottom: 16 }}>🏪</div>
@@ -806,7 +813,7 @@ const StoreDetails: React.FC = () => {
                         التوثيق. لا تُرسم شيئاً إن لم يكن المتجر موثّقاً أو كانت الشارة
                         مُطفأة — والبوّابة داخل `store_is_verified` على الخادم وحدها. */}
                     <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 6 }}>
-                        <VerifiedBadge storeId={id} />
+                        <VerifiedBadge key={`v${page.failed}`} storeId={id} />{/* يُسأل من جديد حين يعود الإنترنت */}
                     </div>
                     {/* v13.11 (طلب ناصر): يعرض موقع المتجر المحفوظ — عنوان نصّي إن وُجد
                         مع رابط الخريطة. */}
@@ -833,7 +840,7 @@ const StoreDetails: React.FC = () => {
                             </div>
                         );
                     })()}
-                    <div style={{ fontSize: '0.85rem', opacity: 0.7, fontWeight: 600, marginBottom: 16 }}>📅 {isRTL ? 'تاريخ الانضمام: ' : 'Joined: '} {new Date().getFullYear()}/01</div>
+                    <div style={{ fontSize: '0.85rem', opacity: 0.7, fontWeight: 600, marginBottom: 16 }}>{publicRow?.created_at && `📅 ${isRTL ? 'تاريخ الانضمام:' : 'Joined:'} ${String(publicRow.created_at).slice(0, 7).replace('-', '/')}`}</div>
                     
                     {/* Stats strip — three clean metric cells (rating · authenticity ·
                         followers) separated by hairline dividers, instead of the old
@@ -852,7 +859,7 @@ const StoreDetails: React.FC = () => {
                             }}>
                                 {/* Rating */}
                                 <div style={cell}>
-                                    <div style={{ ...value, color: '#fbbf24' }}>★ {storeRating.count > 0 ? storeRating.average : (isRTL ? 'جديد' : 'New')}</div>
+                                    <div style={{ ...value, color: '#fbbf24' }}>★ {storeRating.count > 0 ? storeRating.average : loaded.state !== 'ready' ? '…' : (isRTL ? 'جديد' : 'New')}</div>
                                     <div style={label}>{storeRating.count > 0 ? (isRTL ? `${storeRating.count} تقييم` : `${storeRating.count} reviews`) : (isRTL ? 'التقييم' : 'Rating')}</div>
                                 </div>
 
@@ -1054,7 +1061,7 @@ const StoreDetails: React.FC = () => {
                 {/* v14.18 — سياسة المتجر المعلنة، يراها المشتري في صفحة المتجر
                     كما في صفحة العرض. */}
                 <div style={{ padding: '0 16px' }}>
-                    <StorePolicies storeId={id} />
+                    <StorePolicies key={`p${page.failed}`} storeId={id} />
                 </div>
 
                 {/* v13.74 (أمر ناصر: «أخرِج المحدَّد من صندوق الاتصال والواتساب
@@ -1175,7 +1182,10 @@ const StoreDetails: React.FC = () => {
             })()}
 
             {/* ساعاتُ العمل — ومتجرٌ بلا ساعاتٍ يقول إنه متاحٌ دائماً (v11.98) بدل أن تغيب بطاقتُه */}
-            <ShopHoursCard shopWH={(profile as any)?.workingHours} isRTL={isRTL} whenAlways style={{ margin: '12px 16px', padding: 18, border: '1px solid var(--border-color)' }} />
+            {profile.id && <ShopHoursCard shopWH={(profile as any).workingHours} isRTL={isRTL} whenAlways style={{ margin: '12px 16px', padding: 18, border: '1px solid var(--border-color)' }} />}
+
+            {/* ما تعذّر من المتجر يُقال مرّةً في موضعٍ واحد، ولو ظهر بعضُه من قبل (v17.54) */}
+            {lost && <div style={{ margin: '12px 16px' }}><LoadFailed isRTL={isRTL} what={lost} onRetry={again} /></div>}
 
             {/* Tabs — v17.30: تلتصق تحت شريط الحالة لا تحته. الترويسةُ فوقها
                 `relative` تمرّ مع الصفحة، فكانت الأزرارُ عند `top:0` تختفي
@@ -1208,7 +1218,7 @@ const StoreDetails: React.FC = () => {
                     return (
                         <div style={{ marginBottom: 14 }}>
                             <SearchField value={cur.q} onChange={cur.set} isRTL={isRTL} placeholder={ph} />
-                            {cur.active && cur.rows.length === 0 && (
+                            {cur.active && cur.rows.length === 0 && loaded.state === 'ready' && !(viewTab === 'reviews' && unrated) && (
                                 <div style={{ textAlign: 'center', padding: '28px 12px', fontWeight: 800, color: 'var(--text-secondary)' }}>
                                     🔍 {isRTL ? 'لا نتيجة تطابق بحثك' : 'Nothing matches your search'}
                                 </div>
@@ -1232,7 +1242,7 @@ const StoreDetails: React.FC = () => {
                                         </div>
                                     )}
                                 </div>
-                            )) : activeSearch.active ? null : (
+                            )) : dealsGap ?? (activeSearch.active ? null :
                                 <div style={{ gridColumn: 'span 2', textAlign: 'center', padding: '60px 20px', color: 'var(--text-muted)' }}>
                                     <div style={{ fontSize: '2.5rem', marginBottom: 12 }}>📦</div>
                                     <div style={{ fontWeight: 800 }}>{isRTL ? 'لا توجد عروض حالياً' : 'No active deals'}</div>
@@ -1277,7 +1287,7 @@ const StoreDetails: React.FC = () => {
                                         </div>
                                     )}
                                 </div>
-                            )) : pastSearch.active ? null : (
+                            )) : dealsGap ?? (pastSearch.active ? null :
                                 <div style={{ gridColumn: 'span 2', textAlign: 'center', padding: '60px 20px', color: 'var(--text-muted)' }}>
                                     <div style={{ fontSize: '2.5rem', marginBottom: 12 }}>📜</div>
                                     <div style={{ fontWeight: 800 }}>{isRTL ? 'لا توجد عروض سابقة' : 'No past deals'}</div>
@@ -1409,12 +1419,13 @@ const StoreDetails: React.FC = () => {
                                     )}
                                 </div>
                                 );
-                            }) : reviewSearch.active ? null : (
+                            }) : dealsGap ?? (unrated || reviewSearch.active ? null : (
                                 <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-muted)' }}>
                                     <div style={{ fontSize: '2.5rem', marginBottom: 12 }}>💬</div>
                                     <div style={{ fontWeight: 800 }}>{isRTL ? 'لا توجد تقييمات بعد' : 'No reviews yet'}</div>
                                 </div>
-                            )}
+                            ))}
+                            {unrated && !lost && <LoadFailed isRTL={isRTL} what={{ ar: 'التقييمات', en: 'the reviews' }} onRetry={loaded.retry} />}
                         </div>
                     </div>
                 )}

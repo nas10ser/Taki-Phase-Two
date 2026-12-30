@@ -109,6 +109,7 @@ const BUDGETS = [
             //      sentry=1 · ingest.sentry.io=1 · replayIntegration=1
             //      **@sentry/ = 0**  ⇐ وحدها تميّز الحزمة عن إعدادها وندائنا.
             { needle: '@sentry/', why: 'Sentry يُحمَّل كسولاً بعد أول رسم (services/sentry.ts)' },
+            { needle: 'The human check did not finish', why: 'نصوصُ صفحات الحساب (`utils/accountEdit.ts`): جملةٌ واحدةٌ منها في حزمة الدخول تجرّها كلَّها — تُنقل الجملةُ إلى ملفّها' },
             { needle: '@tensorflow/', why: 'فلترة الصور تُحمَّل عند أول رفعٍ فقط' },
             // 🔴 حشوةُ `node:buffer` (٥٧ ك.ب مصدراً · ٢٦ على السلك). لا يستوردها
             //    أحدٌ عندنا — تحقنها Parcel لأن `@supabase/storage-js` يذكر

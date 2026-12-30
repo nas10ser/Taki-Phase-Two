@@ -298,7 +298,7 @@ export const bookingRepository = {
         try {
             const { data, error } = await supabase.from('bookings').select('*').or(`barcode.eq.${barcode},backup_code.eq.${barcode}`).single();
             if (data && !error) {
-                const deal = await dealRepository.getById(data.deal_id);
+                const deal = await dealRepository.getById(data.deal_id).catch(() => undefined);
                 return {
                     barcode: data.barcode,
                     backupCode: data.backup_code,

@@ -21,8 +21,9 @@ const { read, makeLoader } = require('./realModules');
 const cutFn = (src, name) => {
     const at = src.search(new RegExp(`^    const ${name} = `, 'm'));
     if (at < 0) throw new Error(`لا دالّةَ باسم ${name}`);
-    const end = src.indexOf('\n    };\n', at);
-    return src.slice(at, end + 8);
+    // دالّةٌ تردّ كائناً (`=> ({ … });`) تنتهي بقوسها
+    const close = src.slice(at, src.indexOf('\n', at)).endsWith('=> ({') ? '\n    });\n' : '\n    };\n';
+    return src.slice(at, src.indexOf(close, at) + close.length);
 };
 
 const NEEDED = Symbol('تُحسب عند الفتح');
@@ -40,7 +41,7 @@ const parse = (file, src, fns) => {
     for (const m of src.matchAll(/^ {4}const \[(\w+), (?:set\w+)\] = useState(?:<[^\n]*?>)?\((.*?)\);/gm)) first[m[1]] = literal(m[2].trim());
 
     const from = {};
-    for (const m of src.matchAll(/^\s*import\s+(?:type\s+)?(\w+)?,?\s*(?:\{([^}]*)\})?\s*from '([^']+)';/gm)) {
+    for (const m of src.matchAll(/(?:^|(?<=;))\s*import\s+(?:type\s+)?(\w+)?,?\s*(?:\{([^}]*)\})?\s*from '([^']+)';/gm)) {
         if (m[1]) from[m[1]] = [m[3], 'default'];
         for (const n of (m[2] || '').split(',').map((x) => x.trim()).filter(Boolean)) {
             const [real, as] = n.replace(/^type\s+/, '').split(/\s+as\s+/);

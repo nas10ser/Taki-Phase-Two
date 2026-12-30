@@ -110,12 +110,17 @@ export const branchHasStock = (l: { quantity?: number; variantQtys?: Record<stri
     return Number(l.quantity) !== 0;
 };
 
-export const dropAskText = (names: string[], isRTL: boolean): string => {
+export const dropAskText = (names: string[], isRTL: boolean, held = 0): string => {
     const n = names.join(isRTL ? '، ' : ', ');
-    return isRTL
+    return (isRTL
         ? `📍 ${n}: لم تضع له كمّية.\n\nأحذفه من هذا العرض وأحفظ الباقي؟\n(ولو أردت إبقاءه وإظهاره «نفد» فاكتب له صفراً بدل الحذف.)`
-        : `📍 ${n}: no quantity set.\n\nRemove it from this deal and save the rest?\n(To keep it and show it sold out, enter 0 instead.)`;
+        : `📍 ${n}: no quantity set.\n\nRemove it from this deal and save the rest?\n(To keep it and show it sold out, enter 0 instead.)`)
+        + (held > 0 ? `\n\n${heldThereText(held, isRTL)}` : '');
 };
+/** `held`: محجوزٌ في مكانٍ يُحذف فيبقى للعرض مكانٌ واحد: يُطرح ممّا بقي (`heldAway`). */
+const heldThereText = (held: number, isRTL: boolean): string => (isRTL
+    ? `📦 وفيه كمية محجوزة لم تُسلَّم بعد (${held})، وتُطرح من كمية هذا العرض.`
+    : `📦 It still has reserved stock that has not been handed over (${held}). It is taken out of this offer’s stock.`);
 
 /**
  * كلُّ المواقع بصفر مع الانتهاء «بالكمّية». v15.34 — كانت تسقط في الرسالة

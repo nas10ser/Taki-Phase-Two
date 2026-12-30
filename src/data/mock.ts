@@ -242,7 +242,7 @@ export interface Deal {
     ratings: Rating[];
     prepTime?: string;
     createdAt: number;
-    status: 'active' | 'expired' | 'paused';
+    status: 'active' | 'expired' | 'paused' | 'deleted';
     /** v11.20 — scheduled launch (epoch ms). When set & in the future, the
      *  deal is "Coming Soon": locked from booking, dimmed with a lock icon,
      *  and surfaced in Home's "العروض القادمة" section only while it sits
@@ -332,20 +332,19 @@ export const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2
     return 12742 * Math.asin(Math.sqrt(a)); // 2 * R; R = 6371 km
 };
 
+/**
+ * أقربُ مدينةٍ إلى النقطة، بمركز المدينة نفسِه. (كان يُقاس إلى أوّل مكانٍ مسجَّلٍ فيها، فيقع مركزُ ٢٥ مدينةً من ٨٤
+ * في مدينةٍ أخرى، وما لا مكانَ مسجَّلاً فيها لا تُختار أبداً. v17.54)
+ */
 export const findNearestCity = (lat: number, lng: number): City | undefined => {
     let nearest: City | undefined = undefined;
     let minDistance = Infinity;
 
     CITIES.forEach(city => {
-        // We look for a location in this city to get a coordinate baseline
-        // Since CITIES don't have coords directly, we find a representative location
-        const loc = LOCATIONS.find(l => l.cityId === city.id);
-        if (loc) {
-            const dist = calculateDistance(lat, lng, loc.lat, loc.lng);
-            if (dist < minDistance) {
-                minDistance = dist;
-                nearest = city;
-            }
+        const dist = calculateDistance(lat, lng, city.lat, city.lng);
+        if (dist < minDistance) {
+            minDistance = dist;
+            nearest = city;
         }
     });
 

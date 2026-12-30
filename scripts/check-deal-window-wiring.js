@@ -44,10 +44,11 @@ ck('`daily_windows` داخل DEAL_SELECT',
 ck('ويُحوَّل إلى `dailyWindows` عند القراءة',
     /dailyWindows:\s*d\.daily_windows/.test(repo));
 
-// ② الكتابة في المسارين
-ck('يُكتب في الإنشاء **والتعديل** (موضعان)',
-    (repo.match(/daily_windows:\s*deal\.dailyWindows/g) || []).length === 2,
-    'موضعٌ واحدٌ يعني أن أحدَ المسارين يُسقط الضبطَ بصمت');
+// ② الكتابة: صفٌّ واحدٌ للإنشاء والتعديل منذ v17.54
+ck('يُكتب في الإنشاء **والتعديل**، وصفُّهما واحد',
+    /daily_windows:\s*deal\.dailyWindows \?\? null/.test(R('src/repositories/dealRow.ts'))
+        && /= dealRow\(deal\);/.test(repo) && /= changedColumns\(was, next\)[,;]/.test(repo) && !/daily_windows:\s*deal\./.test(repo),
+    'صفٌّ يُبنى خارج `dealRow.ts` قد يُسقط الضبطَ بصمت');
 
 // ③ لوحةُ التاجر
 ck('الحقلُ مُصيَّرٌ في نموذج المنتج',
@@ -105,7 +106,7 @@ ck('نافذةٌ مغلقة تمنع الزرَّ كما يمنعه إغلاقُ
     && /canBook = [^;]*!shopClosed && !winClosed/.test(det),
     'زرٌّ أخضرُ ثمّ رفضٌ بعد الضغط ليس «توقُّفاً»');
 ck('والفرعُ المقفل يغطّي السببين',
-    /\(shopClosed \|\| winClosed\) && !booked \?/.test(det),
+    /\(shopClosed \|\| winClosed\) && !booked && !offMarket \?/.test(det),
     'بلا ذلك يبقى الزرُّ الأخضرُ مُصيَّراً');
 ck('والسببُ المعلن المحلُّ أوّلاً (أمرُ ناصر)',
     /shopClosed \? \(isRTL \? 'المحل مغلق الآن'/.test(det),

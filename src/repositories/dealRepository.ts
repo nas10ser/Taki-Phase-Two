@@ -2,15 +2,15 @@ import { Deal, DealOptionGroup } from '../data/mock';
 import { supabase } from '../services/supabaseClient';
 import { logger } from '../utils/logger';
 import { withTimeout } from '../utils/helpers';
-import { hydrateRatingsFor, RATINGS_HYDRATE_CAP } from './ratingsHydrator';
+import { hydrateRatingsFor, ratingsHeld } from './ratingsHydrator';
+import { askedNow, type DealAnswer } from '../utils/dealAnswers';
+import { changedColumns, dealRow } from './dealRow';
+import { ranOut, withLiveStock, type OpenHold } from '../utils/dealLiveStock';
+import { clearSoldOut } from '../utils/dealRenewal';
 
 /**
- * v16.24 — ترطيبُ التقييمات صار **مساراً واحداً** في `ratingsHydrator.ts`.
- * وكان هنا تنفيذٌ كامل، **وثانٍ مكتوبٌ بيده داخل `getAll()`** — فتُنزَّل نفسُ
- * الصفوف مرّتين وثلاثاً. قِيس على الإنتاج في فتحةِ صفحة متجر: نداءان
- * لـ`ratings` بفارق ٣١ م.ث ومجموعتا المعرّفات فيهما متطابقتان تقريباً.
- * 🪤 والنسختان كانتا تنحرفان أصلاً: هذه تُسقط `deleted_at`، وتلك في `getAll`
- *    تكرّر نفسَ التحويل بيدها — وأيُّ عمودٍ يُضاف يُنسى في إحداهما.
+ * v16.24 — ترطيبُ التقييمات **مسارٌ واحد** في `ratingsHydrator.ts`: نسختان من التحويل نفسِه انحرفتا مرّة،
+ * وكانت الصفوفُ نفسُها تُنزَّل مرّتين في فتحةِ صفحة متجر.
  */
 const hydrateRatings = async (deals: Deal[]): Promise<Deal[]> => {
     if (deals.length === 0) return deals;
@@ -23,11 +23,10 @@ const hydrateRatings = async (deals: Deal[]): Promise<Deal[]> => {
 const rowsOf = <T>(v: unknown): T[] | undefined =>
     Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') as T[] : undefined;
 
-/** مؤشّر الصفحة التالية (keyset) — آخر عنصر رأيناه. */
-export interface DealCursor { createdAt: number; id: string; }
-
 /** حجم صفحة الواجهة الافتراضي — يملأ عدة شاشات دون إثقال أول رسمة. */
 export const DEALS_PAGE_SIZE = 30;
+/** أكثرُ ما يعيده الخادمُ من صفوفٍ في جوابٍ واحد: جوابٌ بهذا العدد قد تكون له بقيّة. */
+const ROWS_PER_ANSWER = 1000;
 
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -149,10 +148,88 @@ export interface NearbyResult {
     cursor: { dist: number; key: string } | null;
 }
 
-/** الطلباتُ الطائرة لصفحة الواجهة — انظر الشرح فوق `getFeedPage`. */
-const feedInFlight = new Map<string, Promise<{ deals: Deal[]; nextCursor: DealCursor | null; hasMore: boolean }>>();
+/** سؤالُ الصفحة الأولى الذي لم يُجَب بعد — انظر الشرح فوق `getFeedPage`. */
+let feedInFlight: Promise<DealAnswer> | null = null;
+
+/** ما حُجز من عرضٍ ولم يُسلَّم بعد، بمكانه ونوعه — كما تعدّه القاعدةُ حين تطرحه ممّا يُكتب (`taki_open_holds`). */
+const openHolds = async (dealId: string): Promise<OpenHold[]> => {
+    const all: OpenHold[] = [];
+    for (;;) {
+        const { data, error } = await withTimeout(supabase.from('bookings').select('location_id, booked_quantity, selected_options')
+            .eq('deal_id', dealId).in('status', ['pending', 'acknowledged']).order('barcode')
+            .range(all.length, all.length + ROWS_PER_ANSWER - 1) as unknown as Promise<{ data: any[] | null; error: any }>, 25000);
+        if (error) throw error;
+        for (const b of data || []) {
+            const types: Record<string, number> = {};
+            for (const o of Array.isArray(b.selected_options) ? b.selected_options : []) {
+                if (o?.g === '__variant__') types[o.c] = (types[o.c] ?? 0) + Math.max(1, Number(o.qty) || 1);
+            }
+            all.push({ place: b.location_id ?? null, n: Math.max(1, Number(b.booked_quantity) || 1), types });
+        }
+        if ((data?.length ?? 0) < ROWS_PER_ANSWER) return all;
+    }
+};
+
+/**
+ * حفظٌ أُرسل ولم يُعرف جوابُه: الصفُّ والحجوزاتُ كما قُرئت قبله. قد يكون وصل، فصار الصفُّ بأماكنه وأنواعه الجديدة
+ * والمحجوزُ بمعرّفات القديمة، ومن أعاد الحفظَ من ذلك الصفّ طُرح محجوزُه مرّتين أو لم يُطرح (v17.54).
+ */
+const unheard = new Map<string, { live: Deal; holds: OpenHold[] }>();
+/** أماكنُ العرض وأنواعُه دون أعدادها. */
+const shelvesOf = (d: Deal) => JSON.stringify([d.locQtyMode ?? null, (d.variants ?? []).map((v) => v.id), (d.locations ?? []).map((l) => [l.id, l.name, l.lat, l.lng])]);
+
+/** كتابةُ ما تغيّر في عرضٍ قائم — لا تُنادى إلّا من `update`. */
+const writeChanged = async (next: Deal, was: Deal, status?: 'active' | 'paused', tried?: Deal): Promise<void> => {
+    const parts = { ...changedColumns(was, next), ...(tried && changedColumns(was, tried)) }, first = tried && unheard.get(next.id);
+    // وكمّيةُ عرضٍ من أجزاءٍ مجموعُها: تُحسب معها. (حجزٌ أُخذ قبل أن يُضاف فرعٌ ليس في خانةٍ منها، فمن غيّر المدّةَ وحدها نفد عرضُه.)
+    const inParts = (d: Deal) => (d.locations?.length ?? 0) > 1 || !!d.variants?.length;
+    if ('variants' in parts || 'locations' in parts || ('quantity' in parts && (inParts(was) || inParts(next)))) {
+        // 🪤 كمّياتُ الأنواع والمواقع في عمودٍ واحدٍ مع أسعارها وأسمائها: تُقرأ من الخادم الآن. وذاكرةُ الصفحة قد
+        //    يفوتها بيعٌ (اتّصالٌ انقطع)، فيعود ما بيع إلى البيع بتغيير سعر نوعٍ آخر.
+        const [live, holds] = await Promise.all([withTimeout(dealRepository.rowById(next.id), 25000), openHolds(next.id)]);
+        if (!live) throw new Error('DEAL_GONE');
+        const from = first && shelvesOf(first.live) !== shelvesOf(live) ? first : { live, holds };
+        [next, was] = [withLiveStock(next, was, from.live, from.holds), withLiveStock(was, was, from.live, from.holds)];
+        unheard.set(next.id, from);
+    }
+    const changes: Record<string, unknown> = changedColumns(was, next), now: Record<string, unknown> = dealRow(next);
+    if (tried) for (const c of Object.keys(changedColumns(was, tried))) changes[c] = now[c];
+    if (status || !Object.keys(changes).length) {
+        const { data, error } = await withTimeout(
+            supabase.from('deals').select('status').eq('id', next.id).maybeSingle() as unknown as Promise<{ data: { status: string } | null; error: any }>,
+            25000
+        );
+        if (error) throw error;
+        if (!data || data.status === 'deleted') throw new Error('DEAL_GONE');
+        if (status && data.status !== status) changes.status = status;
+        if (!Object.keys(changes).length) return;
+    }
+    const { data, error } = await withTimeout(
+        supabase.from('deals').update(changes).eq('id', next.id).neq('status', 'deleted').select('id, on_hand') as unknown as Promise<{ data: { id: string; on_hand: number | null }[] | null; error: any }>,
+        25000
+    );
+    if (error) {
+        console.error('❌ Deal update failed:', error.message);
+        if (error.code && !first) unheard.delete(next.id);      // رفضٌ صريح: لم يُكتب شيء
+        throw error;
+    }
+    if (!data?.length) throw new Error('DEAL_GONE');
+    // 🪤 كتب «7» والمتاحُ الآن 7 من 10 والباقي محجوز: عمودُ الكمّية لم يتغيّر، فلا تراه القاعدةُ إعلاناً (`tr_stock_declare`)
+    //    ويبقى الكاملُ 10. فيُقرأ ما صار، ويُعلَن العددُ بدالّته إن لم يصر هو الكامل.
+    if (typeof changes.quantity === 'number' && typeof data[0].on_hand === 'number' && data[0].on_hand !== changes.quantity) {
+        const { data: told, error: refused } = await withTimeout(
+            supabase.rpc('merchant_set_stock', { p_deal_id: next.id, p_on_hand: changes.quantity }) as unknown as Promise<{ data: { ok?: boolean } | null; error: any }>, 25000);
+        if (refused || told?.ok !== true) throw new Error('STOCK_NOT_SAVED');
+    }
+    unheard.delete(next.id);
+    logger.log('✅ Deal updated:', next.id, Object.keys(changes).join());
+};
 
 export const dealRepository = {
+    openHolds,
+    /** محجوزُ عرضٍ نفد من الحجوزات نفسِها: قد يقول صفُّه أقلَّ منه (كُتب فيه دون المحجوز) أو أكثر. بلا قيمة: لم ينفد، أو تعذّر السؤال فيُؤخذ بما يقوله الصفّ. */
+    heldIfOut: async (deal: Deal | null | undefined): Promise<OpenHold[] | undefined> =>
+        (deal && ranOut(deal) ? openHolds(deal.id).catch(() => undefined) : undefined),
     /**
      * v13.26 — «حولي» على مستوى **الفرع** ومن الخادم.
      *
@@ -284,72 +361,32 @@ export const dealRepository = {
      *
      * ⇒ **مشاركةُ الطلب الطائر** لا نافذةٌ زمنيّة: النداءُ الثاني يستلم
      *   **نفسَ الوعد** ما دام الأوّل لم يُحسم. فلا شيءَ يُتخطّى ولا يتأخّر
-     *   جوابٌ واحد — يسقط الطلبُ الزائد وحده. والمفتاحُ يشمل المؤشّر والحدّ
-     *   فلا تختلط صفحةٌ بأخرى.
-     * 🪤 ويُمسح المفتاحُ في `finally` — وإلّا صارت هذه ذاكرةً تُقدّم جواباً
+     *   جوابٌ واحد — يسقط الطلبُ الزائد وحده.
+     * 🪤 ويُمسح في `finally` — وإلّا صارت هذه ذاكرةً تُقدّم جواباً
      *    قديماً أبداً، وهو عيبٌ أسوأ من الطلب المُكرَّر.
      */
-    getFeedPage: (opts?: { limit?: number; cursor?: DealCursor | null }): Promise<{ deals: Deal[]; nextCursor: DealCursor | null; hasMore: boolean }> => {
-        const limit = Math.max(1, opts?.limit ?? DEALS_PAGE_SIZE);
-        const c0 = opts?.cursor;
-        const key = `${limit}|${c0 ? c0.createdAt + ':' + c0.id : ''}`;
-        const flying = feedInFlight.get(key);
-        if (flying) return flying;
-        const p = dealRepository._feedPage(limit, c0 || null)
-            .finally(() => { feedInFlight.delete(key); });
-        feedInFlight.set(key, p);
-        return p;
+    getFeedPage: (): Promise<DealAnswer> => {
+        feedInFlight ??= dealRepository._feedPage().finally(() => { feedInFlight = null; });
+        return feedInFlight;
     },
 
     /** التنفيذُ الفعليُّ لصفحة الواجهة — لا يُنادى إلّا من `getFeedPage`. */
-    _feedPage: async (limit: number, cursor: DealCursor | null): Promise<{ deals: Deal[]; nextCursor: DealCursor | null; hasMore: boolean }> => {
-        const opts = { cursor };
+    _feedPage: async (): Promise<DealAnswer> => {
+        const asked = askedNow();
         try {
-            let q = supabase.from('deals').select(DEAL_SELECT).neq('status', 'deleted');
-            const c = opts?.cursor;
-            if (c) {
-                // (created_at < c) OR (created_at = c AND id < c.id)
-                q = q.or(`created_at.lt.${c.createdAt},and(created_at.eq.${c.createdAt},id.lt.${JSON.stringify(c.id)})`);
-            }
-            const { data, error } = await q
+            const { data, error } = await supabase.from('deals').select(DEAL_SELECT).neq('status', 'deleted')
                 .order('created_at', { ascending: false })
                 .order('id', { ascending: false })
-                .limit(limit + 1);           // +1 لمعرفة وجود المزيد بلا عدّ إضافي
+                .limit(DEALS_PAGE_SIZE + 1);           // +1 لمعرفة وجود المزيد بلا عدّ إضافي
             if (error) throw error;
             const rows = data || [];
-            const hasMore = rows.length > limit;
-            const page = rows.slice(0, limit).map(dealRepository.mapRowToDeal);
+            const page = rows.slice(0, DEALS_PAGE_SIZE).map(dealRepository.mapRowToDeal);
             await hydrateRatings(page);
-            const last = page[page.length - 1];
-            return {
-                deals: page,
-                nextCursor: (hasMore && last) ? { createdAt: Number(last.createdAt) || 0, id: last.id } : null,
-                hasMore,
-            };
+            return { ok: true, deals: page, asked, hasMore: rows.length > DEALS_PAGE_SIZE };
         } catch (e) {
             console.error('❌ Deal feed page fetch failed:', e);
-            return { deals: [], nextCursor: null, hasMore: false };
+            return { ok: false, deals: [], asked, hasMore: false };
         }
-    },
-
-    /**
-     * بحث سريع يعيد أفضل المطابقات فقط (شريط بحث الرئيسية).
-     *
-     * v13.24 — صار غلافاً رفيعاً حول `browse` بدل استعلام `ilike` مستقل:
-     * مسار بحث **واحد** في كل المنصة، فلا يمكن أن تختلف نتيجة الرئيسية عن
-     * نتيجة صفحة العروض. الترتيب `best` = الأفضل مطابقةً لا الأحدث.
-     */
-    searchDeals: async (opts: { query?: string; category?: string | null; limit?: number }): Promise<Deal[]> => {
-        const q = (opts.query || '').trim();
-        const cat = opts.category && opts.category !== 'all' ? opts.category : null;
-        if (!q && !cat) return [];
-        const { deals } = await dealRepository.browse({
-            query: q || null,
-            category: cat,
-            sort: q ? 'best' : 'new',
-            limit: opts.limit ?? 60,
-        });
-        return deals;
     },
 
     /**
@@ -358,7 +395,8 @@ export const dealRepository = {
      * حُمّل في النافذة فقط. الاستعلام الموجّه يضمن اكتمالها دائماً — وهو أسرع
      * أصلاً (فهرس `idx_deals_store_created`).
      */
-    getByStore: async (storeId: string): Promise<Deal[]> => {
+    getByStore: async (storeId: string): Promise<DealAnswer> => {
+        const asked = askedNow();
         try {
             const { data, error } = await supabase
                 .from('deals').select(DEAL_SELECT)
@@ -368,59 +406,24 @@ export const dealRepository = {
             if (error) throw error;
             const list = (data || []).map(dealRepository.mapRowToDeal);
             await hydrateRatings(list);
-            return list;
+            return { ok: true, deals: list, asked, hasMore: list.length >= ROWS_PER_ANSWER, unrated: list.some(d => (d.ratingCount || 0) > 0 && !ratingsHeld(d.id)) };
         } catch (e) {
             console.error('❌ Store deals fetch failed:', e);
-            return [];
+            return { ok: false, deals: [], asked, hasMore: false };
         }
     },
 
-    getAll: async (): Promise<Deal[]> => {
-        try {
-            const { data, error } = await supabase.from('deals').select(DEAL_SELECT).neq('status', 'deleted').order('created_at', { ascending: false });
-            if (error) throw error;
-            if (data) {
-                const mappedData: Deal[] = data.map(dealRepository.mapRowToDeal);
-                // v16.24 — المسارُ الواحد (`ratingsHydrator`). وكان هنا **نسخةٌ
-                // ثانيةٌ كاملةٌ** من نفس المنطق مكتوبةٌ بيدها — ومعها عيبٌ لم
-                // يكن في الأولى: **بلا سقفِ صفوفٍ إطلاقاً**، فكانت تُنزّل كلَّ
-                // تقييمات كلِّ العروض في نداءٍ واحد. والنسختان كانتا تنحرفان
-                // بأيّ عمودٍ يُضاف إلى `ratings`.
-                if (mappedData.length > 0) {
-                    await hydrateRatings(mappedData);
-                    // Hydrate real/fake authenticity vote counts (+ caller's own
-                    // vote) in one round trip via the DEFINER RPC. Best-effort:
-                    // a failure just leaves the badge hidden. v11.97
-                    try {
-                        const { authenticityRepository } = await import('./authenticityRepository');
-                        const counts = await authenticityRepository.counts(mappedData.map(d => d.id));
-                        for (const d of mappedData) {
-                            const c = counts[d.id];
-                            if (c) { d.authReal = c.realCount; d.authFake = c.fakeCount; d.myAuthVote = c.myVote; }
-                        }
-                    } catch (e) {
-                        logger.log('authenticity counts skipped:', (e as any)?.message);
-                    }
-                }
-                logger.log('📡 Fetched deals from remote:', mappedData.length);
-                return mappedData;
-            }
-            return [];
-        } catch (e) {
-            console.error('❌ Remote deals fetch failed:', e);
-            return [];
-        }
-    },
-
+    /** `undefined` = لا عرضَ بهذا المعرّف. وما تعذّر يُرمى: صمتُ الخادم ليس «غير موجود» (v17.54). */
     getById: async (id: string): Promise<Deal | undefined> => {
-        try {
-            const { data, error } = await supabase.from('deals').select(DEAL_SELECT).eq('id', id).maybeSingle();
-            if (error) throw error;
-            return data ? dealRepository.mapRowToDeal(data) : undefined;
-        } catch (e) {
-            console.error('❌ Remote deal fetch by id failed:', e);
-            return undefined;
-        }
+        return dealRepository.rowById(id);
+    },
+    /** العرضُ ومعه تقييماتُه (نسخةٌ: ما أُعطي قد يكون مرسوماً). 🪤 وقد يطول سؤالُها أو يتعذّر، فلا ينتظره ظهورُ العرض. */
+    rated: async (deal: Deal): Promise<Deal> => (await hydrateRatings([{ ...deal }]))[0],
+    /** العرضُ كما هو في الجدول الآن، بلا تقييماته. */
+    rowById: async (id: string): Promise<Deal | undefined> => {
+        const { data, error } = await supabase.from('deals').select(DEAL_SELECT).eq('id', id).maybeSingle();
+        if (error) throw error;
+        return data ? dealRepository.mapRowToDeal(data) : undefined;
     },
 
     /**
@@ -430,8 +433,8 @@ export const dealRepository = {
      * صفحات المتجر والروابط المباشرة. القطع على ١٠٠ لأن `.in()` تذهب في سطر
      * العنوان وله حدّ طول.
      */
-    getByIds: async (ids: string[]): Promise<Deal[]> => {
-        if (!ids.length) return [];
+    getByIds: async (ids: string[]): Promise<DealAnswer> => {
+        const asked = askedNow();
         const CHUNK = 100;
         const out: Deal[] = [];
         try {
@@ -443,73 +446,16 @@ export const dealRepository = {
                 if (error) throw error;
                 out.push(...(data || []).map(dealRepository.mapRowToDeal));
             }
-            return out;
+            return { ok: true, deals: out, asked, hasMore: false };
         } catch (e) {
             console.error('❌ Deals fetch by ids failed:', e);
-            return out;   // ما وصل يُعرض — لا شاشة فارغة بسبب قطعةٍ واحدة
+            return { ok: false, deals: out, asked, hasMore: false };   // ما وصل يُعرض — لا شاشة فارغة بسبب قطعةٍ واحدة
         }
     },
 
+    /** عرضٌ جديد. ومعرّفُه من النموذج: إعادةُ المحاولة بعد انقطاعٍ تكتب الصفَّ نفسَه ولا تكرّره. */
     save: async (deal: Deal): Promise<void> => {
-        // Optimistic local state update should be handled by the caller (AppContext)
-        // Persistence is now purely remote.
-
-        // 2. Sync to Remote
-        const dbDeal: Record<string, any> = {
-            id: deal.id,
-            store_id: deal.storeId,
-            shop_name: deal.shopName,
-            item_name: deal.itemName,
-            category: deal.category,
-            gender: deal.gender || 'all',
-            size: deal.size || null,
-            original_price: deal.originalPrice,
-            discounted_price: deal.discountedPrice,
-            discount_percentage: deal.discountPercentage,
-            images: deal.images || [],
-            description: deal.description || '',
-            // 🔴 v16.87 — `bundle_items` **لا يُكتب من الموقع** بعد إسقاط حقله
-            //    من نموذج التاجر (أمرُ ناصر ١٠ ديسمبر ٢٠٢٦). ولم يُحذف من
-            //    القراءة ولا من `DEAL_SELECT`: العمودُ باقٍ ومشغّلُ الادّعاء
-            //    السعريّ يحرسه، فأيُّ صفٍّ يحمله (أو يحمله لاحقاً من مسارٍ
-            //    آخر) يبقى معروضاً. 🪤 وكتابةُ `?? null` هنا كانت ستمسح محتوى
-            //    أيِّ عرضٍ قائم عند أوّل حفظٍ — ولذلك حُذف السطر ولم يُترك.
-            daily_windows: deal.dailyWindows ?? null,
-            location_id: deal.locationId || null,
-            google_maps_link: deal.googleMapsLink || null,
-            map_lat: deal.mapLocation?.lat ?? null,
-            map_lng: deal.mapLocation?.lng ?? null,
-            // Denormalized region/city so the filter chain works for
-            // deals whose location_id is a `custom_<ts>` (not in LOCATIONS).
-            region: deal.region || null,
-            city: deal.city || null,
-            reliability_score: deal.reliabilityScore ?? 100,
-            expires_in_minutes: deal.expiresInMinutes ?? 525600,
-            expiry_type: deal.expiryType || null,
-            expiry_date: deal.expiryDate || null,
-            quantity: deal.quantity === 'unlimited' ? null : deal.quantity,
-            is_unlimited: deal.quantity === 'unlimited',
-            initial_quantity: deal.initialQuantity === 'unlimited' ? null : (deal.initialQuantity ?? (deal.quantity === 'unlimited' ? null : deal.quantity)),
-            status: deal.status,
-            created_at: deal.createdAt || Date.now(),
-            // v11.20 — scheduled launch (Coming Soon). null = launches immediately.
-            starts_at: typeof deal.startsAt === 'number' ? deal.startsAt : null,
-            // v12.28 — merchant booking limits (0/undefined = unlimited → NULL)
-            max_per_booking: deal.maxPerBooking || null,
-            max_bookings_per_buyer: deal.maxBookingsPerBuyer || null,
-            rebook_cooldown_minutes: deal.rebookCooldownMinutes || null,
-            // v12.48 — وسم الموسم (null = عرض عادي). نافذة الوسم يحرسها tr_deal_season.
-            season_id: deal.seasonId || null,
-            // v12.53 — اختيارات المنتج (أقسام/خيارات/كميات) — null = بلا اختيارات
-            options: (deal.options && deal.options.length) ? deal.options : null,
-            // v12.61 — نسخ المنتج بأسعار مختلفة (تجريبي) — null = بلا نسخ
-            variants: (deal.variants && deal.variants.length) ? deal.variants : null,
-            // v12.88 — رمز الكاشير (SKU) للمنتج الأساسي (رموز الأنواع/الإضافات داخل JSONB)
-            pos_sku: (deal.posSku && deal.posSku.trim()) ? deal.posSku.trim() : null,
-            // v12.91 — العرض الواحد في عدة مواقع (null = موقع واحد كالمعتاد)
-            locations: (deal.locations && deal.locations.length > 1) ? deal.locations : null,
-            loc_qty_mode: (deal.locations && deal.locations.length > 1) ? (deal.locQtyMode || 'per_location') : null
-        };
+        const dbDeal: Record<string, any> = dealRow(deal);
 
         // Internal 25s ceiling per attempt. The deal triggers
         // (handle_deal_smart_notifications + tr_enforce_location_cap +
@@ -563,88 +509,22 @@ export const dealRepository = {
     },
 
     /**
-     * Partial update for stock-only changes (e.g. a buyer booking decrements
-     * quantity by N). Crucially this does NOT touch the `status` column, which
-     * means the `tr_guard_deal_publish` trigger (BEFORE UPDATE OF status) does
-     * NOT fire. Fixes the bug where buyers got SUBSCRIPTION_REQUIRED if the
-     * merchant's subscription happened to be expired at booking time —
-     * already-published deals must remain bookable.
+     * عرضٌ قائم: يُكتب ما اختلف بين `was` و`next` وحده (`dealRow.ts`). `status` حالٌ طلبها التاجر، وبدونها تبقى حالُه
+     * على الخادم كما هي: «حفظ التعديل فقط» لا يُعيد نشرَ عرضٍ أُوقف من جهازٍ آخر. و`tried` حفظٌ سبق هذا ولم يُعرف جوابُه: قد
+     * يكون وصل، فأعمدتُه تُكتب ثانيةً ولو أعادها التاجرُ إلى ما كانت. وعرضٌ حُذف لا يُعيده حفظُ نموذجه.
      */
-    /**
-     * v15.02 — إعلانُ «المخزون الكامل» لعرضٍ واحد. `newQuantity` هو ما عند
-     * التاجر فعلاً، **لا** المتاح: القاعدة تطرح المحجوز وتشتقّ المتاح.
-     *
-     * 🪤 وكانت هذه الدالّة تكتب `quantity` مباشرةً على الجدول. وبعد v15.03
-     *    صار ذلك الكتابةَ المباشرة تُفسَّر إعلاناً — فتُرسل رقماً مطلقاً من
-     *    قراءةٍ قديمة، والنتيجة مخزونٌ خاطئ بلا أيّ خطأ ظاهر. والمسار الصحيح
-     *    نداءُ `merchant_set_stock` الذي يفحص الملكية ويقفل الصفّ ويشتقّ.
-     *    (و«بلا حدّ» تبقى كتابةً مباشرة: لا مخزونَ يُشتقّ لعرضٍ بلا سقف.)
-     */
-    updateQuantity: async (dealId: string, newQuantity: number | 'unlimited'): Promise<void> => {
-        if (newQuantity === 'unlimited') {
-            const { error } = await supabase.from('deals')
-                .update({ quantity: null, is_unlimited: true }).eq('id', dealId);
-            if (error) { console.error('❌ unlimited toggle failed:', error.message); throw error; }
-            logger.log('✅ Deal set unlimited:', dealId);
-            return;
-        }
-        const { data, error } = await supabase.rpc('merchant_set_stock', {
-            p_deal_id: dealId, p_on_hand: newQuantity, p_variants: null, p_locations: null,
-        });
-        if (error) { console.error('❌ merchant_set_stock failed:', error.message); throw error; }
-        // 🪤 كتابةٌ ترفضها القاعدة تعود `error=null` — فلا يُقال «حُفظ» إلا بدليل.
-        if (!(data as any)?.ok) {
-            const code = (data as any)?.error || 'STOCK_WRITE_REFUSED';
-            console.error('❌ merchant_set_stock refused:', code);
-            throw new Error(code);
-        }
-        logger.log('✅ Stock declared:', dealId, '→', newQuantity, '· متاح:', (data as any).available);
+    update: async (next: Deal, was: Deal, status?: 'active' | 'paused', tried?: Deal): Promise<void> => {
+        await writeChanged(next, was, status, tried);
+        // «نفد» يُرفع بعد أن يُكتب التعديل: لو رُفع قبله ثمّ رُفض الحفظ لعاد العرضُ إلى البيع بسعره القديم.
+        if (was.soldOut && next.soldOut === false && !(await clearSoldOut(was))) throw new Error('STILL_SOLD_OUT');
     },
 
-    /**
-     * Save an entire deals array (bulk update).
-     */
-    saveDeals: async (deals: Deal[]): Promise<void> => {
-        try {
-            const dbDeals = deals.map(deal => ({
-                id: deal.id,
-                store_id: deal.storeId,
-                shop_name: deal.shopName,
-                item_name: deal.itemName,
-                category: deal.category,
-                gender: deal.gender,
-                size: deal.size,
-                original_price: deal.originalPrice,
-                discounted_price: deal.discountedPrice,
-                discount_percentage: deal.discountPercentage,
-                images: deal.images,
-                description: deal.description,
-                // v16.87 — لا يُكتب من الموقع (انظر التعليق في `create`).
-                daily_windows: deal.dailyWindows ?? null,
-                location_id: deal.locationId || null,
-                google_maps_link: deal.googleMapsLink || null,
-                map_lat: deal.mapLocation?.lat || null,
-                map_lng: deal.mapLocation?.lng || null,
-                region: deal.region || null,
-                city: deal.city || null,
-                reliability_score: deal.reliabilityScore || 100,
-                expires_in_minutes: deal.expiresInMinutes || 525600,
-                quantity: deal.quantity === 'unlimited' ? null : deal.quantity,
-                is_unlimited: deal.quantity === 'unlimited',
-                initial_quantity: deal.initialQuantity === 'unlimited' ? null : (deal.initialQuantity ?? (deal.quantity === 'unlimited' ? null : deal.quantity)),
-                status: deal.status,
-                created_at: deal.createdAt || Date.now(),
-                starts_at: typeof deal.startsAt === 'number' ? deal.startsAt : null,
-                max_per_booking: deal.maxPerBooking || null,
-                max_bookings_per_buyer: deal.maxBookingsPerBuyer || null,
-                rebook_cooldown_minutes: deal.rebookCooldownMinutes || null
-            }));
-            const { error } = await supabase.from('deals').upsert(dbDeals);
-            if (error) throw error;
-            logger.log('✅ Deals bulk-saved to remote');
-        } catch (e) {
-            console.error('Remote bulk sync failed:', e);
-        }
+    /** انتهى وقتُ العرض: تُكتب حالُه وحدها، لا نسخةُ هذا الجهاز منه فوق ما تغيّر بعدها. */
+    expire: async (deal: Deal): Promise<void> => {
+        // 🪤 جهازٌ كان نائماً يرى العمرَ القديم لعرضٍ جُدِّد من جهازٍ آخر: يُنهى العمرُ الذي رآه وحده، فلا يُسحب الجديدُ من البيع.
+        const { error } = await supabase.from('deals').update({ status: 'expired' }).eq('id', deal.id)
+            .eq('created_at', deal.createdAt).eq('expires_in_minutes', deal.expiresInMinutes).in('status', ['active', 'paused']);
+        if (error) throw error;
     },
 
     remove: async (id: string): Promise<void> => {
@@ -671,10 +551,6 @@ export const dealRepository = {
             console.error('Remote delete failed:', e);
             throw e; // Let caller handle the error
         }
-    },
-
-    clearAll: async (): Promise<void> => {
-        // Remote clear not allowed for safety
     },
 
     mapRowToDeal: (d: any): Deal => {
@@ -713,12 +589,14 @@ export const dealRepository = {
         // Only add location fields if they exist in the payload to avoid overwriting with undefined during partial realtime updates
         if ('google_maps_link' in d) deal.googleMapsLink = d.google_maps_link || undefined;
         if ('map_lat' in d && 'map_lng' in d) {
-            deal.mapLocation = { lat: Number(d.map_lat), lng: Number(d.map_lng) };
+            // بلا دبّوسٍ محفوظ لا يُقال «صفر، صفر»: تلك نقطةٌ في خليج غينيا، وأقربُ مدينةٍ إليها جدّة.
+            deal.mapLocation = d.map_lat == null || d.map_lng == null ? undefined : { lat: Number(d.map_lat), lng: Number(d.map_lng) };
         }
         if ('region' in d) deal.region = d.region || undefined;
         if ('city' in d) deal.city = d.city || undefined;
-        if ('expiry_type' in d && d.expiry_type) deal.expiryType = d.expiry_type;
-        if ('expiry_date' in d && d.expiry_date) deal.expiryDate = d.expiry_date;
+        // 🪤 وما فرغ في القاعدة يُكتب فارغاً: هذا الصفُّ يُدمج فوق نسخةٍ في الذاكرة، وما غاب عنه يبقى فيها — موعدُ بدءٍ أُلغي بقي «قريباً» (v17.54).
+        if ('expiry_type' in d) deal.expiryType = d.expiry_type || undefined;
+        if ('expiry_date' in d) deal.expiryDate = d.expiry_date || undefined;
         // v12.28 — merchant booking limits (NULL → undefined = unlimited)
         if ('max_per_booking' in d) deal.maxPerBooking = d.max_per_booking || undefined;
         if ('max_bookings_per_buyer' in d) deal.maxBookingsPerBuyer = d.max_bookings_per_buyer || undefined;
@@ -735,8 +613,8 @@ export const dealRepository = {
         if ('locations' in d) deal.locations = rowsOf(d.locations);
         if ('loc_qty_mode' in d) deal.locQtyMode = d.loc_qty_mode || undefined;
         // v11.20 — scheduled launch (Coming Soon). Stored as BIGINT epoch ms.
-        if ('starts_at' in d && d.starts_at != null) {
-            deal.startsAt = isNaN(Number(d.starts_at)) ? new Date(d.starts_at).getTime() : Number(d.starts_at);
+        if ('starts_at' in d) {
+            deal.startsAt = d.starts_at == null ? undefined : isNaN(Number(d.starts_at)) ? new Date(d.starts_at).getTime() : Number(d.starts_at);
         }
 
         // Analytics counters (migration v13). Optional — older rows may be null.

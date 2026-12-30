@@ -3,17 +3,21 @@ import { useHistory } from 'react-router-dom';
 import { useNotifBrowse } from '../hooks/useNotifBrowse';
 import { useApp } from '../context/AppContext';
 import Navbar from '../components/Navbar';
+import LoadFailed from '../components/LoadFailed';
 import BottomNav from '../components/BottomNav';
 import SearchInput from '../components/SearchInput';
 import PushOptIn from '../components/PushOptIn';
 import { goRegister } from '../utils/returnTo';
 import { notificationPath } from '../utils/notificationPath';
 import { useOpenNotification } from '../hooks/useOpenNotification';
+import { arCount, NOTICES } from '../utils/arPlural';
 
 const Notifications: React.FC = () => {
     const history = useHistory();
     const {
         notifications,
+        notifUnread,
+        notifList,
         markNotifRead,
         markAllNotifsRead,
         language,
@@ -31,7 +35,8 @@ const Notifications: React.FC = () => {
     //    أوّل تبديل بين فرعَي «جارٍ التحميل» و«الشاشة».
     const [q, setQ] = useState('');
     const [busyId, setBusyId] = useState<string | null>(null);
-    const feed = useNotifBrowse(user?.id, notifications, q);
+    const [wiping, setWiping] = useState(false);
+    const feed = useNotifBrowse(user?.id, notifications, notifUnread, q, notifList);
     const opening = useOpenNotification(user?.id, markNotifRead);
 
     // Wait for the auth gate before deciding the visitor is a guest.
@@ -66,8 +71,30 @@ const Notifications: React.FC = () => {
         );
     }
 
-    const myNotifications = feed.rows;
+    const myNotifications = feed.rows, of = feed.searching ? feed.matched : feed.total;
     const unreadCount = feed.unread;
+
+    // حذفٌ جملةً (v17.54): `null` من الخادم «تعذّر» لا «لا شيء ليُحذف».
+    const wipe = async <T,>(work: () => Promise<T>): Promise<T> => { setWiping(true); try { return await work(); } finally { setWiping(false); } };
+    const sayWiped = (n: number | null, none: string) => customAlert(
+        n === null ? (isRTL ? '❌ تعذّر الحذف. تأكّد من الإنترنت ثم أعد المحاولة.' : '❌ Could not delete. Check your connection and try again.')
+            : n === 0 ? none
+                : isRTL ? `🗑 حُذف ${arCount(n, NOTICES)}.` : `🗑 Deleted ${n === 1 ? 'one notification' : `${n} notifications`}.`);
+    const removeRead = async () => {
+        const ok = await customConfirm(isRTL
+            ? 'حذف كل الإشعارات المقروءة؟ لا يمكن التراجع.'
+            : 'Delete every notification you have already read? This cannot be undone.');
+        if (ok) await sayWiped(await wipe(() => feed.removeMany()), isRTL ? 'لا يوجد إشعارٌ مقروء ليُحذف.' : 'There is nothing read to delete.');
+    };
+    const removeAll = async () => {
+        const none = isRTL ? 'لا توجد إشعارات لتُحذف.' : 'There is nothing to delete.';
+        const now = await wipe(feed.latest);
+        if (!now || !now.total) { await sayWiped(now ? 0 : null, none); return; }
+        const ok = await customConfirm(isRTL
+            ? `حذف كل إشعاراتك (${now.total})؟${now.unread ? ` منها ما لم تقرأه (${now.unread}).` : ''} لا يمكن التراجع. وطلباتك تبقى كما هي.`
+            : `Delete all your notifications (${now.total})?${now.unread ? ` Unread ones too (${now.unread}).` : ''} This cannot be undone. Your orders stay as they are.`);
+        if (ok) await sayWiped(await wipe(() => feed.removeMany(now.upTo)), none);
+    };
 
     return (
         <div className="page-content" style={{ background: 'var(--body-bg)', minHeight: '100vh', paddingBottom: 100, direction: isRTL ? 'rtl' : 'ltr' }}>
@@ -80,15 +107,16 @@ const Notifications: React.FC = () => {
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
                         <h1 style={{ fontSize: '1.5rem', fontWeight: 900, margin: 0, display: 'flex', alignItems: 'center', gap: 12 }}>
                             📬 {isRTL ? 'الإشعارات' : 'Notifications'}
-                            <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-secondary)', background: 'var(--gray-100)', padding: '4px 12px', borderRadius: 20 }}>
-                                {feed.searching
+                            {/* قبل أوّل جوابٍ (أو تعذّر): العددُ غيرُ معروف، وليس صفراً ولا ما على الجهاز. */}
+                            {feed.known && <span style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-secondary)', background: 'var(--gray-100)', padding: '4px 12px', borderRadius: 20 }}>
+                                {feed.searching && feed.matched !== null
                                     ? (isRTL ? `${feed.matched} من ${feed.total}` : `${feed.matched} of ${feed.total}`)
                                     : feed.total}
-                            </span>
+                            </span>}
                         </h1>
                         {unreadCount > 0 && (
                             <button
-                                onClick={markAllNotifsRead}
+                                onClick={() => { markAllNotifsRead(); feed.seen(); }}
                                 style={{
                                     display: 'inline-flex', alignItems: 'center', gap: 6,
                                     background: 'var(--primary)', color: '#fff', border: 'none',
@@ -115,27 +143,28 @@ const Notifications: React.FC = () => {
                             }}
                         />
                         {feed.total > 0 && (
-                            <button
-                                onClick={async () => {
-                                    const ok = await customConfirm(isRTL
-                                        ? 'حذف كل الإشعارات المقروءة؟ لا يمكن التراجع.'
-                                        : 'Delete every notification you have already read? This cannot be undone.');
-                                    if (!ok) return;
-                                    const n = await feed.removeRead();
-                                    await customAlert(n > 0
-                                        ? (isRTL ? `🗑 حُذف ${n} إشعاراً.` : `🗑 Deleted ${n} notifications.`)
-                                        : (isRTL ? 'لا يوجد إشعارٌ مقروء ليُحذف.' : 'There is nothing read to delete.'));
-                                }}
-                                style={{
-                                    padding: '11px 14px', borderRadius: 14, cursor: 'pointer',
-                                    border: '1.5px solid var(--border-color)', background: 'var(--card-bg)',
-                                    color: 'var(--text-secondary)', fontWeight: 800, fontSize: '0.8rem',
-                                }}
-                            >
-                                🗑 {isRTL ? 'حذف المقروء' : 'Delete read'}
-                            </button>
+                            <div style={{ display: 'flex', gap: 8, flex: '1 1 auto' }}>
+                                {[
+                                    { label: isRTL ? 'حذف المقروء' : 'Delete read', go: removeRead, red: false },
+                                    // أثناء البحث يحذف أكثرَ ممّا تعرضه الشاشة — فلا يُعرض.
+                                    ...(feed.searching ? [] : [{ label: isRTL ? 'حذف الكل' : 'Delete all', go: removeAll, red: true }]),
+                                ].map(b => (
+                                    <button
+                                        key={b.label}
+                                        onClick={b.go}
+                                        disabled={wiping}
+                                        style={{
+                                            flex: 1, padding: '11px 14px', borderRadius: 14, cursor: wiping ? 'default' : 'pointer', whiteSpace: 'nowrap',
+                                            border: '1.5px solid var(--border-color)', background: 'var(--card-bg)',
+                                            color: b.red ? 'var(--danger)' : 'var(--text-secondary)', fontWeight: 800, fontSize: '0.8rem', opacity: wiping ? 0.5 : 1,
+                                        }}
+                                    >🗑 {b.label}</button>
+                                ))}
+                            </div>
                         )}
                     </div>
+
+                    {feed.failed && <LoadFailed isRTL={isRTL} what={{ ar: 'إشعاراتك', en: 'your notifications' }} busy={feed.busy} onRetry={feed.reload} />}
 
                     {myNotifications.length > 0 ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -157,7 +186,7 @@ const Notifications: React.FC = () => {
                                     <div key={n.id} style={{ display: 'flex', alignItems: 'stretch', gap: 8 }}>
                                     <button
                                         onClick={() => {
-                                            if (!n.isRead) markNotifRead(n.id);
+                                            if (!n.isRead) { markNotifRead(n.id); feed.seen(n.id); }
                                             if (dest) history.push(dest);
                                         }}
                                         style={{ flex: 1, minWidth: 0,
@@ -192,13 +221,9 @@ const Notifications: React.FC = () => {
                                     <button
                                         onClick={async () => {
                                             setBusyId(n.id);
-                                            // 🪤 شارة الجرس تُحسب في السياق العام لا في هذا الخطّاف:
-                                            // حذف إشعارٍ غير مقروء كان يترك العدّاد كما هو. نُعلّمه
-                                            // مقروءاً أولاً (فينقص العدّاد بمسارِه المعتاد) ثم نحذفه.
-                                            if (!n.isRead) markNotifRead(n.id);
                                             const ok = await feed.remove(n);
                                             setBusyId(null);
-                                            if (!ok) await customAlert(isRTL ? '❌ تعذّر حذف الإشعار.' : '❌ Could not delete that notification.');
+                                            if (!ok) await customAlert(isRTL ? '❌ تعذّر حذف الإشعار. تأكّد من الإنترنت ثم أعد المحاولة.' : '❌ Could not delete that notification. Check your connection and try again.');
                                         }}
                                         disabled={busyId === n.id}
                                         aria-label={isRTL ? 'حذف هذا الإشعار' : 'Delete this notification'}
@@ -227,17 +252,17 @@ const Notifications: React.FC = () => {
                                     {feed.busy
                                         ? (isRTL ? 'جارٍ التحميل…' : 'Loading…')
                                         : (isRTL
-                                            ? `عرض المزيد — ظهر ${myNotifications.length} من ${feed.searching ? feed.matched : feed.total}`
-                                            : `Show more — ${myNotifications.length} of ${feed.searching ? feed.matched : feed.total}`)}
+                                            ? `عرض المزيد — ظهر ${myNotifications.length}${of === null ? '' : ` من ${of}`}`
+                                            : `Show more — ${myNotifications.length}${of === null ? '' : ` of ${of}`}`)}
                                 </button>
                             )}
-                            {!feed.hasMore && feed.total > 40 && (
+                            {feed.whole && !feed.searching && feed.total > 40 && (
                                 <div style={{ textAlign: 'center', padding: '10px 0', fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-muted)' }}>
                                     {isRTL ? `— هذه كل إشعاراتك (${feed.total}) —` : `— that is all (${feed.total}) —`}
                                 </div>
                             )}
                         </div>
-                    ) : feed.busy && !feed.ready ? (
+                    ) : feed.failed ? null : feed.busy ? (
                         <div style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--text-muted)', fontWeight: 800 }}>
                             {isRTL ? 'جارٍ تحميل إشعاراتك…' : 'Loading your notifications…'}
                         </div>

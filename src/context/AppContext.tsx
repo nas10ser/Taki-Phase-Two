@@ -3,12 +3,12 @@ import { flushSync } from 'react-dom';
 import { Deal, getLocation, CITIES, replaceLocations, Location as GeoLocation, findNearestCity } from '../data/mock';
 import { readRememberedFix, rememberFix, forgetFix, isFreshFix } from '../utils/geoMemory';
 import { PlatformSettings, defaultPlatformSettings, applyPlatformSetting, applySeasonSkin, fetchPlatformSettingRows, invalidatePlatformSettings } from './platformSettings';
-import { getDistance, normalizeArabicNumerals, generateBarcode, getCurrentPositionSafe, Sponsor } from '../utils/helpers';
+import { getDistance, normalizeArabicNumerals, generateBarcode, getCurrentPositionSafe, isDealExpiredByTime, Sponsor } from '../utils/helpers';
 import { startLiveWatch as startWatch, stopLiveWatch as stopWatch, WatchHandle } from '../utils/liveWatch';
 import { arCount, enCount, DAYS } from '../utils/arPlural'; import { pageIsEnglish, unnamedDeal } from '../utils/pageLang'; import { bookingRefusalText, refusalText } from '../utils/serverRefusal';
 import type { ConfirmLabels } from '../utils/confirmLabels';
 import { lsGet, lsSet, lsRemove } from '../utils/safeStorage'; import { ovPad } from '../utils/overlay';
-import { dealRepository, DEALS_PAGE_SIZE, type DealCursor } from '../repositories/dealRepository';
+import { dealRepository, DEALS_PAGE_SIZE } from '../repositories/dealRepository';
 import { userRepository, mapPublicSellerRow } from '../repositories/userRepository';
 import { authService, dropImpersonationBackup, dropOrphanImpersonationBackup } from '../services/authService';
 import { dealService } from '../services/dealService';
@@ -26,18 +26,24 @@ import { realtimeService } from '../services/realtimeService';
 import { playSound as playSoundOnce } from '../services/notificationSound';
 import { readImpersonation, type ImpersonationState } from '../utils/impersonationSession';
 import { useOrderAlertTone } from '../hooks/useOrderAlertTone';
-import { useNotificationArrival, notificationChanged } from '../hooks/useNotificationArrival';
+import { useNotificationArrival } from '../hooks/useNotificationArrival';
+import { useNotifList } from '../hooks/useNotifList';
+import { weeklyTurn } from '../utils/weeklyTurn';
+import type { NotifListActs } from '../hooks/useNotifBrowse';
 import { supabase } from '../services/supabaseClient';
 import { clearAsyncMemo } from '../utils/memoAsync';
 import { readGeoCache, writeGeoCache, mapGeoRow } from '../utils/geoCache';
 import { RATE_DISMISS_KEY, loadRateDismissed, pickRatingPrompt } from './ratingPrompts';
 import { mergeDealPages } from './dealMerge';
+import { heardOf, settle, settleFeed, type DealAnswer } from '../utils/dealAnswers';
+import { useOwnRow } from '../hooks/useOwnRow';
+import { invalidateRatings } from '../repositories/ratingsHydrator';
 import { useOpenOrdersBadge } from './useOpenOrdersBadge';
 import { createAuthListener, optimisticProfileOf } from './authListener';
 import { useProfileWrites, type ProfileFieldsPatch } from './profileWrites';
 import { analyticsAllowed, syncAnalyticsConsentFromAccount } from '../services/analyticsConsent';
 import { readSnapshot, writeSnapshot, clearSnapshots } from '../utils/snapshotCache';
-import { guestFavorites } from '../utils/favoritesStore';
+import { useFavorites, type FavoritesState } from '../hooks/useFavorites';
 import { locationLimitText, publishErrorMessage, saveErrorMessage } from '../utils/publishError';
 import { dealLocationCount } from '../utils/dealRenewal';
 
@@ -96,13 +102,17 @@ interface AppContextType {
      *  don't bounce logged-in users to home before hydration. */
     isAuthReady: boolean;
     addDeal: (deal: Deal) => Promise<boolean>;   // 🔴 v15.85 — كانت void فكان البانر الأخضر يظهر مع الرفض
-    updateDeal: (deal: Deal) => Promise<boolean>;
+    /** عرضٌ قائم: يُحفظ ما اختلف عن `was`، وحالُه لا تتغيّر إلّا إن طُلبت في `status`. */
+    updateDeal: (deal: Deal, was: Deal, status?: 'active' | 'paused', tried?: Deal) => Promise<boolean>;
     deleteDeal: (id: string) => Promise<void>;
     user: any;
     logout: () => Promise<void>;
     deleteAccount: () => Promise<void>;
     favorites: string[];
     toggleFavorite: (dealId: string) => Promise<void>;
+    /** «لم تحفظ أي عرض» تُقال حين تكون `ready` وحدها. */
+    favoritesState: FavoritesState;
+    retryFavorites: () => void;
     followedMerchants: string[];
     /**
      * v17.32 — متابعةٌ (`true`) أو إلغاؤها (`false`) **كما عرضها الزرُّ المنقور** — لا تبديلٌ
@@ -113,6 +123,8 @@ interface AppContextType {
     /** مرآةٌ محلّيّة بعد أن كتب `blockService` الحجبَ (`true`) أو رفعَه (`false`). */
     setBlockMerchant: (merchantId: string, blocked: boolean) => Promise<void>;
     notifications: Notification[];
+    /** ما تُخبَر به القائمةُ حين يُحذف منها (صفحةُ الإشعارات). v17.54 */
+    notifList: NotifListActs;
     /** عدد غير المقروء من الجدول كلّه لا من النافذة المحمّلة (v14.26). */
     notifUnread: number;
     /** طلباتُ التاجر التي تنتظره (قائمة وغير منتهية) — للشارة على «لوحتي» (v15.77). */
@@ -152,14 +164,10 @@ interface AppContextType {
      */
     lastBookingEvent: { type: 'INSERT' | 'UPDATE' | 'DELETE'; row: any; seq: number } | null;
     refreshDeals: () => Promise<void>;
-    /** v13.22 — التمرير اللانهائي: تحميل الصفحة التالية من الواجهة. */
-    loadMoreDeals: () => Promise<void>;
     /** v13.22 — إدخال عروض مجلوبة باستعلام موجّه (متجر بعينه) إلى النافذة. */
-    ingestDeals: (incoming: Deal[]) => void;
-    /** هل بقيت صفحات؟ (تُخفي زر/مؤشّر التحميل عند النهاية) */
-    hasMoreDeals: boolean;
-    /** جارٍ تحميل صفحة إضافية الآن. */
-    loadingMoreDeals: boolean;
+    ingestDeals: (incoming: Deal[], under?: boolean) => void;
+    /** جوابُ سؤالٍ له نطاق (متجرٌ بعينه، محفوظات): ما فيه يُدمج، وما شمله النطاقُ وغاب عنه حُذف — `utils/dealAnswers`. */
+    takeDeals: (answer: DealAnswer, covers: (d: Deal) => boolean) => void;
     storeProfiles: Record<string, StoreProfile>;
     sponsors: Record<string, Sponsor>;
     updateStoreProfile: (storeId: string, profile: StoreProfile) => void;
@@ -246,14 +254,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const [deals, setDeals] = useState<Deal[]>(() => readSnapshot<Deal[]>('deals') || []);
     // v14.26 — عدد غير المقروء **من الجدول كلّه**. عدّ النافذة المحلّية يكذب:
     // النافذة أحدث ١٠٠ صفّ، وحسابٌ قِيس عليه ٧٤٧ إشعاراً.
-    const [notifUnread, setNotifUnread] = useState(0);
-    // v13.22 — نافذة الواجهة المُحمّلة + مؤشّر الصفحة التالية (keyset).
+    const { rows: notifications, unread: notifUnread, acts: notifList } = useNotifList();
+    // v13.22 — نافذةُ العروض المُحمّلة.
     // `deals` لم تعد «كل العروض» بل ما حُمّل من الواجهة؛ الصفحات المتخصّصة
     // (لوحة التاجر / صفحة المتجر) تستعلم عن متجرها مباشرة فتبقى مكتملة.
-    const dealsCursorRef = useRef<DealCursor | null>(null);
-    const loadingMoreRef = useRef(false);
-    const [hasMoreDeals, setHasMoreDeals] = useState(false);
-    const [loadingMoreDeals, setLoadingMoreDeals] = useState(false);
     const dealsRef = useRef<Deal[]>(deals);
     useEffect(() => { dealsRef.current = deals; }, [deals]);
 
@@ -307,33 +311,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // this guard a single focus would re-pull every list (the refetch storm
     // behind "الموقع ثقيل"). Cleared on sign-out so a re-login re-hydrates.
     const lastSignInHydratedIdRef = useRef<string | null>(null);
+    /** صاحبُ الجلسة الآن (`null`: خرج)، أو `undefined` ما لم يحدث دخولٌ ولا خروجٌ منذ فُتحت الصفحة. */
+    const sessionOf = useRef<string | null>();
+    /** أما زال هذا صاحبَ الجلسة؟ يُسأل بعد كلّ انتظار: قد خرج أو دخل غيرُه والجوابُ في الطريق. */
+    const still = useCallback((uid: string) => sessionOf.current === undefined || sessionOf.current === uid, []);
+    /** غيّر لغةَ الواجهة بيده وهذا الحسابُ ظاهر: صفُّه إن تأخّر لا يُرجعها. */
+    const langPicked = useRef(false);
+    const pickLanguage = useCallback((lang: 'ar' | 'en') => { langPicked.current = true; setLanguageState(lang); }, []);
     useEffect(() => { userRef.current = user; }, [user]);
     // v14.63 — الزائر يحفظ محلياً، فتظهر مفضلته من أول رسم بلا وميض.
-    const [favorites, setFavorites] = useState<string[]>(() => guestFavorites.read());
-    // يبدأ بنفس القيمة الأولى للحالة (مفضلة الزائر) لا بمصفوفة فارغة.
-    const favoritesRef = useRef<string[]>(favorites);
-    useEffect(() => { favoritesRef.current = favorites; }, [favorites]);
-
-    /**
-     * v14.63 — ترطيب المفضلة **بمسارٍ واحد** لكل طرق الدخول الثلاث (استعادة
-     * جلسة · حدث تسجيل دخول · إعادة مزامنة). ما حفظه الزائر قبل التسجيل يُدمج
-     * في حسابه ثم يُمسح محلياً — وإلا ضاع في اللحظة التي يسجّل فيها.
-     * 🪤 كان الدمج مكتوباً في مسارٍ واحد من الثلاثة، فالدخول من المسارين
-     * الآخرين يمسح ما حفظه الزائر بلا أثر.
-     */
-    const hydrateFavorites = useCallback(async (uid: string, isCurrent: () => boolean = () => true) => {
-        const pending = guestFavorites.read();
-        if (pending.length) {
-            await userRepository.mergeFavorites(pending);
-            guestFavorites.clear();
-        }
-        const f = await userRepository.getFavorites();
-        if (!isCurrent()) return;   // حسابٌ خرج أثناء الجلب لا تُرسم مفضلتُه (v17.25)
-        setFavorites(f);
-        favoritesRef.current = f;
-        writeSnapshot('fav_' + uid, f);
-    }, []);
-    const [notifications, setNotifications] = useState<Notification[]>([]);
+    const { favorites, favoritesState, saved } = useFavorites(user?.id);   // تتبع الحسابَ الظاهر: تُحمَّل بدخوله وتُفرَّغ بخروجه
     const [bookings, setBookings] = useState<any[]>([]);
     const [lastBookingEvent, setLastBookingEvent] = useState<{ type: 'INSERT' | 'UPDATE' | 'DELETE'; row: any; seq: number } | null>(null);
     const [branches, setBranches] = useState<StoreBranch[]>([]);
@@ -405,10 +392,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const [ratingComment, setRatingComment] = useState('');
     const [ratingSubmitting, setRatingSubmitting] = useState(false);
 
-    const listNotification = useCallback((n: Notification) => {
-        setNotifications(prev => (prev.some(p => p.id === n.id) ? prev : [n, ...prev]));
-    }, []);
-    const { inAppBanner, dismissInAppBanner, soundNotification, arrive } = useNotificationArrival(user?.id, listNotification);
+    const { inAppBanner, dismissInAppBanner, soundNotification, arrive } = useNotificationArrival(user?.id, notifList.add);
     useOrderAlertTone(bookings, user?.id);   // v16.57 — نغمةٌ تتكرّر حتى يُجاب الطلب
 
     const customAlert = useCallback((message: string): Promise<void> => {
@@ -426,7 +410,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Refs that always point at the latest dialog callbacks. Used by code paths
     // (e.g. the auth listener) that capture stale closures otherwise.
     useEffect(() => { ratingPromptRef.current = ratingPrompt; }, [ratingPrompt]);
-    useEffect(() => { userIdRef.current = user?.id; }, [user?.id]);
+    // فُتح بلا إنترنت، أو ضاع جوابُ صفّه وحده: يصل بعودته، ومعه قوائمُه ولغتُه وفروعُه
+    useOwnRow(user, (row) => {
+        if (!still(row.id)) return;
+        setUser((prev: any) => (prev?.id === row.id && prev.synthetic ? row : prev));
+        authService.setUser(row);
+        listsLoaded(row.id, row);
+        if (!langPicked.current && (row.preferredLang === 'ar' || row.preferredLang === 'en')) setLanguageState(row.preferredLang);
+        if (row.userType === 'seller' || row.userType === 'admin') branchRepository.listByMerchant(row.id).then(b => { if (still(row.id)) setBranches(b); }).catch(() => {});
+    });
+    useEffect(() => {
+        userIdRef.current = user?.id;
+        langPicked.current = false;
+        // ما يخصّ حساباً في الصفحة لا يبقى لمن بعده: نافذةُ تقييمه، و«أعجبني» على عرضٍ في الذاكرة
+        setRatingPrompt(null);
+        setDeals(prev => (prev.some(d => d.myAuthVote != null) ? prev.map(d => ({ ...d, myAuthVote: null })) : prev));
+    }, [user?.id]);
     useEffect(() => { languageRef.current = language; }, [language]);
 
     // v14.63 — وسم لغة الصفحة واتجاهها: **مصدر واحد**. قبلها كان `document.dir`
@@ -483,7 +482,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const { followedMerchants, smartAlerts, blockedMerchants,
         setFollowMerchant, setBlockMerchant, addSmartAlert, removeSmartAlert, setLanguage, updateProfile, refreshPhones,
-        listsLoaded } = useProfileWrites({ user, userRef, setUser, setLanguageState, isAuthReady, alertRef: customAlertRef,
+        listsLoaded } = useProfileWrites({ user, userRef, setUser, setLanguageState: pickLanguage, isAuthReady, alertRef: customAlertRef,
         mirrorStoreContact });
 
     /**
@@ -718,29 +717,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     useEffect(() => {
         const interval = setInterval(() => {
             setDeals(prevDeals => {
-                const now = Date.now();
-                const expiringIds: string[] = [];
-                const updatedDeals = prevDeals.map(deal => {
-                    if (deal.status === 'expired') return deal;
-                    const lifespanMs = (deal.expiresInMinutes || 120) * 60 * 1000;
-                    if (now > (deal.createdAt + lifespanMs)) {
-                        expiringIds.push(deal.id);
-                        return { ...deal, status: 'expired' as const };
-                    }
-                    return deal;
-                });
-                if (expiringIds.length === 0) return prevDeals;
-                // Best-effort server sync — only the seller's RLS allows the
-                // write, so other clients silently fail and rely on realtime
-                // when the seller's client makes the same flip.
-                expiringIds.forEach(id => {
-                    const deal = updatedDeals.find(d => d.id === id);
-                    // صاحب العرض وحده تسمح له RLS بالكتابة — فلا نطلب ما نعلم رفضه.
-                    if (deal && userRef.current?.id && deal.storeId === userRef.current.id) {
-                        dealRepository.save(deal).catch(() => {});
-                    }
-                });
-                return updatedDeals;
+                // 🪤 عمرُ العرض المجدول يبدأ من موعد انطلاقه لا من يوم كتابته: كان يُحسب هنا من كتابته فيُنهى
+                //    على الخادم قبل موعده، ويُنهى ثانيةً كلّما أعاد التاجرُ نشره. ⇒ القاعدةُ التي ترسم بها الشاشات.
+                const over = new Set(prevDeals.filter(d => d.status !== 'expired' && isDealExpiredByTime(d)).map(d => d.id));
+                if (!over.size) return prevDeals;
+                prevDeals.filter(d => over.has(d.id) && d.storeId === userRef.current?.id)
+                    .forEach(d => { dealRepository.expire(d).catch(() => {}); });
+                return prevDeals.map(d => over.has(d.id) ? { ...d, status: 'expired' as const } : d);
             });
         }, 30000);
         return () => clearInterval(interval);
@@ -776,7 +759,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
      *    وهذه تحرس من حزمةٍ ضاعت وقناتُها «سليمة».
      */
     useEffect(() => {
-        let cancelled = false;
         let lastFeedPullAt = 0;
         const HEALTHY_INTERVAL = 300_000;   // ٥ دقائق حين تكون القناة سليمة
         const poll = () => {
@@ -786,21 +768,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             try { healthy = realtimeService.isHealthy(); } catch { healthy = false; }
             if (healthy && Date.now() - lastFeedPullAt < HEALTHY_INTERVAL) return;
             lastFeedPullAt = Date.now();
-            // v13.22 — الاستطلاع الدوري يجدّد **الصفحة الأولى** ويدمجها فوق
-            // المُحمّل (كان يُعيد تنزيل الكتالوج كله كل ٣٠ ثانية لكل جهاز).
-            dealRepository.getFeedPage()
-                .then(({ deals: firstPage }) => {
-                    if (cancelled || !firstPage?.length) return;
-                    setDeals(prev => {
-                        const merged = mergeDealPages(firstPage, prev);
-                        writeSnapshot('deals', merged.slice(0, DEALS_PAGE_SIZE * 2));
-                        return merged;
-                    });
-                })
-                .catch(() => { /* transient — the next tick retries */ });
+            void refreshDeals();
         };
         const interval = setInterval(poll, 30000);
-        return () => { cancelled = true; clearInterval(interval); };
+        return () => clearInterval(interval);
     }, []);
 
     // Note: REAL-TIME DEAL MATCHING ENGINE moved lower to avoid initialization errors.
@@ -828,7 +799,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 // can render without waiting for deals/sellers/notifications.
                 userRepository.getCurrentUser()
                     .then(async currentUser => {
-                        if (currentUser) {
+                        // 🔴 v17.54 — من خرج قبل أن يصل صفُّ حسابه كان يعود إلى الشاشة بلا جلسة، ويأخذ ما يحفظه الزائرُ بعده.
+                        if (currentUser && still(currentUser.id)) {
                             // v11.16: real session swap means Supabase already
                             // reports the target as the current user (when
                             // impersonating). Sanity-check that the stored
@@ -875,32 +847,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                             // last snapshot (keyed by uid so a shared device
                             // never shows the previous account). The live
                             // fetch below overwrites these.
-                            const snapFav = readSnapshot<string[]>('fav_' + uid);
-                            if (snapFav) setFavorites(snapFav);
-                            const snapNotif = readSnapshot<Notification[]>('notif_' + uid);
-                            if (snapNotif) setNotifications(snapNotif);
+                            notifList.restore(uid);
                             const snapBk = readSnapshot<any[]>('bk_' + uid);
                             if (snapBk) setBookings(snapBk);
 
                             // Background hydration of user-specific data — does
                             // not gate isAuthReady; pages render immediately.
                             Promise.allSettled([
-                                // v14.63 — ما حفظه الزائر قبل التسجيل يُدمج في حسابه
-                                // ثم يُمسح محلياً، فلا يضيع ولا يتكرّر.
-                                hydrateFavorites(uid),
-                                notificationRepository.browsePage(null, 100).then(p => { setNotifications(p.rows); setNotifUnread(p.unreadTotal); writeSnapshot('notif_' + uid, p.rows); }),
+                                notifList.load(uid),
                                 import('../repositories/bookingRepository').then(({ bookingRepository }) =>
                                     // Pass the deals we already have so getByUser
                                     // does NOT re-fetch the entire deals + ratings
                                     // tables (a duplicate Tokyo round-trip on the
                                     // critical path).
-                                    bookingRepository.getByUser(uid, dealsRef.current).then(b => { setBookings(b); writeSnapshot('bk_' + uid, b); })
+                                    bookingRepository.getByUser(uid, dealsRef.current).then(b => { if (!still(uid)) return; setBookings(b); writeSnapshot('bk_' + uid, b); })
                                 ),
                                 // Sellers/admins use branches for the "📍 لوكيشن سابق"
                                 // chip picker. Buyers don't need them — skip the
                                 // round-trip for them.
                                 (currentUser.userType === 'seller' || currentUser.userType === 'admin')
-                                    ? branchRepository.listByMerchant(uid).then(setBranches)
+                                    ? branchRepository.listByMerchant(uid).then(b => { if (still(uid)) setBranches(b); })
                                     : Promise.resolve(),
                             ]).catch(() => {});
                             // v14.06 — تقييم فات صاحبه (بلاغ ناصر): نقيس المعلّق من
@@ -917,15 +883,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
                 // PARALLEL — global data fetch. Doesn't block auth gate.
                 Promise.allSettled([
-                    // v13.22 — أول صفحة فقط بدل الكتالوج كله (الترقيم بالمفتاح)
-                    dealRepository.getFeedPage().then(({ deals: firstPage, nextCursor, hasMore }) => {
-                        if (firstPage) {
-                            setDeals(firstPage);
-                            dealsCursorRef.current = nextCursor;
-                            setHasMoreDeals(hasMore);
-                            writeSnapshot('deals', firstPage);
-                        }
-                    }),
+                    refreshDeals(),   // أحدثُ صفحةٍ وحدها، لا الكتالوج كلُّه
                     userRepository.getAllSellers().then(sellers => {
                         if (sellers) {
                             const profiles: Record<string, any> = {};
@@ -963,23 +921,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     //    وحده؛ التفريغُ عند كلّ حدثٍ يمحو طلباً **طائراً** فيُعاد.
                     onIdentityChange: () => clearAsyncMemo(),
                     onSignedOut: () => {
+                        sessionOf.current = null;
                         // والتنكّرُ يُمحى أيضاً: `stopImpersonating` تستعيد جلسةَ
                         // المدير **قبل** أن يصل هذا، فلا يقع هنا إلّا خروجٌ حقيقيّ.
                         // 🔴 v17.25 — ونسخةُ المدير تُبطَل لا تُنسى (والشبكةُ بعد الحدث).
                         dropImpersonationBackup(); setImpersonating(null);
                         setUser(null); authService.setUser(null as any);
-                        setBookings([]); setNotifications([]); setFavorites([]);
+                        setBookings([]); notifList.clear(); saved.clear();
                         setBranches([]);   // والقوائمُ الثلاث يُفرغها تبدّلُ الحساب في `profileWrites.ts`
                         setIsAuthReady(true);
                         clearSnapshots();   // جهازٌ مشترك لا يرسم قوائمَ الحساب السابق
                     },
                     onNoSessionAtBoot: () => { if (dropOrphanImpersonationBackup()) setImpersonating(null); },   // v17.26 — `authService`
                     onSessionUser: (spUser) => {
+                        sessionOf.current = spUser.id;
                         // الهويّةُ المتفائلة تفتح الواجهةَ فوراً — وصفُّ الحساب يصل بعدها.
                         const optimisticProfile = optimisticProfileOf(spUser);
                         setUser((prev: any) => {
                             if (prev && prev.id !== optimisticProfile.id) {
-                                setBookings([]); setNotifications([]); setFavorites([]); setBranches([]);
+                                setBookings([]); notifList.clear(); saved.clear(); setBranches([]);
                             }
                             return prev && prev.id === optimisticProfile.id ? prev : optimisticProfile;
                         });
@@ -1028,8 +988,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                         // تحميلٌ في الخلفية لا يُنتظر — وكلُّ كتابةٍ تسأل أوّلاً: أما زال
                         // هذا الحساب؟ فجلبٌ متأخّرٌ لا يرسم قوائمَ حسابٍ خرج.
                         bookingRepository.getByUser(uid, dealsRef.current).then(b => { if (isCurrent()) { setBookings(b); writeSnapshot('bk_' + uid, b); } }).catch(() => {});
-                        notificationRepository.browsePage(null, 100).then(p => { if (isCurrent()) { setNotifications(p.rows); setNotifUnread(p.unreadTotal); writeSnapshot('notif_' + uid, p.rows); } }).catch(() => {});
-                        hydrateFavorites(uid, isCurrent).catch(() => {});
+                        void notifList.load(uid, isCurrent);
                         // 🔴 v17.32 — وأُسقطت قراءةٌ ثانيةٌ للمتابعات كانت تُعيد `[]` عند أيّ تعذّر فتُفرغ القائمة.
                         // الفروعُ لمنتقي «📍 لوكيشن سابق» — للتاجر والمدير وحدهما.
                         if (profile.userType === 'seller' || profile.userType === 'admin') {
@@ -1100,10 +1059,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // the seller). The recipient's own client picks it up either via
         // their initial fetch or the realtime listener.
         if (user && user.id === userId) {
-            setNotifications(prev => {
-                const updated = [newNotif, ...prev];
-                return updated;
-            });
+            notifList.add(newNotif);
         }
 
         // Background remote sync — fire-and-forget, the realtime listener on
@@ -1118,43 +1074,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             soundNotification(newNotif.id);
         }
     }, [user, soundNotification]);
-
-    /**
-     * v14.63 — «المفضلة» صارت خاصّية حقيقية. ثلاثة فروق جوهرية عن القديم:
-     *  ١) **نداءٌ واحد لكل نقرة** بدل قراءة-مفارقة-كتابة (أربع جولات شبكة)،
-     *     فلا تضيع إحدى نقرتين سريعتين بسباق «آخر كاتبٍ يفوز».
-     *  ٢) **تراجعٌ عند الفشل**: لا يبقى القلب ممتلئاً وقد رفضت القاعدة الحفظ.
-     *  ٣) 🔴 **لا متابعة تلقائية للتاجر**: كان حفظ عرضٍ واحد يشترك المشتري
-     *     صامتاً في كل إشعارات ذلك المتجر — بلا إفصاح ولا زرّ. الحفظ للعرض،
-     *     والمتابعة لها زرّها المستقلّ.
-     *  والزائر (غير المسجَّل) يحفظ في جهازه، وتُدمج مفضلته في حسابه عند الدخول.
-     */
-    const toggleFavorite = useCallback(async (id: string) => {
-        const prev = favoritesRef.current;
-        const isAdding = !prev.includes(id);
-        const next = isAdding ? [...prev, id] : prev.filter(f => f !== id);
-
-        setFavorites(next);
-        favoritesRef.current = next;          // فوراً: نقرتان متتاليتان لا تتصادمان
-
-        const uid = userRef.current?.id;
-        if (!uid) { guestFavorites.write(next); return; }   // زائر: جهازه فقط
-
-        writeSnapshot('fav_' + uid, next);
-        const ok = isAdding
-            ? await userRepository.addFavorite(id)
-            : await userRepository.removeFavorite(id);
-        if (!ok) {
-            // 🪤 التراجع يُطبَّق على **هذا المعرّف وحده** لا بإعادة اللقطة
-            // القديمة كاملة: نقرةٌ ثانية ناجحة أثناء انتظار الأولى كانت
-            // ستُمحى معها. (كشفته المراجعة الخصمية قبل النشر.)
-            const now = favoritesRef.current;
-            const reverted = isAdding ? now.filter(f => f !== id) : (now.includes(id) ? now : [...now, id]);
-            setFavorites(reverted);
-            favoritesRef.current = reverted;
-            writeSnapshot('fav_' + uid, reverted);
-        }
-    }, []);
 
     /**
      * مرآةٌ محلّيّة لبطاقة متجرٍ في الذاكرة — **لا تكتب في القاعدة** (v17.32).
@@ -1234,6 +1153,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         // ── Fallback: proximity-based alerts if no Supabase campaigns ──
+        if (!weeklyTurn(user.id)) return;   // v17.54 — نصٌّ ثابت: مرّةً في الأسبوع لا كلَّ يوم
         if (user.userType === 'buyer' && lat && lng) {
             const hasNearby = deals.some(d => {
                 // v12.65 — المول المعروف يتقدم على GPS جهاز التاجر لحظة الإنشاء
@@ -1485,27 +1405,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return () => clearTimeout(timer);
     }, [user?.id]);
 
-    const markNotifRead = useCallback((id: string) => {
-        setNotifications(prev => {
-            // لا نُنقص العدّاد إلا إن كان الصفّ غير مقروء فعلاً — الضغط مرّتين
-            // على نفس الإشعار كان سيُنقصه مرّتين فيُظهر رقماً أقلّ من الحقيقة.
-            if (prev.some(n => n.id === id && !n.isRead)) setNotifUnread(c => Math.max(0, c - 1));
-            return prev.map(n => n.id === id ? { ...n, isRead: true } : n);
-        });
-        // Sync read status to Supabase
-        notificationRepository.markAsRead(id);
-    }, []);
-
     // "قراءة الكل" — mark every unread notification of the signed-in user as read at
     // once (optimistic locally, then one bulk UPDATE). Used by the buyer (Profile +
     // /notifications) and the seller (dashboard) notification lists.
-    const markAllNotifsRead = useCallback(() => {
-        const uid = user?.id;
-        if (!uid) return;
-        setNotifications(prev => prev.map(n => (n.userId === uid && !n.isRead) ? { ...n, isRead: true } : n));
-        setNotifUnread(0);   // التحديث الجملي على الخادم يشمل ما خرج عن النافذة
-        notificationRepository.markAllAsRead(uid);
-    }, [user]);
+    const markAllNotifsRead = useCallback(() => { if (user?.id) notifList.markAllRead(user.id); }, [user, notifList]);
 
     const logout = useCallback(async () => {
         // Clear all per-user state instantly so the UI doesn't flash the
@@ -1515,9 +1418,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // 🔴 v17.25 — ونسخةُ جلسة المدير (التنكّر) لا تُمحى هنا: `authService.logout`
         //    يقرؤها قبل المحو ليُبطلها على الخادم — محوُها أوّلاً كان يتركها حيّة.
         setImpersonating(null);
-        setUser(null);
-        setFavorites([]);
-        setNotifications([]);
+        sessionOf.current = null; setUser(null);
+        saved.clear();
+        notifList.clear();
         setBookings([]);
         clearSnapshots();
         // Drop the device's push subscription so the previous account
@@ -1659,8 +1562,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         try { await authService.logout(); } catch {}
         clearSnapshots();
         setUser(null);
-        setFavorites([]);
-        setNotifications([]);
+        saved.clear();
+        notifList.clear();
         setBookings([]);
     }, []);
 
@@ -1725,6 +1628,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // 3. DB save succeeded — mirror to local state now. Functional update
         //    + dedup-by-id so a rapid double-click or a realtime INSERT race
         //    can't produce two rows for the same deal.
+        heardOf([dealWithTime]);
         setDeals(prev => {
             const filtered = prev.filter(d => d.id !== dealWithTime.id);
             return [dealWithTime, ...filtered];
@@ -1737,11 +1641,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // client work needed.
     }, [user, language, customAlert]);
 
-    const updateDeal = useCallback(async (deal: Deal) => {
+    const updateDeal = useCallback(async (deal: Deal, was: Deal, status?: 'active' | 'paused', tried?: Deal) => {
         // DB-first: never show an "optimistic" version of a deal that the
         // database might reject. The UI only updates AFTER the DB confirms.
         try {
-            await dealRepository.save(deal);
+            await dealRepository.update(deal, was, status, tried);
         } catch (error: any) {
             const msg: string = error?.message || '';
             const isTransientLock = /lock.*auth-token|stole it|NavigatorLock/i.test(msg);
@@ -1780,22 +1684,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             return false;
         }
 
-        // Re-read the row from DB and apply it to local state. This is the
-        // canonical version — any trigger-derived field (region/city
-        // backfill, timestamps, etc.) is reflected.
-        try {
-            const fresh = await dealRepository.getById(deal.id);
-            if (fresh) {
-                setDeals(prev => prev.map(d => d.id === fresh.id ? fresh : d));
-            } else {
-                // Row vanished between save and re-read — extremely rare.
-                // Fall back to the version we just wrote.
-                setDeals(prev => prev.map(d => d.id === deal.id ? deal : d));
-            }
-        } catch {
-            // Read-back failed but write succeeded. Use the version we wrote.
-            setDeals(prev => prev.map(d => d.id === deal.id ? deal : d));
-        }
+        // The row as the database now holds it (trigger-derived fields included), or what we wrote when it can't be read back.
+        // v17.54 — وعرضٌ خرج من الذاكرة والنموذجُ مفتوحٌ يعود إليها، فلا يغيب عن «عروضي» بعد حفظه.
+        // 🪤 والصفُّ يأتي بلا تقييماته: تبقى التي في الذاكرة، وتُجلب لما ليس فيها. (كانت تختفي من «التقييمات» بعد كلّ حفظ.)
+        const now = await dealRepository.getById(deal.id).catch(() => null) ?? deal;
+        heardOf([now]); setDeals(prev => mergeDealPages([now], prev));
+        void dealRepository.rated(now).then(d => setDeals(prev => (prev.some(x => x.id === d.id) ? mergeDealPages(prev, [d]) : prev)));
         return true;
     }, [customAlert, language]);
 
@@ -1809,11 +1703,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         try {
             await dealRepository.remove(id);
+            heardOf([{ id }]);
+            setDeals(prev => prev.filter(d => d.id !== id));   // وقائمةٌ وصلت أثناء الحذف جاءت به
         } catch (error: any) {
             console.error('Failed to delete deal from database:', error);
             // Restore the deal locally since server failed
             if (removedDeal) {
-                setDeals(prev => [removedDeal!, ...prev]);
+                setDeals(prev => mergeDealPages(prev, [removedDeal!]));
             }
             // 🔴 v15.85 — كان «فشل حذف العرض من السيرفر: <نصٌّ إنجليزيّ خام>».
             customAlert(saveErrorMessage(error, language === 'ar'));
@@ -1935,8 +1831,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
      * العرض: اسم المتجر ومعرّفاته تأتي من الدالة، والعرض يُجلَب عند الحاجة.
      */
     const checkPendingRatingPrompts = useCallback(async () => {
-        if (rateCheckingRef.current) return;
-        if (!userIdRef.current) return;
+        const me = userIdRef.current;
+        if (rateCheckingRef.current || !me) return;
         if (ratingPromptRef.current) return;   // لا تُكدَّس نافذتان
         rateCheckingRef.current = true;
         try {
@@ -1946,7 +1842,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 deals: dealsRef.current, ingestDeals: ingestDealsRef.current,
                 isAr: languageRef.current === 'ar',
             });
-            if (!pick) return;
+            if (!pick || userIdRef.current !== me) return;
             setRatingStars(pick.stars);
             setRatingComment('');
             setPrevReview(pick.prev);
@@ -1956,6 +1852,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             logger.warn('checkPendingRatingPrompts failed:', e);
         } finally {
             rateCheckingRef.current = false;
+            if (userIdRef.current !== me) checkRatingRef.current();   // دخل غيرُه أثناءها
         }
     }, []);
 
@@ -2270,6 +2167,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!user?.id) return;
         try {
             const fresh = await bookingRepository.getByUser(user.id, dealsRef.current);
+            if (!still(user.id)) return;
             writeSnapshot('bk_' + user.id, fresh);
             setBookings(prev => {
                 // Preserve any messages we already fetched per booking — the
@@ -2341,21 +2239,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Same idea for deals — Home calls this on mount / focus so a freshly
     // posted deal appears even if the global realtime packet was dropped.
     //
-    // v13.22 — يُحدّث **الصفحة الأولى فقط** ويدمجها فوق ما حُمّل، فلا يفقد
-    // المستخدم الصفحات التي مرّرها ولا نُعيد تنزيل الكتالوج كله.
+    // v13.22 — أحدثُ صفحةٍ وحدها، لا الكتالوج كلُّه. v17.54 — وهي نفسُها عند الإقلاع والعودة والاستطلاع: لا تمحو ما سُئل
+    // عنه وحده، وتُخرج ما حُذف. وإن تعذّرت بقي ما على الشاشة وما حُفظ من الزيارة السابقة.
     const refreshDeals = useCallback(async () => {
-        try {
-            const { deals: firstPage, nextCursor, hasMore } = await dealRepository.getFeedPage();
-            setDeals(prev => {
-                const merged = mergeDealPages(firstPage, prev);
-                writeSnapshot('deals', merged.slice(0, DEALS_PAGE_SIZE * 2));
-                return merged;
-            });
-            // لم نكن قد مرّرنا بعد؟ إذاً مؤشّر الصفحة الأولى هو الصحيح.
-            if (!dealsCursorRef.current) { dealsCursorRef.current = nextCursor; setHasMoreDeals(hasMore); }
-        } catch (e) {
-            console.warn('refreshDeals failed:', e);
-        }
+        const page = await dealRepository.getFeedPage();
+        if (!page.ok) return;
+        const next = settleFeed(page);
+        setDeals(prev => {
+            const list = next(prev);
+            writeSnapshot('deals', list.slice(0, DEALS_PAGE_SIZE * 2));
+            return list;
+        });
     }, []);
 
     /**
@@ -2375,32 +2269,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             .catch(() => { /* صامت */ });
     }, [user?.id, user?.userType]);
 
-    const ingestDeals = useCallback((incoming: Deal[]) => {
+    const ingestDeals = useCallback((incoming: Deal[], under = false) => {     // `under`: يُكمل ما في القائمة ولا يغلبه
         if (!incoming?.length) return;
-        setDeals(prev => mergeDealPages(incoming, prev));
+        if (!under) heardOf(incoming);
+        setDeals(prev => (under ? mergeDealPages(prev, incoming.filter(d => prev.some(x => x.id === d.id))) : mergeDealPages(incoming, prev)));
     }, []);
-
-    /**
-     * v13.22 — تحميل الصفحة التالية (التمرير اللانهائي).
-     * محميّ من الاستدعاء المتزامن بمرجع (ref) فلا تُحمَّل الصفحة مرتين لو
-     * أطلق المراقب الحدث سريعاً مرتين.
-     */
-    const loadMoreDeals = useCallback(async () => {
-        if (loadingMoreRef.current || !dealsCursorRef.current) return;
-        loadingMoreRef.current = true;
-        setLoadingMoreDeals(true);
-        try {
-            const { deals: page, nextCursor, hasMore } = await dealRepository.getFeedPage({ cursor: dealsCursorRef.current });
-            if (page.length) setDeals(prev => mergeDealPages(prev, page));
-            dealsCursorRef.current = nextCursor;
-            setHasMoreDeals(hasMore);
-        } catch (e) {
-            console.warn('loadMoreDeals failed:', e);
-        } finally {
-            loadingMoreRef.current = false;
-            setLoadingMoreDeals(false);
-        }
-    }, []);
+    const takeDeals = useCallback((answer: DealAnswer, covers: (d: Deal) => boolean) => setDeals(settle(answer, covers)), []);
 
     // v14.06 — دالة قياس التقييمات المعلّقة تحتاج إدخال عرضٍ غير محمَّل. تُربَط
     // هنا **بعد** تعريف `ingestDeals`: ربطها قبله يرمي TDZ في أول رسم (وهو الفخّ
@@ -2433,11 +2307,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const disconnect = realtimeService.connect({
             userId: user?.id || null,
             onNotificationInsert: (payload) => arrive(notificationFromRow(payload.new)),
-            onNotificationUpdate: (payload) => setNotifications(prev => {
-                const next = notificationChanged(prev, payload);
-                if (next.readElsewhere) setNotifUnread(c => Math.max(0, c - 1));
-                return next.rows;
-            }),
+            onNotificationUpdate: notifList.change,
             onBookingMessage: (payload) => {
                 // Live thread updates. INSERT = new message → append.
                 // UPDATE = read-receipt (only field that changes is read_at).
@@ -2551,6 +2421,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
                         const mapped = dr.mapRowToDeal(payload.new) as any;
                         if (mapped.status === 'deleted') {
+                            heardOf([mapped]);
                             setDeals(prev => prev.filter(d => d.id !== mapped.id));
                             return;
                         }
@@ -2559,7 +2430,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                         if (payload.eventType === 'UPDATE' && user?.id && mapped.storeId !== user.id) {
                             const before = payload.old as any;
                             const updated = payload.new as any;
-                            if (favoritesRef.current.includes(mapped.id)) {
+                            if (saved.has(mapped.id)) {
                                 const priceDropped = before?.discounted_price != null && updated.discounted_price != null && updated.discounted_price < before.discounted_price;
                                 const restocked = before?.quantity === 0 && updated.quantity && updated.quantity > 0;
                                 if (priceDropped) {
@@ -2582,6 +2453,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                             }
                         }
 
+                        heardOf([mapped]);
                         setDeals(prev => {
                             const exists = prev.find(d => d.id === mapped.id);
                             // mapRowToDeal returns authReal/authFake=0 and
@@ -2593,6 +2465,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                             // flip real↔fake. Preserve the hydrated values. v12.10
                             if (exists) return prev.map(d => d.id === mapped.id ? {
                                 ...d, ...mapped,
+                                ratings: mapped.ratings?.length ? mapped.ratings : d.ratings,     // والبثُّ يأتي بلا تقييماته: كان كلُّ حجزٍ أو تعديلٍ يُخفيها (v17.54)
                                 authReal: d.authReal ?? mapped.authReal,
                                 authFake: d.authFake ?? mapped.authFake,
                                 myAuthVote: (d.myAuthVote === true || d.myAuthVote === false) ? d.myAuthVote : mapped.myAuthVote,
@@ -2600,7 +2473,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                             return [mapped, ...prev];
                         });
                     } else if (payload.eventType === 'DELETE') {
-                        setDeals(prev => prev.filter(d => d.id !== payload.old.id));
+                        heardOf([payload.old]); setDeals(prev => prev.filter(d => d.id !== payload.old.id));
                     }
                 });
             },
@@ -2616,6 +2489,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 const row = (payload?.new ?? payload?.old) as any;
                 const dealId = row?.deal_id;
                 if (!dealId) return;
+                invalidateRatings(dealId);
                 const removed = payload?.eventType === 'DELETE' || !!payload?.new?.deleted_at;
                 const mapped = payload?.new ? {
                     id: payload.new.id,
@@ -2687,13 +2561,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                      }));
                 }
             },
-            onFavoriteChange: (payload) => {
-               if (payload.eventType === 'INSERT') {
-                   setFavorites(prev => prev.includes(payload.new.deal_id) ? prev : [...prev, payload.new.deal_id]);
-               } else if (payload.eventType === 'DELETE') {
-                   setFavorites(prev => prev.filter(id => id !== payload.old.deal_id));
-               }
-            },
+            onFavoriteChange: saved.change,
             onRefreshAll: async () => {
                 logger.info('🔄 Full Refresh Triggered');
                 // v14.06 — تقييمٌ فات صاحبه: كل عودة للواجهة تُعيد القياس، فلا
@@ -2712,6 +2580,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     // would wipe `messages` on every focus/visibility refresh and force
                     // every open BookingThread to re-fetch from scratch.
                     ruid ? import('../repositories/bookingRepository').then(({ bookingRepository: br }) => br.getByUser(ruid, dealsRef.current).then(fresh => {
+                        if (!still(ruid)) return;
                         writeSnapshot('bk_' + ruid, fresh);
                         setBookings(prev => {
                             const byBarcode: Record<string, any> = {};
@@ -2719,8 +2588,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                             return fresh.map((b: any) => ({ ...b, messages: byBarcode[b.barcode]?.messages }));
                         });
                     })) : Promise.resolve(),
-                    ruid ? import('../repositories/notificationRepository').then(({ notificationRepository: nr }) => nr.browsePage(null, 100).then(p => { setNotifications(p.rows); setNotifUnread(p.unreadTotal); writeSnapshot('notif_' + ruid, p.rows); })) : Promise.resolve(),
-                    ruid ? hydrateFavorites(ruid) : Promise.resolve(),
+                    ruid ? notifList.load(ruid) : Promise.resolve(),
+                    saved.refresh(),
                     // v13.80 — دمج لا استبدال: الاستبدال كان يمسح ملفات المتاجر
                     // التي جُلبت بالمعرّف (متجر خارج الصفحة المسقوفة) فتفقد
                     // بطاقاته اسمه وشعاره حتى تُجلب من جديد.
@@ -2875,13 +2744,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         geoVersion, reloadGeo,
         deals, loading, isAuthReady, addDeal, updateDeal, deleteDeal,
         user, logout, deleteAccount,
-        favorites, toggleFavorite,
+        favorites, toggleFavorite: saved.toggle, favoritesState, retryFavorites: saved.refresh,
         followedMerchants, setFollowMerchant,
         blockedMerchants, setBlockMerchant,
-        notifications, notifUnread, storeOpenOrders, addNotification, markNotifRead, markAllNotifsRead,
+        notifications, notifUnread, notifList, storeOpenOrders, addNotification, markNotifRead: notifList.markRead, markAllNotifsRead,
         bookings, bookDeal, cancelBooking, completeBooking, acknowledgeBooking,
         sendBookingMessage, fetchBookingMessages, markBookingMessagesRead,
-        refreshBookings, lastBookingEvent, refreshDeals, loadMoreDeals, hasMoreDeals, loadingMoreDeals, ingestDeals,
+        refreshBookings, lastBookingEvent, refreshDeals, ingestDeals, takeDeals,
         addRating, updateRating, addReply, toggleRatingLike, removeRating,
         topLocation, setTopLocation,
         homeCity, setHomeCity,
@@ -2903,13 +2772,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         geoVersion, reloadGeo,
         deals, loading, isAuthReady, addDeal, updateDeal, deleteDeal,
         user, logout, deleteAccount,
-        favorites, toggleFavorite,
+        favorites, favoritesState, saved,
         followedMerchants, setFollowMerchant,
         blockedMerchants, setBlockMerchant,
-        notifications, notifUnread, storeOpenOrders, addNotification, markNotifRead, markAllNotifsRead,
+        notifications, notifUnread, notifList, storeOpenOrders, addNotification, markAllNotifsRead,
         bookings, bookDeal, cancelBooking, completeBooking, acknowledgeBooking,
         sendBookingMessage, fetchBookingMessages, markBookingMessagesRead,
-        refreshBookings, lastBookingEvent, refreshDeals, loadMoreDeals, hasMoreDeals, loadingMoreDeals, ingestDeals,
+        refreshBookings, lastBookingEvent, refreshDeals, ingestDeals, takeDeals,
         addRating, updateRating, addReply, toggleRatingLike, removeRating,
         topLocation, setTopLocation,
         homeCity, setHomeCity,

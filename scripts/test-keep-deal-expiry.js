@@ -40,39 +40,50 @@ const byDays = { ...base, createdAt: START - DAY, expiryType: 'duration', expire
 const byStock = { ...base, createdAt: START - 9 * DAY, expiryType: 'stock', expiresInMinutes: 525600, quantity: 7, onHand: 10, initialQuantity: 20 };
 const endOf = (d) => Math.max(d.startsAt ?? 0, d.createdAt) + d.expiresInMinutes * MIN;
 
+const { changedColumns } = makeLoader({})('src/repositories/dealRow');
+/** مراجعُ الشاشة كما تبدأ. */
+const refs = () => Object.fromEntries(['opened', 'asOpened', 'typedThen', 'unsure', 'reading', 'leaving', 'linkAt', 'pinAt', '_skipTrimNoticeRef', '_trimNoticeRef', 'didAutoLocateRef'].map((k) => [k, { current: null }])
+    .concat(['formTurn', 'placeTurn', 'linkTurn', 'stamp'].map((k) => [k, { current: 0 }]), [['placeChosen', { current: false }], ['linkTyped', { current: false }], ['picked', { current: '' }], ['linkNow', { current: '' }], ['knownAt', { current: null }]]));
+
 /** فتحُ النموذج على `deal` (أو نموذجٌ جديد)، و`touch` ما يغيّره التاجر، ثمّ «حفظ». */
 const save = async (patched, deal, touch = () => {}, { stay = false, arabic = true, yes = true, season } = {}) => {
     clock.now = START;
-    const said = [], asked = [], sent = [], order = [], later = [];
+    const said = [], asked = [], sent = [], wrote = [], order = [], later = [];
     const deals = deal ? [deal] : [];
     const known = {
         user: { id: 'me' }, isRTL: arabic, language: arabic ? 'ar' : 'en', isSaving: false, platformSettings: { seasonCampaign: season },
         MAX_LOCATIONS: 3, maxLocations: 3, mergedLocationChips: [], completeVariants: [], currentCandidateKey: 'loc:x', cellFromGroups: () => undefined,
-        _skipTrimNoticeRef: {}, _trimNoticeRef: {}, openedStock: { current: null },
+        changedColumns, cheapest: null, variantQtySum: null, variantsDriving: false, get placeKept() { return !!known.opened.current; }, ...refs(),
+        get scheduledAt() { const s = form.state; return s.scheduledEnabled && s.startDateG && s.startTimeStr ? `${s.startDateG}T${s.startTimeStr}` : ''; },
+        otherLocationKeys: new Set(), setMapPos() {}, setView() {}, dropFarLink() {},
         get editingDeal() { return deals.find((d) => d.id === form.state.editingDealId); }, deals, branches: [],
         customAlert: async (t) => { said.push(t); }, customConfirm: async (t) => { asked.push(t); return yes; },
-        updateDeal: async (d) => { sent.push(d); order.push('حفظ'); return true; }, addDeal: async (d) => { sent.push(d); return true; },
-        clearSoldOut: async () => { order.push('إعادة'); return true; },
+        updateDeal: async (d, was) => { sent.push(d); wrote.push(changedColumns(was, d)); order.push('حفظ'); return true; }, addDeal: async (d) => { sent.push(d); return true; },
+        clearSoldOut: async () => { order.push('إعادة'); return true; }, dealRepository: { heldIfOut: async () => undefined },
         storageService: { uploadInlineImages: async (x) => x }, validationService: { sanitizeText: (x) => x },
         notifySetupGapsChanged() {}, saveBranch: async () => {}, locNameOf: () => 'موقع', history: { goBack() {} },
-        window: { scrollTo() {} }, setTimeout: (f) => { later.push(f); },
+        window: { scrollTo() {} }, setTimeout: (f) => { later.push(f); }, clearTimeout() {},
     };
-    const form = screenFns({ file: SCREEN, patched, globals: { Date: FakeDate }, known, state: { mapPos: [24.7, 46.6] }, fns: ['openExpiry', 'resetForm', 'handleEdit', 'submitAction'] });
-    if (deal) form.handleEdit(deal);
+    const form = screenFns({ file: SCREEN, patched, globals: { Date: FakeDate }, known, state: { variantLocGroups: {}, mapPos: [24.7, 46.6], selectedCity: 'riyadh_city', selectedRegion: 'riyadh' }, fns: ['openExpiry', 'openPlace', 'begin', 'resetForm', 'closeForm', 'handleEdit', 'showCity', 'putLink', 'typedNumbers', 'compose', 'typedNow', 'submitAction'] });
+    if (deal) {
+        form.handleEdit(deal);
+        // كما في أثر `formNo`: ما يكتبه حفظُه لو لم يُمسّ. (الأثرُ نفسُه في `test-edit-save.js` على الشاشة الحقيقيّة.)
+        known.asOpened.current = form.compose({ startsAt: form.state.scheduledEnabled ? new Date(known.scheduledAt).getTime() : undefined });
+        known.typedThen.current = form.typedNow();
+    }
     else Object.assign(form.state, { itemName: 'شاي', shopName: 'متجر', originalPrice: '5', discountedPrice: '5', category: 'food', images: ['جديدة'] });
     const opened = { ...form.state };
     await touch(form.state, { deals, form, known });
     await form.submitAction(stay);
     const atSave = { ...form.state };
     later.forEach((f) => f());
-    return { wrote: sent[0], count: sent.length, said, asked, order, opened, atSave, now: clock.now };
+    return { wrote: sent[0], columns: Object.keys(wrote[0] || {}).sort().join(), row: wrote[0], again: wrote[1], count: sent.length, said, asked, order, opened, atSave, now: clock.now };
 };
 const newPicture = (s) => { s.images = ['جديدة']; };
 const silent = (r) => r.said.length === 0 && r.asked.length === 0;
-/** كُتبت الصورةُ الجديدة وبقي العمرُ حرفاً بحرف. */
-const untouched = (r, d) => r.count === 1 && silent(r) && r.wrote.images[0] === 'جديدة'
-    && ['createdAt', 'startsAt', 'expiresInMinutes', 'expiryType', 'expiryDate', 'quantity', 'initialQuantity']
-        .every((k) => r.wrote[k] === (k === 'quantity' ? (d.onHand ?? d.quantity) : d[k]));
+/** كُتبت الصورةُ الجديدة وحدها، والعمرُ في يد التاجر حرفاً بحرف (ومنه يُقاس الموسم). */
+const untouched = (r, d, columns = 'images') => r.count === 1 && silent(r) && r.wrote.images[0] === 'جديدة' && r.columns === columns
+    && ['createdAt', 'startsAt', 'expiresInMinutes', 'expiryType', 'expiryDate'].every((k) => r.wrote[k] === d[k]);
 /** عدٌّ جديدٌ من لحظة الحفظ. */
 const fresh = (r, minutes) => r.count === 1 && r.wrote.createdAt === r.now && r.wrote.startsAt === undefined && r.wrote.expiresInMinutes === minutes;
 const refused = (r, re) => r.count === 0 && r.said.length === 1 && re.test(r.said[0]);
@@ -102,10 +113,10 @@ const NAMES = {
     refill: 'وكمّيةٌ جديدة تكفي، والموعدُ الباقي باقٍ',
     held: 'وما كلُّه محجوزٌ يُطلب أكثرُ من المحجوز',
     zero: 'صفرٌ في عرضٍ جديدٍ يُردّ ولا يُنشر «لامحدود»',
-    flag: 'موسومٌ «نفد»: يُسأل، و«موافق» يُعيده قبل الحفظ',
+    flag: 'موسومٌ «نفد»: يُسأل، و«موافق» يُعيده مع الحفظ (وبعده في المستودع — `test-edit-edges.js`)',
     flagNo: 'و«إلغاء» يحفظ ويُبقيه «نفد»',
-    flagQty: 'وكمّيةٌ جديدة تُعيده بلا سؤال',
-    stay: '«حفظ» مع البقاء في النموذج: الحفظُ الثاني لا يُعيد العدّ',
+    flagQty: 'وكمّيةٌ أكبر تُعيده بلا سؤال',
+    flagLess: 'وكمّيةٌ أقلُّ يُسأل عنها',
     season: 'وعرضُ الموسم يُقاس على موعده الباقي',
     fresh: 'عرضٌ جديدٌ بلا مدّةٍ يُردّ، وبمدّةٍ يبدأ من الآن',
     english: 'والإنجليزيُّ يُقال له كلُّه بالإنجليزيّة',
@@ -118,22 +129,24 @@ const NAMES = {
 const cases = async (patched = {}) => {
     const got = {};
     const at = (h, m = 0, day = 25) => new Date(2026, 11, day, h, m, 0).getTime();
-    const local = (ts) => { const d = new Date(ts), p = (n) => String(n).padStart(2, '0'); return `2026-12-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+    /** موعدُ البدء كما يكتبه التاجر: يومٌ في التقويم وساعة. */
+    const starts = (s, ts) => { const d = new Date(ts), p = (n) => String(n).padStart(2, '0'); Object.assign(s, { scheduledEnabled: true, startDateG: `2026-12-${p(d.getDate())}`, startTimeStr: `${p(d.getHours())}:${p(d.getMinutes())}` }); };
     const run = (...a) => save(patched, ...a);
     let r;
 
     got.date = untouched(await run(byDate, newPicture), byDate);
     got.hours = untouched(await run(byHours, newPicture), byHours);
     got.days = untouched(await run(byDays, newPicture), byDays);
-    got.stock = untouched(await run(byStock, newPicture), byStock);
+    r = await run(byStock, newPicture);
+    got.stock = untouched(r, byStock) && r.wrote.quantity === 10 && r.wrote.initialQuantity === 20;
     r = await run(byDate, (s) => { s.images = ['جديدة']; s.maxPerBooking = '2'; });
-    got.limit = untouched(r, byDate) && r.wrote.maxPerBooking === 2;
+    got.limit = untouched(r, byDate, 'images,max_per_booking') && r.wrote.maxPerBooking === 2;
     const capped = { ...byHours, quantity: 7, onHand: 10, initialQuantity: 20 };
     r = await run(capped, (s) => { s.quantity = 30; });
     got.typed = r.count === 1 && silent(r) && r.wrote.quantity === 30 && r.wrote.initialQuantity === 30
         && r.wrote.createdAt === capped.createdAt && r.wrote.expiresInMinutes === 180;
     r = await run(capped, (s, { deals }) => { newPicture(s); deals[0] = { ...capped, quantity: 6, onHand: 9 }; });
-    got.sold = r.count === 1 && silent(r) && r.wrote.quantity === 9 && r.wrote.initialQuantity === 20;
+    got.sold = untouched(r, capped);
     const legacy = { ...byHours, expiryType: undefined, expiresInMinutes: undefined };
     r = await run(legacy, newPicture);
     got.legacy = r.count === 1 && silent(r) && r.wrote.expiryType === undefined && r.wrote.expiresInMinutes === 120 && r.wrote.createdAt === legacy.createdAt;
@@ -151,11 +164,11 @@ const cases = async (patched = {}) => {
     const offDate = await run(plannedDate, (s) => { s.scheduledEnabled = false; });
     got.sooner = fresh(r, 180) && silent(r) && offDate.count === 1 && offDate.wrote.startsAt === undefined
         && endOf(offDate.wrote) <= endDate && endOf(offDate.wrote) > endDate - MIN;
-    r = await run(planned, (s) => { s.scheduledAt = local(at(20)); });
-    const laterDate = await run(byDate, (s) => { s.scheduledEnabled = true; s.scheduledAt = local(at(20)); });
+    r = await run(planned, (s) => starts(s, at(20)));
+    const laterDate = await run(byDate, (s) => starts(s, at(20)));
     got.later = silent(r) && r.wrote.startsAt === at(20) && r.wrote.expiresInMinutes === 180
         && silent(laterDate) && laterDate.wrote.startsAt === at(20) && Math.abs(endOf(laterDate.wrote) - endDate) < MIN && laterDate.wrote.expiryDate === '2026-12-26';
-    got.beyond = refused(await run(byDate, (s) => { s.scheduledEnabled = true; s.scheduledAt = local(at(9, 0, 27)); }), /لا يمكن أن ينتهي العرض قبل أن يبدأ/);
+    got.beyond = refused(await run(byDate, (s) => starts(s, at(9, 0, 27))), /لا يمكن أن ينتهي العرض قبل أن يبدأ/);
 
     r = await run(byDate, (s) => { s.expiryKept = false; });
     got.change = r.opened.expiryGregorian === '2026-12-26' && r.opened.expiryTimeStr === '21:00' && /^14\d\d-\d\d-\d\d$/.test(r.opened.expiryHijriDisplay)
@@ -187,21 +200,22 @@ const cases = async (patched = {}) => {
     got.zero = refused(await run(null, (s) => { s.quantity = 0; s.expiryType = 'duration'; s.days = '2'; }), /الكمية صفر/);
     const flagged = { ...byDays, quantity: 7, onHand: 7, initialQuantity: 7, soldOut: true };
     r = await run(flagged, newPicture);
-    got.flag = r.asked.length === 1 && /موسوم «نفد»/.test(r.asked[0]) && r.order.join() === 'إعادة,حفظ' && r.wrote.createdAt === flagged.createdAt;
+    got.flag = r.asked.length === 1 && /موسوم «نفد»/.test(r.asked[0]) && r.order.join() === 'حفظ' && r.wrote.soldOut === false && r.wrote.createdAt === flagged.createdAt;
     r = await run(flagged, newPicture, { yes: false });
-    got.flagNo = r.asked.length === 1 && r.order.join() === 'حفظ';
+    got.flagNo = r.asked.length === 1 && r.order.join() === 'حفظ' && r.wrote.soldOut !== false;
     r = await run(flagged, (s) => { s.quantity = 9; });
-    got.flagQty = r.asked.length === 0 && r.order.join() === 'إعادة,حفظ';
+    got.flagQty = r.asked.length === 0 && r.order.join() === 'حفظ' && r.wrote.soldOut === false;
+    r = await run(flagged, (s) => { s.quantity = 3; });
+    got.flagLess = r.asked.length === 1 && r.wrote.quantity === 3;
 
-    r = await run(byHours, (s) => { s.expiryKept = false; }, { stay: true });
-    got.stay = r.count === 1 && r.atSave.expiryKept === true;
     const campaign = { seasonId: 's', publicFrom: '2026-12-01', publicTo: '2026-12-26' };
     const seasonal = { ...byDate, seasonId: 's' };
     const lastHours = { ...byHours, createdAt: START - 2 * HOUR, expiresInMinutes: 13 * 60, seasonId: 's' };   // ينتهي قبل منتصف الليل، ولو عُدّ من الآن تجاوزه
     r = await run(seasonal, newPicture, { season: campaign });
     got.season = untouched(r, seasonal) && r.wrote.seasonId === 's'
         && untouched(await run(lastHours, newPicture, { season: { ...campaign, publicTo: '2026-12-25' } }), lastHours)
-        && refused(await run(seasonal, newPicture, { season: { ...campaign, publicTo: '2026-12-25' } }), /نهاية الموسم/);
+        && untouched(await run(seasonal, newPicture, { season: { ...campaign, publicTo: '2026-12-25' } }), seasonal)   // قُدّمت نهايةُ الموسم بعد نشره، ولم يمسّ مدّتَه
+        && refused(await run(seasonal, (s) => { s.expiryKept = false; }, { season: { ...campaign, publicTo: '2026-12-25' } }), /نهاية الموسم/);
     r = await run(null, (s) => { s.expiryType = 'duration'; s.days = '2'; });
     got.fresh = (await run(null)).count === 0 && silent(r) && fresh(r, 2880) && r.wrote.initialQuantity === 'unlimited';
 
@@ -214,7 +228,7 @@ const cases = async (patched = {}) => {
 
     // السطورُ كما تُرسم
     clock.now = START;
-    const { ExpiryKept, ExpiryNote, StockGone } = makeLoader({ patched, globals: { Date: FakeDate } })('src/components/seller/ExpiryKept');
+    const { ExpiryKept, ExpiryNote, StockGone } = makeLoader({ patched, globals: { Date: FakeDate }, stubs: { 'repositories/dealRepository': { dealRepository: { openHolds: async () => [] } } } })('src/components/seller/ExpiryKept');
     let opened = 0;
     const kept = (deal, more = {}) => live(ExpiryKept, { deal, isRTL: true, onChange: () => { opened++; }, ...more });
     const ui = kept(byDate);
@@ -244,19 +258,19 @@ const wired = (src) => [
     "start={scheduledEnabled ? (new Date(scheduledAt).getTime() || editingDeal.startsAt) : undefined} />",
     "<ExpiryNote deal={editingDeal} type={expiryType} scheduled={scheduledEnabled} isRTL={isRTL} onKeep={() => editingDeal && openExpiry(editingDeal)} />",
     "<StockGone deal={editingDeal} isRTL={isRTL} />",
+    "<AwayHeld deal={editingDeal} now={compose} isRTL={isRTL} />",
     "if (e.target.checked && expiryType === 'stock') { setExpiryType('hours'); setExpiryKept(false); }",
-    "if (!expiryKept && !isUnlimited && val && expiryType === 'hours') setExpiryType('stock');",
-    "const editingDeal = editingDealId ? deals.find(d => d.id === editingDealId) : undefined;",
+    "if (!expiryKept && !isUnlimited && val && expiryType === 'hours' && !expiryHours) setExpiryType('stock');",
 ].filter((x) => src.split(x).length !== 2);
 
 const BREAKS = [
-    ['الحفظُ يُعيد العدَّ دائماً (العيبُ القديم)', SCREEN, 'const keepEnd = expiryKept && !!existingDeal;', 'const keepEnd = false && !!existingDeal;',
-        'date hours days stock limit typed sold legacy launched near midway refill flag season english'],
-    ['التاريخُ لا يُستعاد (العيبُ القديم)', RULES, 'fields.date = deal.expiryDate;', '', 'change'],
+    ['الحفظُ يُعيد العدَّ دائماً (العيبُ القديم)', SCREEN, 'const keepEnd = expiryKept && !!was;', 'const keepEnd = false && !!was;',
+        'date hours days stock limit typed sold legacy launched near refill flag season'],
+    ['التاريخُ لا يُستعاد (العيبُ القديم)', RULES, 'fields.date = deal.expiryDate;', '', 'change season'],
     ['والمنتهي يُفتح بمدّته القديمة', RULES, 'if (!isSpanRunning(deal)) return fields;', '', 'over overH overD'],
-    ['والساعاتُ لا تُستعاد', RULES, 'fields.hours = String(minutes / 60);', '', 'changeH stay'],
+    ['والساعاتُ لا تُستعاد', RULES, 'fields.hours = String(minutes / 60);', '', 'changeH'],
     ['والمنتهي يُفتح كأنه سارٍ', SCREEN, 'setExpiryKept(isSpanRunning(deal))', 'setExpiryKept(true)', 'over overH overD midway'],
-    ['والجديدُ يبدأ من غير الآن', SCREEN, 'createdAt: Date.now(),\n                startsAt', 'createdAt: 1,\n                startsAt', 'change changeH overH fresh'],
+    ['والجديدُ يبدأ من غير الآن', SCREEN, 'createdAt: Date.now(),\n                startsAt', 'createdAt: 1,\n                startsAt', 'change changeH overH season fresh'],
     ['والساعةُ لا تُستعاد', RULES, 'fields.time = `', 'const lost = `', 'change'],
     ['موعدُ الانطلاق يُمحى عند التعديل', RULES, 'startsAt: deal.startsAt,\n', 'startsAt: undefined,\n', 'launched near sooner lineMove'],
     ['مدّةٌ تُقصّ حين تُطفأ الجدولة', RULES, 'createdAt: start === undefined ? now : deal.createdAt,', 'createdAt: deal.createdAt,', 'sooner'],
@@ -265,19 +279,19 @@ const BREAKS = [
     ['ما اقترب يُردّ', SCREEN, 'if (startMs < minMs && !(keepEnd && !startChanged(existingDeal!, startMs))) {', 'if (startMs < minMs) {', 'near'],
     ['بدءٌ بعد التاريخ يمرّ', SCREEN, 'keptEndTs(existingDeal!, existingDeal!.startsAt)', 'keptEndTs(existingDeal!, startMs)', 'beyond'],
     ['انتهى وهو يُعدَّل فيُحفظ ميتاً', SCREEN, 'if (keepEnd && !isSpanRunning(existingDeal!)) {', 'if (keepEnd && !existingDeal) {', 'midway english'],
-    ['الصفرُ يصير «لامحدود» (العيبُ القديم)', SCREEN, 'const _held = stockGap(existingDeal, _typedZero ? 0 : _nextQty);\n        if (_held !== null) { await customAlert(stockGapText(_held, isRTL)); return; }\n        if (_typedZero) { await customAlert(zeroStockText(isRTL)); return; }', '', 'gone held zero english'],
-    ['المحجوزُ يُحسب متاحاً', RULES, 'return next <= held ? held : null;', 'return next <= 0 ? held : null;', 'held english'],
-    ['ما بيع أثناء الكتابة يعود', RULES, '? { quantity: fullStock(deal), initialQuantity', '? { quantity: next, initialQuantity', 'sold'],
-    ['الكمّيةُ الأولى تُنسى', RULES, 'initialQuantity: deal.initialQuantity ?? fullStock(deal) }', 'initialQuantity: fullStock(deal) }', 'stock sold'],
+    ['الصفرُ يصير «لامحدود» (العيبُ القديم)', SCREEN, 'if (_typedZero) {', 'if (_typedZero && deals.length > 9) {', 'gone zero english'],
+    ['وما لا يزيد على المحجوز يُنشر', SCREEN, 'if (held !== null) { await say(stockGapText(held, isRTL)); return; }', '', 'held english'],
+    ['الأساسُ العرضُ كما هو الآن لا كما فُتح', SCREEN, 'opening = opened.current,', 'opening = opened.current && (deals.find(d => d.id === opened.current!.id) ?? opened.current),', 'sold'],
+    ['الكمّيةُ الأولى تُنسى', RULES, 'next === fullStock(deal) ? deal.initialQuantity ?? next : next', 'next', 'stock'],
     ['صفٌّ قديمٌ يصير سنة', RULES, 'expiresInMinutes: deal.expiresInMinutes || NO_SPAN_MINUTES,', 'expiresInMinutes: deal.expiresInMinutes,', 'legacy'],
-    ['«نفد» يبقى بعد كمّيةٍ جديدة', SCREEN, '(_nextQty !== openedStock.current || await customConfirm(backOnSaleAsk(isRTL)))', '(await customConfirm(backOnSaleAsk(isRTL)))', 'flagQty'],
-    ['«نفد» يُطفأ بلا سؤال', SCREEN, '(_nextQty !== openedStock.current || await customConfirm(backOnSaleAsk(isRTL)))', 'true', 'flag flagNo english'],
-    ['والحفظُ الثاني يُعيد العدّ', SCREEN, 'if (editingDealId && stayOnForm) { setExpiryKept(true);', 'if (editingDealId && stayOnForm) {', 'stay'],
-    ['الموسمُ يُقاس على حقولٍ مطويّة', SCREEN, 'const endMs = keepEnd ? keptEndTs(existingDeal!, computedStartsAt) : anchor', 'const endMs = anchor', 'season'],
+    ['«نفد» يبقى بعد كمّيةٍ جديدة', SCREEN, "((typeof _nextQty === 'number' && _nextQty > shown) || await customConfirm(backOnSaleAsk(isRTL)))", '(await customConfirm(backOnSaleAsk(isRTL)))', 'flagQty'],
+    ['وأيُّ عددٍ غيرِ ما كان جواب', SCREEN, "_nextQty > shown)", '_nextQty !== shown)', 'flagLess'],
+    ['«نفد» يُطفأ بلا سؤال', SCREEN, "((typeof _nextQty === 'number' && _nextQty > shown) || await customConfirm(backOnSaleAsk(isRTL)))", 'true', 'flag flagNo flagLess english'],
+    ['الموسمُ يُقاس على حقولٍ مطويّة', SCREEN, "if (seasonTag && touched(draft, 'season_id',", "if (seasonTag && (draft, true || 'season_id',", 'season'],
     ['والسطرُ يقول الدقيقةَ التي قبلها', RULES, 'Math.ceil((ts - 2000) / MINUTE) * MINUTE', 'Math.floor(ts / MINUTE) * MINUTE', 'later change line'],
     ['والسطرُ لا يتبع البدء', LINES, 'keptEndTs(deal, start)', 'keptEndTs(deal, deal.startsAt)', 'lineMove'],
     ['والمنتهي لا يقول إنه انتهى', LINES, 'if (!isSpanRunning(deal)) {', 'if (!deal) {', 'note'],
-    ['والنافدُ لا يقول إنه نفد', LINES, 'stockGap(deal, 0)', 'stockGap(undefined, 0)', 'goneLine english'],
+    ['والنافدُ لا يقول إنه نفد', LINES, 'stockGap(deal, 0, undefined,', 'stockGap(undefined, 0, undefined,', 'goneLine english'],
 ];
 
 (async () => {

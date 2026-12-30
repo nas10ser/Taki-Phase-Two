@@ -216,6 +216,24 @@ export function saveErrorMessage(err: any, isRTL: boolean): string {
     const known = publishErrorMessage(`${code} ${msg} ${hint}`, isRTL);
     if (known) return known;
 
+    if (msg === 'STOCK_NOT_SAVED') {
+        return isRTL
+            ? '⚠️ حُفظ التعديل إلا الكمية. اضغط الحفظ مرّةً أخرى.'
+            : '⚠️ Everything was saved except the quantity. Press save again.';
+    }
+
+    if (msg === 'STILL_SOLD_OUT') {
+        return isRTL
+            ? '⚠️ حُفظ التعديل، لكن العرض ما زال موسوماً «نفد» فلا يُحجز منه. اضغط الحفظ مرّةً أخرى ليعود إلى البيع.'
+            : '⚠️ The change was saved, but the offer is still marked “Sold out”, so it cannot be booked. Press save again to put it back on sale.';
+    }
+
+    if (msg === 'DEAL_GONE') {
+        return isRTL
+            ? '⚠️ هذا العرض حُذف، فلم يُحفظ التعديل. أضفه عرضاً جديداً إن أردته.'
+            : '⚠️ This offer was deleted, so the change was not saved. Add it as a new offer if you still want it.';
+    }
+
     // رسائلُ حرّاسنا مكتوبةٌ بالعربيّة للتاجر — تُعرض وحدها بلا إطارٍ تقنيّ.
     const human = [msg, hint].map((x) => x.trim()).find(isOurArabic);
     if (human) {

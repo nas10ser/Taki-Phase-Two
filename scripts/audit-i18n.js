@@ -52,6 +52,10 @@ const isTextExpr = (n) => {
 };
 /** وما فيه عربيٌّ وإنجليزيٌّ معاً نصٌّ آخر مترجَمٌ في نفسه، لا مقابلُ جاره. */
 const english = (n) => isTextExpr(n) && saysLatin(n) && !says(n, (s) => AR.test(s));
+/** كلمةٌ برمجيّةٌ وحدها (`act('saveOnly', 'حفظ التعديل فقط')`) ليست ترجمةَ جارها، إلّا في دالّة الترجمة: `t('إلى', 'to')`. */
+const isCode = (n) => ts.isStringLiteral(n) && /^[a-z][A-Za-z0-9_:-]*$/.test(n.text);
+/** فرعٌ عربيٌّ كلُّه: شرطُ لغةٍ فرعاه عربيّان لم يُترجم شيئاً. */
+const allArabic = (n) => isText(n) && AR.test(textOf(n)) && !saysLatin(n);
 /** `HINT_AR` ومعه `HINT_EN` · `capMsgAr` ومعه `capMsgEn` · `ar` ومعه `en`. */
 const twinOf = (name) => (/_AR$/.test(name) ? name.replace(/_AR$/, '_EN') : /Ar$/.test(name) ? name.replace(/Ar$/, 'En') : name === 'ar' ? 'en' : /^AR_/.test(name) ? name.replace(/^AR_/, 'EN_') : '');
 
@@ -65,13 +69,13 @@ const auditSource = (file, src) => {
             if (ts.isConditionalExpression(up) && at !== up.condition) {
                 const other = at === up.whenTrue ? up.whenFalse : up.whenTrue;
                 // وشرطٌ ليس شرطَ لغةٍ ترجمةٌ حين يقابل النصَّ نصٌّ — لا حين تكون في الفرع الآخر كلمةٌ إنجليزيّةٌ من شاشةٍ أخرى
-                if (LANG.test(up.condition.getText(sf)) || (isTextExpr(at) && english(other))) return true;
+                if ((LANG.test(up.condition.getText(sf)) && !(allArabic(at) && allArabic(other))) || (isTextExpr(at) && english(other))) return true;
             }
             if (ts.isIfStatement(up) && at !== up.expression && LANG.test(up.expression.getText(sf))) return true;
             if (ts.isBinaryExpression(up) && at === up.right && LANG.test(up.left.getText(sf)) && up.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) return true;
             if (ts.isCallExpression(up) && at !== up.expression) {
                 if (QUIET.test(up.expression.getText(sf))) return true;
-                if (up.arguments.some((a) => a !== at && english(a))) return true;
+                if (up.arguments.some((a) => a !== at && english(a) && (!isCode(a) || /^(t|tr)$/.test(up.expression.getText(sf))))) return true;
             }
             if (ts.isNewExpression(up) && QUIET.test(up.expression.getText(sf))) return true;
             if (ts.isArrayLiteralExpression(up) && up.elements.some((e) => e !== at && english(e))) return true;
@@ -126,12 +130,12 @@ const audit = (read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8')) => wal
  * وينقص ⇒ يقف أيضاً حتى يُخفض هنا، فلا يبقى مكانٌ يختبئ فيه النصُّ التالي.
  */
 const ON_PURPOSE = {
-    'src/utils/arPlural.ts': [95, 'جداولُ الجمع العربيّ — والإنجليزيُّ له `enCount`'],
+    'src/utils/arPlural.ts': [105, 'جداولُ الجمع العربيّ — والإنجليزيُّ له `enCount`'],
     'src/repositories/operationsRepository.ts': [28, 'شاشاتُ الإدارة وحدها'],
     'src/repositories/outageCreditRepository.ts': [16, 'شاشاتُ الإدارة وحدها'],
     'src/utils/invoice.ts': [18, 'الفاتورةُ الضريبيّة لاشتراك تاكي — مستندٌ عربيٌّ بنظامه'],
     'src/context/AppContext.tsx': [14, 'تصفّحُ المدير بحساب غيره (١٣) · والاسمُ المحفوظ «مستخدم» يُترجَم عند العرض بـ`shownName`'],
-    'src/repositories/contestRepository.ts': [11, 'أخطاءُ شاشة المسابقات في الإدارة'],
+    'src/repositories/contestRepository.ts': [12, 'أخطاءُ شاشة المسابقات في الإدارة · وعنوانُ إعلانها، وإنجليزيُّه في `p_meta`'],
     'src/pages/AdminDashboard.tsx': [9, 'لوحةُ الإدارة'],
     'src/services/platformSettingWrite.ts': [6, 'حفظُ إعدادات المنصّة — للإدارة'],
     'src/boot-watchdog.ts': [3, 'شاشةُ تعذّر الفتح: باللغتين معاً، قبل أن تُعرف اللغة'],
@@ -145,6 +149,7 @@ const ON_PURPOSE = {
     'src/context/stopImpersonating.ts': [1, 'رجوعُ المدير إلى حسابه'],
     'src/repositories/userRepository.ts': [1, 'الاسمُ المحفوظ «مستخدم» — يُترجَم عند العرض بـ`shownName`'],
     'src/services/adminService.ts': [1, 'شاشاتُ الإدارة وحدها'],
+    'src/services/moderationService.ts': [1, 'سببُ رفض صورةٍ في طابور البلاغات — يقرؤه المدير وحده'],
     'src/services/dealService.ts': [1, 'خريطةُ لوحة المفاتيح في البحث'],
     'src/utils/pageLang.ts': [1, 'الاسمُ المحفوظ الذي تُترجمه `shownName`'],
     'src/utils/printInvoice.ts': [1, 'قالبُ الفاتورة — وكلُّ سطرٍ فيه باللغتين من جدوله'],
@@ -181,6 +186,10 @@ const guard = () => {
         const a = many ? (isRTL ? \`من \${n} ر.س\` : \`From \${n} SAR\`) : \`\${n} ر.س\`;
         const b = open ? <Lock note="يُفتح بعد التوثيق" /> : <p className="card">Later</p>;`), ['… ر.س', 'يُفتح بعد التوثيق']));
     check('ومقابلٌ من حرفٍ واحدٍ مقابل: `t(…متر, …m)`', same(found("const a = far ? t(`${n} متر`, `${n} m`) : t(`${n} كم`, `${n} km`);"), []));
+    check('ولا كلمةٌ برمجيّةٌ بجانب النصّ، ولا شرطُ لغةٍ فرعاه عربيّان (v17.54)', same(found(`
+        act('saveOnly', side, 'حفظ التعديل فقط');
+        const a = isRTL ? 'لا إشعارات' : 'لا توجد إشعارات';
+        const b = t('إلى', 'to');`), ['حفظ التعديل فقط', 'لا إشعارات', 'لا توجد إشعارات']));
     const hits = audit();
     const off = drift(hits, ON_PURPOSE);
     check(`المصدر: ${hits.length} موضعاً عربيّاً عن قصدٍ في ${Object.keys(ON_PURPOSE).length} ملفّاً، ولا موضعَ غيرُها`, !off.length,

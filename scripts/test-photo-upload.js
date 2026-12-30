@@ -112,7 +112,7 @@ const cases = async (t) => {
         const code = t.form.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
         const body = (/const uploadCroppedFile = async \(cropped: File\) => \{([\s\S]*?)\n {4}\};/.exec(code) || [])[1] || '';
         out.form = /await uploadPhotoAsking\(cropped, isRTL, customConfirm\)/.test(body) && !/FileReader|readAsDataURL|dataUrl/.test(body)
-            && /\n\s+images: await storageService\.uploadInlineImages\(images\),/.test(code);
+            && /newDeal: Deal = \{ \.\.\.draft, images: await storageService\.uploadInlineImages\(images\),/.test(code);
         out.said = /lastBlockReason !== null && storageService\.lastBlockReason !== 'timeout'\) \{\s+customAlert\(`❌ \$\{uploadFailureMessage\(isRTL\)\}`\);/.test(body);
     }
     return out;

@@ -83,15 +83,15 @@ if (!/onHand:\s*d\.is_unlimited\s*\?\s*null\s*:\s*\(d\.on_hand/.test(repo)) {
 // 🔴 والكتابة المباشرة على الجدول ممنوعة: صارت تُفسَّر إعلاناً
 if (/from\('deals'\)[\s\S]{0,200}\.update\(\s*payload\s*\)/.test(repo)
     && !/merchant_set_stock/.test(repo)) {
-    fail('`updateQuantity` تكتب على الجدول مباشرةً بدل `merchant_set_stock` — رقمٌ مطلق من قراءةٍ قديمة يصير «مخزوناً كاملاً».');
+    fail('كتابةٌ مباشرةٌ على الجدول بدل `merchant_set_stock` — رقمٌ مطلق من قراءةٍ قديمة يصير «مخزوناً كاملاً».');
 }
 
 // ── ٣) نموذج التاجر يُبذَر بالكامل لا بالمتاح ─────────────────────────────
 const dash = read('src/pages/SellerDashboard.tsx');
 for (const [re, why] of [
     [/setQuantity\([^)]*deal\.onHand\s*\?\?\s*deal\.quantity/, 'الإجمالي يُبذَر من `deal.quantity` (المتاح) — سينكمش المخزون بمقدار المحجوز عند كلّ حفظ.'],
-    [/qty:\s*v\.onHand\s*\?\?\s*v\.qty/, 'الأصناف تُبذَر من `qty` (المتاح) — كلُّ حفظٍ يقضم من مخزون الصنف.'],
-    [/l\.variantOnHand\s*&&/, 'خلايا «صنف×فرع» تُبذَر من `variantQtys` (المتاح) لا من `variantOnHand`.'],
+    [/qty:\s*qtyGiven\(v\.qty\)\s*\?\s*v\.onHand\s*\?\?\s*v\.qty\s*:\s*undefined/, 'الأصناف تُبذَر من `qty` (المتاح) — كلُّ حفظٍ يقضم من مخزون الصنف.'],
+    [/l\.variantOnHand(\s*&&|\?\.\[)/, 'خلايا «صنف×فرع» تُبذَر من `variantQtys` (المتاح) لا من `variantOnHand`.'],
     // 🪤 v15.34 — المرساةُ كانت تشترط `Number(l.onHand ?? l.quantity)` حرفياً،
     //    فانكسرت حين فُصلت القيمةُ إلى متغيّر (`const rawB = l.onHand ?? l.quantity`)
     //    والمعنى لم يتغيّر. والحارسُ يحرس **البذرة** لا شكلَ كتابتها: يكفي أن
@@ -114,6 +114,16 @@ for (const [needle, why] of [
     ["set_config('taki.stock_derived', '0', true)", 'رايةُ الاشتقاق تُرفع ولا تُطفأ — وهي محلّيةٌ للمعاملة، فتُعطّل المشغّل لكلّ ما يليها.'],
     ['tr_b0_stock_declare', 'المشغّل غائب عن الهجرة — النموذج سيظلّ يدهس المخزون.'],
 ]) if (!m03.includes(needle)) fail(why);
+
+// v17.54 — والعرضُ المنشورُ بأنواعٍ أو فروعٍ يولد رقمُها الكاملُ معه. كانت تُترك بلا «كامل»، فيُقرأ ما بقي منها كاملاً عند أوّل
+//          حفظٍ وعليه حجزٌ، ويُطرح المحجوزُ مرّتين (قِيس على القاعدة: نوعٌ عليه حجزٌ واحد ينقص اثنين حين يُعدَّل سعرُ غيره).
+const m54 = code(read('supabase/migrations/v17_54b_stock_of_types.sql'));
+const born = m54.slice(m54.indexOf("IF TG_OP = 'INSERT' THEN"), m54.indexOf("NEW.stock_source := 'merchant'"));
+for (const [needle, why] of [
+    ["jsonb_set(e, '{onHand}'", 'العرضُ الجديد يُكتب بلا «كامل» لأنواعه وفروعه — أوّلُ حفظٍ وعليه حجزٌ يطرحه مرّتين.'],
+    ["jsonb_build_object('variantOnHand'", 'خلايا «صنف×فرع» في العرض الجديد بلا «كامل».'],
+]) if (!born.includes(needle)) fail(why);
+if (/taki_open_holds/.test(born)) fail('طرحُ المحجوز في فرع الإدراج: الإدراجُ فوق عرضٍ قائم يمرّ به ثمّ بفرع التعديل، فيُطرح مرّتين.');
 
 // ── ٥) البوتان يقرآن المخزون الكامل ــ وهذا ما فات v15.04 ────────────────
 // 🔴 v15.02 غيّرت دلالة الرقم، وv15.04 لاحقت الموقع **ولم تُلاحق البوتين**.

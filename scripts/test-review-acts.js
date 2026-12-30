@@ -58,7 +58,7 @@ const open = async (o = {}, patched = {}) => {
         const rows = new Map(feed.rows.map((r) => [r.id, r]));
         for (const d of w.deals) for (const r of d.ratings) rows.set(r.id, { ...r, dealId: d.id });
         return React.createElement(ReviewList, {
-            rows: [...rows.values()], user: w.user, isRTL: w.language === 'ar', isOwner: w.owner, filterActive: false,
+            rows: [...rows.values()], state: feed.state, onRetry: feed.reload, user: w.user, isRTL: w.language === 'ar', isOwner: w.owner, filterActive: false,
             activeReplyId: active, setActiveReplyId: setActive, replyDrafts: drafts, setReplyDrafts: setDrafts,
             customConfirm: async () => w.answer, ...feed.mirror(acts),
         });
@@ -124,7 +124,7 @@ const wired = (src) => ({ page: src.includes('{...reviewFeed.mirror({ toggleRati
     await broken('ردٌّ لم يُحفظ يُعرض محفوظاً', HOOK, 'if (saved) patch(', 'patch(', ['kept'], ['reply', 'like']);
     await broken('الإعجابُ لا يُعكس', HOOK, 'if (now) patch(id, { likedByMe: now.liked, likedBy: [], likeCount: now.likeCount });', '', ['like'], ['reply', 'gone']);
     await broken('المحذوفُ يبقى', HOOK, 'setRows((prev) => prev.filter((r) => r.id !== id));', '', ['gone', 'local'], ['reply', 'refused']);
-    await broken('العدُّ لا ينقص', HOOK, 'setTotalAll((n) => Math.max(0, n - 1));', '', ['gone'], ['local', 'refused']);
+    await broken('العدُّ لا ينقص', HOOK, 'setTotalAll((n) => n && n - 1);', '', ['gone'], ['local', 'refused']);
     await broken('حذفٌ لم يقع بلا كلمة', CONTEXT, "            await customAlert(language === 'ar' ? '⚠️ لم يُحذف التعليق.", "            void (language === 'ar' ? '⚠️ لم يُحذف التعليق.", ['refused', 'english'], ['gone', 'kept']);
     await broken('الردُّ السابقُ يضيع', CONTEXT, '        put(before, false);\n', '', ['rollback'], ['reply', 'kept']);
     await breakOf('صفحةُ العرض تمرّر أفعالَ السياق وحدها', read(PAGE), '{...reviewFeed.mirror({ toggleRatingLike, removeRating, addReply })}', 'toggleRatingLike={toggleRatingLike} removeRating={removeRating} addReply={addReply}', wired, ['page'], [])();

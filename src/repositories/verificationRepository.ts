@@ -407,6 +407,19 @@ export const verificationRepository = {
         } catch { return null; }
     },
 
+    /** ملفُّ السجل نفسُه ليُعرض داخل الصفحة، ومعه رابطُه لما لا يُرسم فيها (v17.54). `null` = تعذّر: لا رابطَ، أو لم يصل كاملاً. */
+    docFile: async (path: string): Promise<{ blob: Blob; url: string } | null> => {
+        const url = await verificationRepository.docUrl(path);
+        if (!url) return null;
+        const ac = new AbortController();   // `AbortSignal.timeout` لا يعرفها آيفون قبل 16.4
+        const timer = setTimeout(() => ac.abort(), 30000);
+        try {
+            const res = await fetch(url, { signal: ac.signal });
+            const blob = res.ok ? await res.blob() : null;
+            return blob?.size ? { blob, url } : null;
+        } catch { return null; } finally { clearTimeout(timer); }
+    },
+
     /** سحبُ الطلب المفتوح قبل البتّ فيه. */
     withdraw: async (): Promise<{ ok: boolean; error?: string; msg?: string }> => {
         const { data, error } = await supabase.rpc('merchant_withdraw_verification');

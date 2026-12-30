@@ -547,8 +547,8 @@ const adminNavOk = (o) => o.onB && o.after.b && !o.after.leaked && same(o.cards,
     && same(o.alerts, [SAVED]) && o.rowA === NEW_ADDRESS && o.rowB === B_ADDRESS;
 
 /** ㉓ (g2) من «ب» إلى «أ» بـ`?edit=1` وحمولةُ «أ» في الطريق: لا يظهر عنوانُ «ب» في حقل «أ» ولو لرسمة، ثمّ يُملأ بعنوان «أ».
- *     STORE-TEST-STALENAV-PLACEHOLDER — يُفتح المحرّرُ على رسم «ب» الأخير (حمولتُه «جاهزة» بعد) فحقلُه في الطريق مقفلٌ «يُحمَّل» مشغول:
- *     حمولةُ «ب» تُفرَّغ حين يتغيّر المتجر، وإلّا قال «تعذّر التحميل» عن عنوانٍ في الطريق (`PAGE_NO_RESET`). */
+ *     v17.54 — حمولةُ «ب» لا تُرسم لغيره (`got.of === promise`)، فلا يُفتح المحرّرُ على رسمه الأخير: ينتظر بطاقةَ «أ». وبلا ذلك يقول
+ *     «تعذّر التحميل» عن عنوانٍ في الطريق (`PAGE_NO_RESET`). */
 const staleNav = async (M) => {
     const w = makeWorld(M, { admin: true, pageModes: ['ok', 'hold'] });
     w.routeId = 'B';
@@ -560,7 +560,8 @@ const staleNav = async (M) => {
     await settle(); w.render();
     return { onB, flight, landed: addrState(w) };
 };
-const staleOk = (o) => o.onB && locked(o.flight, ADDR_LOADING[0], true) && known(o.landed, OLD_ADDRESS);
+// v17.54 — لا يُفتح المحرّرُ على رسم متجرٍ آخر: صفحةُ «أ» تنتظر بطاقتَها، فلا حقلَ في الطريق أصلاً (`null`). وصاحبُها يفتحه بيده فيراه مقفلاً: `late`.
+const staleOk = (o) => o.onB && o.flight === null && known(o.landed, OLD_ADDRESS);
 
 /** ㉔ (h) الحمولةُ تصل الصفحة: العنوانُ في رأسها بعد وصولها لا قبله. */
 const headerShows = async (M) => {
@@ -871,12 +872,13 @@ const X = {
     NO_FALLBACK: [HK, '    : {\n        ...(sent.p_bio', '    : {} || {\n        ...(sent.p_bio'],
     ADDR_CAP_500: [HK, 'address: cardText(sent.p_address, 300)', 'address: cardText(sent.p_address, 500)'],
     // ── useStorePage.ts (TQ-2: يُشغَّل حقيقياً) ──
-    PATCH_NOOP: [SP, 'setData((d) => (d.owner && d.owner.id === sid ? { ...d, owner: { ...d.owner, ...fields } } : d));', 'setData((d) => d);'],
-    PATCH_ANY_STORE: [SP, 'd.owner && d.owner.id === sid ?', 'd.owner ?'],
-    PAGE_MEMO_STUCK: [SP, 'return useMemo(() => ({ ...data, patchOwner }), [data, patchOwner]);', 'return useMemo(() => ({ ...data, patchOwner }), [patchOwner]);'],
-    PAGE_NO_RESET: [SP, '        setData(EMPTY);\n        promise.then(', '        promise.then('],
+    PATCH_NOOP: [SP, 'setGot((g) => (g.data.owner?.id === sid ? { ...g, data: { ...g.data, owner: { ...g.data.owner, ...fields } } } : g));', 'setGot((g) => g);'],
+    PATCH_ANY_STORE: [SP, 'g.data.owner?.id === sid ?', 'g.data.owner ?'],
+    PAGE_MEMO_STUCK: [SP, 'return useMemo(() => ({ ...data, patchOwner, retry }), [data, patchOwner, retry]);', 'return useMemo(() => ({ ...data, patchOwner, retry }), [patchOwner, retry]);'],
+    PAGE_NO_RESET: [SP, 'got.of === promise ? got.data : EMPTY', 'got.data'],
     // ── StoreDetails.tsx ──
-    STORED_ANY_OWNER: [SD, 'const storedAddress = page.owner && page.owner.id === id ?', 'const storedAddress = page.owner ?'],
+    // v17.54 — حارسان لا يكفي كسرُ أحدهما: الحمولةُ لا تُرسم لغير متجرها، والعنوانُ لا يُقرأ من صفّ غيره
+    STORED_ANY_OWNER: { ...at(SP, 'got.of === promise ? got.data : EMPTY', 'got.data'), ...at(SD, 'const storedAddress = page.owner && page.owner.id === id ?', 'const storedAddress = page.owner ?') },
     STORED_UNKNOWN_EMPTY: [SD, "(page.owner.address || '') : null;", "(page.owner.address || '') : '';"],
     STORED_NULL_ADDRESS: [SD, "? (page.owner.address || '') : null;", '? page.owner.address : null;'],
     STORED_BIO_EMPTY: [SD, "useStoreCardFields({ bio: profile.bio || '',", "useStoreCardFields({ bio: '',"],
@@ -995,7 +997,7 @@ const SCEN = [
     ['fRow', '㉑ (f) TQ-3: صفُّ القاعدة غيرُ تقليم المتصفّح (٥٠٠ وجهٍ · عنوانٌ فوق سقفه يبدأ بسطر) ⇒ الصفحةُ والمحرّرُ التالي عليه، والحفظُ بعده بلا نداء', storedRow, storedOk],
     ['fNoData', '㉑ب (f) وبلا صفٍّ من القاعدة ⇒ يُطبَّع ما أُرسل كما تطبّعه (`cardText`): المسافةُ وحدها تُقلَّم، والقصُّ عند ٣٠٠ محرف', storedRow, storedOk, true],
     ['adminNav', '㉒ (g) أدمنٌ يحفظ عنوانَ «أ» وينتقل إلى «ب» قبل الجواب ⇒ لا يُكتب في صفّ «ب» المعروض', adminNav, adminNavOk],
-    ['staleNav', '㉓ (g2) من «ب» إلى «أ» بـ?edit=1 والحمولةُ في الطريق ⇒ لا يظهر عنوانُ «ب» في حقل «أ» ولو لرسمة: مقفلٌ «يُحمَّل» حتى تصل', staleNav, staleOk],
+    ['staleNav', '㉓ (g2) من «ب» إلى «أ» بـ?edit=1 والحمولةُ في الطريق ⇒ لا يُفتح المحرّرُ على رسم «ب»: يُفتح حين تصل بطاقةُ «أ»، بعنوانه', staleNav, staleOk],
     ['header', '㉔ (h) الحمولةُ تصل الصفحة ⇒ العنوانُ في رأسها بعد وصولها', headerShows, headerOk],
     ['noChange', '㉕ (i) لا تغيير ⇒ لا نداءَ ولا كتابة، و«تم الحفظ» والمحرّرُ يُغلق', noChange, noChangeOk],
     ['lri', '㉖ (j) CONTACT-2: رقمُ التواصل في النبذة الافتراضيّة معزولُ الاتّجاه (U+2066 … U+2069) عربيّاً وإنجليزيّاً', isolatedNumber, isolatedOk],
@@ -1129,7 +1131,7 @@ const main = async () => {
 /** الكسراتُ الدقيقة: `kx(مفتاحُ X، ما يسقط بعينه (بمسافات)، السببُ على مخرجات السيناريوهات، الوصف)`. */
 const KX = async (kx) => {
     const idle = (o, a) => same(o.noChange.cardArgs, [a]);   // ما أرسله حفظٌ لم يتغيّر فيه شيء
-    const landedEmpty = (o) => o.late.landed.value === '' && o.staleNav.landed.value === '';
+    const landedEmpty = (o) => o.late.landed.value === '';
     // ── useStoreCardFields.ts
     await kx('BIO_ALWAYS_SENT', 'legacy kept keptNoData edit1Logo failed touched otherDev otherDevBio fRow fNoData adminNav noChange cancel noResend noAddr argsConfirm dirLate',
         (o) => idle(o, { p_bio: OLD_BIO, p_address: null }), 'تُرسل النبذةُ ولم تُمسّ');
@@ -1145,9 +1147,9 @@ const KX = async (kx) => {
     await kx('REFILL_BIO_NEVER', 'late', (o) => o.late.followed === OLD_BIO, 'لا تتبع النبذةُ التي لم تُمسّ ما وصل');
     await kx('REFILL_BIO_OVER', 'late', (o) => o.late.followed === OTHER_BIO && o.late.kept === OLD_BIO, 'يُكتب ما وصل فوق النبذة التي كتبها التاجر');
     await kx('REFILL_ADDR_OVER', 'touched', (o) => o.touched.mid.field === X_ADDRESS, 'يُكتب العنوانُ الواصل فوق ما كتبه التاجر');
-    await kx('REFILL_ADDR_NEVER', 'late staleNav edit1Manual argsLate argsConfirm', landedEmpty, 'لا يُملأ العنوانُ حين تصل الحمولة');
-    await kx('REFILL_ADDR_STRICT', 'late staleNav edit1Manual argsLate argsConfirm', landedEmpty, 'الحقلُ المجهول لا يُعدّ «لم يُمسّ» فلا يُملأ حين تصل الحمولة');
-    await kx('REFILL_DEPS_EMPTY', 'late staleNav edit1Manual argsLate argsConfirm', landedEmpty, 'لا يُعاد الملءُ حين يتغيّر المحفوظ');
+    await kx('REFILL_ADDR_NEVER', 'late edit1Manual argsLate argsConfirm', landedEmpty, 'لا يُملأ العنوانُ حين تصل الحمولة');
+    await kx('REFILL_ADDR_STRICT', 'late edit1Manual argsLate argsConfirm', landedEmpty, 'الحقلُ المجهول لا يُعدّ «لم يُمسّ» فلا يُملأ حين تصل الحمولة');
+    await kx('REFILL_DEPS_EMPTY', 'late edit1Manual argsLate argsConfirm', landedEmpty, 'لا يُعاد الملءُ حين يتغيّر المحفوظ');
     await kx('PUT_BIO_NO_BASE', 'legacy kept keptNoData edit1Logo failed late otherDev otherDevBio fRow fNoData adminNav noChange cancel noResend noAddr argsConfirm dirLate',
         (o) => idle(o, { p_bio: OLD_BIO, p_address: null }), 'أساسُ النبذة فارغٌ فتُعدّ معدَّلةً دائماً');
     await kx('PUT_BIO_NO_VALUE', 'legacy kept keptNoData edit1Logo failed late otherDev otherDevBio fRow fNoData adminNav noChange cancel noResend noDataAddr noAddr argsConfirm dirLate',
@@ -1156,10 +1158,10 @@ const KX = async (kx) => {
         (o) => o.noAddr.cards.length === 0 && same(o.noAddr.alerts, [SAVED]) && o.noAddr.row === null, 'يبقى العنوانُ «مجهولاً» فيُقال «تم الحفظ» ولا يُحفظ');
     await kx('PUT_ADDR_NO_VALUE', 'legacy kept keptNoData edit1Logo edit1Bio late touched otherDev fRow fNoData staleNav noChange cancel noDataBio edit1Manual argsLate argsConfirm dirLate',
         (o) => idle(o, { p_bio: null, p_address: '' }) && o.otherDev.row === null, 'يُفتح العنوانُ فارغاً فيمحوه الحفظ (العيبُ الأصليّ)');
-    await kx('PUT_ADDR_NULL', 'failed late staleNav edit1Manual argsLate argsConfirm', (o) => o.failed.field.value === null, 'قيمةُ المجهول null فيبقى في الحقل ما كان فيه');
+    await kx('PUT_ADDR_NULL', 'failed late edit1Manual argsLate argsConfirm', (o) => o.failed.field.value === null, 'قيمةُ المجهول null فيبقى في الحقل ما كان فيه');
     await kx('OPEN_BIO_ONLY', 'cancel', (o) => o.cancel.reopened.address === NEW_ADDRESS && o.cancel.reopened.bio === OTHER_BIO, 'يعود العنوانُ الذي أُلغي');
     await kx('OPEN_ADDR_ONLY', 'cancel', (o) => o.cancel.reopened.bio === NEW_BIO && o.cancel.reopened.address === OLD_ADDRESS, 'تعود النبذةُ التي أُلغيت');
-    await kx('KNOWN_ALWAYS', 'failed late staleNav', (o) => !o.failed.field.disabled && !o.late.loading.disabled, 'يُكتب في العنوان المجهول');
+    await kx('KNOWN_ALWAYS', 'failed late', (o) => !o.failed.field.disabled && !o.late.loading.disabled, 'يُكتب في العنوان المجهول');
     await kx('TEXT_JS_TRIM', 'fNoData', (o) => o.fNoData.pageBio === '\u{1F600}'.repeat(250)
         && o.fNoData.reopened.address === 'الرياض — حي الملقا ' + '\u{1F600}'.repeat(140) + '\uD83D', 'يُقصّ بوحدات UTF-16 (نصفُ وجه) ويُقلَّم السطرُ — غيرُ ما خزّنته القاعدة');
     await kx('ROW_NO_BIO', 'saveDuring kept otherDevBio fRow', (o) => o.otherDevBio.pageBio === OLD_BIO && o.fRow.pageBio === OLD_BIO, 'لا تُعرض نبذةُ الصفّ');
@@ -1179,20 +1181,20 @@ const KX = async (kx) => {
         'تبقى حمولةُ «ب» بعد الانتقال فيُقال «تعذّر التحميل» عن عنوانٍ في الطريق');
     // ── StoreDetails.tsx
     await kx('STORED_ANY_OWNER', 'staleNav', (o) => o.staleNav.flight.value === B_ADDRESS, 'يظهر عنوانُ «ب» في حقل «أ»');
-    await kx('STORED_UNKNOWN_EMPTY', 'failed late staleNav', (o) => !o.failed.field.disabled && o.failed.field.placeholder === ADDR_EXAMPLE && o.failed.field.reason === null,
+    await kx('STORED_UNKNOWN_EMPTY', 'failed late', (o) => !o.failed.field.disabled && o.failed.field.placeholder === ADDR_EXAMPLE && o.failed.field.reason === null,
         'يُفتح المجهولُ بديلاً فارغاً يُكتب فيه');
     await kx('STORED_NULL_ADDRESS', 'noAddr', (o) => o.noAddr.field.disabled && o.noAddr.field.reason === ADDR_FAILED[0], 'عنوانٌ NULL محفوظ يُقرأ «تعذّر التحميل» فيُقفل');
     await kx('STORED_BIO_EMPTY', 'legacy kept keptNoData late otherDevBio fRow fNoData cancel', (o) => o.legacy.field === '' && o.cancel.reopened.bio === '', 'تُفتح النبذةُ فارغة');
     await kx('CLAIM_BASE_LOST', 'legacy', (o, T) => same(o.legacy.alerts, [T.claim]), 'تُفحص النبذةُ القديمة ولم تُمسّ فتمنع الحفظ');
     await kx('OPEN_NO_CARD', 'cancel', (o) => o.cancel.reopened.bio === NEW_BIO && o.cancel.reopened.address === NEW_ADDRESS, 'يعود المحرّرُ بما أُلغي');
-    await kx('EDIT1_NO_WAIT', 'edit1Logo edit1Manual', (o) => o.edit1Logo.openBefore === true && /زرّ «تعديل البروفايل» غائب/.test(o.edit1Manual.error),
+    await kx('EDIT1_NO_WAIT', 'edit1Logo edit1Manual staleNav', (o) => o.edit1Logo.openBefore === true && /زرّ «تعديل البروفايل» غائب/.test(o.edit1Manual.error),
         'يُفتح المحرّرُ قبل الحمولة (فلا زرَّ يفتحه باليد)');
-    await kx('EDIT1_DEPS', 'edit1Logo edit1Bio edit1Fail', (o) => o.edit1Bio.opened === false && o.edit1Logo.opened === false && o.edit1Fail.opened === false,
+    await kx('EDIT1_DEPS', 'edit1Logo edit1Bio edit1Fail staleNav', (o) => o.edit1Bio.opened === false && o.edit1Logo.opened === false && o.edit1Fail.opened === false,
         'لا يُفتح المحرّرُ حين تصل الحمولة أو تتعذّر');
     await kx('EDIT1_REOPENS', 'edit1Manual', (o) => same(o.edit1Manual.kept, { bio: OLD_BIO, phone: '0551112222', vat: '', address: OLD_ADDRESS })
         && same(o.edit1Manual.cards, []) && o.edit1Manual.upd.length === 0 && o.edit1Manual.vat.length === 0 && same(o.edit1Manual.alerts, [SAVED]),
     'يُعاد فتحُ المحرّر فوق ما كُتب حين تصل الحمولة، ثمّ «تم الحفظ» ولا شيءَ يُرسل');
-    await kx('EDIT1_WAIT_OWNER', 'staleNav edit1Fail', (o) => o.edit1Fail.opened === false && o.staleNav.flight === null,
+    await kx('EDIT1_WAIT_OWNER', 'edit1Fail', (o) => o.edit1Fail.opened === false,
         'يُنتظر صاحبُ الحمولة فلا يُفتح المحرّرُ حين تتعذّر');
     await kx('ARGS_LATE', 'argsLate argsConfirm', (o) => same(o.argsLate.cards, [{ p_bio: NEW_BIO, p_address: '' }]) && o.argsLate.row.address === null
         && same(o.argsLate.alerts, [SAVED]), 'يُقرأ ما يُرسل بعد الانتظار فيُمحى العنوانُ ويُقال «تم الحفظ»');
@@ -1212,27 +1214,27 @@ const KX = async (kx) => {
     await kx('MIRROR_BIO_ALWAYS', 'noDataAddr', (o) => o.noDataAddr.pageBio === '', 'تُمحى النبذةُ من الصفحة ولم تُرسل');
     await kx('MIRROR_ADDR_ALWAYS', 'noDataBio', (o) => o.noDataBio.oldShown === false, 'يُمحى العنوانُ من الصفحة ولم يُرسل');
     await kx('MIRROR_ADDR_TRUTHY', 'erased', (o) => o.erased.shownOld === true, 'يبقى العنوانُ الممحوّ في الصفحة');
-    await kx('ADDR_NO_ARIA', 'failed late staleNav', (o) => o.failed.field === null && o.staleNav.flight === null, 'الحقلُ بلا اسمٍ يُقرأ');
+    await kx('ADDR_NO_ARIA', 'failed late', (o) => o.failed.field === null, 'الحقلُ بلا اسمٍ يُقرأ');
     await kx('ADDR_NO_VALUE', 'kept keptNoData edit1Logo late touched otherDevBio fRow fNoData staleNav cancel edit1Manual argsLate argsConfirm', (o) => o.edit1Logo.field.value === '', 'لا يعرض الحقلُ العنوان');
     await kx('ADDR_NO_TYPING', 'kept erased keptNoData touched otherDevBio fRow fNoData adminNav noResend noDataAddr noAddr', (o) => o.noAddr.cards.length === 0 && o.noAddr.row === null, 'ما يُكتب في الحقل لا يصله');
-    await kx('ADDR_ENABLED', 'failed late staleNav', (o) => !o.failed.field.disabled && o.failed.field.reason === ADDR_FAILED[0], 'المجهولُ غيرُ مقفل');
-    await kx('ADDR_NOT_BUSY', 'late staleNav', (o) => o.late.loading.busy === false && o.staleNav.flight.busy === false, 'لا يُعلن الحقلُ أنه يُحمَّل');
-    await kx('ADDR_EXAMPLE_ALWAYS', 'failed late staleNav', (o) => o.failed.field.placeholder === ADDR_EXAMPLE && o.failed.field.disabled && o.failed.field.reason === ADDR_FAILED[0],
+    await kx('ADDR_ENABLED', 'failed late', (o) => !o.failed.field.disabled && o.failed.field.reason === ADDR_FAILED[0], 'المجهولُ غيرُ مقفل');
+    await kx('ADDR_NOT_BUSY', 'late', (o) => o.late.loading.busy === false, 'لا يُعلن الحقلُ أنه يُحمَّل');
+    await kx('ADDR_EXAMPLE_ALWAYS', 'failed late', (o) => o.failed.field.placeholder === ADDR_EXAMPLE && o.failed.field.disabled && o.failed.field.reason === ADDR_FAILED[0],
         'المقفلُ يعرض مثالاً كأنه يُكتب فيه');
-    await kx('ADDR_REASON_SWAPPED', 'failed late staleNav', (o) => o.failed.field.reason === ADDR_LOADING[0] && o.late.loading.reason === ADDR_FAILED[0],
+    await kx('ADDR_REASON_SWAPPED', 'failed late', (o) => o.failed.field.reason === ADDR_LOADING[0] && o.late.loading.reason === ADDR_FAILED[0],
         'يُقال «يُحمَّل» عمّا تعذّر و«تعذّر» عمّا يُحمَّل');
     await kx('ADDR_FAILED_AR_ONLY', 'failed', (o) => o.failed.en.reason === ADDR_FAILED[0], 'رسالةُ التعذّر عربيّةٌ للإنجليزيّ');
     await kx('ADDR_LOADING_AR_ONLY', 'late', (o) => o.late.en.reason === ADDR_LOADING[0], 'رسالةُ التحميل عربيّةٌ للإنجليزيّ');
-    await kx('ADDR_NOT_DIMMED', 'failed late staleNav', (o) => o.failed.field.opacity === 1 && o.late.loading.opacity === 1, 'المقفلُ لا يبدو مقفلاً');
-    await kx('ADDR_REASON_HIDDEN', 'failed late staleNav', (o) => o.failed.field.reason === null && o.failed.field.describedBy === ADDR_REASON_ID
+    await kx('ADDR_NOT_DIMMED', 'failed late', (o) => o.failed.field.opacity === 1 && o.late.loading.opacity === 1, 'المقفلُ لا يبدو مقفلاً');
+    await kx('ADDR_REASON_HIDDEN', 'failed late', (o) => o.failed.field.reason === null && o.failed.field.describedBy === ADDR_REASON_ID
         && o.late.loading.reason === null, 'المقفلُ لا يقول لماذا، ويُشير إلى سطرٍ غائب');
     await kx('ADDR_REASON_ALWAYS', 'edit1Logo late staleNav noAddr', (o) => o.edit1Logo.field.reason === ADDR_FAILED[0] && o.noAddr.field.reason === ADDR_FAILED[0],
         'يُقال «تعذّر التحميل» تحت عنوانٍ وصل');
-    await kx('ADDR_NOT_DESCRIBED', 'failed late staleNav', (o) => o.failed.field.describedBy === undefined && o.failed.field.reason === ADDR_FAILED[0],
+    await kx('ADDR_NOT_DESCRIBED', 'failed late', (o) => o.failed.field.describedBy === undefined && o.failed.field.reason === ADDR_FAILED[0],
         'السببُ ظاهرٌ ولا يُقرأ مع الحقل (قارئُ الشاشة لا يربطه به)');
     await kx('ADDR_DESCRIBED_ALWAYS', 'edit1Logo late staleNav noAddr', (o) => o.edit1Logo.field.describedBy === ADDR_REASON_ID && o.edit1Logo.field.reason === null,
         'الحقلُ المعروف يُشير إلى سطرٍ غائب');
-    await kx('ADDR_REASON_IN_PLACEHOLDER', 'failed late staleNav', (o) => o.failed.field.placeholder === ADDR_FAILED[0] && o.late.loading.placeholder === ADDR_LOADING[0]
+    await kx('ADDR_REASON_IN_PLACEHOLDER', 'failed late', (o) => o.failed.field.placeholder === ADDR_FAILED[0] && o.late.loading.placeholder === ADDR_LOADING[0]
         && o.failed.field.reason === ADDR_FAILED[0], 'يعود السببُ مثالاً للحقل فيُقصّ في عرض الجوّال');
     await kx('LRI_AR', 'lri', (o) => o.lri.ar.includes('للتواصل: +971501234567') && o.lri.en.includes('\u2066'), 'الرقمُ في السطر العربيّ بلا عزل');
     await kx('LRI_EN', 'lri', (o) => o.lri.en.includes('Contact: +971501234567') && o.lri.ar.includes('\u2066'), 'الرقمُ في السطر الإنجليزيّ بلا عزل');
@@ -1251,11 +1253,11 @@ const KX = async (kx) => {
     await kx('BRANCH_MIRROR_NO_TRIM', 'branchPhone', (o) => same(o.branchPhone.phones, [' 0501234567 ', null]), 'تعرض الصفحةُ مسافتين قلّمتهما القاعدة');
     await kx('ARGS_AFTER_CONFIRM', 'argsConfirm', (o) => ['bio', 'plain'].every((k) => o.argsConfirm[k].cards.some((c) => c.p_address === '')
         && o.argsConfirm[k].row.address === null && same(o.argsConfirm[k].alerts, [ERASED])), 'يُمحى العنوانُ المحفوظ ويُقال «حُفظ» — ولو لم يكتب التاجرُ نبذة');
-    await kx('REASON_NOWRAP', 'failed late staleNav', (o) => same(o.failed.field.flaws, ['overflow', 'textOverflow', 'whiteSpace']) && o.failed.field.reason === ADDR_FAILED[0]
+    await kx('REASON_NOWRAP', 'failed late', (o) => same(o.failed.field.flaws, ['overflow', 'textOverflow', 'whiteSpace']) && o.failed.field.reason === ADDR_FAILED[0]
         && same(o.late.loading.flaws, ['overflow', 'textOverflow', 'whiteSpace']), 'يُقصّ سطرُ السبب في سطرٍ واحد');
-    await kx('REASON_DISPLAY_NONE', 'failed late staleNav', (o) => same(o.failed.field.flaws, ['display']) && o.late.loading.reason === ADDR_LOADING[0],
+    await kx('REASON_DISPLAY_NONE', 'failed late', (o) => same(o.failed.field.flaws, ['display']) && o.late.loading.reason === ADDR_LOADING[0],
         'يُخفى سطرُ السبب ونصُّه في الشجرة');
-    await kx('REASON_INVISIBLE', 'failed late staleNav', (o) => same(o.failed.field.flaws, ['hidden', 'opacity', 'visibility', 'whiteSpace']), 'لا يُرى سطرُ السبب ولا يلتفّ');
+    await kx('REASON_INVISIBLE', 'failed late', (o) => same(o.failed.field.flaws, ['hidden', 'opacity', 'visibility', 'whiteSpace']), 'لا يُرى سطرُ السبب ولا يلتفّ');
     await kx('CONTACT_REFILL_NEVER', 'dirLate', (o) => o.dirLate.untouched.after === '' && o.dirLate.untouched.contact === '0551112222',
         'يبقى حقلُ التواصل فارغاً ورقمُه ظاهرٌ على الصفحة');
     await kx('CONTACT_REFILL_OVER', 'dirLate', (o) => o.dirLate.typed.after === '0551112222' && same(o.dirLate.typed.upd, []), 'يُكتب الرقمُ الواصل فوق ما كتبه التاجر');

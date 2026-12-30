@@ -7,7 +7,8 @@
  *    والتغييرُ الوحيد المقصود: فراغُ الترشيح صار نصّاً مختلفاً عن فراغ المتجر.
  */
 import React from 'react';
-import type { ReviewActs } from '../hooks/useStoreReviews';
+import type { ReviewActs, ReviewsState } from '../hooks/useStoreReviews';
+import LoadFailed from './LoadFailed';
 import { shownName } from '../utils/pageLang';
 
 export interface ReviewListProps {
@@ -15,6 +16,9 @@ export interface ReviewListProps {
     user: any;
     isRTL: boolean;
     isOwner: boolean;
+    /** أأجاب الخادم؟ وما وصل يُعرض على كلّ حال. */
+    state: ReviewsState;
+    onRetry: () => void;
     /** هل يوجد ترشيحٌ عاملٌ الآن؟ يُغيّر نصَّ الفراغ وحده. */
     filterActive: boolean;
     activeReplyId: string | null;
@@ -28,7 +32,7 @@ export interface ReviewListProps {
 }
 
 export const ReviewList: React.FC<ReviewListProps> = ({
-    rows, user, isRTL, isOwner, filterActive,
+    rows, state, onRetry, user, isRTL, isOwner, filterActive,
     activeReplyId, setActiveReplyId, replyDrafts, setReplyDrafts,
     toggleRatingLike, removeRating, addReply, customConfirm,
 }) => (
@@ -176,7 +180,9 @@ export const ReviewList: React.FC<ReviewListProps> = ({
                 })()}
             </div>
             );
-        }) : (
+        }) : state === 'failed' ? null : state === 'loading' ? (
+            <div aria-hidden="true" className="animate-pulse" style={{ height: 84, borderRadius: 16, background: 'var(--gray-100)' }} />
+        ) : (
             /* 🔴 v16.94 — وفراغُ البحث ليس فراغَ المتجر (درسُ v16.31):
                «لا توجد تقييمات بعد» أثناء ترشيحٍ لم يطابق تكذب على
                قارئٍ أمامه عشراتُ التعليقات، وتُقنعه أن لا أحدَ قيَّم. */
@@ -186,5 +192,7 @@ export const ReviewList: React.FC<ReviewListProps> = ({
                     : (isRTL ? 'لا توجد تقييمات بعد - كن أول من يقيّم!' : 'No reviews yet - be the first!')}
             </div>
         )}
+        {/* وتقييماتُ هذا العرض قد تكون في الذاكرة وبقيّةُ المتجر لم تصل: يُقال ذلك تحتها. */}
+        {state === 'failed' && <LoadFailed isRTL={isRTL} what={{ ar: 'التقييمات', en: 'the reviews' }} onRetry={onRetry} />}
     </>
 );

@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useStoreReviews, DEFAULT_REVIEW_FILTER, reviewFilterActive } from '../hooks/useStoreReviews';
 import { ReviewFilters } from '../components/ReviewFilters';
+import LoadFailed from '../components/LoadFailed'; import { useMissingDeal } from '../hooks/useMissingDeal';
 import { ReviewList } from '../components/ReviewList';
 import { goRegister } from '../utils/returnTo'; import { branchHasStock } from '../utils/locationQty'; import { bookingPreflight, preflightMessage, deliveryBlockReason } from '../utils/bookingPreflight';
 import { isMapUrl, directionsLink } from '../utils/mapLinks';
@@ -27,7 +28,7 @@ import BottomNav from '../components/BottomNav';
 import BarcodeVisual from '../utils/BarcodeVisual';
 import { useBranchPhones } from '../hooks/useBranchPhones';
 import BranchContactRow from '../components/BranchContactRow';
-import { locLabel, normalizeArabicNumerals, openExternalUrl, resolveDealLocation, isDealComingSoon, formatComingSoonRemaining, dealLifespanStart, getLovedBadge, getDistance, storeAvatar, waLink  } from '../utils/helpers';
+import { locLabel, normalizeArabicNumerals, openExternalUrl, resolveDealLocation, isDealComingSoon, isDealExpiredByTime, formatComingSoonRemaining, dealLifespanStart, getLovedBadge, getDistance, storeAvatar, waLink  } from '../utils/helpers';
 import { settledOrTimeout, unknownResultText } from '../utils/stuckGuard';
 import { getShopStatus, fmtDuration, CLOSING_SOON_MIN } from '../utils/workingHours';
 import { dealWindowState } from '../utils/dealWindow';
@@ -308,7 +309,7 @@ const DealDetails: React.FC = () => {
             storeId: deal.storeId,
             city: cityLabel || deal.city,   // 🪤 الاسمُ لا المعرّف في البيانات المنظَّمة
             category: deal.category as unknown as string,
-            quantity: deal.quantity,
+            quantity: deal.status === 'active' ? deal.quantity : 0,   // ما خرج من السوق لا يُقال لقوقل إنه متاح
             expiryDate: deal.expiryDate,
             // تقييماتُ هذا العرض وحده — لا تقييماتِ المتجر (تلك كذبٌ هنا).
             ratings: deal.ratings,
@@ -321,29 +322,9 @@ const DealDetails: React.FC = () => {
         return () => { cleanupSeo(); cleanupProduct(); cleanupCrumbs(); };
     }, [deal, isRTL]);
 
-    // v13.22 — بعد ترقيم الواجهة قد لا يكون العرض ضمن النافذة المُحمّلة (رابط
-    // مباشر من بوت/إشعار/مشاركة، أو عرض قديم لم يصل إليه التمرير). نجلبه
-    // بمعرّفه وندخله للسياق فتفتح الصفحة طبيعياً بدل «العرض غير موجود».
-    const fetchedMissingRef = useRef<string | null>(null);
-    // v14.28 — «جارٍ التحميل» لا «غير موجود». الجلب أعلاه يستغرق جولة كاملة
-    // إلى جدة، وطوالها كانت الشاشة تقول للزائر بثقة **العرض غير موجود** ثم
-    // تنقلب. من فتح رابطاً من واتساب على شبكة بطيئة رأى النفي أولاً وخرج.
-    // صفحة المتجر في نفس المشروع تفعلها صحيحاً (`loadingStore`)، فهذا هو نظيرها.
-    const [dealFetchDone, setDealFetchDone] = useState(false);
-
-    useNoIndex(!deal, dealFetchDone);   // عرضٌ غير موجود لا يدخل فهرسَ قوقل (v16.72)
-    useEffect(() => {
-        if (!id || deal || fetchedMissingRef.current === id) return;
-        fetchedMissingRef.current = id;
-        setDealFetchDone(false);
-        let alive = true;
-        import('../repositories/dealRepository')
-            .then(({ dealRepository: dr }) => dr.getById(id))
-            .then(d => { if (alive && d) ingestDeals([d]); })
-            .catch(() => { /* لا شيء: العلَم أدناه يُنهي الانتظار على أي حال */ })
-            .finally(() => { if (alive) setDealFetchDone(true); });
-        return () => { alive = false; };
-    }, [id, deal, ingestDeals]);
+    // العرضُ بمعرّفه إن لم تحوه القائمةُ المحمَّلة (`hooks/useMissingDeal.ts`)
+    const missing = useMissingDeal(id, !!deal, ingestDeals);
+    useNoIndex(!deal || deal.status !== 'active', !!deal || missing.answer === 'none');   // عرضٌ غير موجود لا يدخل فهرسَ قوقل (v16.72)، وما تعذّر تحميلُه لا يُخرَج منه
 
     // v12.53 — عند فتح ورقة الحجز لعرضٍ له اختيارات: صفّر الاختيارات
     // (v12.66: البنية صارت لكل قطعة).
@@ -1285,7 +1266,7 @@ const DealDetails: React.FC = () => {
     useFocusTrap(addrSheetOpen, addrPanelRef);
 
     // ما زال الجلب جارياً ⇒ لا نحكم بعد.
-    if (!deal && !dealFetchDone) {
+    if (!deal && missing.answer === 'wait') {
         return (
             <div className="empty-state animate-fade-in" aria-busy="true">
                 <div style={{
@@ -1302,6 +1283,7 @@ const DealDetails: React.FC = () => {
     }
 
     if (!deal) {
+        if (missing.answer === 'lost') return <div style={{ minHeight: '100vh', display: 'grid', alignContent: 'center', padding: 24 }}><LoadFailed isRTL={isRTL} what={{ ar: 'العرض', en: 'this deal' }} onRetry={missing.retry} onHome={() => history.push('/')} /></div>;
         return (
             <div className="empty-state animate-fade-in">
                 <div style={{ fontSize: '4rem', marginBottom: 16 }}>🔍</div>
@@ -1361,7 +1343,7 @@ const DealDetails: React.FC = () => {
     const shownReviews = mergedReviews.slice(0, reviewsShown);
     const reviewTotal = Math.max(reviewFeed.total, mergedReviews.length);
     // 🪤 عدّادُ الترويسة لا يتبع البحث (درسُ v16.31) — `totalAll` بلا ترشيح.
-    const reviewHeaderCount = Math.max(reviewFeed.totalAll, mergedReviews.length);
+    const reviewHeaderCount = Math.max(reviewFeed.totalAll ?? 0, mergedReviews.length), reviewsCounted = reviewFeed.totalAll !== null;
     const moreReviewsAvailable = shownReviews.length < reviewTotal;
     const loc = getLocation(deal.locationId);
     const booked = isBooked(deal.id);
@@ -1379,7 +1361,8 @@ const DealDetails: React.FC = () => {
     // book CTA is locked until startsAt passes. We tick the countdown live
     // below so the page can flip to "bookable" automatically the moment
     // the timestamp passes without a refresh.
-    const isComingSoon = isDealComingSoon(deal);
+    const offMarket = deal.status !== 'active' || isDealExpiredByTime(deal);
+    const isComingSoon = !offMarket && isDealComingSoon(deal);
     // ساعات عمل المحل — مغلق يمنع الحجز، وقرب الإغلاق (`CLOSING_SOON_MIN`) يحذّر قبل التأكيد. v11.77
     const shopWH = (storeProfiles[deal.storeId] as any)?.workingHours;
     const shopStatus = getShopStatus(shopWH);
@@ -1387,7 +1370,7 @@ const DealDetails: React.FC = () => {
     // v16.83 — نافذةُ إتاحةٍ يوميّةٌ للعرض نفسِه (مستقلّةٌ عن ساعاتِ المحل)
     const dealWin = dealWindowState(deal?.dailyWindows, isRTL);
     const closingSoon = shopStatus.configured && shopStatus.open && (shopStatus.closesInMin ?? 99999) <= CLOSING_SOON_MIN;
-    const winClosed = dealWin.gated && !dealWin.open;   const canBook = !isSoldOut && !isComingSoon && !shopClosed && !winClosed;   // v16.90 — نافذةٌ مغلقة تُقفل كما يُقفل المحل
+    const winClosed = dealWin.gated && !dealWin.open;   const canBook = !offMarket && !isSoldOut && !isComingSoon && !shopClosed && !winClosed;   // v16.90 — نافذةٌ مغلقة تُقفل كما يُقفل المحل
 
     // v13.13 (طلب ناصر): فحص حدود التاجر (كمية الحجز الواحد + عدد المرات + مدة
     // الانتظار) صار يُستدعى مبكراً عند الضغط على «احجز الآن» — قبل فتح ورقة الحجز
@@ -2391,7 +2374,7 @@ const DealDetails: React.FC = () => {
                 {/* Reviews */}
                 <div className="animate-fade-in" style={{ background: 'var(--card-bg)', borderRadius: 20, padding: 20, marginBottom: 12, boxShadow: '0 4px 20px rgba(0,0,0,0.04)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                        <h3 style={{ fontWeight: 800, fontSize: '0.95rem' }}>{isRTL ? 'التعليقات والآراء' : 'Reviews & Feedback'} ({reviewHeaderCount})</h3>
+                        <h3 style={{ fontWeight: 800, fontSize: '0.95rem' }}>{isRTL ? 'التعليقات والآراء' : 'Reviews & Feedback'}{reviewsCounted && ` (${reviewHeaderCount})`}</h3>
                         {/* 🪤 v15.53 — كان `=== 'buyer'` فيُخفي التقييمَ عن حساب ناصر الأدمنيّ؛ والاستحقاقُ تفرضه القاعدة (`tr_guard_rating_purchase`) فلا حارسَ ثانٍ بالدور. */}{user && user.userType !== 'seller' && (
                             myStoreReview ? (
                                 // v12.30 — already rated this store → EDIT the rating
@@ -2447,12 +2430,12 @@ const DealDetails: React.FC = () => {
                             value={reviewFilter}
                             onChange={f => { setReviewFilter(f); setReviewsShown(5); }}
                             isRTL={isRTL}
-                            matched={reviewFeed.total}
+                            matched={reviewFeed.state === 'ready' ? reviewFeed.total : null}
                             active={reviewFilterOn}
                         />
                     )}
                     <ReviewList
-                        rows={shownReviews}
+                        rows={shownReviews} state={reviewFeed.state} onRetry={reviewFeed.reload}
                         user={user}
                         isRTL={isRTL}
                         isOwner={isOwner}
@@ -2478,6 +2461,9 @@ const DealDetails: React.FC = () => {
                         >
                             {reviewFeed.busy
                                 ? (isRTL ? 'جارٍ التحميل…' : 'Loading…')
+                                : reviewFeed.moreFailed
+                                ? (isRTL ? 'تعذّر تحميل المزيد — اضغط للمحاولة مرة أخرى' : 'Could not load more — tap to try again')
+                                : reviewFeed.state !== 'ready' ? (isRTL ? 'عرض المزيد' : 'Show more')
                                 : (isRTL ? `عرض المزيد — ظهر ${shownReviews.length} من ${reviewTotal}`
                                          : `Show more — ${shownReviews.length} of ${reviewTotal}`)}
                         </button>
@@ -2583,7 +2569,7 @@ const DealDetails: React.FC = () => {
                                             : `🔒 Book Now — ${bookingTotal} SAR`}
                                     </button>
                                 </div>
-                            ) : (shopClosed || winClosed) && !booked ? (
+                            ) : (shopClosed || winClosed) && !booked && !offMarket ? (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                                     <div style={{ background: 'linear-gradient(135deg,#475569,#334155)', color: 'white', borderRadius: 18, padding: '18px 16px', textAlign: 'center', boxShadow: '0 10px 24px rgba(51,65,85,0.35)' }}>
                                         <div style={{ fontSize: '0.78rem', fontWeight: 800, opacity: 0.9, marginBottom: 6 }}>🔒 {shopClosed ? (isRTL ? 'المحل مغلق الآن' : 'Shop closed now') : (isRTL ? 'العرض مغلق الآن' : 'Offer closed now')}</div>
@@ -2621,12 +2607,14 @@ const DealDetails: React.FC = () => {
                                             if (stop.length) { await customAlert(preflightMessage(stop, isRTL)); return; }
                                             setShowBookingModal(true);
                                         }}
-                                        disabled={isSoldOut && !booked}
+                                        disabled={(isSoldOut || offMarket) && !booked}
                                         className={`book-btn ${booked ? 'booked' : ''}`}
-                                        style={{ opacity: isSoldOut && !booked ? 0.5 : 1, cursor: booked ? 'pointer' : undefined }}
+                                        style={{ opacity: (isSoldOut || offMarket) && !booked ? 0.5 : 1, cursor: booked ? 'pointer' : undefined }}
                                     >
                                         {booked
                                             ? (isRTL ? '✅ تم الحجز — انتقل لحجوزاتي' : '✅ Booked — Go to Bookings')
+                                            : offMarket
+                                                ? (isRTL ? 'هذا العرض لم يعد متاحاً' : 'This offer is no longer available')
                                             : isSoldOut
                                                 ? (isRTL ? 'نفذت الكمية' : 'Sold Out')
                                                 : (isRTL ? `🎟️ احجز الآن — ${bookingTotal} ر.س` : `🎟️ Book Now — ${bookingTotal} SAR`)}

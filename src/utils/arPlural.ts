@@ -72,6 +72,10 @@ export const MINUTES: ArForms = {
     one: 'دقيقة واحدة', two: 'دقيقتان', twoGen: 'دقيقتين', few: 'دقائق', many: 'دقيقة',
 };
 
+export const WORDS: ArForms = {
+    one: 'كلمة واحدة', two: 'كلمتان', twoGen: 'كلمتين', few: 'كلمات', many: 'كلمة',
+};
+
 export const MESSAGES: ArForms = {
     one: 'رسالة واحدة', two: 'رسالتان', twoGen: 'رسالتين', few: 'رسائل', many: 'رسالة',
 };
@@ -146,6 +150,10 @@ export const TIMES: ArForms = {
 
 export const ATTEMPTS: ArForms = {
     one: 'محاولة واحدة', two: 'محاولتان', twoGen: 'محاولتين', few: 'محاولات', many: 'محاولة',
+};
+
+export const NOTICES: ArForms = {
+    one: 'إشعار واحد', two: 'إشعاران', twoGen: 'إشعارين', few: 'إشعارات', many: 'إشعاراً',
 };
 
 // v16.60 — «طلبات»: كانت نسخةً محلّيّةً داخل `BottomNav.tsx` وحدها، فلمّا

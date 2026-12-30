@@ -33,7 +33,7 @@ import { supabase } from '../services/supabaseClient';
 import { withTimeout } from '../utils/helpers';
 import { samePhone, toLatinDigits, waNumber } from '../../shared/phone';
 import { isValidSaudiVat } from '../utils/saudiVat';
-import { PHONE_NOT_VERIFIED_TEXT } from '../utils/accountEdit';
+import { PHONE_NOT_VERIFIED_TEXT } from '../utils/phoneNotVerified';
 import { logger } from '../utils/logger';
 import type { UserProfile } from '../services/authService';
 

@@ -92,6 +92,9 @@ export interface ReviewActs {
     addReply: (dealId: string, ratingId: string, text: string) => Promise<boolean>;
 }
 
+/** `loading` · `failed`: لا يُقال «لا توجد تقييمات» قبل أن يجيب الخادم، ولا حين يتعذّر (v17.54). */
+export type ReviewsState = 'loading' | 'ready' | 'failed';
+
 export function useStoreReviews(
     storeId: string | undefined,
     enabled = true,
@@ -100,35 +103,60 @@ export function useStoreReviews(
     const [rows, setRows] = useState<StoreReview[]>([]);
     const [hasMore, setHasMore] = useState(false);
     const [total, setTotal] = useState(0);
-    const [totalAll, setTotalAll] = useState(0);
+    const [totalAll, setTotalAll] = useState<number | null>(null);     // `null`: لم يُجب بعد، وليس صفراً
     const [busy, setBusy] = useState(false);
-    const [ready, setReady] = useState(false);
+    const [state, setState] = useState<ReviewsState>('loading');
+    const [moreFailed, setMoreFailed] = useState(false);               // تعذّرت صفحةٌ تالية، وما قبلها أمامه
     // 🪤 المؤشّرُ يحمل **قيمةَ مفتاح الفرز** أيضاً: بلا ذلك يُسقط الترقيمُ صفوفاً
     //    في ترتيبِ النجوم والإفادة — قِيس أنه يدور بلا نهاية (كسرةُ v16.94 ①).
     const cursor = useRef<{ at: string; id: string; num: number | null } | null>(null);
     const guard = useRef(0);
+    /** كم سُئل عن العدد حتى الآن، وكم سؤالاً منها في الطريق، ورقمُ السؤال الذي على الشاشة عددُه. */
+    const asks = useRef({ sent: 0, open: 0, told: 0 });
+    /** حُذفت هنا: جوابٌ سُئل قبل حذفها لا يعيدها ولا يعدّها. */
+    const gone = useRef(new Set<string>());
     const { sort, minScore, maxScore, query } = filter;
 
-    const fetchPage = useCallback(async (first: boolean) => {
-        if (!storeId || !enabled) { setReady(true); return; }
-        const run = first ? ++guard.current : guard.current;
-        setBusy(true);
+    /** سؤالٌ بالترشيح القائم. ورقمُه: العددُ لأحدث سؤالٍ طلباً، لا لآخر جوابٍ وصولاً. */
+    const ask = useCallback(async (from: typeof cursor.current, limit: number) => {
+        const nth = ++asks.current.sent;
+        asks.current.open += 1;
         try {
             const { data, error } = await supabase.rpc('browse_store_ratings', {
                 p_store_id: storeId,
-                p_cursor_at: first ? null : (cursor.current?.at ?? null),
-                p_cursor_id: first ? null : (cursor.current?.id ?? null),
-                p_limit: PAGE,
+                p_cursor_at: from?.at ?? null,
+                p_cursor_id: from?.id ?? null,
+                p_limit: limit,
                 p_sort: sort,
                 p_min_score: minScore,
                 p_max_score: maxScore,
                 p_query: query.trim() || null,
-                p_cursor_num: first ? null : (cursor.current?.num ?? null),
+                p_cursor_num: from?.num ?? null,
             });
-            if (guard.current !== run) return;
-            if (error) { logger.warn('browse_store_ratings:', error.message); return; }
-            const d: any = data || {};
-            if (!d.ok) return;
+            if (error) logger.warn('browse_store_ratings:', error.message);
+            const d: any = error ? null : data;
+            return { d: d?.ok ? d : null, nth };
+        } finally { asks.current.open -= 1; }
+    }, [storeId, sort, minScore, maxScore, query]);
+
+    const tally = useCallback((d: any, nth: number) => {
+        if (nth < asks.current.told) return;
+        asks.current.told = nth;
+        setTotal(Number(d.total) || 0);
+        // خادمٌ لم تصله الهجرةُ بعد لا يُرجع `total_all` — فالمرتدُّ هو `total`.
+        setTotalAll(Number(d.total_all ?? d.total) || 0);
+    }, []);
+
+    const fetchPage = useCallback(async (first: boolean) => {
+        if (!storeId || !enabled) return;
+        const run = first ? ++guard.current : guard.current;
+        let ok = false;
+        setBusy(true); setMoreFailed(false);
+        if (first) setState(s => (s === 'failed' ? 'loading' : s));
+        try {
+            const { d, nth } = await ask(first ? null : cursor.current, PAGE);
+            if (guard.current !== run || !d) return;
+            ok = true;
             const raw: any[] = Array.isArray(d.rows) ? d.rows : [];
             const last = raw[raw.length - 1];
             if (last) cursor.current = {
@@ -140,19 +168,31 @@ export function useStoreReviews(
             setRows(prev => {
                 const next = first ? raw.map(fromRow) : prev.concat(raw.map(fromRow));
                 // حارس: صفحةٌ تُعاد بنفس المؤشّر لن تُضاعف الصفوف.
-                const seen = new Set<string>();
+                const seen = new Set<string>(gone.current);
                 return next.filter(r => (seen.has(r.id) ? false : (seen.add(r.id), true)));
             });
             setHasMore(!!d.has_more);
-            setTotal(Number(d.total) || 0);
-            // خادمٌ لم تصله الهجرةُ بعد لا يُرجع `total_all` — فالمرتدُّ هو `total`.
-            setTotalAll(Number(d.total_all ?? d.total) || 0);
+            tally(d, nth);
         } finally {
-            if (guard.current === run) { setBusy(false); setReady(true); }
+            if (guard.current === run) { setBusy(false); setMoreFailed(!ok && !first); setState(s => (ok || s === 'ready' ? 'ready' : 'failed')); }     // وما عُرض من قبلُ يبقى
         }
-    }, [storeId, enabled, sort, minScore, maxScore, query]);
+    }, [storeId, enabled, sort, ask, tally]);
 
-    useEffect(() => { cursor.current = null; setRows([]); setReady(false); fetchPage(true); }, [fetchPage]);
+    useEffect(() => { cursor.current = null; setRows([]); setHasMore(false); setTotal(0); setState('loading'); fetchPage(true); }, [fetchPage]);
+    useEffect(() => { setTotalAll(null); }, [storeId]);
+    const reload = useCallback(() => { void fetchPage(true); }, [fetchPage]);
+    /** حُذف واحدٌ وسؤالٌ في الطريق: يُسأل عن العدد وحده بعد حذفه، وما حُمّل على الشاشة يبقى. */
+    const recount = useRef<() => Promise<void>>();
+    recount.current = async () => {
+        const run = guard.current, { d, nth } = await ask(null, 1);
+        if (d && guard.current === run) tally(d, nth);
+    };
+    // تعذّر، ثمّ عاد الإنترنت: يُعاد بلا ضغطة.
+    useEffect(() => {
+        if (state !== 'failed') return;
+        window.addEventListener('online', reload);
+        return () => window.removeEventListener('online', reload);
+    }, [state, reload]);
 
     /**
      * v17.45 — الأفعالُ نفسُها، ونتيجتُها على صفوف هذه القائمة أيضاً. `AppContext` لا يعرف إلّا التعليقاتِ المحمَّلةَ مع
@@ -172,16 +212,19 @@ export function useStoreReviews(
                 return now;
             },
             removeRating: async (dealId, id) => {
-                const gone = await acts.removeRating(dealId, id);
-                if (gone) {
+                const { sent, open } = asks.current;
+                const deleted = await acts.removeRating(dealId, id);
+                if (deleted && !gone.current.has(id)) {        // وضغطتان على واحدٍ حذفٌ واحد
+                    gone.current.add(id);
                     setRows((prev) => prev.filter((r) => r.id !== id));
-                    setTotal((n) => Math.max(0, n - 1));
-                    setTotalAll((n) => Math.max(0, n - 1));
+                    // وعددٌ سُئل عنه أثناء الحذف قد يعدّه جوابُه وقد لا يعدّه: يُسأل ثانيةً
+                    if (open || asks.current.sent !== sent) void recount.current?.();
+                    else { setTotal((n) => Math.max(0, n - 1)); setTotalAll((n) => n && n - 1); }
                 }
-                return gone;
+                return deleted;
             },
         };
     };
 
-    return { rows, hasMore, total, totalAll, busy, ready, mirror, loadMore: () => fetchPage(false), reload: () => fetchPage(true) };
+    return { rows, hasMore, total, totalAll, busy, state, moreFailed, mirror, loadMore: () => fetchPage(false), reload };
 }

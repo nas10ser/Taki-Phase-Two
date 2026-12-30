@@ -226,11 +226,8 @@ export const contestRepository = {
      * announced_at so it's never sent twice by accident.
      */
     async announce(c: Contest): Promise<{ success: boolean; notified?: number; error?: string }> {
-        const body = [
-            c.prize ? `🏆 الجائزة: ${c.prize}` : '',
-            (c.description || '').trim(),
-            'شارك الآن من صفحة المسابقات!',
-        ].filter(Boolean).join('\n');
+        const lines = (prize: string, now: string) => [c.prize ? `🏆 ${prize}: ${c.prize}` : '', (c.description || '').trim(), now].filter(Boolean).join('\n');
+        const body = lines('الجائزة', 'شارك الآن من صفحة المسابقات!');
         const { data, error } = await supabase.rpc('admin_broadcast_notification', {
             p_title_ar: `🎁 مسابقة جديدة: ${c.title}`,
             p_body_ar: body,
@@ -238,7 +235,11 @@ export const contestRepository = {
             p_type: 'contest',
             // v16.65 — إعلانُ المسابقة ترويجٌ: يُعلن نفسَه فيحجبه حارسُ الدفع
             // عمّن لم يوافق (بندُ أبل ٤.٥.٤)، ويبقى في صندوق الإشعارات.
-            p_meta: { contestId: c.id, actionUrl: '/contests', promo: true },
+            // ومن واجهتُه إنجليزيّةٌ يقرؤه بها: ما كتبه المديرُ كما كتبه، وما حوله مترجَم (v17.54)
+            p_meta: {
+                contestId: c.id, actionUrl: '/contests', promo: true,
+                title_en: `🎁 New contest: ${c.title}`, body_en: lines('Prize', 'Enter now from the Contests page!'),
+            },
             p_inapp: true,
             p_email: false,
         });

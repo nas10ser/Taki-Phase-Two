@@ -39,6 +39,8 @@ export interface StorePageData {
     maxBranches: number | null;
     /** `true` بعد أوّل جوابٍ — تفرّق بين «لم يصل» و«لا متجر». */
     ready: boolean;
+    /** لم يصل جوابٌ: صمتُ الخادم ليس «لا متجر». */
+    failed: boolean;
 }
 
 export type StoreOwnerRow = NonNullable<StorePageData['owner']>;
@@ -50,11 +52,34 @@ export interface StorePage extends StorePageData {
      *    ويُكتب في صفّ ذلك المتجر وحده: حفظٌ يعود بعد الانتقال إلى متجرٍ آخر لا يمسّ صفَّه.
      */
     patchOwner: (storeId: string, fields: Partial<Omit<StoreOwnerRow, 'id'>>) => void;
+    /** يُعيد السؤالَ بعد تعذّره. */
+    retry: () => void;
 }
 
 const EMPTY: StorePageData = {
-    isOwner: false, store: null, owner: null, branches: [], maxBranches: null, ready: false,
+    isOwner: false, store: null, owner: null, branches: [], maxBranches: null, ready: false, failed: false,
 };
+/** صفحةٌ بلا معرّف: لا سؤالَ ولا متجر. */
+const NONE: StorePageData = { ...EMPTY, ready: true };
+
+/**
+ * المتجرُ كما تعرضه الصفحةُ لمن فتحها (v17.54). صفُّ المالك لصاحبه وحده، وغيرُه يقرأ اسمَه من بطاقته العامّة.
+ * 🪤 كان اسمُه عند المشتري يُؤخذ من عروضه وحدها: متجرٌ بلا عروضٍ بعدُ يفتح رابطَه المشتري فيقرأ «المتجر غير موجود».
+ */
+export const storeOf = (page: StorePageData, id: string | undefined, isRTL: boolean) => {
+    const own = page.owner, card = page.store;
+    if (own && own.id === id) {
+        return {
+            id: own.id, name: own.shop || own.name || (isRTL ? 'متجر' : 'Store'), rating: 5, lat: Number(own.lat) || 0, lng: Number(own.lng) || 0,
+            googleMapsLink: own.google_maps_link || '', address: own.address || '',
+        };
+    }
+    return card && card.id === id ? { id: card.id as string, name: (card.shop || card.name || (isRTL ? 'متجر' : 'Store')) as string, rating: 5, lat: 0, lng: 0, googleMapsLink: '', address: '' } : null;
+};
+
+/** ما يُعرض ولم يُعرف المتجرُ بعد: ينتظر جوابَي الخادم (بطاقتُه وعروضُه)، وما تعذّر يُعاد، و«غير موجود» بعد أن أجابا معاً. */
+export const storeDoor = (page: Pick<StorePageData, 'ready' | 'failed'>, deals: 'loading' | 'ready' | 'failed'): 'wait' | 'retry' | 'none' =>
+    (!page.ready || deals === 'loading' ? 'wait' : page.failed || deals === 'failed' ? 'retry' : 'none');
 
 /**
  * يُطلق الحمولةَ **مرّةً واحدةً لكلّ متجر** ويحجز مفاتيحَ الثلاثة فوراً.
@@ -92,35 +117,38 @@ export const startStorePage = (storeId: string): Promise<any> => {
 };
 
 export const useStorePage = (storeId?: string | null): StorePage => {
-    const [data, setData] = useState<StorePageData>(EMPTY);
+    const [got, setGot] = useState<{ of: Promise<any> | null; data: StorePageData }>({ of: null, data: EMPTY });
+    const [turn, setTurn] = useState(0);
 
     // 🔴 أثناء **التصيير** لا في الأثر: آثارُ الأبناء تسبق أثرَ الأب، فلو
     //    انتظرنا الأثرَ لخرجت نداءاتُهم الثلاثةُ قبل أن نحجز شيئاً.
     const promise = useMemo(
-        () => (storeId ? startStorePage(storeId) : null), [storeId]);
+        () => (storeId ? startStorePage(storeId) : null), [storeId, turn]);
 
     useEffect(() => {
-        if (!promise) { setData({ ...EMPTY, ready: true }); return; }
         let alive = true;
-        setData(EMPTY);
-        promise.then((row: any) => {
+        promise?.then((row: any) => {
             if (!alive) return;
-            setData({
+            setGot({ of: promise, data: {
                 isOwner: row.is_owner === true,
                 store: row.store ?? null,
                 owner: row.owner ?? null,
                 branches: (Array.isArray(row.branches) ? row.branches : []).map(branchFromRow),
                 maxBranches: Number.isFinite(Number(row.max_branches)) ? Number(row.max_branches) : null,
-                ready: true,
-            });
-        }).catch(() => { if (alive) setData({ ...EMPTY, ready: true }); });
+                ready: true, failed: false,
+            } });
+        }).catch(() => { if (alive) setGot({ of: promise, data: { ...EMPTY, ready: true, failed: true } }); });
         return () => { alive = false; };
     }, [promise]);
 
     const patchOwner = useCallback((sid: string, fields: Partial<Omit<StoreOwnerRow, 'id'>>) => {
-        setData((d) => (d.owner && d.owner.id === sid ? { ...d, owner: { ...d.owner, ...fields } } : d));
+        setGot((g) => (g.data.owner?.id === sid ? { ...g, data: { ...g.data, owner: { ...g.data.owner, ...fields } } } : g));
     }, []);
-    return useMemo(() => ({ ...data, patchOwner }), [data, patchOwner]);
+    const retry = useCallback(() => setTurn((n) => n + 1), []);
+    // 🪤 جوابُ سؤالٍ سابق يبقى مرسوماً حتى يعمل الأثر: بين متجرين كانت تظهر «المتجر غير موجود» ثمّ تختفي.
+    const data = !promise ? NONE : got.of === promise ? got.data : EMPTY, { failed } = data;
+    useEffect(() => { if (!failed) return; window.addEventListener('online', retry); return () => window.removeEventListener('online', retry); }, [failed, retry]);
+    return useMemo(() => ({ ...data, patchOwner, retry }), [data, patchOwner, retry]);
 };
 
 export default useStorePage;

@@ -68,7 +68,7 @@ check('مسارُ القراءة (إعادة بناء المجموعات) يسأ
 check('كمّيةُ الفرع عند القراءة تسأل qtyGiven',
     /const rawB = l\.onHand \?\? l\.quantity;[\s\S]{0,200}?qtyGiven\(rawB\)/.test(dash));
 check('مسارُ الكتابة (خليّة المجموعة) يسأل qtyGiven',
-    /g\.locs\.includes\(branchKey\) && qtyGiven\(g\.qty\)/.test(dash));
+    /g\.locs\.includes\(name\) && qtyGiven\(g\.qty\)/.test(dash));
 check('الحفظُ يكتب الصفرَ ولا يُسقطه (المصفوفة)',
     /\.\.\.\(qty !== undefined \? \{ quantity: qty/.test(dash));
 check('الحفظُ يكتب الصفرَ ولا يُسقطه (المنتج الواحد)',

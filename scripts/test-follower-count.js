@@ -333,7 +333,7 @@ const M_ANY_FLIGHT_WRITES = { 'src/utils/memoAsync.ts': [{
     };
     const w = wiring(pageSrc);
     check('أثرٌ واحدٌ يقرأ العدد، ويقيس بعد الكتابة الملتزمة لا عند انقلاب isFollowed',
-        JSON.stringify(w.deps) === JSON.stringify(['followWrite', 'id']) && w.reads === 1 && w.afterWrite,
+        JSON.stringify(w.deps) === JSON.stringify(['countTurn', 'followWrite', 'id', 'page.failed']) && w.reads === 1 && w.afterWrite,
         `التبعيّات=[${w.deps}] · قراءات=${w.reads} · يقيس بعد الكتابة=${w.afterWrite}`);
     check('زرُّ المتابعة يُسلّم وعدَ كتابته، ولا يُبشّر إلّا بعد أن ينجح', w.follow);
     const early = pageSrc.replace('        setFollowWrite({ store: id, done: write });\n        // 🔴 v17.32',
@@ -341,7 +341,7 @@ const M_ANY_FLIGHT_WRITES = { 'src/utils/memoAsync.ts': [{
     check('🔨 كسرة: بشارةٌ قبل الحفظ تُسقط الفحص', early !== pageSrc && !wiring(early).follow, 'الكسرةُ لم تُحقن أو لم تُرصد');
     check('والحجبُ يُسلّم وعدَه حين يُسقط متابعةً', w.block);
 
-    const back = pageSrc.replace('}, [id, followWrite]);', '}, [id, followWrite, isFollowed]);');
+    const back = pageSrc.replace('}, [id, followWrite, page.failed, countTurn]);', '}, [id, followWrite, page.failed, countTurn, isFollowed]);');
     check('🔨 كسرة: عودةُ isFollowed إلى الأثر تُسقط الفحص',
         back !== pageSrc && wiring(back).deps.includes('isFollowed'), 'الكسرةُ لم تُحقن أو لم تُرصد');
 

@@ -269,7 +269,7 @@ const openReview = async (row, o = {}) => {
         CopyButton: { CopyButton: () => null }, ui: { AdmPill: pass, AdmButton: pass, toneBg: () => '', toneFg: () => '' },
         VerificationPill: { VerificationPill: () => null }, RegistryPanel: { RegistryPanel: () => null },
         RevokeVerification: { RevokeVerification: () => ({ type: 'revoke-here', props: { children: [] } }) },
-        verificationStatus: status, helpers: { openExternalUrl: () => {} }, verificationRepository: loadRepo(db, o.repoSrc),
+        verificationStatus: status, RegisterDoc: { RegisterDoc: () => null }, verificationRepository: loadRepo(db, o.repoSrc),
     }).VerificationReview;
     const draw = () => expand(R.render(() => Review({ row, onDone: () => {} })));
     const before = textOf(draw());

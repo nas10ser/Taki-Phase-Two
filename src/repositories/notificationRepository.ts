@@ -15,6 +15,8 @@ export interface AppNotification {
 }
 
 export interface NotifPage {
+    /** `false`: تعذّر الجلب — وليس «لا إشعارات» (v17.54). */
+    ok: boolean;
     rows: AppNotification[];
     hasMore: boolean;
     unreadTotal: number;
@@ -39,7 +41,7 @@ export const notificationRepository = {
     /**
      * صفحة من الإشعارات بترقيم المفتاح (v14.26).
      *
-     * 🪤 ما كان قبله: `fetchByUserId` تجلب ١٠٠ وتتوقّف، والشاشة تعرضها كلها بلا
+     * 🪤 ما كان قبله: جلبُ ١٠٠ ثمّ التوقّف، والشاشة تعرضها كلها بلا
      * زرّ «المزيد». قِيس على الإنتاج في ١٤ سبتمبر: حسابٌ لديه ٧٤٧ إشعاراً، أي
      * **٦٤٧ إشعاراً غير مرئية**، وعدّادُ الشريط السفلي يعدّ غير المقروء داخل
      * المئة وحدها فيكذب على صاحبه.
@@ -53,7 +55,7 @@ export const notificationRepository = {
         limit = 40,
         q?: string,
     ): Promise<NotifPage> => {
-        const empty: NotifPage = { rows: [], hasMore: false, unreadTotal: 0, total: 0, matched: 0, cursor: null };
+        const empty: NotifPage = { ok: false, rows: [], hasMore: false, unreadTotal: 0, total: 0, matched: 0, cursor: null };
         try {
             const { data, error } = await supabase.rpc('browse_notifications', {
                 p_cursor_at: cursor?.at ?? null,
@@ -68,6 +70,7 @@ export const notificationRepository = {
             const raw: any[] = Array.isArray(d.rows) ? d.rows : [];
             const last = raw[raw.length - 1];
             return {
+                ok: true,
                 rows: raw.map(notificationFromRow),
                 hasMore: !!d.has_more,
                 unreadTotal: Number(d.unread_total) || 0,
@@ -80,24 +83,27 @@ export const notificationRepository = {
 
 
     /**
-     * حذف إشعار واحد (v14.63).
-     * 🪤 حذفٌ ترفضه RLS يعود بـ`error = null` وصفر صفوف — فلا يكفي فحص الخطأ.
-     * نطلب `.select('id')` ونعدّ الصفوف فعلاً، وإلا كان الزرّ صامتاً يكذب.
+     * حذفُ إشعارٍ واحد. `true`: لم يعد في القاعدة — حُذف الآن، أو كان محذوفاً من جهازٍ آخر.
+     * 🪤 حذفٌ ترفضه RLS يعود بـ`error = null` وصفرِ صفوف، ومثلُه حذفُ ما لا وجود له: القراءةُ بعده تفرّق بينهما.
      */
     remove: async (id: string): Promise<boolean> => {
         const { data, error } = await supabase
             .from('notifications').delete().eq('id', id).select('id');
         if (error) { console.warn('notif delete:', error.message); return false; }
-        return (data?.length || 0) > 0;
+        if (data?.length) return true;
+        const left = await supabase.from('notifications').select('id').eq('id', id).maybeSingle();
+        return !left.error && !left.data;
     },
 
-    /** حذف كل ما قُرئ. يُرجع العدد المحذوف فعلاً (لا المتوقَّع). */
-    removeAllRead: async (userId: string): Promise<number> => {
-        const { data, error } = await supabase
-            .from('notifications').delete()
-            .eq('user_id', userId).eq('is_read', true).select('id');
-        if (error) { console.warn('notif bulk delete:', error.message); return 0; }
-        return data?.length || 0;
+    /**
+     * حذفٌ جملةً: ما قُرئ وحده، أو كلُّ ما كُتب حتى `upTo` (وقتُ أحدثِ إشعارٍ كما قاله الخادم). يعيد العددَ، و`null`: تعذّر.
+     * 🪤 العددُ في رأس الجواب: كان الحذفُ يعيد معرّفَ كلّ صفّ، وصندوقٌ كبيرٌ جوابُه أكبرُ من صفحته.
+     */
+    removeMany: async (userId: string, what: { readOnly: true } | { upTo: string }): Promise<number | null> => {
+        const mine = supabase.from('notifications').delete({ count: 'exact' }).eq('user_id', userId);
+        const { count, error } = await ('upTo' in what ? mine.lte('created_at', what.upTo) : mine.eq('is_read', true));
+        if (error) { console.warn('notif bulk delete:', error.message); return null; }
+        return count ?? 0;
     },
 
     /** إشعارٌ واحد بمعرّفه — لصاحبه وحده (سياسةُ الجدول). `null`: لا وجودَ له أو تعذّرت القراءة. */
@@ -106,24 +112,6 @@ export const notificationRepository = {
             const { data } = await supabase.from('notifications').select('*').eq('id', id).maybeSingle();
             return data ? notificationFromRow(data) : null;
         } catch { return null; }
-    },
-
-    fetchByUserId: async (userId: string): Promise<AppNotification[]> => {
-        try {
-            const { data, error } = await supabase
-                .from('notifications')
-                .select('*')
-                .eq('user_id', userId)
-                .order('created_at', { ascending: false })
-                .limit(100);
-
-            if (error) throw error;
-
-            return (data || []).map(notificationFromRow);
-        } catch (error) {
-            console.warn('❌ Failed to fetch notifications:', error);
-            return [];
-        }
     },
 
     save: async (notif: AppNotification): Promise<void> => {
@@ -175,14 +163,6 @@ export const notificationRepository = {
             if (error) throw error;
         } catch (error) {
             console.warn('❌ Failed to mark all notifications as read:', error);
-        }
-    },
-
-    deleteByUser: async (userId: string): Promise<void> => {
-        try {
-            await supabase.from('notifications').delete().eq('user_id', userId);
-        } catch (error) {
-            console.warn('❌ Failed to delete notifications:', error);
         }
     }
 };

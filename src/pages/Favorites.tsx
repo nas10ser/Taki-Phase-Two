@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useHistory } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import SearchField from '../components/SearchField';
@@ -6,6 +6,10 @@ import useListSearch from '../hooks/useListSearch';
 import { createT, isDealExpiredByTime } from '../utils/helpers';
 import { Deal } from '../data/mock';
 import DealCard from '../components/DealCard';
+import LoadFailed from '../components/LoadFailed';
+import { dealRepository } from '../repositories/dealRepository';
+import { userRepository } from '../repositories/userRepository';
+import { hasStoredSession } from '../services/supabaseClient';
 import BottomNav from '../components/BottomNav';
 import { useBandSurface } from '../utils/statusBand';
 
@@ -23,36 +27,45 @@ import { useBandSurface } from '../utils/statusBand';
 const Favorites: React.FC = () => {
     const history = useHistory();
     const bandRef = useBandSurface();   // v17.30 — لوحُ شريط الحالة يرسم طلاءَ الرأس
-    const { favorites, deals, language, ingestDeals, user, isAuthReady } = useApp();
+    const { favorites, favoritesState, retryFavorites, deals, language, takeDeals, user, isAuthReady } = useApp();
     const isRTL = language === 'ar';
     const t = createT(isRTL);
 
     // ⚠️ كل الخطّافات قبل أي `return` مبكّر — فخٌّ موثَّق أسقط الشجرة من قبل.
-    const [hydrating, setHydrating] = useState(favorites.length > 0);
-    /**
-     * 🪤 مفضلة المستخدم المسجَّل تصل **بعد** أول رسم (جولة إلى جدة). بدون هذه
-     * المهلة القصيرة تومض الشاشة: «لم تحفظ أي عرض» ⇐ هيكل ⇐ الشبكة. فنمنح
-     * الجلب فرصةً قبل أن ننفي وجود شيء. (كشفته المراجعة الخصمية.)
-     */
-    const [favSettled, setFavSettled] = useState(false);
+    // ما سُئل الخادمُ عنه: قبله لا يُقال عن محفوظٍ «حذفه أصحابه»، ولا في رسمةٍ واحدة.
+    const [asked, setAsked] = useState<{ ids: string[]; failed: boolean }>({ ids: [], failed: false });
+    const [again, setAgain] = useState(0);
     useEffect(() => {
-        if (!isAuthReady) return;
-        if (!user || favorites.length > 0) { setFavSettled(true); return; }
-        const timer = setTimeout(() => setFavSettled(true), 900);   // لا تُسمَّ `t` — تُظلّل دالة الترجمة
-        return () => clearTimeout(timer);
-    }, [isAuthReady, user, favorites.length]);
-
-    useEffect(() => {
-        if (!favorites.length) { setHydrating(false); return; }
+        if (!favorites.length) return;
         let alive = true;
-        setHydrating(true);
-        import('../repositories/dealRepository')
-            .then(({ dealRepository }) => dealRepository.getByIds(favorites))
-            .then(list => { if (alive && list.length) ingestDeals(list); })
-            .catch(() => { /* غير قاتل: ما في النافذة يُعرض على كل حال */ })
-            .finally(() => { if (alive) setHydrating(false); });
+        void dealRepository.getByIds(favorites).then(answer => {
+            if (!alive) return;
+            if (answer.ok || answer.deals.length) takeDeals(answer, d => favorites.includes(d.id));   // ما وصل يُعرض، ولو تعذّر بعضُه
+            setAsked({ ids: favorites, failed: !answer.ok });
+        });
         return () => { alive = false; };
-    }, [favorites, ingestDeals]);
+    }, [favorites, takeDeals, again]);
+    const failed = asked.failed && favorites.length > 0;
+
+    /**
+     * جلستُه محفوظةٌ ولم تتجدّد بعد (غاب أكثر من ساعةٍ والشبكةُ بطيئةٌ أو منقطعة): مسجّلٌ ولا يُعرف من هو. فلا يُقال له
+     * «لم تحفظ أي عرض» ولا «سجّل دخولك»؛ يُنتظر، وما طال أو كان بلا إنترنت «تعذّر».
+     */
+    const entering = !user && hasStoredSession();
+    const [late, setLate] = useState(false);
+    useEffect(() => {
+        if (!entering) return;
+        setLate(false);
+        const timer = setTimeout(() => setLate(true), navigator.onLine === false ? 2_500 : 15_000);
+        return () => clearTimeout(timer);
+    }, [entering, again]);
+    /** يُعيد المحاولة، وسؤالُ الجلسة يُجدّدها إن انتهت. */
+    const enter = useCallback(() => { setAgain(n => n + 1); void userRepository.getCurrentUser(); }, []);
+    useEffect(() => {
+        if (!entering) return;
+        window.addEventListener('online', enter);
+        return () => window.removeEventListener('online', enter);
+    }, [entering, enter]);
 
     // المحفوظاتُ الموجودة فعلاً، بترتيب الحفظ — قبل القسمة إلى حيّةٍ ومنتهية.
     const items = useMemo(() => {
@@ -60,7 +73,7 @@ const Favorites: React.FC = () => {
         const out: Deal[] = [];
         for (const id of favorites) {
             const d = byId.get(id);
-            if (!d) continue;                       // حُذف العرض أو لم يصل بعد
+            if (!d || d.status === 'deleted') continue;   // حذفه متجرُه، أو لم يصل بعد
             out.push(d);
         }
         return out;
@@ -74,12 +87,21 @@ const Favorites: React.FC = () => {
         const live: Deal[] = [];
         const gone: Deal[] = [];
         for (const d of search.rows) {
-            (isDealExpiredByTime(d) || d.status === 'expired' ? gone : live).push(d);
+            (isDealExpiredByTime(d) || d.status !== 'active' ? gone : live).push(d);      // وما أوقفه متجرُه لا يُحجز الآن (v17.54)
         }
         return { live, gone };
     }, [search.rows]);
 
-    const empty = favSettled && !hydrating && items.length === 0;
+    /**
+     * 🪤 مفضلة المستخدم المسجَّل تصل **بعد** أول رسم: قبل جواب الخادم لا يُقال «لم تحفظ أي عرض»، وعند تعذّره يُقال «تعذّر»
+     *    (v17.54؛ كانت مهلةً بعدها يُنفى، ولو كان الإنترنتُ منقطعاً).
+     */
+    const waiting = !favorites.length && (entering ? !late : !isAuthReady) || favoritesState === 'loading'
+        || favorites.some(id => !asked.ids.includes(id) && !deals.some(d => d.id === id));
+    const unread = favoritesState === 'failed' || entering && late;     // وقد يكون أمامه ما حفظه قبل قليل: بعضُ قائمته لا كلُّها
+    // ما يُعرض فعلاً: محفوظٌ حذفه متجرُه لا بطاقةَ له، فلا يُنقصه صاحبُه من العدد. وما تعذّر تحميلُه لا يُعدّ.
+    const shownCount = failed || unread || waiting ? 0 : items.length;
+    const empty = !waiting && !unread && !failed && items.length === 0;
     /** لا محفوظَ يطابق البحث — وهي **غير** «لم تحفظ شيئاً» (درس v16.28). */
     const noMatch = !empty && search.active && search.rows.length === 0;
 
@@ -98,9 +120,9 @@ const Favorites: React.FC = () => {
                     >{isRTL ? '➡️' : '⬅️'}</button>
                     <div style={{ flex: 1, fontWeight: 900, fontSize: '1.05rem', color: 'white' }}>
                         🔖 {t('المفضلة', 'Favorites')}
-                        {favorites.length > 0 && (
+                        {shownCount > 0 && (
                             <span style={{ fontSize: '0.8rem', fontWeight: 800, opacity: 0.85, marginInlineStart: 8 }}>
-                                ({favorites.length})
+                                ({shownCount})
                             </span>
                         )}
                     </div>
@@ -108,7 +130,7 @@ const Favorites: React.FC = () => {
             </div>
 
             <div style={{ padding: '18px 16px 120px' }}>
-                {(hydrating || !favSettled) ? (
+                {waiting ? (
                     <div className="taki-deals-grid" style={{ display: 'grid', gap: 10 }}>
                         {[0, 1, 2, 3].map(i => (
                             <div key={i} style={{ height: 250, borderRadius: 24, background: 'var(--gray-100)' }} className="animate-pulse" />
@@ -121,7 +143,9 @@ const Favorites: React.FC = () => {
                     }}>
                         <div style={{ fontSize: '3.4rem', marginBottom: 16 }}>🔖</div>
                         <h2 style={{ fontSize: '1.05rem', fontWeight: 900, color: 'var(--text-primary)', marginBottom: 8 }}>
-                            {t('لم تحفظ أي عرض بعد', 'You have not saved any deal yet')}
+                            {favorites.length
+                                ? t('ما حفظته لم يعد معروضاً: حذفه أصحابه', 'What you saved is gone: its stores removed it')
+                                : t('لم تحفظ أي عرض بعد', 'You have not saved any deal yet')}
                         </h2>
                         <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', fontWeight: 600, lineHeight: 1.8, marginBottom: 18 }}>
                             {t(
@@ -139,6 +163,7 @@ const Favorites: React.FC = () => {
                     </div>
                 ) : (
                     <>
+                        {(failed || unread) && <LoadFailed isRTL={isRTL} what={{ ar: 'ما حفظته من عروض', en: 'your saved deals' }} onRetry={() => { if (entering) enter(); else if (unread) retryFavorites(); setAsked({ ids: [], failed: false }); setAgain(n => n + 1); }} />}
                         {items.length > 0 && (
                             <div style={{ marginBottom: 14 }}>
                                 <SearchField
@@ -158,7 +183,7 @@ const Favorites: React.FC = () => {
                                 🔍 {t('لا محفوظَ يطابق بحثك', 'No saved deal matches your search')}
                             </div>
                         )}
-                        {!user && (
+                        {!user && !entering && (
                             <div style={{
                                 background: 'var(--card-bg)', border: '1px dashed var(--border-color)',
                                 borderRadius: 16, padding: '12px 14px', marginBottom: 14,
@@ -185,7 +210,7 @@ const Favorites: React.FC = () => {
                                     fontSize: '0.9rem', fontWeight: 900, color: 'var(--text-secondary)',
                                     margin: '22px 0 10px',
                                 }}>
-                                    {t(`انتهت (${gone.length})`, `Ended (${gone.length})`)}
+                                    {t(`غير متاحة الآن (${gone.length})`, `Not available now (${gone.length})`)}
                                 </h3>
                                 <div className="taki-deals-grid" style={{ display: 'grid', gap: 10, opacity: 0.6 }}>
                                     {gone.map(d => (

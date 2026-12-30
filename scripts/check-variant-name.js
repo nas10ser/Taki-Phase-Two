@@ -105,20 +105,17 @@ ck('الحقلُ يُعطى قائمةَ السماح نفسَها — ولا ي
 ck('وقائمةُ السماح نفسُها: «بالأيام» و«بالتاريخ» لا غير',
     /export const windowsAllowed = \(expiryType\?: string \| null\): boolean =>\s*expiryType === 'duration' \|\| expiryType === 'date';/.test(dw),
     'تُنفَّذ أيضاً في test-deal-window-parity.js');
-ck('واختيارُ «بالساعات» يُطفئ التكرارَ المضبوط',
-    /setExpiryType\('hours'\); setWindowsOn\(false\);/.test(s),
-    'بلا الإطفاء تبقى الفتراتُ محفوظةً في الحالة ثمّ تُرسَل');
-ck('واختيارُ «بالكمية» يُطفئه كذلك',
-    /setExpiryType\('stock'\); setWindowsOn\(false\);/.test(s),
-    'وإلّا بقي مُفعَّلاً في الحالة وهو مخفيّ');
+ck('و«بالساعات» و«بالكمية» لا تمحوان ما ضُبط من فترات: من عاد وأبقى الموعدَ وجدها (v17.54)',
+    !/setWindowsOn\(false\); \}\}/.test(s),
+    'كانت تُمحى من العرض بصمتٍ فوق «تم الحفظ بنجاح» — test-edit-edges.js');
 ck('ولا تُرسَل النوافذُ إلّا مع النوعين ولو بقيت في الحالة',
     /dailyWindows: windowsOn && windowsAllowed\(expiryType\) \?/.test(s),
     'الطبقةُ الأخيرة قبل الشبكة');
 ck('والتحقّقُ قبل الإرسال على الشرط نفسِه',
-    /if \(windowsOn && windowsAllowed\(expiryType\)\)/.test(s),
+    /if \(windowsOn && windowsAllowed\(expiryType\) && touched\(typed, 'daily_windows'\)\)/.test(s),
     'تحقّقٌ على شرطٍ أوسع يرفض حفظاً لن يُرسَل فيه شيء');
-ck('وكتابةُ الكمّية لا تقلب «بالأيام/بالتاريخ» إلى «بالكمية»',
-    /if \(!expiryKept && !isUnlimited && val && expiryType === 'hours'\) setExpiryType\('stock'\)/.test(s)
+ck('وكتابةُ الكمّية لا تقلب «بالأيام/بالتاريخ» إلى «بالكمية»، ولا ساعاتٍ كُتبت',
+    /if \(!expiryKept && !isUnlimited && val && expiryType === 'hours' && !expiryHours\) setExpiryType\('stock'\)/.test(s)
         && !/if \((?:!expiryKept && )?!isUnlimited && val\) setExpiryType\('stock'\)/.test(s),
     'كان يقلب النوعَ مع أوّل رقمٍ يُكتب فيختفي التكرارُ ويُحذف عند الحفظ بلا كلمة');
 ck('والقاعدةُ ترفض كلَّ ما سواهما — وهي المانعُ الحقيقيّ',

@@ -34,10 +34,19 @@ const TTL_MS = 60_000;
 const cache = new Map<string, { at: number; rows: HydratedRating[] }>();
 let inflight: { ids: Set<string>; p: Promise<void> } | null = null;
 
+/** رقمُ كلّ سؤالٍ وكلّ كتابة (`''`: للعروض كلِّها): جوابٌ سُئل قبل كتابةٍ لا يُخزَّن، ويُسأل عنه ثانيةً (v17.54). */
+let step = 0;
+const written = new Map<string, number>();
+const writtenSince = (id: string, asked: number) => Math.max(written.get(id) ?? 0, written.get('') ?? 0) > asked;
+
 export const invalidateRatings = (dealId?: string): void => {
+    written.set(dealId ? String(dealId) : '', ++step);
     if (dealId) cache.delete(String(dealId));
     else cache.clear();
 };
+
+/** وصل جوابٌ عن تقييمات هذا العرض (ولو أنّه بلا تقييمات). وما لم يصل ليس «لا تقييمات» (v17.54). */
+export const ratingsHeld = (dealId: string): boolean => cache.has(String(dealId));
 
 /** صفٌّ خامٌّ ⇒ الشكلُ الذي تستعمله الواجهة. */
 const mapRow = (r: any): HydratedRating => ({
@@ -59,7 +68,8 @@ const mapRow = (r: any): HydratedRating => ({
     likeCount: Number(r.like_count) || 0,
 });
 
-const fetchInto = async (ids: string[], at = Date.now()): Promise<void> => {
+const fetchInto = async (ids: string[], at = Date.now(), turn = 0): Promise<void> => {
+    const asked = ++step;
     const { data, error } = await supabase
         .from('ratings').select('*')
         .in('deal_id', ids)
@@ -72,12 +82,11 @@ const fetchInto = async (ids: string[], at = Date.now()): Promise<void> => {
     if (error) return;
     // 🪤 كلُّ معرّفٍ طُلب يُسجَّل — **حتى بلا تقييمات**. وإلّا أُعيد سؤالُ
     //    الخادم عن كلّ عرضٍ بلا مراجعاتٍ في كلّ تحميلٍ للصفحة.
-    for (const id of ids) cache.set(String(id), { at, rows: [] });
-    for (const r of (data || [])) {
-        const key = String(r.deal_id);
-        const hit = cache.get(key);
-        if (hit) hit.rows.push(mapRow(r));
-    }
+    const old = ids.filter(id => writtenSince(id, asked));
+    const now = new Map(ids.filter(id => !old.includes(id)).map(id => [id, [] as HydratedRating[]]));
+    for (const r of (data || [])) now.get(String(r.deal_id))?.push(mapRow(r));
+    for (const [id, rows] of now) cache.set(id, { at, rows });
+    if (old.length && turn < 3) await fetchInto(old, at, turn + 1);
 };
 
 /** خريطةُ `dealId ⇒ تقييماته`، بأقلّ عددٍ ممكنٍ من النداءات. */

@@ -23,13 +23,13 @@ import { CopyButton } from '../CopyButton';
 import { AdmPill, AdmButton, toneBg, toneFg } from '../ui';
 import type { Tone } from '../ui';
 import { VerificationPill } from './VerificationPill';
+import { RegisterDoc } from './RegisterDoc';
 import { RegistryPanel } from './RegistryPanel';
 import { RevokeVerification } from './RevokeVerification';
 import {
     REJECT_REASONS, kindLabel, registryUrl, registryMeta, sameName, fmtDate,
 } from './verificationStatus';
 import type { RejectCode } from './verificationStatus';
-import { openExternalUrl } from '../../../utils/helpers';
 import { verificationRepository } from '../../../repositories/verificationRepository';
 import type { AdminVerificationRow } from '../../../repositories/verificationRepository';
 
@@ -72,38 +72,6 @@ const Line: React.FC<{ label: string; children: React.ReactNode }> = ({ label, c
         <div style={strong}>{children}</div>
     </div>
 );
-
-/**
- * صورةُ السجل — **رابطٌ موقَّتٌ يُطلب عند الضغط لا عند العرض** (v17.18).
- * 🪤 المستودعُ خاصّ، والرابطُ الموقَّع صالحٌ ساعةً. وطلبُه لكلّ صفٍّ عند
- *    الرسم يُنتج عشراتِ النداءات لطابورٍ قد لا يُفتح منه إلّا واحد.
- */
-const DocLink: React.FC<{ path: string }> = ({ path }) => {
-    const [busy, setBusy] = React.useState(false);
-    const [err, setErr] = React.useState('');
-    const open = async () => {
-        setErr(''); setBusy(true);
-        const url = await verificationRepository.docUrl(path);
-        setBusy(false);
-        if (!url) { setErr('تعذّر فتح الصورة — حدّث الصفحة وأعد المحاولة.'); return; }
-        // 🔴 **لا `window.open` هنا**: التطبيقُ المثبَّت (آيفون/أندرويد) يحجبها
-        //    **بصمت** — بلا خطأ وبلا نافذة، فيبدو الزرُّ ميّتاً على جهاز ناصر
-        //    وهو مَن يراجع الطلبات. و`openExternalUrl` تُفوّض إلى مُعالج
-        //    النظام بنقرةِ وسمٍ برمجيّة (الطريقةُ المعتمدة في الموقع كلّه).
-        openExternalUrl(url);
-    };
-    return (
-        <div style={{ display: 'grid', gap: 4 }}>
-            <button type="button" onClick={open} disabled={busy}
-                style={{ justifySelf: 'start', padding: '7px 14px', borderRadius: 10, border: '1px solid var(--adm-line)',
-                         background: 'var(--adm-bg-2)', color: 'var(--adm-fg)', fontWeight: 800, fontSize: '.78rem',
-                         cursor: busy ? 'progress' : 'pointer' }}>
-                {busy ? '⏳ يُفتح…' : '📄 صورة السجل'}
-            </button>
-            {err && <span style={{ fontSize: '.72rem', color: '#dc2626', fontWeight: 700 }}>{err}</span>}
-        </div>
-    );
-};
 
 export const VerificationReview: React.FC<{
     row: AdminVerificationRow;
@@ -228,8 +196,8 @@ export const VerificationReview: React.FC<{
                 )}
                 {row.docExpiry && <Line label="تاريخ الانتهاء كما كتبه التاجر">{row.docExpiry}</Line>}
 
-                {/* v17.18 (أمرُ ناصر) — صورةُ السجل كما أرفقها التاجر. */}
-                {row.docPath && <DocLink path={row.docPath} />}
+                {/* v17.18 (أمرُ ناصر) — صورةُ السجل كما أرفقها التاجر، وتُفتح هنا في مكانها (v17.54). */}
+                {row.docPath && <RegisterDoc path={row.docPath} />}
                 <div style={{ fontSize: '.76rem', lineHeight: 1.8, color: 'var(--adm-fg-2)', fontWeight: 600 }}>
                     {reg.howAr}
                 </div>

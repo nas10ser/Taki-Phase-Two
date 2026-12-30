@@ -26,12 +26,12 @@ const formOf = (source) => {
     const spot = source.indexOf('const allowedExtras = Math.max(0, MAX_LOCATIONS - 1);');
     const trim = source.slice(source.lastIndexOf('useEffect(() => {', spot) + 'useEffect(() => {'.length, source.indexOf('}, [view, MAX_LOCATIONS', spot));
     return `import { dealOverCapText, trimmedToCapText } from '../utils/locationCapText';
-export const seller = (deals: any[], MAX_LOCATIONS: number, isRTL = true) => {
-    const said: string[] = [], window: any = {}, productsTab = 'active', currentCandidateKey = 'main', chipId = (c: any) => c.id;
+export const seller = (deals: any[], MAX_LOCATIONS: number, isRTL = true, userType = 'seller') => {
+    const user: any = { userType }, said: string[] = [], window: any = {}, productsTab = 'active', currentCandidateKey = 'main', mainName = 'primary', chipId = (c: any) => c.id;
     let view = 'products', editingDealId: string | null = null, extraLocKeys: string[] = [], mergedLocationChips: any[] = [];
     const _trimNoticeRef: any = { current: null }, _skipTrimNoticeRef: any = { current: null };
     const customAlert = async (m: string) => { said.push(m); }, setView = (v: string) => { view = v; }, setOriginTab = (_: string) => {};
-    const setEditingDealId = (id: string) => { editingDealId = id; }, setExtraLocKeys = (v: string[]) => { extraLocKeys = v; };
+    const begin = (_: any) => {}, setEditingDealId = (id: string) => { editingDealId = id; }, setExtraLocKeys = (v: string[]) => { extraLocKeys = v; };
     ${cut('const handleEdit = (deal: Deal, forceOrigin?', 'setEditingDealId(deal.id);').replace('deal: Deal', 'deal: any')}
         mergedLocationChips = deal.extras.map((id: string) => ({ id, key: id })); setExtraLocKeys([...deal.extras]);
     };
@@ -86,20 +86,23 @@ const cases = async (patched = {}) => {
     const app = src(APP).replace(/^\s*\/\/.*$/gm, '');
     return {
         store: plain.length === 2 && store.every(says),
-        told: told.length === 3 && after.every(silent),
+        told: told.length === 4 && after.every(silent),
         each: twice.slice(0, 3).every(says) && twice[3].kept === 2 && twice[3].said.length === 0,
         leak: silent(first) && says(other) && says(again) && says(fresh),
         acted: acted.said.length === 1 && acted.kept === 3 && acted.said[0].includes('منشور في 6 مواقع') && acted.said[0].includes('أول 3 مواقع منها') && says(later),
         truth: opened.every(([n, ar, r]) => r.kept === n && r.said.length === 1 && !/أزل المواقع|remove the extra/i.test(r.said[0])
             && r.said[0].includes(ar ? { 1: 'موقعه الأساسي وحده', 2: 'أول موقعين منها', 3: 'أول 3 مواقع منها', 5: 'أول 5 مواقع منها' }[n] : { 1: 'only its main location selected', 2: 'the first 2 locations selected', 3: 'the first 3 locations selected', 5: 'the first 5 locations selected' }[n])),
+        // المديرُ بلا سقف: لا يُنزع من عرضه موقعٌ، ولا يُقال له شيء (v17.54)
+        admin: ['A', 'B', 'C'].every((id) => { const d = deals.find((x) => x.id === id), x = seller(deals, 3, true, 'admin').edit(id); return x.kept === d.extras.length + 1 && x.said.length === 0; }),
         mine: at(1) === 1 && at(6) === 6 && same(both(1), full) && same(both(3), full) && same(both(6), over) && same([locationLimitText(raw, true)], [cap.capFullText(3, true)]),
         wired: [/\? locationLimitText\(msg, language === 'ar', dealLocationCount\(deal\)\)/, /publishErrorMessage\(`[^`]+`, language === 'ar', dealLocationCount\(deal\)\)/].every((re) => re.test(app)),
     };
 };
 const NAMES = {
-    store: '① «تعديل» من صفحة المتجر يقول ما نُزع من العرض', told: '① ومن قيل له السببُ هناك لا يُعاد عليه، في المواضع الثلاثة',
+    store: '① «تعديل» من صفحة المتجر يقول ما نُزع من العرض', told: '① ومن قيل له السببُ هناك لا يُعاد عليه، في المواضع الأربعة',
     each: '② وكلُّ فتحٍ يقوله مرّةً، وعرضٌ داخل السقف لا يُمسّ ولا يُقال عنه شيء', leak: '② وصمتُ فتحٍ لا يعبر إلى عرضٍ آخر ولا إلى الفتح التالي ولا إلى عرضٍ جديد',
     acted: '③ والتفعيلُ رسالةٌ واحدة، والفتحُ بعده يقول من جديد', truth: '③ وما تقوله الرسالةُ هو ما يجده في النموذج، لكلّ سقفٍ وبلغتين',
+    admin: '③ والمديرُ بلا سقف: عرضُه بمواقعه كلِّها',
     mine: '④ وعرضٌ في موقعٍ واحدٍ لا يُقال عنه إنه منشورٌ في أربعة', wired: '④ والحفظُ والنشرُ يمرّران مواقعَ العرض نفسِه',
 };
 
@@ -115,6 +118,7 @@ const NAMES = {
         on(DASH, 'الصمتُ يبقى للعرض نفسِه في كلّ فتح', '_skipTrimNoticeRef.current = _trimNoticeRef.current = null;', '_trimNoticeRef.current = null;', ['leak', 'acted']),
         on(DASH, 'فتحٌ ثانٍ للعرض نفسِه صامت (كما كان)', '_skipTrimNoticeRef.current = _trimNoticeRef.current = null;', '_skipTrimNoticeRef.current = null;', ['each']),
         on(DASH, 'الصمتُ لأيّ عرضٍ كان', 'if (editingDealId && _skipTrimNoticeRef.current === editingDealId) return;', 'if (_skipTrimNoticeRef.current) return;', ['leak']),
+        on(DASH, 'والمديرُ يُنزع من عرضه كغيره', "if (user?.userType === 'admin') return;", '', ['admin']),
         on(DASH, 'والتفعيلُ يقولها مرّتين', '_skipTrimNoticeRef.current = deal.id;   //', '//', ['acted', 'truth']),
         on(ACTS, 'رابطٌ منها بلا علامة', '&source=store&told=1`);\n            return null;', '&source=store`);\n            return null;', ['told', 'leak']),
         on(CAP, 'يُقال له «أزل» والنموذجُ أزال (كما كان)', "وفيها ${cap === 1 ? 'موقعه الأساسي وحده' : `أول ${placesText(cap, true, true)} منها`}. راجع", 'أزل المواقع الزائدة وراجع', ['acted', 'truth']),
@@ -125,7 +129,7 @@ const NAMES = {
         on(APP, 'والحفظُ لا يعدّ مواقعَ العرض', "? locationLimitText(msg, language === 'ar', dealLocationCount(deal))", "? locationLimitText(msg, language === 'ar')", ['wired']),
         on(APP, 'ولا النشر', "language === 'ar', dealLocationCount(deal));\n            if (known)", "language === 'ar');\n            if (known)", ['wired']),
     ]) await run();
-    check('عددُ الفحوص', Object.keys(real).length === 8);
+    check('عددُ الفحوص', Object.keys(real).length === 9);
     console.log(fail ? `\n❌ عرضٌ فوق السقف: ${pass} نجح · ${fail} فشل` : `\n✅ عرضٌ فوق السقف: ${pass} نجح · ${fail} فشل`);
     process.exitCode = fail ? 1 : 0;
 })().catch((e) => { console.error(e); process.exitCode = 1; });

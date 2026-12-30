@@ -143,45 +143,25 @@ export const userRepository = {
     //    لكلّ من ليس أدمناً أعلى). الكاتبُ الآن `patchProfile` في `profileWrite.ts`.
 
     /**
-     * Fetch favorites from Supabase `favorites` table first,
-     * falling back to user_metadata, then localStorage
+     * المفضّلةُ من جدولها. `null`: تعذّر السؤال، فما على الشاشة ونسخةُ الجهاز كما هما — وكانت تعود `[]`
+     * فيُقال «لم تحفظ أي عرض بعد» لمن انقطع عنه الإنترنت، وتُمحى نسختُه المحفوظة (v17.54).
      */
-    getFavorites: async (): Promise<string[]> => {
+    getFavorites: async (uid: string): Promise<string[] | null> => {
         try {
             // getSession() reads the in-memory/localStorage session — no
             // network. getUser() round-trips to the GoTrue /user endpoint
             // every call; this runs on every cold load and every focus
             // re-sync, so that round-trip was pure latency.
             const { data: { session } } = await supabase.auth.getSession();
-            const sUser = session?.user;
-            if (sUser) {
-                // Try the dedicated favorites table first (skip if table doesn't exist)
-                try {
-                    const { data: favRows, error } = await supabase
-                        .from('favorites')
-                        .select('deal_id')
-                        .eq('user_id', sUser.id);
-
-                    // 🪤 v14.63 — كان الشرط `favRows.length > 0`: من أزال **آخر**
-                    // مفضلة له يسقط إلى نسخة `user_metadata` القديمة فتعود
-                    // مفضلاته المحذوفة عند أول تحديث. الجدول هو الحقيقة،
-                    // والمصفوفة الفارغة **جوابٌ صحيح** لا غيابُ جواب.
-                    if (!error && favRows) {
-                        return favRows.map(r => r.deal_id);
-                    }
-                } catch (tableError) {
-                    console.warn('Favorites table not available, skipping remote favorites fetch');
-                }
-
-                // Fallback to user_metadata
-                if (sUser.user_metadata?.favorites) {
-                    return sUser.user_metadata.favorites;
-                }
-            }
+            if (session?.user?.id !== uid) return null;
+            const { data, error } = await supabase.from('favorites').select('deal_id').eq('user_id', uid);
+            // 🪤 v14.63 — والمصفوفةُ الفارغة جوابٌ صحيح: من أزال آخرَ مفضّلةٍ له لا تعود إليه من نسخةٍ أقدم.
+            if (!error) return (data || []).map(r => r.deal_id);
+            console.warn('Failed to fetch remote favorites:', error.message);
         } catch (e) {
-            console.error('Failed to fetch remote favorites', e);
+            console.warn('Failed to fetch remote favorites', e);
         }
-        return [];
+        return null;
     },
 
     /**
@@ -194,18 +174,17 @@ export const userRepository = {
      * وقاعدة المشروع أن كل كتابة تُثبَت بـ`.select()` وعدد صفوف، لأن ما ترفضه
      * RLS يعود بـ`error = null` وصفر صفوف.
      */
-    addFavorite: (dealId: string): Promise<boolean> => queueFavorite(dealId, async () => {
+    addFavorite: (uid: string, dealId: string): Promise<boolean> => queueFavorite(dealId, async () => {
         try {
             const { data: { session } } = await supabase.auth.getSession();
-            const userId = session?.user?.id;
-            if (!userId) return false;
+            if (session?.user?.id !== uid) return false;      // حسابٌ خرج والضغطةُ في الطابور
             // 🪤 لا `upsert` هنا: PostgREST يترجمها إلى `ON CONFLICT DO UPDATE`،
             // و`public.favorites` **بلا سياسة UPDATE** — فإعادة حفظ صفٍّ قائم
             // كانت سترفضها RLS. الإدراج المباشر يكفي، و«مكرّر» (23505) معناه
             // أن المطلوب حاصلٌ أصلاً فهو نجاح لا فشل.
             const { data, error } = await supabase
                 .from('favorites')
-                .insert({ user_id: userId, deal_id: dealId })
+                .insert({ user_id: uid, deal_id: dealId })
                 .select('deal_id');
             if (error) {
                 if (error.code === '23505') return true;
@@ -216,48 +195,52 @@ export const userRepository = {
         } catch (e) { console.warn('addFavorite failed', e); return false; }
     }),
 
-    removeFavorite: (dealId: string): Promise<boolean> => queueFavorite(dealId, async () => {
+    removeFavorite: (uid: string, dealId: string): Promise<boolean> => queueFavorite(dealId, async () => {
         try {
             const { data: { session } } = await supabase.auth.getSession();
-            const userId = session?.user?.id;
-            if (!userId) return false;
+            if (session?.user?.id !== uid) return false;
             const { data, error } = await supabase
                 .from('favorites').delete()
-                .eq('user_id', userId).eq('deal_id', dealId)
+                .eq('user_id', uid).eq('deal_id', dealId)
                 .select('deal_id');
             if (error) { console.warn('removeFavorite:', error.message); return false; }
-            return (data?.length ?? 0) > 0;
+            if (data?.length) return true;
+            // لم يُحذف صفّ: أُزيل من قبلُ (من جهازٍ آخر) وهو المطلوب، أو رفضته القاعدةُ فبقي (v17.54)
+            const { data: left, error: unread } = await supabase.from('favorites').select('deal_id').eq('user_id', uid).eq('deal_id', dealId);
+            return !unread && !left?.length;
         } catch (e) { console.warn('removeFavorite failed', e); return false; }
     }),
 
-    /** دمج مفضلة الزائر في حسابه عند أول دخول — بلا أن يضيع ما حفظه قبل التسجيل. */
-    mergeFavorites: async (ids: string[]): Promise<void> => {
-        if (!ids.length) return;
-        try {
-            const { data: { session } } = await supabase.auth.getSession();
-            const userId = session?.user?.id;
-            if (!userId) return;
-            // `ignoreDuplicates` ⇒ `ON CONFLICT DO NOTHING`: لا حاجة لسياسة UPDATE.
-            // وصفٌّ يشير إلى عرضٍ حُذف يُسقط الدفعة كلها بمفتاحٍ أجنبي، فنُدرج
-            // واحداً واحداً: ما ينجح يُحفظ، وما يفشل لا يُسقط الباقي.
-            const rows = ids.map(deal_id => ({ user_id: userId, deal_id }));
-            const { error } = await supabase.from('favorites')
-                .upsert(rows, { onConflict: 'user_id,deal_id', ignoreDuplicates: true });
-            if (error) {
-                for (const r of rows) {
-                    await supabase.from('favorites')
-                        .upsert(r, { onConflict: 'user_id,deal_id', ignoreDuplicates: true });
-                }
-            }
-        } catch (e) { console.warn('mergeFavorites failed', e); }
+    /**
+     * ما حفظه زائراً يُكتب في حسابه. يعود بما لا يُرسل ثانيةً: وصل، أو رفضه الخادمُ نهائيّاً (عرضٌ حُذف). و`owed` ما بقي عليه
+     * **الآن**: ما أزاله صاحبُه والإرسالُ في الطريق لا يُكتب بعدها (v17.54).
+     */
+    mergeFavorites: async (uid: string, owed: () => string[]): Promise<{ kept: string[]; refused: string[] }> => {
+        const write = async (ids: string[]): Promise<'kept' | 'refused' | 'later'> => {
+            const ac = new AbortController(), timer = setTimeout(() => ac.abort(), 20_000);
+            try {
+                const { data: { session } } = await supabase.auth.getSession();
+                if (session?.user?.id !== uid) return 'later';
+                // `ignoreDuplicates` ⇒ `ON CONFLICT DO NOTHING`: لا حاجة لسياسة UPDATE.
+                const { error } = await supabase.from('favorites')
+                    .upsert(ids.map(deal_id => ({ user_id: uid, deal_id })), { onConflict: 'user_id,deal_id', ignoreDuplicates: true })
+                    .abortSignal(ac.signal);
+                return !error ? 'kept' : /^(22|23|42|P0)/.test(error.code || '') ? 'refused' : 'later';
+            } catch (e) { console.warn('mergeFavorites failed', e); return 'later'; } finally { clearTimeout(timer); }
+        };
+        const ids = owed(), together = ids.length ? await write(ids) : 'later';
+        if (together !== 'refused') return { kept: together === 'kept' ? ids : [], refused: [] };
+        // صفٌّ يشير إلى عرضٍ حُذف يُسقط الدفعة كلها بمفتاحٍ أجنبي، فنُدرج واحداً واحداً: ما يفشل لا يُسقط الباقي.
+        const done: Record<'kept' | 'refused' | 'later', string[]> = { kept: [], refused: [], later: [] };
+        for (const id of ids) if (owed().includes(id)) done[await write([id])].push(id);
+        return done;
     },
 
     /**
      * Count how many users follow a given store. Uses the array-contains
-     * operator on users.followed_merchants. Falls back to 0 on error so the
-     * UI never shows a fake number.
+     * operator on users.followed_merchants. `null`: تعذّر السؤال — وكان صفراً، فيُقرأ «بلا متابعين».
      */
-    getFollowerCount: async (storeId: string): Promise<number> => {
+    getFollowerCount: async (storeId: string): Promise<number | null> => {
         // v11.43: via SECURITY DEFINER RPC — the users RLS policy no longer lets
         // anon/buyers be counted directly (PII lockdown), so a table read would
         // under-count. The RPC counts buyers who follow this store safely.
@@ -269,7 +252,7 @@ export const userRepository = {
             return Number(data) || 0;
         } catch (e) {
             console.warn('Follower count fetch failed:', e);
-            return 0;
+            return null;
         }
     },
 
@@ -284,7 +267,7 @@ export const userRepository = {
      *    وهذه الدالّةُ لا تُبلّغ عن الفشل: على من أطلق الكتابةَ أن ينتظرها
      *    بنفسه، فيصلَ فشلُها المراقبةَ كما كان.
      */
-    followerCountAfter: async (storeId: string, write: PromiseLike<unknown>): Promise<number> => {
+    followerCountAfter: async (storeId: string, write: PromiseLike<unknown>): Promise<number | null> => {
         await Promise.resolve(write).then(() => undefined, () => undefined);
         invalidateAsyncMemo(followerCountKey(storeId));
         return userRepository.getFollowerCount(storeId);

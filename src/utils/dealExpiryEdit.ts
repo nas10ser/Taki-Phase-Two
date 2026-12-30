@@ -14,7 +14,8 @@
  */
 import type { Deal } from '../data/mock';
 import { dealExpiryTs, isDealExpiredByTime } from './helpers';
-import { isDealSoldOut } from './dealAvailability';
+import { partsGone, refreshDealLifespan } from './dealRenewal';
+import { stockGap, type OpenHold } from './dealLiveStock';
 
 const MINUTE = 60 * 1000;
 /** افتراضُ `isDealExpiredByTime` نفسُه لصفٍّ قديمٍ بلا مدّة. */
@@ -24,7 +25,7 @@ export type ExpiryType = NonNullable<Deal['expiryType']>;
 /** ما يحدّد عمرَ العرض — يُكتب معاً أو يبقى معاً. */
 export type DealSpan = Pick<Deal, 'createdAt' | 'startsAt' | 'expiresInMinutes' | 'expiryType' | 'expiryDate'>;
 
-/** الوقتُ باقٍ؟ (وما لم يبدأ بعدُ باقٍ كذلك) — والكمّيةُ سؤالٌ آخر: `stockGap`. */
+/** الوقتُ باقٍ؟ (وما لم يبدأ بعدُ باقٍ كذلك) — والكمّيةُ سؤالٌ آخر: `stockGap` في `dealLiveStock.ts`. */
 export const isSpanRunning = (deal: Deal): boolean => !isDealExpiredByTime(deal);
 
 /**
@@ -119,25 +120,11 @@ export const fullStock = (deal: Deal): Stock =>
     deal.quantity === 'unlimited' ? 'unlimited' : (deal.onHand ?? deal.quantity);
 
 /**
- * ما يُكتب من الكمّية بعد حفظٍ أُبقيت فيه المدّة. ما لم يلمسه التاجر (`next` هو
- * ما فُتح عليه النموذج) يُكتب كما هو **الآن** لا كما كان عند الفتح — وإلّا أعاد
- * حفظُ صورةٍ ما بيع أثناء الكتابة — وتبقى الكمّيةُ الأولى التي يُعيدها «تجديد».
+ * الكمّيةُ بعد حفظٍ أُبقيت فيه المدّة. ما لم يلمسه التاجر (`next` كمّيةُ العرض حين فُتح) تبقى معه الكمّيةُ الأولى التي
+ * يُعيدها «تجديد»، وما كتبه يصير هو الأولى. وما بيع أثناء الكتابة لا يعود: يُكتب الفرقُ عمّا فُتح وحده (`dealRow.ts`).
  */
-export const keptStock = (deal: Deal, opened: Stock | null, next: Stock): { quantity: Stock; initialQuantity: Stock } =>
-    next === opened
-        ? { quantity: fullStock(deal), initialQuantity: deal.initialQuantity ?? fullStock(deal) }
-        : { quantity: next, initialQuantity: next };
-
-/**
- * عرضٌ نفدت كمّيتُه يُحفظ بكمّيةٍ لا تُعيده إلى البيع: يُرجع عددَ المحجوز منها
- * (صفرٌ إن بيعت كلُّها)، أو `null` إن كانت الكمّيةُ الجديدة تكفي أو لم ينفد أصلاً.
- * و«نفد» الذي رفعه التاجرُ بيده ليس هنا: يُسأل عنه، ولا يُمنع به الحفظ.
- */
-export const stockGap = (deal: Deal | null | undefined, next: Stock): number | null => {
-    if (!deal || next === 'unlimited' || !isDealSoldOut({ ...deal, soldOut: false })) return null;
-    const held = Math.max(0, (deal.onHand ?? 0) - (Number(deal.quantity) || 0));
-    return next <= held ? held : null;
-};
+export const keptStock = (deal: Deal, next: Stock): { quantity: Stock; initialQuantity: Stock } =>
+    ({ quantity: next, initialQuantity: next === fullStock(deal) ? deal.initialQuantity ?? next : next });
 
 // ── ما يُقال للتاجر (نفسُ النصّ في السطر الظاهر وفي رسالة الرفض) ─────────────
 export const endedWhileEditingText = (isRTL: boolean): string => (isRTL
@@ -155,9 +142,27 @@ export const stockGapText = (held: number, isRTL: boolean): string => {
         : '📦 This offer is out of stock. Enter the new stock, then save, to bring it back to buyers.';
 };
 
-export const zeroStockText = (isRTL: boolean): string => (isRTL
-    ? '📦 الكمية صفر. اكتب كمية أكبر، أو اختر «لامحدود».'
-    : '📦 The stock is zero. Enter a higher number, or tick “Unlim”.');
+/** أزال التاجرُ مكاناً فيه محجوز، وبقي للعرض مكانٌ واحد. */
+export const awayHeldText = (held: number, isRTL: boolean): string => (isRTL
+    ? `📦 في الموقع الذي أزلته كمية محجوزة لم تُسلَّم بعد (${held})، وتُطرح من كمية هذا العرض.`
+    : `📦 The location you removed still has reserved stock that has not been handed over (${held}). It is taken out of this offer’s stock.`);
+
+export const partsGoneText = (isRTL: boolean): string => (isRTL
+    ? '📦 نفدت كمّيات هذا العرض كلُّها. اكتب الكميات الجديدة ثم احفظ، ليعود إلى المشترين.'
+    : '📦 Everything in this offer is out of stock. Enter the new stock, then save, to bring it back to buyers.');
+
+/** ما يمنع «تجديداً» بضغطةٍ من أن يُعيد العرضَ إلى البيع، فيُفتح نموذجُه ليُكتب العدد: نفدت أجزاؤه، أو كلُّ ما يُستعاد محجوز. */
+export const renewalStop = (deal: Deal, isRTL: boolean, read?: OpenHold[]): string | null => {
+    if (partsGone(deal)) return partsGoneText(isRTL);
+    const held = stockGap(deal, refreshDealLifespan(deal, true), deal, read);
+    return held === null ? null : stockGapText(held, isRTL);
+};
+
+/** `ofTypes`: الكمّيةُ مجموعُ الأنواع، فلا خانةَ «لامحدود» أمام التاجر. */
+export const zeroStockText = (isRTL: boolean, ofTypes = false): string => (ofTypes
+    ? (isRTL ? '📦 كل الأنواع كميتها صفر. اكتب كمية لنوع واحد على الأقل.' : '📦 Every version has zero stock. Enter a quantity for at least one version.')
+    : isRTL ? '📦 الكمية صفر. اكتب كمية أكبر، أو اختر «لامحدود».'
+        : '📦 The stock is zero. Enter a higher number, or tick “Unlim”.');
 
 export const backOnSaleAsk = (isRTL: boolean): string => (isRTL
     ? 'هذا العرض موسوم «نفد».\nهل عادت الكمية؟\n\n«موافق» يُعيده إلى البيع، و«إلغاء» يحفظ التعديل ويُبقيه «نفد».'

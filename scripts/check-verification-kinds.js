@@ -97,7 +97,7 @@ console.log('\nتوثيقُ التجّار — الأنواعُ وشروطُها
     check('حفظُ السياسة يكتب `kinds` مع البقيّة', !!m && /kinds:\s*next\.kinds/.test(m[1]),
         'بلا هذا السطر يمحو أيُّ حفظٍ للوضعِ مفاتيحَ الأنواع ويُعيدها كلَّها مفتوحة');
     check('والمفاتيحُ الثلاثةُ تُقرأ بـ`!== false` لا `=== true`',
-        /cr:\s*v\?\.kinds\?\.cr !== false/.test(pol),
+        /cr:\s*v\.kinds\?\.cr !== false/.test(pol),
         'بـ`=== true` يصير المفتاحُ الغائبُ «مطفأ» فيُغلق التوثيقُ عند أوّل قراءة');
     check('وشاشةُ التاجر تقرؤها بنفس القاعدة',
         /cr:\s*d\?\.kinds\?\.cr !== false/.test(strip(R('src/repositories/verificationRepository.ts'))),

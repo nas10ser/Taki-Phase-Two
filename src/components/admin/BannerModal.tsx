@@ -1,5 +1,6 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { supabase } from '../../services/supabaseClient';
+import { useStoreDeals } from '../../hooks/useStoreDeals';
 import { useApp } from '../../context/AppContext';
 import { useEscClose } from '../../hooks/useEscClose';
 import { useBackClose } from '../../hooks/useBackClose';
@@ -73,6 +74,7 @@ export const BannerModal: React.FC<{
         return stores.filter(s => s.name.toLowerCase().includes(q)).slice(0, 8);
     }, [stores, storeQuery]);
 
+    useStoreDeals(form.store_id || undefined);   // عروضُ المتجر المختار كلُّها: القائمةُ المشتركة قد لا تحوي القديمَ منها (v17.54)
     const storeDeals = useMemo(() => {
         if (!form.store_id) return [];
         return deals.filter(d => d.storeId === form.store_id && d.status === 'active');

@@ -32,17 +32,24 @@ export const locKey = (locationId?: string | null, lat?: number | null, lng?: nu
     return `geo:${rl},${rg}`;
 };
 
-/** عدد المواقع المتميّزة التي يغطيها العرض (الأساسي + فروع النشر المتعدد). */
-export const dealLocationCount = (deal: Deal): number => {
-    const keys = new Set<string>();
-    keys.add(locKey(deal.locationId, deal.mapLocation?.lat, deal.mapLocation?.lng));
-    const locs = Array.isArray((deal as any).locations) ? (deal as any).locations : [];
-    for (const l of locs) {
-        if (!l || l.id === 'primary') continue;
-        keys.add(locKey(l.locationId, l.lat, l.lng));
-    }
-    return keys.size;
+/** مفاتيحُ مواقع العرض المتميّزة: الأساسيُّ وفروعُ «انشر نفس العرض في عدة مواقع». */
+export const dealPlaceKeys = (deal: Pick<Deal, 'locationId' | 'mapLocation' | 'locations'>): string[] => {
+    const extra = Array.isArray(deal.locations) ? deal.locations : [];
+    return [...new Set([
+        locKey(deal.locationId, deal.mapLocation?.lat, deal.mapLocation?.lng),
+        ...extra.filter((l) => l && l.id !== 'primary').map((l) => locKey(l.locationId, l.lat, l.lng)),
+    ])];
 };
+
+/** عددُها. */
+export const dealLocationCount = (deal: Deal): number => dealPlaceKeys(deal).length;
+
+/** لكلّ نوعٍ كمّيتُه أو لكلّ موقع: مجموعُها كمّيةُ العرض، ولا يُحفظ لكلّ جزءٍ كم كان فيه أوّلاً. */
+const stockParts = (deal: Deal): (number | undefined)[] =>
+    (deal.locQtyMode === 'per_location' ? (deal.locations || []).map((l) => l.quantity) : (deal.variants || []).map((v) => v.qty));
+
+/** نفدت كلُّها ⇒ التجديدُ بضغطةٍ يعيد عرضاً لا يُحجز منه شيء: تُطلب الكمّياتُ الجديدة. */
+export const partsGone = (deal: Deal): boolean => { const parts = stockParts(deal); return parts.length > 0 && parts.every((n) => n === 0); };
 
 /**
  * يُجهّز العرض للتجديد: يُعيد بدء عمره من الآن بنفس المدة الأصلية، ويعيد
@@ -69,7 +76,8 @@ export const refreshDealLifespan = (deal: Deal, restoreQuantity: boolean): Deal 
         next.expiryDate = `${y}-${m}-${d}`;   // محلي — toISOString يرجع يوماً للوراء
     }
 
-    if (restoreQuantity) {
+    const parts = stockParts(deal);
+    if (restoreQuantity && !(parts.length && parts.every((n) => typeof n === 'number'))) {   // وما كمّيتُه مجموعُ أجزائه تبقى مجموعَها
         next.quantity = deal.initialQuantity !== undefined
             ? deal.initialQuantity
             : (deal.quantity === 0 ? 10 : deal.quantity);
@@ -119,8 +127,8 @@ export const fetchStoreMaxBranches = async (storeId: string): Promise<number | n
  *    شيئاً في القاعدة. الكاتبُ الوحيد هو `merchant_set_sold_out` — نفسُ
  *    النداء الذي يستعمله زرُّ «نفد/أعِده».
  *
- * 🪤 ويُنادى **قبل** الحفظ لا بعده: `updateDeal` تُعيد قراءةَ الصفّ بعد
- *    نجاحها، فإطفاءٌ بعدها يترك الحالةَ المحلّيةَ على القيمة القديمة.
+ * 🪤 ويُنادى **قبل** أن يُعاد قراءةُ الصفّ: عند التجديد قبل `updateDeal`، وعند حفظ النموذج
+ *    داخل `dealRepository.update` بعد أن يُقبل التعديل (v17.54) — فلا يعود إلى البيع بسعرٍ قديم.
  * 🪤 ويُطفأ عند **التجديد** وحده (الذي يُعيد الكمّية). أمّا استئنافُ عرضٍ
  *    أوقفه التاجر فلا يُلغي مفتاحاً رفعه بنفسه — له زرُّه الصريح.
  */

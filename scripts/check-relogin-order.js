@@ -212,13 +212,14 @@ if (ctx) {
         // 🪤 v17.32 — ثلاثةٌ لا أربعة: أُزيل جلبُ المتابعات (`getFollowedMerchants` كانت تُعيد `[]` عند
         //    التعذّر فتمحو متابعاتِ الخادم عند أوّل كتابة) — والمتابعاتُ تصل مع صفّ الحساب (`listsLoaded`).
         check('④و وكلُّ جلبٍ في الخلفية يسأل `isCurrent()` قبل أن يكتب',
-            thenLines.length >= 3 && unguarded.length === 0,
+            // v17.54 — والإشعاراتُ تُسلَّم السؤالَ إلى قائمتها (`useNotifList.load` — تجرّبه test-notif-delete.js)
+            thenLines.length >= 2 && /notifList\.load\(uid, isCurrent\)/.test(h) && unguarded.length === 0,
             unguarded.length ? `بلا سؤال: ${unguarded.map((l) => l.trim().slice(0, 70)).join(' | ')}` : `وُجد ${thenLines.length} فقط`);
-        check('④ز والمفضلةُ تأخذ `isCurrent`', /hydrateFavorites\(uid, isCurrent\)/.test(h),
+        check('④ز والمفضلةُ تتبع الحسابَ الظاهر من نفسها (`hooks/useFavorites.ts`)', /= useFavorites\(user\?\.id\);/.test(ctx) && !/saved\.(?:load|follow)\(/.test(h),
             'مفضلةُ حسابٍ خرج تُرسم بعد خروجه');
     }
-    check('④ح و`hydrateFavorites` تسأل قبل أن تكتب',
-        /const f = await userRepository\.getFavorites\(\);\s*\n\s*if \(!isCurrent\(\)\) return;/.test(ctx),
+    check('④ح و`useFavorites` تسأل قبل أن تكتب (تجرّبه test-favorites.js)',
+        /const ids = await userRepository\.getFavorites\(uid\);\s*\n\s*if \(now\.current\.uid !== uid /.test(read('src/hooks/useFavorites.ts') || ''),
         'المعاملُ مُمرَّرٌ ولا يُستعمل');
 }
 
