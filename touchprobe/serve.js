@@ -25,7 +25,11 @@ const say = (what) => { t0 = t0 || Date.now(); console.log(`${((Date.now() - t0)
 const page = () => {
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
     if (!/<body[\s>]/i.test(html)) throw new Error('لا <body> في index.html');
-    return html.replace(/<body([^>]*)>/i, (tag) => `${tag}<script src="/touch-probe.js"></script>`);
+    // 🪤 سفاري يطبّق upgrade-insecure-requests على 127.0.0.1 أيضاً (وكروم يستثنيه): يطلب كلَّ ملفٍّ بـhttps من خادمٍ بلا شهادة، فلا يصل
+    //    إلا الصفحةُ ويبقى شعارُ البداية. والموقعُ الحيُّ كلُّه https فلا يمسّه ذلك.
+    const bare = html.replace(/;?\s*upgrade-insecure-requests/g, '');
+    if (/upgrade-insecure-requests/.test(bare)) throw new Error('بقيت upgrade-insecure-requests في الصفحة');
+    return bare.replace(/<body([^>]*)>/i, (tag) => `${tag}<script src="/touch-probe.js"></script>`);
 };
 
 http.createServer((req, res) => {
