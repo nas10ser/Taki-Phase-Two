@@ -2782,7 +2782,7 @@ const SellerDashboard: React.FC = () => {
                     <SellerSetupCards
                         userId={user.id} isRTL={isRTL} onAlert={customAlert}
                         workingHours={myWorkingHours} hoursSaving={hoursSaving}
-                        onSaveHours={handleSaveHours} locked={verifyLocked}
+                        onSaveHours={handleSaveHours} locked={verifyLocked} inSeason={seasonTag || myDeals.some(d => !!d.seasonId && d.seasonId === platformSettings.seasonCampaign?.seasonId)}
                     />
                 )}
                 {view === 'form' && !subscriptionEnded ? (
@@ -4111,8 +4111,8 @@ const SellerDashboard: React.FC = () => {
                                             {seasonTag && camp?.publicFrom && camp?.publicTo && (
                                                 <div style={{ fontSize: '0.75rem', color: 'var(--primary)', fontWeight: 800, marginTop: 4 }}>
                                                     {isRTL
-                                                        ? `⏳ ينتهي عرضك حصراً بين ${camp.publicFrom} و ${camp.publicTo} — والمدة داخلها حرة (يوم، أسبوع…).`
-                                                        : `⏳ Deal must end between ${camp.publicFrom} and ${camp.publicTo}.`}
+                                                        ? `⏳ ينتهي عرضك حصراً بين ${camp.publicFrom} و ${camp.publicTo} — والمدة داخلها حرة (يوم، أسبوع…). ولا يبقى حجز الاستلام عليه بعد آخر يوم في الموسم، ومهلته تحددها أعلى الصفحة في «عروض ${campSeason.ar}».`
+                                                        : `⏳ Deal must end between ${camp.publicFrom} and ${camp.publicTo}. Its pickup bookings are not held past the last day of the season; set their window at the top of this page, under “${campSeason.en} deals”.`}
                                                 </div>
                                             )}
                                         </div>

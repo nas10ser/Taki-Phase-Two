@@ -94,7 +94,7 @@ const APP_URL                  = (() => {
 })();
 const BOT_MODE                 = (process.env.BOT_MODE || 'webhook').toLowerCase();
 const PORT                     = process.env.PORT || 3000;
-const BOT_VERSION              = '17.59.0';
+const BOT_VERSION              = '17.61.0';
 
 // ── Clients ───────────────────────────────────────────────────────────────────
 // Attach the shared bot gateway secret to EVERY PostgREST/RPC request. The DB
@@ -1756,7 +1756,7 @@ async function bookConfirm(ctx, s) {
         m += '\n' + md(tr('dlv_pickup_line'));
     }
     m += tr('q1112_total_line', money(total), DIV);
-    const HH = await HOLDS.forStore(d.store_id);   // v15.43 — مهلةُ هذا المتجر
+    const HH = await HOLDS.forDeal(d);   // v15.43 — مهلةُ هذا المتجر، و(v17.61) لعرض الموسم مهلتُه
     // قرب الإغلاق → تحذيرٌ لمن تنتهي مهلتُه قبل أن يفتح المتجرُ ثانيةً.
     if (!isDlv && HRS.closesOnPickup(d.working_hours, os, HH)) {
         m += tr('q1115_closing_soon_warn', md(HRS.fmtMins(os.closes_in_min)), DIV);
@@ -1768,7 +1768,7 @@ async function bookConfirm(ctx, s) {
     const hLang = I18N.lang();
     const hNom = md(HOLDS.label(isDlv ? HH.delivery : HH.pickup, hLang));
     m += isDlv ? tr('dlv_duration_disclaimer', hNom, DIV)
-               : HH.until ? tr('hold_until_disclaimer', md(HOLDS.momentLabel(HH.until, hLang)), DIV)
+               : HH.until ? tr('hold_until_disclaimer', md(HOLDS.untilLabel(HH, hLang)), DIV)
                : tr('q1118_booking_duration_disclaimer', hNom, md(HOLDS.labelGen(HH.pickup, hLang)), DIV);
     // v14.18 — سياسة التاجر تُقرأ **قبل** التأكيد لا بعده. مقتطعة هنا، وكاملة
     // في بطاقة المتجر. صفحة الاسترداد تَعِد المشتري بأن يجدها في الموضعين.

@@ -46,6 +46,7 @@ import { CampaignModal, RECURRENCE_LABELS } from '../../components/admin/Campaig
 import { fieldStyle, labelStyle, hintStyle, AUDIENCE_LABELS, Field,
          modalShell, modalHead, modalFoot, toLocalDateInput } from '../../components/admin/modalKit';
 import { arCount } from '../../utils/arPlural';
+import { dayLabel, hijriLabel, riyadhMoment } from '../../utils/pickupWindow';
 
 /** «مستخدمان» / «٣ مستخدمين» — لا «2 مستخدم». محرّكُ الجمع واحدٌ (قاعدة v14.92). */
 const USERS = { one: 'مستخدم واحد', two: 'مستخدمان', twoGen: 'مستخدمين', few: 'مستخدمين', many: 'مستخدماً' };
@@ -71,6 +72,12 @@ import {
     AdmCard, AdmSection, AdmPill, AdmEmpty, AdmSkeleton, AdmError, AdmButton,
     AdmSwitch as Sw, AdmSettingRow as SettingRow, admCount, SELLERS, BUYERS, MERCHANTS, SECONDS, BANNERS, ACTIVE_M,
 } from '../../components/admin/ui';
+
+/** آخرُ يومٍ في الموسم كما يقوله الناس: «الاثنين 22 فبراير 2027 (15 رمضان 1448 هـ)». */
+const lastDay = (day: string, ar: boolean): string => {
+    const noon = riyadhMoment(day, '12:00');
+    return noon === null ? day : `${dayLabel(noon, ar)} (${hijriLabel(noon, ar)})`;
+};
 
 // ═══════════════════════════════════════════════════════════════════════════
 // أنماطٌ مشتركة + ترجمة القيم المعروضة
@@ -396,6 +403,7 @@ const AdminTools: React.FC = () => {
             (eff
                 ? `🎨 النافذة العامة مفتوحة الآن — هوية «${s?.ar}» اشتغلت فوراً لجميع المستخدمين.\n\n`
                 : `⏳ الهوية ستشتغل من تلقاء نفسها يوم ${camp.public_from} وتنطفئ بعد ${camp.public_to}.\n\n`) +
+            `🧾 آخر يوم لاستلام عروض الموسم ${lastDay(camp.public_to, true)}: لا يبقى حجزُ استلامٍ جديدٌ عليها بعده، وبقيّة العروض على مهلتها. والحجوزات القائمة تبقى على موعدها.\n\n` +
             'لا تنسَ زر «📣 إشعار التجار» ليعرفوا أن الباب فُتح.'
         );
     };
@@ -429,15 +437,17 @@ const AdminTools: React.FC = () => {
         //    نفسَها بعلامةٍ صريحة (`promo`) فيحجبها حارسُ الدفع عمّن لم يوافق
         //    (بندُ أبل ٤.٥.٤). والنوعُ يبقى `system` كي لا تتغيّر أيقونةُ
         //    الصندوق ولا توجيهُه. وتظهر داخل التطبيق كما كانت.
+        const lastAr = camp.public_to ? ` وآخر يوم لاستلام طلبات عروض الموسم ${lastDay(camp.public_to, true)}.` : '';
+        const lastEn = camp.public_to ? ` The last pickup day for seasonal orders is ${lastDay(camp.public_to, false)}.` : '';
         const { data, error } = await supabase.rpc('admin_broadcast_notification', {
             p_title_ar: `${s.emoji} فُتح باب عروض ${s.ar} لمتجرك!`,
-            p_body_ar: `أضف منتجاتك لصفحة عروض ${s.ar} الحصرية: من لوحة التاجر عند إضافة أو تعديل أي منتج فعّل «شارك في عروض ${s.ar}». باب الإضافة مفتوح من ${camp.seller_from} حتى ${camp.seller_to} فقط.`,
+            p_body_ar: `أضف منتجاتك لصفحة عروض ${s.ar} الحصرية: من لوحة التاجر عند إضافة أو تعديل أي منتج فعّل «شارك في عروض ${s.ar}». باب الإضافة مفتوح من ${camp.seller_from} حتى ${camp.seller_to} فقط.${lastAr}`,
             p_audience: 'sellers',
             p_type: 'system',
             p_meta: {
                 promo: true,
                 title_en: `${s.emoji} ${s.en} deals are open for your store!`,
-                body_en: `Add your products to the exclusive ${s.en} deals page: in your dashboard, when you add or edit a product, turn on “Join ${s.en} deals”. You can add them from ${camp.seller_from} until ${camp.seller_to} only.`,
+                body_en: `Add your products to the exclusive ${s.en} deals page: in your dashboard, when you add or edit a product, turn on “Join ${s.en} deals”. You can add them from ${camp.seller_from} until ${camp.seller_to} only.${lastEn}`,
             },
         });
         setSavingCamp(false);
@@ -1017,7 +1027,7 @@ const AdminTools: React.FC = () => {
                                     )}
                                 </div>
                                 <p style={{ fontSize: '.76rem', lineHeight: 1.85, color: 'var(--adm-fg-2)', margin: '7px 0 12px' }}>
-                                    <b>نافذة التجار:</b> فيها وحدها تظهر للتاجر خانة «شارك في عروض الموسم». <b>النافذة العامة:</b> فيها وحدها تظهر صفحة العروض للمتسوّقين (القائمة الجانبية + زرّ الموسم في البوتين) <b>وتشتغل هوية الألوان والبانر تلقائياً</b> — وتنطفئ كلها بانتهائها بلا أي تدخّل.
+                                    <b>نافذة التجار:</b> فيها وحدها تظهر للتاجر خانة «شارك في عروض الموسم». <b>النافذة العامة:</b> فيها وحدها تظهر صفحة العروض للمتسوّقين (القائمة الجانبية + زرّ الموسم في البوتين) <b>وتشتغل هوية الألوان والبانر تلقائياً</b> — وتنطفئ كلها بانتهائها بلا أي تدخّل. <b>وآخر يومٍ فيها هو آخر يومٍ لاستلام عروض الموسم:</b> لا يختار التاجر لها موعداً بعده، ومهلةٌ أطول منه تنتهي عنده، ويُنبَّه المشتري إلى التاريخ قبل تأكيد حجزه. وبقيّة العروض على مهلتها.
                                 </p>
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
                                     <div>

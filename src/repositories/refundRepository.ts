@@ -78,6 +78,21 @@ export const mapRefundRow = (r: any): BookingRefund | null => r ? ({
     creditNoteNo: r.credit_note_no ?? null,
 }) : null;
 
+/** الموسمُ الجاري، ومهلةُ هذا المتجر لعروضه (v17.61). */
+export interface SeasonWindow {
+    id: string;
+    /** آخرُ لحظةٍ في الموسم: لا يبقى طلبُ استلامٍ على عرضٍ فيه بعدها. */
+    ends: number;
+    /** إلى موعد، أو بالساعات حين لا موعد. */
+    until: number | null;
+    hours: number;
+    /** ما اختاره التاجرُ لعروض الموسم وحدها، ولو مضى موعدُه — لشاشته. */
+    custom: number | null;
+    untilSaved: number | null;
+    /** ساعةُ الخادم ناقصُ ساعة الجهاز لحظةَ الجواب. */
+    skew: number;
+}
+
 /** نتيجةُ `store_policies` — نصُّ السياسة ومهلةُ المتجر الفعّالة معاً. */
 export interface StorePoliciesResult {
     /** `false` = تعذّرت القراءة، لا «لا شيء» (درس v14.18). */
@@ -103,6 +118,8 @@ export interface StorePoliciesResult {
     holdPickupUntilOwn?: boolean;
     /** وأقلُّه — v15.50. الأرضيّةُ إعدادٌ يضبطه المدير، فلا رقمَ في الشاشة. */
     holdMinHours?: number;
+    /** غائبٌ: لا موسمَ الآن، أو خادمٌ لا يعرف مهلتَه بعد. */
+    season?: SeasonWindow;
 }
 
 export const refundRepository = {
@@ -182,8 +199,13 @@ export const refundRepository = {
             // لو كُتبت في الواجهة لصارت نسخةً ثانية تنحرف عن القاعدة.
             const n = (x: any): number | undefined =>
                 (x == null || x === '' || !Number.isFinite(Number(x))) ? undefined : Number(x);
+            const ends = n(d.hold_season_ends), hours = n(d.hold_season_hours);
             return {
                 ok: true,
+                season: d.hold_season_id && ends != null && hours != null ? {
+                    id: String(d.hold_season_id), ends, hours, until: n(d.hold_season_until) ?? null,
+                    custom: n(d.hold_season_custom) ?? null, untilSaved: n(d.hold_season_until_saved) ?? null, skew: (n(d.hold_season_now) ?? Date.now()) - Date.now(),
+                } : undefined,
                 refundPolicy: d.refund_policy || undefined,
                 storeTerms: d.store_terms || undefined,
                 holdPickupHours: n(d.hold_pickup_hours),
@@ -208,15 +230,17 @@ export const refundRepository = {
      * 🔴 v17.57 — ونداءٌ لكلّ مهلةٍ وحدَها (`merchant_set_hold`): كان الحفظُ يُرسل الاستلامَ والتوصيلَ معاً، فتقرأ كلُّ
      *    بطاقةٍ نصفَها المخفيَّ من الخادم لحظةَ الحفظ كي لا تمحوه. و`until` موعدٌ للاستلام، وما يُرسل هو ما يُحفظ:
      *    موعدٌ غائبٌ يُلغي الموعد.
+     * v17.61 — و`season:ramadan` لعروض الموسم الجاري وحدها، وما بعد آخر يومٍ فيه يردّه الخادم. والموسمُ يُسمّى: بدّله المديرُ
+     *    والبطاقةُ مفتوحة، فلا يُحفظ لغير ما رآه التاجر.
      */
     saveHold: async (
-        storeId: string, kind: 'pickup' | 'delivery', hours: number | null, until: number | null = null,
+        storeId: string, kind: 'pickup' | 'delivery' | `season:${string}`, hours: number | null, until: number | null = null,
     ): Promise<{ ok: boolean; error?: string; min?: number; max?: number; last?: number }> => {
         let { data, error } = await supabase.rpc('merchant_set_hold', {
             p_kind: kind, p_hours: hours, p_until: until === null ? null : new Date(until).toISOString(),
         });
         // الخادمُ قبل هجرة v17.57 لا يعرف هذا الباب: يُحفظ من القديم، ومعه المهلةُ الأخرى كما يعمل بها الخادمُ الآن.
-        if (error?.code === 'PGRST202' && until === null) {
+        if (error?.code === 'PGRST202' && until === null && (kind === 'pickup' || kind === 'delivery')) {
             const now = await refundRepository.storePolicies(storeId, { fresh: true });
             if (!now.ok) return { ok: false, error: 'FAILED' };
             const { holdMinHours: lo = 0, holdMaxHours: hi = Infinity } = now;

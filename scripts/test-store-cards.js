@@ -188,7 +188,7 @@ const sdPieces = (L) => {
             ${cut('pin')}
         };`),
         cards: L.piece(`module.exports = function (__s) {
-            const { React, SellerSetupCards, user, isRTL, customAlert, myWorkingHours, hoursSaving, handleSaveHours, verifyLocked } = __s;
+            const { React, SellerSetupCards, user, isRTL, customAlert, myWorkingHours, hoursSaving, handleSaveHours, verifyLocked, seasonTag = false, myDeals = [], platformSettings = {} } = __s;
             return (${cut('cards')});
         };`),
     };

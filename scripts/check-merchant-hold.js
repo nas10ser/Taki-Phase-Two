@@ -97,7 +97,7 @@ check('ورقةُ الحجز من مكوّنها، وتأخذ مهلةَ الم�
 
 // v17.57 — وكلُّ جزءٍ في موضعه: خمسُ كسراتٍ معاً (بطاقتان وعدّادٌ ومهلتان) لم يكن يمسكها اختبارٌ واحد
 const wired = (what, f, re) => check(what, re.test(strip(R(f))), f);
-wired('بطاقةُ مهلة الاستلام في سياسات المتجر', 'src/components/seller/StorePoliciesCard.tsx', /<PickupWindowCard \/>/);
+wired('بطاقةُ مهلة الاستلام في سياسات المتجر', 'src/components/seller/StorePoliciesCard.tsx', /<PickupWindowCard inSeason=\{inSeason\} \/>/);
 wired('وبطاقةُ مهلة التوصيل في بطاقة التوصيل', 'src/components/seller/DeliveryCard.tsx', /<HoldHoursCard \/>/);
 wired('وعدّادُ الحجز في «حجوزاتي» بموعد الطلب نفسِه', 'src/pages/Bookings.tsx', /<HoldCountdown expiry=\{booking\.expiryTime\} isRTL=\{isRTL\} \/>/);
 wired('والمراجعةُ قبل الحجز بمهلة الاستلام مقروءةً', 'src/pages/DealDetails.tsx', /holdHours: holdHours\.pickup, holdText: windowLabel\(holdHours\.pickup, isRTL\)/);
@@ -107,16 +107,16 @@ wired('والتاجرُ يرى ما بقي في ماسحه مقروءاً', 'src
 for (const f of ['server/bot.js', 'server/flows/whatsapp.js']) {
     const src = strip(R(f));
     const name = f.split('/').pop();
-    check(`${name}: شاشةُ التأكيد تسأل عن مهلة المتجر`, /HOLDS\.forStore\(/.test(src));
+    check(`${name}: شاشةُ التأكيد تسأل عن مهلة المتجر`, /HOLDS\.forDeal\(d\)/.test(src));
     check(`${name}: ويقول موعدَ المتجر حين يختار تاريخاً ووقتاً`, /HH\.until \? tr\('(hold_until_disclaimer|wa_hold_until)', /.test(src));
     check(`${name}: و«استلم قبل الإغلاق» بعد أن تُقرأ المهلة، ولمن لا يصله طلبُه (السلوكُ في \`test-hold-window.js\`)`,
-        /HOLDS\.forStore\(d\.store_id\);[\s\S]{0,60}if \(!isDlv && HRS\.closesOnPickup\(d\.working_hours, os, HH\)\)/.test(src));
+        /HOLDS\.forDeal\(d\);[\s\S]{0,90}if \(!isDlv && HRS\.closesOnPickup\(d\.working_hours, os, HH\)\)/.test(src));
     check(`${name}: ولم يبقَ HOLDS.get() في شاشة التأكيد`,
         !/const HH = await HOLDS\.get\(\)/.test(src),
         'ما زالت تقرأ رقمَ المنصّة — وعدٌ مخالفٌ في قناةٍ لا نراها');
 }
 const holds = require('../server/lib/holds');
-check('lib/holds يُصدّر forStore', typeof holds.forStore === 'function');
+check('lib/holds يُصدّر forStore وforDeal', typeof holds.forStore === 'function' && typeof holds.forDeal === 'function');
 
 // ── ٤) الوثائقُ لا تَعِد بما لا ينفّذه الكود ───────────────────────────────
 // 🪤 الشرطُ بنيويّ لا كلماتٌ مفتاحية: كلُّ موضعٍ يرسم `<HoldHours>` يجب أن

@@ -18,6 +18,7 @@
  */
 
 const { arCount, enCount, FORMS } = require('../../shared/arPlural');
+const { NAMES: SEASONS } = require('./season');
 
 // الافتراضات تطابق `taki_booking_hold_hours` على القاعدة حرفياً، كي لا يَعِد
 // البوت برقم لا تُطبّقه القاعدة لو تعذّرت القراءة لحظةً.
@@ -102,10 +103,40 @@ async function forStore(storeId) {
             delivery: sane(d.hold_delivery_hours, base.delivery),
             // v17.57 — متجرٌ اختار تاريخاً ووقتاً: طلباتُ الاستلام تبقى إليه، ولا تُقال مدّة.
             until: Number(d.hold_pickup_until) || null,
+            // v17.61 — ومهلتُه لعروض الموسم الجاري: يقرؤها `forDeal` وحده
+            season: d.hold_season_id && Number(d.hold_season_ends) > now ? {
+                id: d.hold_season_id, ends: Number(d.hold_season_ends),
+                hours: sane(d.hold_season_hours, base.pickup), until: Number(d.hold_season_until) || null,
+            } : null,
         };
         _storeCache.set(id, { v, at: now });
         return v;
     } catch { return base; }
+}
+
+/**
+ * v17.61 — مهلةُ **عرضٍ بعينه**: عرضُ الموسم الجاري لا يبقى حجزُه بعد آخر يومٍ في الموسم (أمرُ ناصر)، وللمتجر أن يختار
+ * له مهلةً وحدَه. والحسابُ حسابُ مشغّل الحجز (`taki_season_hold`)، وتوأمُه في الموقع `useStoreHold`.
+ * 🪤 ووسمُ العرض من الجدول: بطاقةُ البوت (`bot_get_deal`) لا تحمله، ولا يُسأل عنه إلا والموسمُ جارٍ. فإن تعذّر السؤالُ
+ *    قيل أقربُ الموعدين: وعدٌ يزيد على ما يكتبه الخادمُ أسوأُ من موعدٍ أقرب.
+ */
+async function forDeal(deal) {
+    const h = await forStore(deal && deal.store_id), now = Date.now(), s = h.season;
+    if (!s || !(s.ends > now) || !deal.id) return h;
+    let tag, asked = false;
+    try {
+        const { data, error } = await _client.from('deals').select('season_id').eq('id', deal.id).maybeSingle();
+        if (!error) { asked = true; tag = data && data.season_id; }
+    } catch { /* كأنه لم يُجب */ }
+    if (asked && tag !== s.id) return h;
+    const end = Math.min(s.ends, s.until || now + s.hours * 3600000);
+    if (!asked) {
+        const near = Math.min(end, h.until || now + h.pickup * 3600000);
+        return { ...h, until: near, pickup: (near - now) / 3600000 };
+    }
+    const day = (ms) => Math.floor((ms + 3 * 3600000) / 86400000), last = day(end) === day(s.ends);      // يومُ الرياض
+    // ومدّةٌ تبلغ آخرَ يومٍ في الموسم تُقال بموعدها، كما في الموقع
+    return { ...h, until: s.until || last ? end : null, pickup: (end - now) / 3600000, seasonLast: last ? s.id : null };
 }
 
 // 🔴 v15.50 — والعددُ من `arPlural` وحده: كانت هنا نسخةٌ رابعةٌ له تُنتج «1.5 ساعات».
@@ -134,6 +165,18 @@ function momentLabel(ms, lang, now = Date.now()) {
     const day = say({ weekday: 'long', day: 'numeric', month: 'long', ...year }, ms);
     const time = say({ hour: 'numeric', minute: '2-digit', hour12: true }, ms);
     return ar ? `${day.replace('،', '')}، الساعة ${time}` : `${day} at ${time}`;
+}
+
+/** «15 رمضان 1448 هـ» — توأمُ `hijriLabel` هناك. */
+const hijriLabel = (ms, lang) => new Intl.DateTimeFormat(`${lang === 'en' ? 'en-US' : 'ar-SA'}-u-ca-islamic-umalqura-nu-latn`,
+    { timeZone: 'Asia/Riyadh', day: 'numeric', month: 'long', year: 'numeric' }).format(ms);
+
+/** الموعدُ كما يُقال للمشتري قبل التأكيد، ومعه أنه آخرُ يومٍ في الموسم إن كان كذلك. */
+function untilLabel(h, lang) {
+    const at = momentLabel(h.until, lang), n = h.seasonLast && SEASONS[h.seasonLast];
+    if (!n) return at;
+    return lang === 'en' ? `${at} (${hijriLabel(h.until, lang)}), the last day of the ${n.en} season`
+        : `${at} (${hijriLabel(h.until, lang)})، وهو آخر يوم في موسم ${n.ar}`;
 }
 
 /** ما بقي: «30 يوماً و04:12:33» من يومين فأكثر، ودونهما «05:12:33» كما كان. (كانت في كلّ بوتٍ نسخةٌ تكتب «744:00:00».) */
@@ -224,4 +267,4 @@ function receiptErrKey(error) {
     })[String(error || '')] || 'b_confirm_receipt_failed';
 }
 
-module.exports = { init, get, forStore, label, labelGen, windowLabel, momentLabel, leftLabel, isAcknowledged, selfCloseOpensAt, selfCloseState, waitLabel, receiptErrKey, FALLBACK };
+module.exports = { init, get, forStore, forDeal, label, labelGen, windowLabel, momentLabel, hijriLabel, untilLabel, leftLabel, isAcknowledged, selfCloseOpensAt, selfCloseState, waitLabel, receiptErrKey, FALLBACK };

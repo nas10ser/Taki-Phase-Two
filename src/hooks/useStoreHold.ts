@@ -14,12 +14,14 @@
  *    تسألان عن نفس المتجر، وطلبان لنفس الرقم في ثانيةٍ واحدة هدرٌ بلا سبب.
  * 🪤 v17.57 — ومن اختار تاريخاً ووقتاً ينتهي موعدُه **بمرور الوقت** لا بتعديلٍ يُبثّ: إن بقي عليه أقلُّ من الأرضيّة
  *    رجع الخادمُ إلى المدّة المعتادة. فيُعاد الرسمُ في تلك اللحظة بها (تصل مع الموعد)، وإلّا وعدت الصفحةُ بموعدٍ فات.
+ * 🔴 v17.61 (أمرُ ناصر) — وعرضُ الموسم الجاري لا يبقى حجزُه بعد آخر يومٍ فيه: يُمرَّر وسمُه `seasonId` فيُحسب كما يحسبه
+ *    مشغّلُ الحجز. ومهلةٌ بالساعات تبلغ آخرَ الموسم **بمرور الوقت** كذلك، فتصير تاريخاً والصفحةُ مفتوحة.
  */
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { refundRepository } from '../repositories/refundRepository';
+import { refundRepository, type SeasonWindow } from '../repositories/refundRepository';
 import { supabase } from '../services/supabaseClient';
-import { HOUR_MS, liveMoment, LONGEST_TIMER } from '../utils/pickupWindow';
+import { HOUR_MS, liveMoment, LONGEST_TIMER, riyadhParts } from '../utils/pickupWindow';
 
 export interface StoreHold {
     /** بالساعات. والصياغةُ في `pickupWindow.windowLabel` وحدها. */
@@ -27,6 +29,8 @@ export interface StoreHold {
     delivery: number;
     /** الموعدُ الذي تبقى إليه طلباتُ الاستلام الجديدة، إن اختار المتجرُ تاريخاً ووقتاً وما زال سارياً. */
     pickupUntil: number | null;
+    /** عرضٌ في الموسم الجاري، و`pickupUntil` في آخر يومٍ منه: يُنبَّه المشتري إليه. */
+    seasonLastDay: boolean;
     /** وصل الجوابُ، أو تعذّر فتبقى مهلةُ المنصّة: ما يُبنى عليها (تنبيهُ «يغلق قريباً») لا ينتظر جواباً لن يصل. */
     loaded: boolean;
     /** قالها الخادمُ لهذا المتجر. وإلّا فهي افتراضُ المنصّة: يُحسب عليه ولا يُوعد به مشترٍ. */
@@ -56,7 +60,7 @@ const SPREAD_MS = 8_000;
  *    فالاشتراكُ **بمرشِّح `store_id=eq.<المتجر>`** وعلى المتجر المفتوح وحده.
  */
 const TTL_MS = 45_000;
-interface Known { pickup: number; delivery: number; until: number | null; usual: number; floor: number; at: number }
+interface Known { pickup: number; delivery: number; until: number | null; usual: number; floor: number; season?: SeasonWindow; at: number }
 const cache = new Map<string, Known>();
 const inFlight = new Map<string, Promise<void>>();
 
@@ -66,7 +70,10 @@ export const invalidateStoreHold = (storeId?: string | null): void => {
     if (id) cache.delete(id); else cache.clear();
 };
 
-export const useStoreHold = (storeId?: string | null): StoreHold => {
+/** من أوّل لحظةٍ في آخر يومٍ إلى آخر لحظةٍ فيه. */
+const LAST_DAY_MS = 24 * HOUR_MS - 1;
+
+export const useStoreHold = (storeId?: string | null, seasonId?: string | null): StoreHold => {
     const { platformSettings } = useApp();
     const plat = platformSettings.bookingHolds;
     const id = (storeId || '').trim();
@@ -92,7 +99,7 @@ export const useStoreHold = (storeId?: string | null): StoreHold => {
                     cache.set(id, {
                         pickup: r.holdPickupHours, delivery: r.holdDeliveryHours,
                         until: r.holdPickupUntil ?? null, usual: r.holdPickupUsual ?? r.holdPickupHours,
-                        floor: r.holdMinHours ?? 0, at: Date.now(),
+                        floor: r.holdMinHours ?? 0, season: r.season, at: Date.now(),
                     });
                 }
             })().finally(() => inFlight.delete(id));
@@ -121,9 +128,10 @@ export const useStoreHold = (storeId?: string | null): StoreHold => {
         return () => { alive = false; clearTimeout(retry); try { supabase.removeChannel(ch); } catch { /* أُغلقت */ } };
     }, [id]);
 
-    // والمديرُ غيّر مهلَ المنصّة والصفحةُ مفتوحة: من يتبعها تغيّر موعدُه، ومن اختار أطولَ من سقفها كذلك.
+    // والمديرُ غيّر مهلَ المنصّة والصفحةُ مفتوحة: من يتبعها تغيّر موعدُه، ومن اختار أطولَ من سقفها كذلك. ومثلُها آخرُ الموسم.
     // 🪤 والإعداداتُ الواصلةُ مع فتح الصفحة تُبدّل الافتراضَ أيضاً: جوابٌ عمرُه ثوانٍ لا يُعاد سؤالُه.
-    const platKey = [plat.pickupHours, plat.deliveryHours, plat.pickupUntil, plat.capUntil, plat.minHours].join();
+    const camp = platformSettings.seasonCampaign;
+    const platKey = [plat.pickupHours, plat.deliveryHours, plat.pickupUntil, plat.capUntil, plat.minHours, camp?.seasonId, camp?.publicTo].join();
     const seen = useRef(platKey);
     useEffect(() => {
         const had = cache.get(id);
@@ -134,18 +142,32 @@ export const useStoreHold = (storeId?: string | null): StoreHold => {
         return () => clearTimeout(t);
     }, [id, platKey]);
 
-    const ends = hit?.until ? hit.until - hit.floor * HOUR_MS : 0;
-    const live = ends > Date.now();
+    // والموسمُ ينتهي بساعة الخادم: جهازٌ ساعتُه متقدّمةٌ كان يقول «30 يوماً» لطلبٍ ينتهي الليلة
+    const tagged = seasonId && hit?.season?.id === seasonId ? hit.season : null, skew = tagged?.skew ?? 0, now = Date.now() + skew;
+    const season = tagged && tagged.ends > now ? tagged : null;
+    const floor = (hit?.floor ?? 0) * HOUR_MS;
+    /** موعدٌ بقي عليه أقلُّ من الأرضيّة لا يسري: هكذا يقرؤه الخادم. */
+    const alive = (at?: number | null): number | null => (at != null && at - floor > now ? at : null);
+    // موعدُ المتجر، ومدّتُه حين لا موعد. ولعروض الموسم موعدُها ومدّتُها، فإن مضى موعدُها ولا مدّةَ لها فموعدُ بقيّة عروضه
+    const date = season ? alive(season.until) ?? (season.custom === null ? alive(hit?.until) : null) : alive(hit?.until);
+    const hours = season ? season.hours : 0, full = now + hours * HOUR_MS;
+    // ومدّةٌ تبلغ آخرَ يومٍ في الموسم تُقال بموعدها ولا تتجاوز آخرَه، ولو بقي له أقلُّ من أقصر مهلة
+    const fills = season ? season.ends - LAST_DAY_MS - hours * HOUR_MS : Infinity;
+    const at = date !== null ? Math.min(date, season?.ends ?? Infinity) : fills <= now ? Math.min(season!.ends, full) : null;
+    const left = at === null ? 0 : (at - now) / HOUR_MS;
+    // أقربُ لحظةٍ يتغيّر فيها ما يُعرض
+    const next = Math.min(date !== null ? date - floor : Infinity, fills > now ? fills : Infinity, season ? season.ends : Infinity);
     useEffect(() => {
-        if (!live) return undefined;
-        const t = setTimeout(() => setPassed((n) => n + 1), Math.min(LONGEST_TIMER, Math.max(1000, ends - Date.now() + 50)));      // ولا أسرعَ من ثانية: يُعاد ضبطُه بعد كلّ رنّة
+        if (!Number.isFinite(next)) return undefined;
+        const t = setTimeout(() => setPassed((n) => n + 1), Math.min(LONGEST_TIMER, Math.max(1000, next - Date.now() - skew + 50)));      // ولا أسرعَ من ثانية: يُعاد ضبطُه بعد كلّ رنّة
         return () => clearTimeout(t);
-    }, [live, ends, passed]);
+    }, [next, passed, skew]);
 
     return {
-        pickup: !hit ? plat.pickupHours : hit.until && !live ? hit.usual : hit.pickup,
+        pickup: !hit ? plat.pickupHours : season ? (date === null && full <= season.ends ? hours : Math.floor(left) || Math.floor(left * 4) / 4) : hit.until && date === null ? hit.usual : hit.pickup,
         delivery: hit ? hit.delivery : plat.deliveryHours,
-        pickupUntil: !hit ? liveMoment(plat.pickupUntil, plat.minHours) : hit.until && live ? hit.until : null,
+        pickupUntil: !hit ? liveMoment(plat.pickupUntil, plat.minHours) : at,
+        seasonLastDay: season !== null && at !== null && riyadhParts(at).date === riyadhParts(season.ends).date,
         loaded: !!hit || (!!id && asked === id),
         known: !!hit,
     };

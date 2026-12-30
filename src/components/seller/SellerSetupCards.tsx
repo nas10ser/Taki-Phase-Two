@@ -43,7 +43,9 @@ export const SellerSetupCards: React.FC<{
     hoursSaving: boolean;
     onSaveHours: (v: unknown) => Promise<boolean> | void;
     locked: boolean;
-}> = ({ userId, isRTL, onAlert, workingHours, hoursSaving, onSaveHours, locked }) => (
+    /** للمتجر عرضٌ في الموسم الجاري، أو يضيفه الآن: تُعرض مهلةُ عروض الموسم وحدها (v17.61). */
+    inSeason?: boolean;
+}> = ({ userId, isRTL, onAlert, workingHours, hoursSaving, onSaveHours, locked, inSeason }) => (
     // v17.57 — البطاقاتُ كلُّها لصاحب الحساب: حسابٌ يتبدّل في مكانه يُعيد تركيبَها، فلا يُحفظ لأحدٍ ما كتبه غيرُه.
     <div key={userId} style={{ marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
         {/* v14.08 (بلاغ ناصر: «متجر لم يضع طريقة الحساب وأستطيع الحجز») —
@@ -62,7 +64,7 @@ export const SellerSetupCards: React.FC<{
                 </div>
                 {/* v14.18 — سياسة الاسترداد والاستبدال وشروط المتجر: تُعرض
                     للمشتري في صفحة المتجر وفي صفحة العرض **قبل الحجز**. */}
-                <div id="setup-refund"><StorePoliciesCard /></div>
+                <div id="setup-refund"><StorePoliciesCard inSeason={inSeason} /></div>
                 {/* v13.38 — الوضع الضريبي للتاجر: يحدّد شكل فواتير طلباته. */}
                 <div id="setup-vat"><VatStatusCard userId={userId} isRTL={isRTL} onAlert={onAlert} /></div>
                 {/* v12.81 — الدفع المباشر لحساب التاجر (0% عمولة). */}

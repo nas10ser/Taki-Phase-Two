@@ -430,7 +430,7 @@ async function textCases(patched = {}) {
         mail: /o\.status IN \('sent', 'failed', 'expired'\)/.test(fn('taki_prune_email_outbox')) && /'taki-prune-email-outbox', '50 2 \* \* \*', 'taki_prune_email_outbox'/.test(sql) && /'taki-notifications-prune', '40 3 \* \* \*', 'taki_prune_notifications'/.test(sql),
         told: told.sort().join() === 'expire_due_bookings,taki_complaint_escalation,taki_merchant_setup_reminders,taki_subscription_maintenance,taki_verification_sla_alert,taki_wathq_collect'
             && told.every((f) => !/EXISTS\s*\(\s*SELECT[^;]*?FROM public\.notifications/i.test(fn(f))) && /ON CONFLICT \(what, about\) DO UPDATE SET at = now\(\) WHERE t\.at <= now\(\) - p_every;\s*RETURN FOUND;/.test(fn('taki_tell_once')),
-        spoken: await announced(patched).catch(() => false) && /title_en: `[^`\u0600-\u06ff]*`,\s*body_en: `[^`\u0600-\u06ff]*`,/.test(code(TOOLS))
+        spoken: await announced(patched).catch(() => false) && /title_en: `[^`\u0600-\u06ff]*`,\s*body_en: `[^`\u0600-\u06ff]*`,/.test(code(TOOLS)) && /const lastEn = [^\n\u0600-\u06ff]+lastDay\(camp\.public_to, false\)[^\n\u0600-\u06ff]*;\n/.test(code(TOOLS))
             && fn('admin_broadcast_notification').includes("p_title_ar, COALESCE(NULLIF(btrim(p_meta->>'title_en'), ''), p_title_ar),") && fn('admin_broadcast_notification').includes("COALESCE(NULLIF(btrim(p_meta->>'body_en'), ''), p_body_ar, ''),"),
         oneTurn: ids.every((id) => week.filter((t) => turn(id, t)).length === 1 && turn(id, T0) === turn(id, T0 + 7 * 86_400_000)) && new Set(ids.map((id) => week.findIndex((t) => turn(id, t)))).size === 7,
         weekly: /if \(!weeklyTurn\(user\.id\)\) return;[\s\S]{0,900}عروض مذهلة حولك الآن[\s\S]{0,900}زد مبيعاتك الآن/.test(app),
@@ -571,6 +571,7 @@ module.exports = { world, full, row };
         sq('والإعلانُ عربيٌّ لمن اختار الإنجليزيّة (العيبُ نفسُه)', "COALESCE(NULLIF(btrim(p_meta->>'title_en'), ''), p_title_ar),", 'p_title_ar,', ['spoken'], ['told', 'mail']),
         co('وإعلانُ المسابقة بلا نصٍّ إنجليزيّ', "title_en: `🎁 New contest: ${c.title}`,", '', ['spoken'], ['told', 'mail']),
         co('أو بنصٍّ عربيٍّ في خانته', "body_en: lines('Prize', 'Enter now from the Contests page!'),", 'body_en: body,', ['spoken'], ['told', 'mail']),
+        to('وآخرُ يومٍ فيها', 'lastDay(camp.public_to, false)}.`', 'lastDay(camp.public_to, true)}.`', ['spoken'], ['told', 'mail']),
         to('ودعوةُ الموسم كذلك', 'title_en: `${s.emoji} ${s.en} deals are open for your store!`,', 'title_en: `${s.emoji} ${s.ar}: عروض`,', ['spoken'], ['told', 'mail']),
         sq('تذكيرُ المتجر يُعرف من بقائه', "CONTINUE WHEN NOT public.taki_tell_once('setup_gap', r.id, interval '7 days');", "CONTINUE WHEN EXISTS (SELECT 1 FROM public.notifications n WHERE n.user_id = r.id AND n.meta_data->>'kind' = 'setup_gap');", ['told'], ['stamp', 'mail']),
         sq('والختمُ لا يتجدّد بعد مدّته', 'DO UPDATE SET at = now() WHERE t.at <= now() - p_every;', 'DO NOTHING;', ['told'], ['stamp', 'mail']),

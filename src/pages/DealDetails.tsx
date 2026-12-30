@@ -274,7 +274,7 @@ const DealDetails: React.FC = () => {
     // سيُطبَّق. وافتراضُ المنصّة يظهر حتى يصل الجواب، والصياغةُ في الخطّاف.
     // 🪤 وموضعُه **بعد** `deal` لا قبله: خطّافٌ يقرأ متغيّراً يُعرَّف بعده
     //    يُسقط الشجرة بـTDZ عند أوّل render (أمسكه typecheck هذه المرّة).
-    const holdHours = useStoreHold((deal as any)?.storeId);
+    const holdHours = useStoreHold((deal as any)?.storeId, deal?.seasonId);
 
     // v13.94 — SEO: عنوان ووصف وبيانات مهيكلة خاصة بهذا العرض. بدونها تظهر كل
     // صفحات العروض في جوجل بعنوان الموقع العام نفسه — أي أنها تتنافس على نفس
@@ -2863,7 +2863,7 @@ const DealDetails: React.FC = () => {
                             </div>
                             <div style={{ background: 'rgba(239, 68, 68, 0.15)', padding: '12px', borderRadius: 12, border: '1px solid rgba(239, 68, 68, 0.3)', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
                                 <span style={{ fontSize: '1.2rem' }}>⚠️</span>
-                                <p style={{ margin: 0, fontSize: '0.75rem', color: '#991b1b', fontWeight: 700, lineHeight: 1.5 }}>
+                                <p style={{ margin: 0, fontSize: '0.75rem', color: 'var(--text-primary)', fontWeight: 700, lineHeight: 1.5 }}>
                                     {isRTL 
                                         ? 'تنبيه: أنت مسؤول عن الحضور بالوقت المحدد. عدم الحضور قد يعرض حجزك للإلغاء.' 
                                         : 'Notice: You are responsible for arriving on time. No-shows may be canceled.'}
@@ -3235,7 +3235,7 @@ const DealDetails: React.FC = () => {
                                 </span>
                         </div>
 
-                        <HoldNotice hold={holdHours} delivery={isDelivery} isRTL={isRTL} />
+                        <HoldNotice hold={holdHours} delivery={isDelivery} isRTL={isRTL} seasonId={deal.seasonId} />
 
                         {bookBlockedReason && (
                             <div style={{ marginBottom: 10, padding: '11px 13px', borderRadius: 14, background: 'var(--gray-100)', border: '1px solid var(--border-color)', fontSize: '0.78rem', fontWeight: 800, color: 'var(--text-secondary)', lineHeight: 1.6 }}>

@@ -178,7 +178,7 @@ const buyerFAQ_AR: QA[] = [
     },
     {
         q: 'كم مدّة صلاحية الحجز؟',
-        a: <p><strong>المهلة يحدّدها المتجر</strong>، وتظهر لك على صفحة العرض وفي ورقة الحجز قبل التأكيد. وافتراض تاكي لمتجرٍ لم يحدّدها: <strong><HoldHours kind="pickup" /><IfDelivery> لطلب الاستلام من المتجر، و<HoldHours kind="delivery" /> لطلب التوصيل</IfDelivery></strong>. والمدّةُ تُحسب من لحظة التأكيد. وتغييرُ المتجر لمهلته لا يمسّ حجزاً قائماً. وإن انتهت المهلة دون استلام يُلغى الحجز تلقائياً وتعود الكمّية للبيع، دون أيّ التزام عليك. <strong>والطلب المدفوع إلكترونياً لا يُلغى تلقائياً أبداً</strong>. تظهر لك المهلة المتبقّية في صفحة «حجوزاتي».</p>,
+        a: <p><strong>المهلة يحدّدها المتجر</strong>، وتظهر لك على صفحة العرض وفي ورقة الحجز قبل التأكيد. وافتراض تاكي لمتجرٍ لم يحدّدها: <strong><HoldHours kind="pickup" /><IfDelivery> لطلب الاستلام من المتجر، و<HoldHours kind="delivery" /> لطلب التوصيل</IfDelivery></strong>. والمدّةُ تُحسب من لحظة التأكيد. وعروضُ المواسم (كرمضان والعيد) لا يبقى حجزُ استلامها بعد آخر يومٍ في الموسم، وتظهر لك المهلة أو آخر موعدٍ قبل التأكيد. وتغييرُ المتجر لمهلته لا يمسّ حجزاً قائماً. وإن انتهت المهلة دون استلام يُلغى الحجز تلقائياً وتعود الكمّية للبيع، دون أيّ التزام عليك. <strong>والطلب المدفوع إلكترونياً لا يُلغى تلقائياً أبداً</strong>. تظهر لك المهلة المتبقّية في صفحة «حجوزاتي».</p>,
     },
     {
         q: 'ماذا لو عدّل المتجر عرضه بعد أن حجزت؟',
@@ -328,7 +328,7 @@ const buyerFAQ_EN: QA[] = [
     },
     {
         q: 'How long does a booking stay valid?',
-        a: <p><strong>The window is set by the store</strong> and is shown on the offer page and in the booking sheet before you confirm. The TAKI default, for a store that has not set one: <strong><HoldHours kind="pickup" /><IfDelivery> for store pickup, <HoldHours kind="delivery" /> for delivery</IfDelivery></strong>. A length of time is counted from the moment of confirmation. A store changing its window never affects an existing booking. If the window passes without pickup, the booking is cancelled automatically and the quantity returns to sale, at no obligation to you. <strong>A card-paid order is never auto-cancelled.</strong> The remaining time is shown on your «My Bookings» page.</p>,
+        a: <p><strong>The window is set by the store</strong> and is shown on the offer page and in the booking sheet before you confirm. The TAKI default, for a store that has not set one: <strong><HoldHours kind="pickup" /><IfDelivery> for store pickup, <HoldHours kind="delivery" /> for delivery</IfDelivery></strong>. A length of time is counted from the moment of confirmation. A pickup booking on a seasonal offer (such as Ramadan or Eid) is not held past the last day of the season, and the window or the last pickup time is shown before you confirm. A store changing its window never affects an existing booking. If the window passes without pickup, the booking is cancelled automatically and the quantity returns to sale, at no obligation to you. <strong>A card-paid order is never auto-cancelled.</strong> The remaining time is shown on your «My Bookings» page.</p>,
     },
     {
         q: 'What if the store edits its offer after I book?',
@@ -471,7 +471,7 @@ const merchantFAQ_AR: QA[] = [
             <li>عند الحاجة، أضف <strong>نسخ المنتج</strong> (مقاسات/أحجام لكلّ منها سعرها وخصمها وكمّيتها وصورتها) و<strong>اختيارات المنتج</strong> (أقسام إضافات قد تحمل سعراً إضافياً يدخل تلقائياً في إجمالي الحجز — والمشتري يحدّد اختيارات كلّ قطعة على حدة).</li>
             <li>اضبط <strong>حدود الحجز</strong> إن أردت: حدّ أقصى للحجز الواحد، حدّ لكلّ مشترٍ، ومدّة انتظار بين الحجوزات.</li>
             <li>ارفع صوراً واضحة (يَدعم محرّر القصّ الذكيّ لتعديل النسبة).</li>
-            <li>اختر الفرع أو الفروع التي يَسري عليها العرض، واربطه بموسم أو حملة عند توفّرها.</li>
+            <li>اختر الفرع أو الفروع التي يَسري عليها العرض، واربطه بموسم أو حملة عند توفّرها. وطلبات الاستلام على عروض الموسم لا يبقى حجزها بعد آخر يومٍ فيه، ولك أن تختار لها مهلةً غير مهلة بقية عروضك.</li>
             <li>اضغط «انشر» — يَظهر العرض فوراً للمشترين.</li>
         </ol>,
     },
@@ -597,7 +597,7 @@ const merchantFAQ_EN: QA[] = [
             <li>Where needed, add <strong>product versions</strong> (sizes, each with its own price, discount, quantity and image) and <strong>product options</strong> (add-on groups that may carry an extra price which joins the booking total automatically — the buyer picks options for each item separately).</li>
             <li>Set <strong>booking limits</strong> if you wish: a cap per single booking, a cap per buyer, and a waiting period between bookings.</li>
             <li>Upload clear images (the smart crop editor lets you adjust the ratio).</li>
-            <li>Select the branch or branches to which the offer applies, and link it to a season or campaign where available.</li>
+            <li>Select the branch or branches to which the offer applies, and link it to a season or campaign where available. Pickup orders on seasonal offers are not held past the last day of the season, and you may set them a window of their own.</li>
             <li>Tap «Publish» — the offer appears to buyers immediately.</li>
         </ol>,
     },

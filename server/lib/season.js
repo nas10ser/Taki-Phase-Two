@@ -96,4 +96,4 @@ function create({ rpc }) {
     return { activeId, line, campaign, campaignSync, publicLive, sellerOpen, label, NAMES };
 }
 
-module.exports = { create, SEASONS };
+module.exports = { create, SEASONS, NAMES };

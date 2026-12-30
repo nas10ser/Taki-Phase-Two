@@ -174,7 +174,7 @@ const open = (opt = {}) => {
     // الاستيرادُ يُنفَّذ أوّلاً في وحدةٍ حقيقيّة، والمحمِّلُ يُبقيه حيث كُتب: ما يُستعمل فوق سطره يُرفع إلى أعلى.
     const early = "import { lazyBoundary } from '../utils/lazyBoundary';", source = opt.patched?.[PAGE] ?? read(PAGE);
     if (source.split(early).length !== 2) throw new Error('تغيّر سطرُ استيراد lazyBoundary في لوحة التاجر');
-    const load = makeLoader({ stubs, globals, patched: { ...opt.patched, [PAGE]: `${early}\n${source.replace(early, '')}` } });
+    const load = makeLoader({ stubs: { ...stubs, ...opt.stubs }, globals, patched: { ...opt.patched, [PAGE]: `${early}\n${source.replace(early, '')}` } });
     const { dealRepository } = load('src/repositories/dealRepository'), { saveErrorMessage } = load('src/utils/publishError');
     const setDeals = (f) => { app.deals = f(app.deals); draw(); };
     const fromTable = () => [...rows.values()].map((r) => dealRepository.mapRowToDeal(copy(r)));

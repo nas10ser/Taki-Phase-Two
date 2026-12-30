@@ -41,7 +41,7 @@ const TEMPLATE_EN = `• Exchange or refund within 3 days of receipt, with the r
 • The time for a refund to reach your account is set by your bank or the payment provider.
 • Contact us through the order chat inside TAKI.`;
 
-export const StorePoliciesCard: React.FC = () => {
+export const StorePoliciesCard: React.FC<{ inSeason?: boolean }> = ({ inSeason }) => {
     const { user, language, customAlert, customConfirm } = useApp();
     const isRTL = language === 'ar';
     const [policy, setPolicy] = useState('');
@@ -218,7 +218,7 @@ export const StorePoliciesCard: React.FC = () => {
             <InstantRefundToggle />
             {/* v15.43 — ومهلةُ الاستلام من عائلتهما: شرطٌ مُعلَنٌ للمشتري يضبطه التاجر. ومهلةُ التوصيل في بطاقة
                 «خدمة التوصيل» (v16.73، بأمر ناصر): القرارُ بجوار النطاق والرسوم. */}
-            <PickupWindowCard />
+            <PickupWindowCard inSeason={inSeason} />
 
         </div>
     );
