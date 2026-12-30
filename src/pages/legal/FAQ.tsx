@@ -105,7 +105,7 @@ const howItWorksEN: QA[] = [
     },
     {
         q: 'How does TAKI differ from a traditional online store?',
-        a: <p>In a traditional online store you buy the product, the price is charged, and it is shipped to you. On TAKI you <strong>book an offer</strong>, go to the merchant's location within the offer window, inspect the goods yourself, and pay for them directly to the merchant. You collect from the store: no shipping wait and no hold on your card.<IfDelivery> Some merchants also offer delivery to your address for a fee they set, shown before you confirm.</IfDelivery> You may choose to pay online where the merchant offers it, and the amount goes straight to the merchant.</p>,
+        a: <p>In a traditional online store you buy the product, the price is charged, and it is shipped to you. On TAKI you <strong>book an offer</strong>, go to the merchant's location within the pickup window, inspect the goods yourself, and pay for them directly to the merchant. You collect from the store: no shipping wait and no hold on your card.<IfDelivery> Some merchants also offer delivery to your address for a fee they set, shown before you confirm.</IfDelivery> You may choose to pay online where the merchant offers it, and the amount goes straight to the merchant.</p>,
     },
     {
         q: 'So how does TAKI earn from the platform?',
@@ -178,7 +178,7 @@ const buyerFAQ_AR: QA[] = [
     },
     {
         q: 'كم مدّة صلاحية الحجز؟',
-        a: <p><strong>المهلة يحدّدها المتجر</strong>، وتظهر لك على صفحة العرض وفي ورقة الحجز قبل التأكيد. وافتراض تاكي لمتجرٍ لم يحدّدها: <strong><HoldHours kind="pickup" /><IfDelivery> لطلب الاستلام من المتجر، و<HoldHours kind="delivery" /> لطلب التوصيل</IfDelivery></strong> — من لحظة التأكيد. وتغييرُ المتجر لمهلته لا يمسّ حجزاً قائماً. وإن انتهت المهلة دون استلام يُلغى الحجز تلقائياً وتعود الكمّية للبيع، دون أيّ التزام عليك. <strong>والطلب المدفوع إلكترونياً لا يُلغى تلقائياً أبداً</strong>. تظهر لك المهلة المتبقّية في صفحة «حجوزاتي».</p>,
+        a: <p><strong>المهلة يحدّدها المتجر</strong>، وتظهر لك على صفحة العرض وفي ورقة الحجز قبل التأكيد. وافتراض تاكي لمتجرٍ لم يحدّدها: <strong><HoldHours kind="pickup" /><IfDelivery> لطلب الاستلام من المتجر، و<HoldHours kind="delivery" /> لطلب التوصيل</IfDelivery></strong>. والمدّةُ تُحسب من لحظة التأكيد. وتغييرُ المتجر لمهلته لا يمسّ حجزاً قائماً. وإن انتهت المهلة دون استلام يُلغى الحجز تلقائياً وتعود الكمّية للبيع، دون أيّ التزام عليك. <strong>والطلب المدفوع إلكترونياً لا يُلغى تلقائياً أبداً</strong>. تظهر لك المهلة المتبقّية في صفحة «حجوزاتي».</p>,
     },
     {
         q: 'لماذا لا أستطيع الحجز أحياناً؟',
@@ -192,7 +192,7 @@ const buyerFAQ_AR: QA[] = [
     {
         q: 'هل يمكنني إلغاء الحجز؟',
         a: <>
-            <p><strong>إن كان الدفع عند الاستلام</strong> فنعم — في أيّ وقت قبل انتهاء صلاحيّة العرض، من صفحة «حجوزاتي» بضغطة واحدة، بدون أيّ غرامة من المنصّة.</p>
+            <p><strong>إن كان الدفع عند الاستلام</strong> فنعم — في أيّ وقت قبل انتهاء صلاحيّة الحجز، من صفحة «حجوزاتي» بضغطة واحدة، بدون أيّ غرامة من المنصّة.</p>
             <p><strong>أمّا إن كنتَ قد دفعتَ إلكترونياً</strong> فالإلغاء وحده لا يُعيد المال: يتحوّل طلبك إلى <strong>طلب استرداد</strong> يبتّ فيه التاجر <strong>وفق سياسته المُعلَنة</strong> — لأن المبلغ في حسابه هو لا في حساب تاكي.</p>
             <p>ولتجنّب الحجز المتكرّر بدون نيّة الحضور — قد يُقيَّد حسابك إن أُسيء الاستخدام.</p>
         </>,
@@ -324,7 +324,7 @@ const buyerFAQ_EN: QA[] = [
     },
     {
         q: 'How long does a booking stay valid?',
-        a: <p><strong>The window is set by the store</strong> and is shown on the offer page and in the booking sheet before you confirm. The TAKI default, for a store that has not set one: <strong><HoldHours kind="pickup" /><IfDelivery> for store pickup, <HoldHours kind="delivery" /> for delivery</IfDelivery></strong> — from the moment of confirmation. A store changing its window never affects an existing booking. If the window passes without pickup, the booking is cancelled automatically and the quantity returns to sale, at no obligation to you. <strong>A card-paid order is never auto-cancelled.</strong> The remaining time is shown on your «My Bookings» page.</p>,
+        a: <p><strong>The window is set by the store</strong> and is shown on the offer page and in the booking sheet before you confirm. The TAKI default, for a store that has not set one: <strong><HoldHours kind="pickup" /><IfDelivery> for store pickup, <HoldHours kind="delivery" /> for delivery</IfDelivery></strong>. A length of time is counted from the moment of confirmation. A store changing its window never affects an existing booking. If the window passes without pickup, the booking is cancelled automatically and the quantity returns to sale, at no obligation to you. <strong>A card-paid order is never auto-cancelled.</strong> The remaining time is shown on your «My Bookings» page.</p>,
     },
     {
         q: 'Why am I sometimes unable to book?',
@@ -338,7 +338,7 @@ const buyerFAQ_EN: QA[] = [
     {
         q: 'Can I cancel a booking?',
         a: <>
-            <p><strong>If you pay on receipt</strong>, yes — at any time before the offer expires, from the «My Bookings» page in a single tap, with no penalty from the platform.</p>
+            <p><strong>If you pay on receipt</strong>, yes — at any time before the booking expires, from the «My Bookings» page in a single tap, with no penalty from the platform.</p>
             <p><strong>If you already paid online</strong>, cancelling alone does not return the money: your order becomes a <strong>refund request</strong> decided by the merchant <strong>under their published policy</strong> — because the amount sits in their account, not TAKI's.</p>
             <p>Avoid repeated bookings without intent to attend — your account may be restricted if the feature is misused.</p>
         </>,
@@ -499,7 +499,7 @@ const merchantFAQ_AR: QA[] = [
     {
         q: 'ماذا أفعل إذا لم يحضر المشتري؟',
         a: <>
-            <p>يحقّ لك إلغاء الحجز من «لوحة التاجر» بعد انتهاء مدّة صلاحيّته. لا توجد عقوبة عليك من المنصّة. تكرار عدم الحضور من نفس المشتري يُسجَّل تلقائياً في النظام وقد يؤدّي إلى تقييد حسابه.</p>
+            <p>لا يلزمك شيء: الطلب غير المدفوع يُلغى تلقائياً عند انتهاء مدّة صلاحيّته دون استلام، وتعود الكمّية للعرض. وإن احتجت إلى إلغائه قبل ذلك فألغِه من «لوحة التاجر»، ويصل المشتري إشعار بالإلغاء. لا توجد عقوبة عليك من المنصّة. تكرار عدم الحضور من نفس المشتري يُسجَّل تلقائياً في النظام وقد يؤدّي إلى تقييد حسابه.</p>
             <p><strong>وإن كان الطلب مدفوعاً إلكترونياً</strong> فالإلغاء لا يَردّ المال من تلقاء نفسه: المبلغ وصل <strong>حسابك أنت</strong> عبر بوابتك، ويتحوّل الطلب إلى <strong>طلب استرداد</strong> تبتّ فيه <strong>وفق سياستك المُعلَنة</strong> — فاحرص أن تكون سياسة الاسترداد في ملفّ متجرك واضحة قبل أن تقبل الدفع الإلكتروني.</p>
         </>,
     },
@@ -622,7 +622,7 @@ const merchantFAQ_EN: QA[] = [
     {
         q: 'What do I do if the buyer does not attend?',
         a: <>
-            <p>You may cancel the booking from the «Merchant Dashboard» once it has expired. There is no penalty from the platform. Repeated no-shows from the same buyer are recorded automatically by the system and may result in restrictions on their account.</p>
+            <p>Nothing is required of you: an unpaid order is cancelled automatically when its window ends without pickup, and the quantity returns to the offer. If you need to cancel it earlier, do so from the «Merchant Dashboard», and the buyer is notified. There is no penalty from the platform. Repeated no-shows from the same buyer are recorded automatically by the system and may result in restrictions on their account.</p>
             <p><strong>If the order was paid online</strong>, cancelling does not return the money by itself: the amount reached <strong>your own account</strong> through your gateway, and the order becomes a <strong>refund request</strong> you decide <strong>under your published policy</strong> — so make sure your store's refund policy is clear before you accept online payment.</p>
         </>,
     },

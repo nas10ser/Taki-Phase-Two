@@ -272,7 +272,7 @@ const Refund: React.FC = () => {
                     'إن اضطرّ التاجر لإلغاء طلب مدفوع (نفاد البضاعة مثلاً) يُسجَّل المبلغ ديناً عليه لك ويصلك إشعار بذلك، ثم إشعارٌ ثانٍ عند تأكيده التحويل.',
                     `إذا رفض التاجر الاسترداد خلافاً لسياسته المُعلَنة، ارفع شكوى عبر ${sendComplaintPlace(true)}. تتدخّل TAKI ميسِّرةً للتواصل دون أن تكون ملزَمة بنتيجة معيّنة.`,
                     'مدّة وصول المبلغ المُعاد إلى حسابك تحدّدها جهة الدفع (بنكك أو بوابة التاجر) لا TAKI.',
-                    'إذا لم تحضر خلال مدّة العرض، يحقّ للتاجر إلغاء الحجز من جانبه — وإن كان مدفوعاً سرى عليه مسار الاسترداد أعلاه.',
+                    'إذا لم تحضر خلال مدّة صلاحية الحجز، يحقّ للتاجر إلغاء الحجز من جانبه — وإن كان مدفوعاً سرى عليه مسار الاسترداد أعلاه.',
                     'الإكثار من الحجز دون نيّة الحضور قد يُعرّض حسابك لتقييد أو تعليق وفقاً لتقدير الإدارة (لأنّه يُضرّ بثقة التجار في المنصّة).',
                 ] : [
                     'A cash-on-collection booking is a preliminary commitment, not a payment — no amount is held on your card and no money is owed to the platform. If you choose online payment, the amount is actually charged and goes straight to the merchant\'s account; it never passes through TAKI.',
@@ -284,7 +284,7 @@ const Refund: React.FC = () => {
                     'If the merchant must cancel a paid order (out of stock, say), the amount is recorded as owed to you and you are notified, then notified again when they confirm the transfer.',
                     `If a merchant refuses a refund contrary to their published policy, raise a complaint through ${sendComplaintPlace(false)}. TAKI intervenes as a facilitator without being bound to any particular outcome.`,
                     'The time for a refunded amount to reach your account is set by the payment provider (your bank or the merchant\'s gateway), not TAKI.',
-                    'If you do not attend within the offer window, the merchant may cancel the booking from their side — and if it was paid, the refund path above applies.',
+                    'If you do not attend within the pickup window, the merchant may cancel the booking from their side — and if it was paid, the refund path above applies.',
                     'Frequent bookings without intention to attend may lead to your account being restricted or suspended at the administration\'s discretion (since this undermines merchants\' trust in the platform).',
                 ]} />
             </Section>

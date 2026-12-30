@@ -5,6 +5,8 @@ import { useApp } from '../context/AppContext';
 import { useBooking, Booking } from '../hooks/useBooking';
 import { thumbUrl, imgFallback } from '../utils/thumb';
 import { normalizeArabicNumerals } from '../utils/helpers';
+import { momentLabel, HOUR_MS } from '../utils/pickupWindow';
+import { bookingRepository } from '../repositories/bookingRepository';
 import { supabase } from '../services/supabaseClient';
 import { logger } from '../utils/logger';
 import { cancelOrderLabels } from '../utils/confirmLabels';
@@ -61,7 +63,9 @@ const BarcodeScanner: React.FC<Props> = ({ isOpen, onClose }) => {
             const d: any = data || {};
             if (!d.found || !d.booking) return undefined;
             const b: any = d.booking;
-            // شكلٌ مصغّر يكفي شاشة الماسح: الرمز والاسم والحالة والكمّية.
+            // 🔴 v17.58 — الطلبُ كاملاً: الجوابُ المصغّرُ بلا صورٍ ولا موعد، فكانت الشاشةُ تنهار عند رمز طلبٍ قديم أمام صاحبه.
+            const whole = await bookingRepository.getByBarcode(b.barcode);
+            if (whole) return whole as unknown as Booking;
             return {
                 barcode: b.barcode,
                 backupCode: b.backup_code,
@@ -70,10 +74,10 @@ const BarcodeScanner: React.FC<Props> = ({ isOpen, onClose }) => {
                 dealId: b.deal_id,
                 userName: b.user_name,
                 userPhone: b.user_phone,
-                quantity: Number(b.quantity) || 1,
+                bookedQuantity: Number(b.quantity) || 1,
                 status: b.status,
                 notes: b.notes || '',
-                deal: { itemName: b.deal_name } as any,
+                deal: { itemName: b.deal_name, images: [] } as any,
             } as unknown as Booking;
         } catch { return undefined; }
     }, []);
@@ -324,6 +328,9 @@ const BarcodeScanner: React.FC<Props> = ({ isOpen, onClose }) => {
     // v14.10 — ومهلة الطلب المدفوع أو المنطلق متوقّفة أصلاً فلا معنى لعدّها.
     const remainingLabel = timeLeftLabel(remaining, isRTL);
     const holdStopped = !!(scanResult && ((scanResult as any).paidAt || (scanResult as any).paid_at));
+    /** ما أُغلق لا يُقال عنه «حجز صالح»، ولا يُعرض له زرٌّ يرفضه الخادم. */
+    const closed = scanResult?.status === 'completed' ? 'done' : scanResult?.status === 'cancelled' ? 'off' : null;
+    const picture = scanResult?.deal?.images?.[0];
 
     return (
         <div className="taki-overlay" style={{
@@ -368,21 +375,23 @@ const BarcodeScanner: React.FC<Props> = ({ isOpen, onClose }) => {
                         <div>
                             <div style={{
                                 background: 'var(--gray-50)', borderRadius: 16, padding: 16, marginBottom: 20,
-                                border: '1.5px solid var(--primary)', textAlign: 'center'
+                                border: `1.5px solid ${closed ? 'var(--danger)' : 'var(--primary)'}`, textAlign: 'center'
                             }}>
-                                <div style={{ fontSize: '0.8rem', color: 'var(--primary)', fontWeight: 800 }}>
-                                    {isRTL ? '✅ حجز صالح' : '✅ Valid Booking'}
+                                <div style={{ fontSize: '0.8rem', color: closed ? 'var(--danger)' : 'var(--primary)', fontWeight: 800 }}>
+                                    {closed === 'done' ? (isRTL ? '☑️ سُلّم هذا الطلب من قبل' : '☑️ This order was already handed over')
+                                        : closed ? (isRTL ? '⛔ هذا الطلب ملغى' : '⛔ This order is cancelled')
+                                            : (isRTL ? '✅ حجز صالح' : '✅ Valid Booking')}
                                 </div>
                             </div>
 
                             <div style={{ display: 'flex', gap: 15, marginBottom: 20, background: 'var(--gray-100)', borderRadius: 16, padding: 16 }}>
-                                <img src={thumbUrl(scanResult.deal.images[0])} onError={imgFallback(scanResult.deal.images[0])} loading="lazy" alt=""
-                                    style={{ width: 70, height: 70, borderRadius: 14, objectFit: 'cover' }} />
+                                {picture && <img src={thumbUrl(picture)} onError={imgFallback(picture)} loading="lazy" alt=""
+                                    style={{ width: 70, height: 70, borderRadius: 14, objectFit: 'cover' }} />}
                                 <div>
                                     <div style={{ fontWeight: 900, color: 'var(--dark)', marginBottom: 4 }}>{scanResult.deal.itemName}</div>
                                     <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 700 }}>{scanResult.deal.shopName}</div>
                                     <div style={{ color: 'var(--primary)', fontWeight: 900, marginTop: 4 }}>{isRTL ? 'الكمية:' : 'Qty:'} {scanResult.bookedQuantity || 1}</div>
-                                    <div style={{ color: 'var(--danger)', fontWeight: 900, marginTop: 4 }}>{scanResult.deal.discountedPrice} {isRTL ? 'ر.س' : 'SAR'}</div>
+                                    {scanResult.deal.discountedPrice != null && <div style={{ color: 'var(--danger)', fontWeight: 900, marginTop: 4 }}>{scanResult.deal.discountedPrice} {isRTL ? 'ر.س' : 'SAR'}</div>}
                                 </div>
                             </div>
 
@@ -391,7 +400,8 @@ const BarcodeScanner: React.FC<Props> = ({ isOpen, onClose }) => {
                                     <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 700 }}>{isRTL ? 'الرمز' : 'Code'}</div>
                                     <div style={{ fontWeight: 900, fontFamily: 'monospace' }}>{scanResult.barcode}</div>
                                 </div>
-                                <div style={{ flex: 1, background: holdStopped ? '#dcfce7' : (remaining > 0 ? '#fef3c7' : '#fee2e2'), borderRadius: 12, padding: 12, textAlign: 'center' }}>
+                                {/* وموعدٌ لم يصل لا يُقال عنه «منتهي» */}
+                                {!closed && (holdStopped || Number.isFinite(scanResult.expiryTime)) && <div style={{ flex: 1, background: holdStopped ? '#dcfce7' : (remaining > 0 ? '#fef3c7' : '#fee2e2'), borderRadius: 12, padding: 12, textAlign: 'center' }}>
                                     <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 700 }}>
                                         {holdStopped ? (isRTL ? 'الحالة' : 'Status') : (isRTL ? 'الوقت المتبقي' : 'Time Left')}
                                     </div>
@@ -400,10 +410,20 @@ const BarcodeScanner: React.FC<Props> = ({ isOpen, onClose }) => {
                                             ? (isRTL ? '🔒 مدفوع' : '🔒 Paid')
                                             : (remaining > 0 ? remainingLabel : (isRTL ? 'منتهي' : 'Expired'))}
                                     </div>
-                                </div>
+                                    {!holdStopped && remaining >= 24 * HOUR_MS && <div style={{ fontSize: '0.7rem', color: '#92400e', fontWeight: 700, marginTop: 4 }}>
+                                        {isRTL ? 'حتى ' : 'until '}{momentLabel(scanResult.expiryTime, isRTL)}
+                                    </div>}
+                                </div>}
                             </div>
 
-                            <div style={{ display: 'flex', gap: 10 }}>
+                            {closed ? (
+                                <button onClick={() => { setScanResult(null); setManualCode(''); }} style={{
+                                    width: '100%', padding: 16, borderRadius: 16, background: 'var(--primary)',
+                                    color: 'white', fontWeight: 900, fontSize: '1rem', border: 'none'
+                                }}>
+                                    {isRTL ? 'مسح رمز آخر' : 'Scan another code'}
+                                </button>
+                            ) : <div style={{ display: 'flex', gap: 10 }}>
                                 <button onClick={handleVerify} style={{
                                     flex: 2, padding: 16, borderRadius: 16,
                                     background: 'var(--primary)',
@@ -418,7 +438,7 @@ const BarcodeScanner: React.FC<Props> = ({ isOpen, onClose }) => {
                                 }}>
                                     {isRTL ? '❌ إلغاء الطلب' : '❌ Cancel Order'}
                                 </button>
-                            </div>
+                            </div>}
                         </div>
                     ) : (
                         /* Scanner / Manual Input */

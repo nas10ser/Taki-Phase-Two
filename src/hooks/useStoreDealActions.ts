@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { dealLocationCount, refreshDealLifespan, needsLifespanRefresh, fetchStoreMaxBranches, clearSoldOut } from '../utils/dealRenewal';
 import { renewalStop } from '../utils/dealExpiryEdit';
 import { dealOverCapText } from '../utils/locationCapText';
+import { askDealDelete } from '../utils/askDealDelete';
 
 /**
  * أزرارُ عروض المتجر في «صفحتي» (تجديد · إيقاف/تفعيل · حذف) لصاحب المتجر.
@@ -121,11 +122,7 @@ export const useStoreDealActions = ({ ownerMaxLocations, setOwnerMaxLocations, s
     };
 
     const handleDeleteDeal = async (dealId: string) => {
-        const confirmed = await customConfirm(isRTL ? 'هل تريد حذف هذا العرض نهائياً؟ لا يمكن التراجع عن هذه الخطوة.' : 'Are you sure you want to delete this deal permanently? This action cannot be undone.');
-        if (confirmed) {
-            await deleteDeal(dealId);
-            customAlert(isRTL ? '🗑️ تم حذف العرض بنجاح' : '🗑️ Deal deleted successfully');
-        }
+        if (await askDealDelete(dealId, isRTL, customConfirm) && await deleteDeal(dealId)) customAlert(isRTL ? '🗑️ تم حذف العرض بنجاح' : '🗑️ Deal deleted successfully');
     };
 
     return { busyDealId, reActivateDeal, togglePauseDeal, handleDeleteDeal };

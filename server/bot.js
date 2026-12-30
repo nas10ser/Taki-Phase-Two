@@ -94,7 +94,7 @@ const APP_URL                  = (() => {
 })();
 const BOT_MODE                 = (process.env.BOT_MODE || 'webhook').toLowerCase();
 const PORT                     = process.env.PORT || 3000;
-const BOT_VERSION              = '17.57.0';
+const BOT_VERSION              = '17.58.0';
 
 // ── Clients ───────────────────────────────────────────────────────────────────
 // Attach the shared bot gateway secret to EVERY PostgREST/RPC request. The DB
@@ -1144,7 +1144,7 @@ async function handleSharedLocation(ctx, s, lat, lng){
 }
 
 // عدّاد تنازلي مختصر (يي سس / سس دد / دد) — لبطاقة «قادم قريباً».
-// (مختلف عن fmtCountdown أدناه الخاص بعدّاد الحجز HH:MM:SS). v11.98
+// (مختلف عن `HOLDS.leftLabel` الخاص بعدّاد الحجز). v11.98
 function fmtSoonCountdown(ms) {
     const mins = Math.max(0, Math.floor(ms / 60000));
     const dd = Math.floor(mins / 1440), hh = Math.floor((mins % 1440) / 60), mm = mins % 60;
@@ -1474,16 +1474,8 @@ async function afterRate(ctx, r) {
 
 // ── Task 3 — booking countdown (Telegram messages are static, so we render the
 //    remaining HH:MM:SS on demand + a refresh button that recomputes it). ───────
-function fmtCountdown(ms){
-    let diff = ms - Date.now();
-    if (diff <= 0) return null;
-    const h = Math.floor(diff/3600000); diff -= h*3600000;
-    const mn = Math.floor(diff/60000);
-    const sec = Math.floor((diff - mn*60000)/1000);
-    return `${String(h).padStart(2,'0')}:${String(mn).padStart(2,'0')}:${String(sec).padStart(2,'0')}`;
-}
 function countdownBlock(expiryMs){
-    const cd = expiryMs ? fmtCountdown(expiryMs) : null;
+    const cd = expiryMs ? HOLDS.leftLabel(expiryMs, I18N.lang()) : null;
     return cd ? tr('q1034_countdown_block', cd) : tr('q1034_booking_expired');
 }
 // v14.10 — هل مهلة هذا الطلب ما زالت تمشي؟ مرآةٌ حرفية لقاعدة
@@ -1559,7 +1551,7 @@ async function renderCountdown(ctx, barcode, roleCtx){
     const rc = roleCtx || (r.role === 'seller' ? 's' : 'b');
     const active = r.status==='pending' || r.status==='acknowledged';
     const ms = Number(r.expiry_time) || 0;
-    const cd = (active && ms) ? fmtCountdown(ms) : null;
+    const cd = (active && ms) ? HOLDS.leftLabel(ms, I18N.lang()) : null;
     // v12.25 (طلب ناصر): العدّاد يعرض «الحجز نفسه» مثل مسار التأكيد — رسالة
     // المؤقّت (بلا أزرار) ثم بطاقة الحجز الكاملة بأزرارها، وفيها زر «العدّاد»
     // الذي يعيد نفس الدورة بعدّاد محدّث.

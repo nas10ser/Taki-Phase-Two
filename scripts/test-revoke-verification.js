@@ -49,6 +49,7 @@ const F = {
     forms: 'src/components/admin/ui/adminForms.ts',
     hold: 'src/utils/bookingHold.ts',
     window: 'src/utils/pickupWindow.ts',
+    span: 'src/utils/holdSpan.ts',
     memo: 'src/utils/memoAsync.ts',
     attach: 'src/utils/attachments.ts',
     newid: 'src/utils/newId.ts',
@@ -317,11 +318,11 @@ const openCard = async (language, o = {}) => {
     const { R, mod } = makeReactModule();
     const went = [];
     const app = { useApp: () => ({ user: { id: 'S1' }, language, platformSettings: { verification: { mode: 'required' } }, platformSettingsReady: true }) };
-    const repo = loadRepo(db);
+    const repo = loadRepo(db), win = run('window', text.window, { arPlural: plural });
     const Card = run('card', o.src || text.card, { attachments: run('attach', text.attach, {}), useVerificationNews: run('news', text.news, { AppContext: app, verificationRepository: repo }), anchorJump: { jumpToAnchor: () => () => {}, isAnchorOnScreen: () => true }, retryWhenSeen: { retryWhenSeen: () => () => {} },
         react: mod, crDoc: { prepareCrDoc: async () => ({ ok: false }), CR_DOC_PICK: '' },
         'react-router-dom': { useHistory: () => ({ push: (p) => went.push(p) }) },
-        AppContext: app, helpers: { normalizeArabicNumerals: (x) => x }, bookingHold: run('hold', text.hold, { arPlural: plural, pickupWindow: run('window', text.window, { arPlural: plural }) }),
+        AppContext: app, helpers: { normalizeArabicNumerals: (x) => x }, bookingHold: run('hold', text.hold, { arPlural: plural, pickupWindow: win, holdSpan: run('span', text.span, { arPlural: plural, pickupWindow: win }) }),
         verificationRepository: repo,
     }).default;
     const draw = () => expand(R.render(() => Card({})));

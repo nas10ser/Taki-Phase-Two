@@ -67,7 +67,8 @@ const shims = {
     },
     mac: {
         fake: `tool=\${0##*/}\nin=''\n${ASK('exit "$rc"')}`,
-        ssh: `tool=ssh\nin=''\n${ASK('[ "$rc" = 0 ] || exit "$rc"')}\nexec env -i HOME="$HOME/../home" PATH="${LAB}/server:${LAB}/next" BOX="$BOX" PORT="$PORT" LANG=en_US.UTF-8 ${which('bash')} -s 3>&-`,
+        // `LOSE`: سطرٌ من الخادم يصل اسمُه بلا قيمته (وقع على خادم بناءٍ مزدحم)
+        ssh: `tool=ssh\nin=''\n${ASK('[ "$rc" = 0 ] || exit "$rc"')}\n[ -z "\${LOSE:-}" ] || exec > >(sed "s/^@$LOSE .*/@$LOSE /")\nexec env -i HOME="$HOME/../home" PATH="${LAB}/server:${LAB}/next" BOX="$BOX" PORT="$PORT" LANG=en_US.UTF-8 ${which('bash')} -s 3>&-`,
     },
 };
 // أوّلُ أداةٍ في المسار قد تكون حارساً يفحص ثمّ ينادي التي بعدها (`rm` في بيئة الوكيل): تبقى أوّلاً، والتي بعدها بعدها.
@@ -319,7 +320,7 @@ class Box {
         fs.writeFileSync(tty, answers.map((x) => `${x}\n`).join(''));
         const HOME = path.join(this.dir, 'mac');
         return new Promise((done) => {
-            const p = spawn(BASH, [path.join(HOME, 'run.sh'), ...args], { env: { HOME, PATH: `${path.join(LAB, 'mac')}:${NEXT}`, TMPDIR: path.join(HOME, 'tmp'), BOX: this.id, PORT: String(server.address().port), TAKI_TTY: tty, LANG: 'en_US.UTF-8', ...(process.env.TAKI_BASH ? { LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH || '' } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
+            const p = spawn(BASH, [path.join(HOME, 'run.sh'), ...args], { env: { HOME, PATH: `${path.join(LAB, 'mac')}:${NEXT}`, TMPDIR: path.join(HOME, 'tmp'), BOX: this.id, PORT: String(server.address().port), LOSE: this.faults.lose || '', TAKI_TTY: tty, LANG: 'en_US.UTF-8', ...(process.env.TAKI_BASH ? { LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH || '' } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
             let out = '', err = '';
             p.stdout.setEncoding('utf8').on('data', (x) => { out += x; });
             p.stderr.setEncoding('utf8').on('data', (x) => { err += x; });
@@ -399,6 +400,11 @@ const CASES = {
         z.balance = '0';
         const [r, q] = await Promise.all([b.run([SHA], ['', PHONE]), z.run([SHA], [''])]);
         return r.code === 1 && r.has('لم يقبل Authentica الرسالة (422 رصيدك لا يكفي للإرسال إلى +############)', OFF) && !b.on() && q.code === 1 && q.has('الرصيدُ صفر', 'فلا متجرَ جديدٌ يستطيع التسجيل', STAYS) && b.clean() && z.clean();
+    }],
+    unknown: ['ورصيدٌ لم يصل ليس صفراً: يمضي الأمرُ ولا يقول «الرصيدُ صفر»', async (s) => {
+        const b = new Box(s, { lose: 'balance' }), z = new Box(s, { ready: true, lose: 'balance' });
+        const [r, q] = await Promise.all([b.run([SHA], [KEY, PHONE, CODES[0]]), z.run([SHA], [''])]);
+        return r.code === 0 && r.has('══ ✅ اكتمل') && !r.has('الرصيد: \n') && !r.has('الرصيدُ صفر') && !r.has('   الرصيد') && b.on() && b.sent === 1 && q.code === 0 && q.has('محفوظٌ ويعمل\n', '══ ✅ يعمل من قبل، ولم يتغيّر شيء ══') && !q.has('الرصيد') && b.clean() && z.clean();
     }],
     wait: ['رمزٌ أُرسل قبل قليل: ينتظر دقيقتَه ويُرسل غيرَه وحده', async (s) => {
         const b = new Box(s, { ready: true, on: false });
@@ -497,6 +503,7 @@ const BREAKS = [
     ['الإطفاءُ يحتاج الدوالَّ', '  turn_off() {\n    begin\n', '  turn_off() {\n    begin\n    known\n', ['off'], ['status']],
     ['القراءةُ تأخذ القفلَ وتكتب سجلّاً', '    now=$(state)\n    case "$now" in', '    begin\n    now=$(state)\n    case "$now" in', ['status'], ['lab']],
     ['لا قفل', '    flock -w 10 9 ||', '    true ||', ['refuse'], ['off']],
+    ['رصيدٌ لم يصل يُقرأ صفراً', "case \"$BALANCE\" in '' | *[1-9]*) ;;", 'case "$BALANCE" in *[1-9]*) ;;', ['unknown'], ['lab']],
     ['المفتاحُ يظهر وهو يُكتب', '  read -rs KEY <&4', '  read -r KEY <&4', ['hidden'], ['lab']],
 ];
 

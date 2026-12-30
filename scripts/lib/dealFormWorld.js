@@ -139,13 +139,13 @@ const open = (opt = {}) => {
     const goTo = (url) => { const i = String(url).indexOf('?'); here = { ...page, search: i < 0 ? '' : url.slice(i) }; draw(); };
     const history = { replace: goTo, push: (u) => { log.went.push(u); }, goBack: () => { log.went.push('رجوع'); } };
     const app = {
-        language: opt.language || 'ar', user: opt.user || store(), loading: false, notifications: [], bookings: [], darkMode: false, deals: [], branches: opt.branches || [],
+        language: opt.language || 'ar', user: opt.user || store(), loading: false, notifications: [], bookings: opt.bookings || [], darkMode: false, deals: [], branches: opt.branches || [],
         platformSettings: { seasonCampaign: null, verification: { mode: 'off' }, ...opt.settings },
     };
     const lazy = {};
     const stubs = {
         'react-router-dom': { useHistory: () => history, useLocation: () => { useDraw(); return here; } },
-        'context/AppContext': { useApp: () => { useDraw(); return app; } }, 'services/supabaseClient': { supabase },
+        'context/AppContext': { useApp: () => { useDraw(); return app; } }, 'services/supabaseClient': { supabase }, supabaseClient: { supabase },
         'services/authService': { authService: { getUser: () => app.user } },
         'services/storageService': {
             storageService: { uploadInlineImages: async (x) => x, lastBlockReason: null }, uploadFailureMessage: () => 'تعذّر',
@@ -154,12 +154,12 @@ const open = (opt = {}) => {
         ratingsHydrator: { hydrateRatingsFor: async () => ({}), RATINGS_HYDRATE_CAP: 0 },
         'hooks/useMySubscription': { __esModule: true, default: () => ({ sub: opt.sub || null, maxLocations: opt.cap ?? 3, reload: async () => {} }) },
         'hooks/useBooking': { useBooking: () => ({ completeBooking: async () => true, cancelBooking: async () => true }) },
-        'hooks/useBookingBrowse': { useBookingBrowse: () => ({ rows: [], bookings: [], items: [], total: 0, loading: false, hasMore: false, loadMore() {}, reload() {} }) },
+        'hooks/useBookingBrowse': { useBookingBrowse: (a) => ({ rows: [], bookings: opt.browse?.(a) || [], items: [], total: 0, loading: false, hasMore: false, loadMore() {}, reload() {} }) },
         'utils/statusBand': { useBandSurface: () => ({ current: null }) }, 'utils/printInvoice': { printOrderInvoice() {}, buildBookingInvoice() {} },
         'utils/lazyBoundary': { lazyBoundary: (get) => { const name = (/require\('([^']+)'\)/.exec(String(get)) || [])[1]?.split('/').pop(); return (props) => { lazy[name] = props; return null; }; } },
         'components/seller/SellerSetupStack': { __esModule: true, default: nothing, notifySetupGapsChanged() {}, showsTopCards: () => false },
         'components/seller/sellerViews': { useComplaintsBadge: () => 0, SELLER_VIEWS: ['form', 'products', 'orders', 'scanner', 'reviews', 'analytics', 'complaints'] },
-        'components/seller/SoldOutButton': { SoldOutButton: nothing }, 'components/seller/OrdersToolbar': { ...blank, emptyOrdersLabel: () => '' },
+        'components/seller/SoldOutButton': { SoldOutButton: nothing }, 'components/seller/OrdersToolbar': { __esModule: true, default: (p) => { lazy.OrdersToolbar = p; return null; }, emptyOrdersLabel: () => '' },
         'components/seller/VerifyLock': { useVerifyLock: () => ({ locked: false, state: null }), VerifyLock: ({ children }) => children },
         ...Object.fromEntries(['BottomNav', 'OrderChatPanel', 'SubscriptionStatusCard', 'ListSearchRow', 'PushOptIn', 'seller/PendingOrdersBanners', 'seller/RefundPanel', 'seller/SellerSetupCards', 'seller/OrderCloseActions', 'seller/DealsToolbar'].map((c) => [`components/${c}`, blank])),
     };
@@ -197,7 +197,7 @@ const open = (opt = {}) => {
     const go = async (ms) => { await clock.run(ms); await ui.settle(3); };
     const alive = (label) => ui.buttons(label).map((b) => !b.props.disabled)[0] ?? null;
     return {
-        ui, log, rows, app, lazy, go, setDeals, clock, load, dealRepository, NOW,
+        ui, log, rows, app, lazy, go, to: goTo, setDeals, clock, load, dealRepository, NOW,
         PUBLISH: 'حفظ التعديلات والنشر', ONLY: 'حفظ التعديل فقط', NEW: 'حفظ وإضافة العرض',
         /** العروضُ وصلت من الخادم بعد الشاشة، أو تغيّر صفٌّ فيه من جهازٍ آخر. */
         arrive: async (id, change) => { if (id) rows.set(id, { ...rows.get(id), ...change }); setDeals(() => fromTable()); await ui.settle(3); },

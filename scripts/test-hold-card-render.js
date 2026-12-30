@@ -26,16 +26,18 @@ const SAVE = '💾 حفظ المهلة', SAVED = '✓ محفوظة', PICK_DATE =
 const say = (...list) => list.filter(([, ok]) => !ok).map(([name]) => name).join(' · ');
 
 /** قاعدةُ المتجر الواحد. `old`: قبل هجرة v17.57 (لا بابَ جديداً ولا سقفَ شهرٍ ولا موعد). */
-const makeServer = ({ pickup = null, until = null, delivery = null, min = 1, maxP = 744, maxD = 72, old = false } = {}) => {
-    const s = { pickup, until, delivery, min, maxP, maxD, old, now: NOW, calls: [], down: false, lose: false, gate: null };
+const makeServer = ({ pickup = null, until = null, delivery = null, min = 1, cap = null, maxP = cap === null ? 744 : Math.floor((cap - NOW) / (HOUR / 4)) / 4, maxD = 72, old = false, taki = null } = {}) => {
+    const s = { pickup, until, delivery, min, maxP, maxD, old, taki, cap, now: NOW, calls: [], down: false, lose: false, gate: null };
     const usual = (kind) => { const own = kind === 'pickup' ? s.pickup : s.delivery, top = kind === 'pickup' && !s.old ? s.maxP : s.maxD; return own == null ? (kind === 'pickup' ? 2 : 6) : Math.max(s.min, Math.min(top, own)); };
     const live = () => (s.until !== null && s.until >= s.now + s.min * HOUR ? s.until : null);
-    const last = () => at(`${new Date(s.now + s.maxP * HOUR + 3 * HOUR).toISOString().slice(0, 10)}T23:59`);
+    /** موعدُ المنصّة لمن لا مدّةَ له ولا موعد (v17.58). */
+    const theirs = () => (s.pickup === null && s.taki !== null && s.taki >= s.now + s.min * HOUR ? s.taki : null), upto = () => live() ?? theirs();
+    const last = () => cap ?? at(`${new Date(s.now + s.maxP * HOUR + 3 * HOUR).toISOString().slice(0, 10)}T23:59`);
     const out = (x, top) => x !== null && (x < s.min || x > top);
     s.policies = () => ({
         hold_pickup_custom: s.pickup, hold_delivery_custom: s.delivery, hold_min_hours: s.min, hold_max_hours: s.maxD, hold_delivery_hours: usual('delivery'),
-        hold_pickup_hours: live() ? Math.floor((live() - s.now) / (HOUR / 4)) / 4 : usual('pickup'),
-        ...(s.old ? {} : { hold_pickup_max: s.maxP, hold_pickup_usual: usual('pickup'), hold_pickup_until: live(), hold_pickup_until_saved: s.until }),
+        hold_pickup_hours: upto() ? Math.floor((upto() - s.now) / (HOUR / 4)) / 4 : usual('pickup'),
+        ...(s.old ? {} : { hold_pickup_max: s.maxP, hold_pickup_usual: usual('pickup'), hold_pickup_until: upto(), hold_pickup_until_saved: s.until }),
     });
     const FN = {
         store_policies: () => s.policies(),
@@ -69,7 +71,7 @@ const makeServer = ({ pickup = null, until = null, delivery = null, min = 1, max
 const page = async (o, s, { language = 'ar', show = [PICK], real = false } = {}) => {
     const said = [], clock = { ms: NOW }; let calendar = null;
     class Now extends Date { constructor(...a) { if (a.length) super(...a); else super(clock.ms); } static now() { return clock.ms; } }
-    const app = { user: { id: 'S1' }, language, platformSettings: { bookingHolds: { pickupHours: 2, deliveryHours: 6, selfCloseMinutes: 10 } }, customAlert: async (m) => { said.push(m); } };
+    const app = { user: { id: 'S1' }, language, platformSettings: { bookingHolds: { pickupHours: 2, deliveryHours: 6, selfCloseMinutes: 10, pickupUntil: s.taki, capUntil: s.cap, minHours: s.min } }, customAlert: async (m) => { said.push(m); } };
     const load = makeLoader({ patched: o.patched, globals: { Date: Now }, stubs: {
         'context/AppContext': { useApp: () => app }, 'services/supabaseClient': { supabase: { rpc: s.rpc } }, 'utils/useNowTick': { useNowTick: () => 0 }, 'services/realtimeService': { realtimeService: {} },
         'utils/logger': { logger: { info() {}, warn() {}, error() {}, debug() {} } },
@@ -93,6 +95,8 @@ const page = async (o, s, { language = 'ar', show = [PICK], real = false } = {})
         line: () => ui.words(ui.all((h) => h.props.role === 'status')[0]),
     });
 };
+const ADM = 'src/components/admin/BookingHoldsCard.tsx';
+const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const sent = (s) => JSON.stringify(s.calls.map((c) => c.slice(1)));
 
 const CASES = {
@@ -186,6 +190,31 @@ const CASES = {
         const ui = await page(o, makeServer({ until: at('2027-01-02T16:30') }), { real: true }); await ui.press('📅'); await ui.press('مسح'); const line = ui.line(); await ui.save();
         return say(['يُطلب', line.includes('اختر التاريخ والوقت.')], ['لا حفظ', sent(ui.s) === '[]' && ui.s.until === at('2027-01-02T16:30')]) && `${line} ${sent(ui.s)}`;
     }],
+    months: ['v17.58 — «اختر الشهر والسنة»: بضغطتين إلى أيّ شهر، وما خارج المدى لا يُضغط', async (o) => {
+        const ui = await page(o, makeServer({ maxP: 26304 }), { real: true }); await ui.press('بتاريخ ووقت'); await ui.press('📅'); await ui.press('الميلادي');
+        const title = () => ui.all((h) => h.type === 'button' && /اختر الشهر والسنة$/.test(h.props['aria-label'] || ''))[0], cells = () => ui.all((h) => h.type === 'button' && MONTHS.includes(ui.words(h)));
+        const open = () => cells().filter((h) => !h.props.disabled).map(ui.words).join('/'), tap = async (label) => { ui.all((h) => h.type === 'button' && h.props['aria-label'] === label)[0].props.onClick(); await ui.settle(); };
+        const closed = `${title().props['aria-label']} ${title().props['aria-expanded']} ${cells().length}`; title().props.onClick(); await ui.settle();
+        const now = `${cells().length} ${open()}`; await tap('السنة التالية'); await tap('السنة التالية'); const mid = open(); await tap('السنة التالية'); const last = open(); await tap('السنة السابقة');
+        cells().find((h) => ui.words(h) === 'مارس').props.onClick(); await ui.settle(); const there = title().props['aria-label'];
+        ui.all((h) => h.type === 'button' && /dcal-day-btn/.test(h.props.className || '') && !h.props.disabled && ui.words(h).startsWith('15'))[0].props.onClick(); await ui.settle(); ui.type(ui.time(), '16:30'); await ui.save();
+        return say(['مغلقٌ أوّلاً', closed === 'ديسمبر 2026، اختر الشهر والسنة false 0'], ['هذه السنة', now === '12 ديسمبر'], ['سنةٌ كاملة', mid === MONTHS.join('/')], ['آخرُ المدى', last === MONTHS.join('/').slice(0, last.length) && last.endsWith('ديسمبر')],
+            ['الشهر', there === 'مارس 2028، اختر الشهر والسنة'], ['المحفوظ', ui.s.until === at('2028-03-15T16:30')]) && `${closed} ‖ ${now} ‖ ${mid} ‖ ${last} ‖ ${there} ‖ ${ui.s.until}`;
+    }],
+    hmonths: ['وكذلك بالهجريّ وبالإنجليزيّة، والسهمان في الشبكة للسنين وخارجَها للأشهر', async (o) => {
+        const ui = await page(o, makeServer({ maxP: 26304 }), { real: true }); await ui.press('بتاريخ ووقت'); await ui.press('📅');
+        const title = (u) => u.all((h) => h.type === 'button' && /(اختر الشهر والسنة|pick the month and year)$/.test(h.props['aria-label'] || ''))[0], tap = async (u, label) => { u.all((h) => h.type === 'button' && h.props['aria-label'] === label)[0].props.onClick(); await u.settle(); };
+        const first = title(ui).props['aria-label']; await tap(ui, 'الشهر التالي'); const next = title(ui).props['aria-label']; title(ui).props.onClick(); await ui.settle(); await tap(ui, 'السنة التالية'); await ui.press('رمضان'); const there = title(ui).props['aria-label'];
+        const en = await page(o, makeServer({ maxP: 26304 }), { real: true, language: 'en' }); await en.press('Date and time'); await en.press('📅'); await en.press('Gregorian'); title(en).props.onClick(); await en.settle(); await tap(en, 'Next year'); await en.press('June'); const enThere = title(en).props['aria-label'];
+        return say(['الأوّل', first === 'رجب 1448هـ، اختر الشهر والسنة'], ['سهمُ الشهر', next === 'شعبان 1448هـ، اختر الشهر والسنة'], ['بعد سنة', there === 'رمضان 1449هـ، اختر الشهر والسنة'], ['إنجليزيّ', enThere === 'June 2027, pick the month and year'], ['بلا عربيّة', !/[\u0600-\u06FF]/.test(en.text() + enThere)])
+            && `${first} ‖ ${next} ‖ ${there} ‖ ${enThere} ‖ ${en.lines().slice(-20).join('|')}`;
+    }],
+    bare: ['وتقويمُ بطاقة المدير: عنوانُه وحدَه، بلا جملة مدىً ولا موسم', async (o) => {
+        const ui = await page(o, makeServer(), { real: true }); await ui.press('بتاريخ ووقت'); await ui.press('📅'); const p = ui.calendar(), load = makeLoader({ patched: o.patched, stubs: { 'hooks/useEscClose': { useEscClose() {} }, 'hooks/useBackClose': { useBackClose() {} }, 'hooks/useFocusTrap': { useFocusTrap() {} } } });
+        const asked = ((o.patched || {})[ADM] || read(ADM)).includes('rangeNote="" minDate=') ? '' : undefined;      // كما تفتحه بطاقةُ المدير
+        const cal = mountScreen(() => React.createElement(load(CAL).default, { ...p, rangeNote: asked, heading: 'اختر آخر يوم للاستلام' })); await cal.settle(); const t = cal.lines().join(' ');
+        return say(['العنوان', t.includes('اختر آخر يوم للاستلام')], ['لا موسم', !t.includes('الموسم')]) && t.slice(0, 200);
+    }],
     back: ['ومن موعدٍ إلى مدّة: الموعدُ يُلغى', async (o) => {
         const ui = await page(o, makeServer({ until: at('2027-01-02T16:30') })); const first = [ui.on(), ui.time().props.value, ui.state()]; await ui.press('بالساعات'); await ui.press('8 ساعات'); await ui.save();
         return say(['يُفتح على موعده', first[0] === 'بتاريخ ووقت' && first[1] === '16:30' && first[2] === SAVED], ['8', sent(ui.s) === '[["pickup",8,null]]' && ui.s.until === null]) && `${first} ${sent(ui.s)}`;
@@ -232,6 +261,34 @@ const CASES = {
         const [start, end] = await seen('ar'), [enStart, enEnd] = await seen('en'), [, season] = await seen('ar', { maxDate: '2027-02-10' });
         return say(['البدء', start.includes('اختر تاريخ البدء') && !/الموسم|الانتهاء/.test(start)], ['الانتهاء', end.includes('اختر تاريخ الانتهاء') && !end.includes('الموسم')], ['إنجليزيّ', enStart.includes('Select a start date') && enEnd.includes('Select an expiry date') && !/Season/.test(enStart + enEnd)],
             ['والموسمُ القائم', season.includes('المسموح داخل الموسم') && season.includes('إلى 2027-02-10')]) && `${start.slice(0, 160)} ‖ ${end.slice(0, 160)} ‖ ${enStart.slice(0, 160)}`;
+    }],
+    takidate: ['v17.58 — موعدُ المنصّة لمتجرٍ لم يختر: يُقال «حتى…» ولا يُعدّ موعدَه، ولا شيءَ يُحفظ', async (o) => {
+        const taki = at('2027-03-15T16:30'), ui = await page(o, makeServer({ taki })), en = await page(o, makeServer({ taki }), { language: 'en' }), own = await page(o, makeServer({ taki, pickup: 4 }));
+        return say(['الاختيار', /^بالساعات\|مهلة تاكي \(حتى \S+ 15 مارس/.test(ui.on())], ['محفوظة', ui.state() === SAVED && !(await ui.save())], ['المعمولُ به', /والمعمول به الآن: حتى \S+ 15 مارس/.test(ui.text())],
+            ['السطرُ الحيّ', /محجوزاً له حتى \S+ 15 مارس/.test(ui.line())], ['إنجليزيّ', /TAKI default \(until .*March 15/.test(en.text()) && !/[\u0600-\u06FF]/.test(en.text())],
+            ['ومن اختار مدّتَه على مدّته', own.has('والمعمول به الآن: 4 ساعات.')]) && `${ui.on()} ‖ ${ui.line()} ‖ ${ui.text().slice(-260)}`;
+    }],
+    takiown: ['وموعدُ المتجر فوق موعد المنصّة، وحين يقترب يعود إلى مهلة تاكي', async (o) => {
+        const taki = at('2027-03-15T16:30'), ui = await page(o, makeServer({ taki, until: at('2027-01-02T16:30') })), gone = await page(o, makeServer({ taki, until: NOW + 20 * 60000 }));
+        return say(['موعدُه', ui.on().startsWith('بتاريخ ووقت') && /والمعمول به الآن: حتى \S+ 2 يناير/.test(ui.text())], ['وما اقترب', /فعادت مهلة الطلبات الجديدة إلى مهلة تاكي/.test(gone.text()) && /والمعمول به الآن: حتى \S+ 15 مارس/.test(gone.text())])
+            && `${ui.on()} ‖ ${gone.text().slice(0, 900)}`;
+    }],
+    longest: ['وسقفٌ من مئة سنة: أزرارُ الأيّام حتى سنة ثم السقفُ نفسُه، ويُحفظ ما اختير', async (o) => {
+        const ui = await page(o, makeServer({ maxP: 876000 })); await ui.press('بالأيام'); const t = ui.text(); await ui.hit('شهران'); await ui.save();
+        return say(['الأزرار', ['أسبوع', 'شهر', 'شهران', '3 أشهر', '6 أشهر', 'سنة', '100 سنة'].every((x) => ui.buttons(x).length > 0)], ['المحفوظ', ui.s.pickup === 1440], ['المدى', t.includes('مهلة الاستلام بين ساعة واحدة و100 سنة.')], ['شهران لا ستّون يوماً', (await page(o, makeServer({ maxP: 1440 }))).has('بين ساعة واحدة وشهرين.')], ['إنجليزيّ', (await page(o, makeServer({ maxP: 43800 }), { language: 'en' })).has('between one hour and 5 years')], ['وما ليس أشهراً كاملة بأيّامه', (await page(o, makeServer({ maxP: 1464 }))).has('بين ساعة واحدة و61 يوماً.')]) && `${sent(ui.s)} ‖ ${t.slice(0, 700)}`;
+    }],
+    capdate: ['وسقفٌ وضعه المديرُ تاريخاً: يُقال بالأيّام التامّة، وآخرُ يومٍ في التقويم لا يتقدّم والبطاقةُ مفتوحة', async (o) => {
+        const end = at('2027-06-30T23:59'), ui = await page(o, makeServer({ cap: end })), t = ui.text();
+        ui.clock.ms += 20 * 60000; await ui.press('بتاريخ ووقت'); await ui.press('📅'); const p = ui.calendar();
+        return say(['المدى', t.includes('بين ساعة واحدة و182 يوماً.')], ['آخرُ يوم', p.maxDate === '2027-06-30']) && `${p.maxDate} ${(/بين ساعة[^.]*\./.exec(t) || [])[0]}`;
+    }],
+    dayturns: ['وسقفٌ بالأيّام والبطاقةُ مفتوحةٌ عبر منتصف الليل: آخرُ يومٍ كما عُرض أوّلاً', async (o) => {
+        const ui = await page(o, makeServer({ maxP: 240 })); await ui.press('بتاريخ ووقت'); await ui.press('📅'); const was = ui.calendar().maxDate; ui.clock.ms += 23 * HOUR; await ui.press('بالأيام'); await ui.press('بتاريخ ووقت'); await ui.press('📅'); const p = ui.calendar();
+        return say(['آخرُ يوم', was === p.maxDate && /^2027-01-\d\d$/.test(was)]) && `${was} ${p.maxDate}`;
+    }],
+    capcut: ['وتاجرٌ مدّتُه أطولُ من سقفٍ بتاريخ: يُقال له اليومُ الذي يُطبَّق، لا «100 يوم و5.25 ساعة»', async (o) => {
+        const cap = at('2027-04-10T23:59'), ar = (await page(o, makeServer({ pickup: 4320, cap }))).text(), en = (await page(o, makeServer({ pickup: 4320, cap }), { language: 'en' })).text(), free = (await page(o, makeServer({ pickup: 1440, cap }))).text();
+        return say(['المعمولُ به', ar.includes('والمعمول به الآن: حتى السبت 10 أبريل 2027، الساعة 11:59 م.')], ['ومثالُه', ar.split('حتى السبت 10 أبريل 2027، الساعة 11:59 م').length === 3], ['بلا كسور', !/يوماً? و[\d.]+ ساعة/.test(ar)], ['إنجليزيّ', en.includes('In effect now: until Saturday, April 10, 2027 at 11:59 PM.')], ['ومن دون السقف بمدّته', free.includes('والمعمول به الآن: 60 يوماً.')]) && [ar, en, free].map((x) => (/(?:والمعمول به الآن|In effect now)[^\n]*/.exec(x) || [])[0]).join(' ‖ ');
     }],
     limits: ['والسقفُ من المدير: عشرةُ أيّامٍ ⇒ لا أسبوعين ولا شهرَ في الأزرار', async (o) => {
         const ui = await page(o, makeServer({ maxP: 240 })); await ui.press('بالأيام'); const t = ui.text();
@@ -281,7 +338,13 @@ const CASES = {
 const BREAKS = [
     ['والمعمولُ به يبقى ما قبل الحفظ', SEND, 'text, now: undefined });', 'text });', ['after'], ['lowered', 'send']],
     ['وبطاقةٌ لم تُمسّ تعرض الحفظ', PICK, 'asked.until !== live || (asked.until === null && asked.hours !== known.hours)', 'asked.until !== live || asked.hours !== known.hours', ['capped'], ['until']],
-    ['والموسمُ يُذكر بلا موسم', CAL, '{(rangeNote || maxDate) && (', '{(rangeNote || minDate || maxDate) && (', ['form'], ['days2']],
+    ['وسقفُ التاريخ لا يُقرأ', PICK, 'const capAt = liveMoment(taki.capUntil, taki.minHours, now), last = capAt ?? known.last;', 'const capAt = null as number | null, last = known.last;', ['capcut'], ['title']],
+    ['والمعمولُ به بالمدّة لا باليوم', PICK, "cut ? `حتى ${momentLabel(capAt, true)}` : windowLabel(usual, true)}.`", 'windowLabel(usual, true)}.`', ['capcut'], ['title']],
+    ['ومثالُه يتجاوز السقف', PICK, 'Math.min(capAt ?? Infinity, now +', 'Math.min(Infinity, now +', ['capcut'], ['title']],
+    ['وسقفُ التاريخ يُقال بكسور الساعات', 'src/utils/bookingHold.ts', 'hi > 720 ? Math.floor(hi / 24) * 24 : hi', 'hi', ['capdate'], ['longest']],
+    ['وآخرُ يومٍ يتقدّم مع الساعة', PICK, 'last = capAt ?? known.last;', 'last = capAt ?? lastPickupMoment(now, known.max);', ['dayturns'], ['longest', 'capdate']],
+    ['والموسمُ يُذكر بلا موسم', CAL, '{(rangeNote ?? maxDate) && (', '{(rangeNote || minDate || maxDate) && (', ['form'], ['days2']],
+    ['وبطاقةُ المدير يُذكر فيها موسم', ADM, 'rangeNote="" minDate=', 'minDate=', ['bare'], ['title']],
     ['والبدءُ بعنوان الانتهاء', FORM, "(isRTL ? 'اختر تاريخ البدء' : 'Select a start date')", 'undefined', ['form'], ['days2']],
     ['والموعدُ وعدٌ لكلّ طلب', PICK, 'كل طلب استلام جديد يبقى', 'كل طلب جديد يبقى', ['scope'], ['fresh']],
     ['والسطرُ بلا كلمة الاستلام', PICK, 'الآن للاستلام من متجرك، يبقى', 'الآن يبقى', ['scope', 'fresh'], ['steps']],
@@ -291,7 +354,7 @@ const BREAKS = [
     ['ويومٌ ونصفٌ يُفرَّغ بعد الحفظ', PICK, 'h % (24 * DAY_STEP) === 0', 'wholeDays(h)', ['days'], ['fresh']],
     ['وما اقترب يُقال إنه انتهى', PICK, 'known.passed > now', 'known.passed < 0', ['soon'], ['passed']],
     ['والمعمولُ به ما حُفظ لا ما يسري', PICK, 'usual: r.holdPickupUsual ?? r.holdPickupHours', 'usual: r.holdPickupCustom ?? r.holdPickupHours', ['lowered'], ['fresh']],
-    ['والوعدُ بما حُفظ فوق السقف', PICK, 'Math.max(known.min, Math.min(known.max, asked.hours))', 'asked.hours', ['lowered'], ['fresh']],
+    ['والوعدُ بما حُفظ فوق السقف', PICK, 'Math.max(known.min, capAt === null ? Math.min(known.max, asked.hours) : asked.hours)', 'asked.hours', ['lowered'], ['fresh']],
     ['ومهلةُ التوصيل كذلك', SEND, 'saved?.now ??', 'undefined ??', ['lowered'], ['send']],
     ['التبديلُ يمسح ما اختير', CAL, "        const at = selectedGreg ?? today;\n", "        const at = selectedGreg ?? today; onSelect({ hijri: '', gregorian: '' });\n", ['days2'], ['wipe']],
     ['ويومُ التقويم بغرينتش', CAL, 'const d = new Date(y, m - 1, day);', 'const d = new Date(currentGregorian);', ['days2'], ['wipe']],
@@ -311,7 +374,14 @@ const BREAKS = [
     ['بلا فحص الأرباع', PICK, 'if (hours !== known.hours && !onHoldStep(x, days ? DAY_STEP : HOLD_HOUR_STEP)) {', 'if (false) {', ['parse', 'dparse'], ['quick']],
     ['بلا فحص المدى في الصفحة', PICK, 'if (hours !== known.hours && (hours < known.min || hours > known.max)) return', 'if (false) return', ['parse', 'dparse'], ['moved']],
     ['الموعدُ البعيد يصل إلى الخادم', PICK, 'if (at > last) return', 'if (false) return', ['bounds'], ['until', 'moved']],
-    ['الأزرارُ لا تعرف سقفَ المدير', PICK, 'QUICK_DAYS.filter((n) => n * 24 >= known.min && n < topDays)', 'QUICK_DAYS.filter(() => true)', ['limits'], ['days']],
+    ['الأزرارُ لا تعرف سقفَ المدير', PICK, 'QUICK_DAYS.filter((n) => n * 24 >= known.min && n < topDays && ', 'QUICK_DAYS.filter((n) => ', ['limits'], ['title']],
+    ['سهما الشبكة للأشهر', CAL, "if (months) return mode === 'hijri'", "if (false) return mode === 'hijri'", ['months', 'hmonths'], ['title']],
+    ['شهرٌ خارج المدى يُضغط', CAL, 'off = (firstMonth !== null && at < firstMonth) || (lastMonth !== null && at > lastMonth), here', 'off = false, here', ['months'], ['title']],
+    ['واختيارُ الشهر لا يفتحه', CAL, "else setViewGreg({ y: viewGreg.y, m: m - 1 });\n        setMonths(false);", "else setViewGreg({ y: viewGreg.y, m: m - 1 });", ['months'], ['title']],
+    ['موعدُ المنصّة يُحسب موعدَه', 'src/repositories/refundRepository.ts', "holdPickupUntilOwn: n(d.hold_pickup_until_saved) != null &&", "holdPickupUntilOwn: true ||", ['takidate'], ['title']],
+    ['ولا يُقال', PICK, 'const takiUntil = liveMoment(taki.pickupUntil, taki.minHours, now);', 'const takiUntil = null as number | null;', ['takidate', 'takiown'], ['title']],
+    ['والسنينُ تُقال أيّاماً', 'src/utils/bookingHold.ts', '${spanLabel(top, true, true)}', '${windowLabel(top, true, true)}', ['longest'], ['title']],
+    ['والأيّامُ تقف عند شهر', PICK, 'const QUICK_DAYS = [1, 2, 3, 7, 14, 30, 60, 90, 180, 365];', 'const QUICK_DAYS = [1, 2, 3, 7, 14, 30];', ['longest'], ['title']],
     ['زرُّ الزيادة لا يقف', PICK, 'Math.min(Math.floor(known.max / unit), by > 0', 'Math.min(Infinity, by > 0', ['steps'], ['quick']],
     ['التبديلُ يخمّن يوماً من خمس ساعات', PICK, '{ days: inDaysText(h) }', '{ days: String(Math.ceil(h / 24)) }', ['convert'], ['quick']],
     ['الخادمُ القديم يُعرض له الموعد', PICK, 'dates: r.holdPickupMax != null,', 'dates: true,', ['old'], ['until']],

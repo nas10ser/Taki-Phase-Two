@@ -17,6 +17,9 @@ import { useStoreDeals } from '../hooks/useStoreDeals';
 // v14.45 — لافتة نواقص الإعداد: تظهر في كل تبويبات اللوحة ولا تُغلَق حتى يُكمل
 import SetupPath, { SetupAnchor, notifySetupGapsChanged, showsTopCards } from '../components/seller/SellerSetupStack';
 import PendingOrdersBanners from '../components/seller/PendingOrdersBanners';
+import OrderFulfillmentStrip from '../components/seller/OrderFulfillmentStrip';
+import { isOpenOrder, useLinkedOrder } from '../hooks/useLinkedOrder';
+import { askDealDelete } from '../utils/askDealDelete';
 // v14.07 — تحكّم التاجر ببثّ موقعه للمشتري أثناء التوصيل (بدء · وصلت · تم التسليم)
 const DeliveryTrackerCard = lazyBoundary(() => import('../components/seller/DeliveryTrackerCard'));
 const SellerAnalytics = lazyBoundary(() => import('../components/seller/SellerAnalytics'));
@@ -55,7 +58,7 @@ import { storageService, uploadFailureMessage, uploadPhotoAsking } from '../serv
 import NumericField from '../components/NumericField';
 import { printOrderInvoice, buildBookingInvoice } from '../utils/printInvoice';
 // v14.06 — رابط الملاحة إلى عنوان التوصيل (قاعدة روابط الخرائط الموحّدة)
-import { directionsLink } from '../utils/mapLinks'; import { telHref } from '../utils/telHref';
+import { telHref } from '../utils/telHref';
 import DealPriceFields from '../components/seller/DealPriceFields';
 import { isValidSaudiVat } from '../utils/zatcaQr'; import { cancelOrderLabels } from '../utils/confirmLabels';
 const RefundPanel = lazyBoundary(() => import('../components/seller/RefundPanel'));
@@ -65,68 +68,6 @@ import OrderCloseActions from '../components/seller/OrderCloseActions'; import O
 import { thumbUrl, imgFallback, thumbSrcSet } from '../utils/thumb'; import { lazyBoundary } from '../utils/lazyBoundary'; import PushOptIn from '../components/PushOptIn';
 import { useBandSurface } from '../utils/statusBand';
 const StoreLocationPicker = lazyBoundary(() => import('../components/seller/StoreLocationPicker'));
-
-/**
- * v14.06 — شريط التوصيل في بطاقة طلب التاجر.
- *
- * التاجر يحتاج ثلاثة أشياء قبل أي شيء آخر: **هل هو توصيل؟** وإلى **أي عنوان**؟
- * و**كيف يصل إليه**؟ — فزرّ الخريطة يفتح ملاحة فعلية بالإحداثيات المحفوظة على
- * الطلب لحظة الحجز (لا بعنوان المشتري الحالي، فقد يغيّره بعد الحجز).
- * الإحداثيات تُفحص بـ`Number.isFinite` قبل بناء الرابط — رابطٌ يقود إلى NaN
- * أسوأ من غياب الزرّ.
- */
-const SellerFulfillmentStrip: React.FC<{ order: any; isRTL: boolean }> = ({ order, isRTL }) => {
-    const delivery = order?.fulfillment === 'delivery';
-    const addr = order?.deliveryAddress || null;
-    const fee = Number(order?.deliveryFee) > 0 ? Number(order.deliveryFee) : 0;
-    const lat = Number(addr?.lat), lng = Number(addr?.lng);
-    const hasGeo = Number.isFinite(lat) && Number.isFinite(lng);
-    if (!delivery) {
-        return (
-            <div style={{
-                display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12,
-                padding: '9px 13px', borderRadius: 12, background: 'var(--gray-100)',
-                border: '1px solid var(--border-color)',
-            }}>
-                <span style={{ fontSize: '1.05rem' }}>🏪</span>
-                <span style={{ fontWeight: 900, fontSize: '0.84rem', color: 'var(--text-primary)' }}>
-                    {isRTL ? 'استلام من المتجر' : 'Pickup at store'}
-                </span>
-            </div>
-        );
-    }
-    return (
-        <div style={{
-            marginBottom: 12, padding: '11px 14px', borderRadius: 14,
-            background: 'rgba(59,130,246,0.12)', border: '1.5px solid rgba(59,130,246,0.5)',
-        }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: '1.25rem', lineHeight: 1 }}>🚚</span>
-                <div style={{ fontWeight: 900, fontSize: '0.92rem', color: '#1e40af' }}>
-                    {isRTL ? 'توصيل إلى العميل' : 'Deliver to the customer'}
-                    {fee > 0 ? (isRTL ? ` — رسوم ${fee} ر.س` : ` — fee ${fee} SAR`) : ''}
-                </div>
-            </div>
-            <div style={{ fontWeight: 800, fontSize: '0.85rem', color: 'var(--text-primary)', marginTop: 6, lineHeight: 1.7 }}>
-                📍 {[addr?.label, addr?.details, addr?.city].filter(Boolean).join(' — ') || (isRTL ? 'عنوان المشتري' : 'Buyer address')}
-            </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 9 }}>
-                {hasGeo && (
-                    <a href={directionsLink({ lat, lng })} target="_blank" rel="noopener noreferrer"
-                        style={{ background: '#1d4ed8', color: '#fff', borderRadius: 12, padding: '9px 13px', fontWeight: 900, fontSize: '0.8rem', textDecoration: 'none' }}>
-                        🗺️ {isRTL ? 'موقع التوصيل' : 'Delivery location'}
-                    </a>
-                )}
-                {addr?.phone && (
-                    <a href={telHref(addr.phone)}
-                        style={{ background: 'var(--card-bg)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', borderRadius: 12, padding: '9px 13px', fontWeight: 900, fontSize: '0.8rem', textDecoration: 'none' }}>
-                        📞 {isRTL ? 'جوال التوصيل' : 'Delivery phone'}
-                    </a>
-                )}
-            </div>
-        </div>
-    );
-};
 
 /**
  * v14.08 — بانر حالة الدفع في بطاقة طلب التاجر: **ثلاث** حالات لا اثنتان.
@@ -400,7 +341,6 @@ const SellerDashboard: React.FC = () => {
     // half-typed text per-rating so switching focus doesn't lose it.
     const [activeReplyId, setActiveReplyId] = useState<string | null>(null);
     const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
-    const [highlightedBarcode, setHighlightedBarcode] = useState<string | null>(null);
     const [scannerOpen, setScannerOpen] = useState(false);
     const [showDualPicker, setShowDualPicker] = useState(false);
     // Stores selected dates from DualCalendarPicker
@@ -446,29 +386,6 @@ const SellerDashboard: React.FC = () => {
             }, 400);
         }
     }, [location.search]);
-
-    // Notification deep-link: when a "📦 طلب حجز جديد!" alert is tapped,
-    // it routes here as /seller?tab=orders&barcode=XXX. Once the orders
-    // tab is rendered AND the booking has loaded, scroll the matching
-    // card into view and flash a highlight ring so the seller sees which
-    // order the alert was about. The highlight clears after 3s so it doesn't permanently mark the row.
-    React.useEffect(() => {
-        const params = new URLSearchParams(location.search);
-        const barcode = params.get('barcode');
-        if (!barcode || view !== 'orders') return;
-        setHighlightedBarcode(barcode);
-        const scrollTimer = window.setTimeout(() => {
-            const el = document.getElementById(`order-${barcode}`);
-            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            // v12.69 — استهلاك رابط الإشعار مرة واحدة: أزل ?barcode من العنوان
-            // بعد أول تمرير (أو بعد اكتمال تحميل الطلبات وعدم وجوده) حتى لا
-            // يعيد كل تحديث لحظي للحجوزات التمرير للطلب القديم ويخطف تنقّل
-            // التاجر بين الطلبات.
-            if (el || bookings.length > 0) history.replace('/seller?tab=orders');
-        }, 250);
-        window.setTimeout(() => setHighlightedBarcode(null), 3000);
-        return () => { window.clearTimeout(scrollTimer); };
-    }, [location.search, view, bookings.length]);
 
     // Handle Edit Mode from URL — fills form fields once deals arrive.
     React.useEffect(() => {
@@ -2555,15 +2472,7 @@ const SellerDashboard: React.FC = () => {
     };
 
     const handleDelete = async (id: string) => {
-        const confirmed = await customConfirm(isRTL ? 'هل تريد حذف هذا العرض نهائياً؟ لا يمكن التراجع عن هذه الخطوة.' : 'Are you sure you want to delete this deal permanently? This action cannot be undone.');
-        if (confirmed) {
-            try {
-                await deleteDeal(id);
-                customAlert(isRTL ? '🗑️ تم حذف العرض بنجاح' : '🗑️ Deal deleted successfully');
-            } catch (err) {
-                customAlert(isRTL ? '❌ فشل حذف العرض' : '❌ Failed to delete deal');
-            }
-        }
+        if (await askDealDelete(id, isRTL, customConfirm) && await deleteDeal(id)) customAlert(isRTL ? '🗑️ تم حذف العرض بنجاح' : '🗑️ Deal deleted successfully');
     };
 
     // v13.28 — طلبات التاجر تأتي من الخادم صفحةً صفحة بترقيم keyset. كانت
@@ -2598,8 +2507,15 @@ const SellerDashboard: React.FC = () => {
     );
 
     // ما تعرضه الشاشةُ فعلاً: نتائجُ البحث حين يبحث، وإلّا القائمةُ كما كانت.
-    const shownPastOrders = searchingOrders ? foundOrders : pastOrders;
-    const shownActiveOrders = searchingOrders ? foundOrders : activeOrders;
+    // ومن جاء من إشعار طلبٍ يراه أوّلَ القائمة ولو كان في صفحةٍ لم تُحمَّل.
+    const { glow: highlightedBarcode, withLinked } = useLinkedOrder({
+        search: location.search, enabled: view === 'orders', ready: !activeOrdersLoading && !pastOrdersLoading,
+        loaded: (activeOrdersLoading ? [] : activeOrders).concat(pastOrdersLoading ? [] : pastOrders), known: bookings, mine: b => b.deal?.storeId === user?.id, anchor: code => `order-${code}`,
+        consume: () => history.replace('/seller?tab=orders'), found: b => { setOrderSearch(''); setOrdersFilter(isOpenOrder(b) ? 'active' : 'history'); },
+        lost: () => customAlert(isRTL ? 'لم نجد هذا الطلب الآن. ابحث عنه برقمه في قائمة الطلبات.' : 'We could not find this order right now. Search for it by its number in the orders list.'),
+    });
+    const newestPast = [...(searchingOrders ? foundOrders : pastOrders)].sort((a, b) => (b.bookedAt || 0) - (a.bookedAt || 0)), shownPastOrders = searchingOrders ? newestPast : withLinked(newestPast, false);   // المقصودُ أوّلُها ولو كان أقدمَها
+    const shownActiveOrders = searchingOrders ? foundOrders : withLinked(activeOrders, true);
     const onActiveTab = ordersFilter === 'active';
     const shownOrdersMore = searchingOrders ? foundOrdersMore : (onActiveTab ? activeOrdersMore : pastOrdersMore);
     const shownOrdersBusy = searchingOrders ? foundOrdersLoadingMore : (onActiveTab ? activeOrdersLoadingMore : pastOrdersLoadingMore);
@@ -2676,8 +2592,6 @@ const SellerDashboard: React.FC = () => {
         return () => { alive = false; clearInterval(t); document.removeEventListener('visibilitychange', onVisible); };
     }, [view, ordersFilter, deliveryBarcodesKey]);
 
-    // النافذة العامة تبقى لما يحتاج «آخر الطلبات» فقط (البانرات والتنبيهات).
-    const myOrders = activeOrders.concat(pastOrders);
     // v10.73 — the blocking center "موافق" box that fired for EVERY unread
     // booking notification was removed. A merchant taking hundreds of orders
     // could not work through a modal-per-order. Booking/message alerts now
@@ -2821,7 +2735,7 @@ const SellerDashboard: React.FC = () => {
             {/* v12.69/v16.60 — بانرا الطلبات المنتظِرة، فوق بطاقة الاشتراك (أمرُ ناصر). */}
             {view !== 'orders' && (
                 <PendingOrdersBanners
-                    orders={myOrders}
+                    orders={bookings} storeId={user?.id}
                     isRTL={isRTL}
                     onGoToOrders={() => { setView('orders'); history.push('/seller?tab=orders'); window.scrollTo({ top: 0, behavior: 'auto' }); }}
                 />
@@ -4440,7 +4354,7 @@ const SellerDashboard: React.FC = () => {
                         />
                         {ordersFilter === 'history' ? (
                             shownPastOrders.length > 0 ? (
-                                [...shownPastOrders].sort((a, b) => (b.bookedAt || 0) - (a.bookedAt || 0)).map(order => {
+                                shownPastOrders.map(order => {
                                     const isCompleted = order.status === 'completed';
                                     const statusLabel = isCompleted
                                         ? (isRTL ? 'مكتمل' : 'Completed')
@@ -4456,11 +4370,11 @@ const SellerDashboard: React.FC = () => {
                                         : '';
                                     return (
                                         <div
-                                            key={order.barcode}
-                                            className="animate-fade-in"
+                                            key={order.barcode} id={`order-${order.barcode}`}
+                                            className={`animate-fade-in${highlightedBarcode === order.barcode ? ' taki-order-highlight' : ''}`}
                                             style={{
                                                 background: 'var(--card-bg)', backdropFilter: 'blur(10px)',
-                                                borderRadius: 24, padding: 18, border: '1px solid var(--border-color)',
+                                                borderRadius: 24, padding: 18, border: highlightedBarcode === order.barcode ? '2px solid var(--secondary)' : '1px solid var(--border-color)',
                                                 boxShadow: 'var(--shadow-sm)', opacity: 0.95
                                             }}
                                         >
@@ -4518,7 +4432,7 @@ const SellerDashboard: React.FC = () => {
                                             )}
                                             {/* v14.06 — السجلّ يوضّح كيف سُلِّم الطلب (توصيل/استلام) */}
                                             <div style={{ marginTop: 12 }}>
-                                                <SellerFulfillmentStrip order={order} isRTL={isRTL} />
+                                                <OrderFulfillmentStrip order={order} stage={deliveryStages[order.barcode]} isRTL={isRTL} />
                                                 {/* v14.08 — نفس بانر الدفع الثلاثي في السجلّ: طلبٌ إلكتروني
                                                     اكتمل بلا `paidAt` سؤالٌ محاسبي يجب أن يُرى، لا أن يُخفى. */}
                                                 <SellerPaymentBanner order={order} isRTL={isRTL} darkMode={darkMode} />
@@ -4563,7 +4477,7 @@ const SellerDashboard: React.FC = () => {
                                     <div style={{ color: 'var(--primary)', fontWeight: 900, background: 'var(--gray-100)', padding: '4px 12px', borderRadius: 20 }}>{order.bookedQuantity} {isRTL ? 'قطع' : 'pcs'}</div>
                                 </div>
                                 {/* v14.06 — أول ما يحتاجه التاجر: توصيل أم استلام؟ وإلى أين؟ */}
-                                <SellerFulfillmentStrip order={order} isRTL={isRTL} />
+                                <OrderFulfillmentStrip order={order} stage={deliveryStages[order.barcode]} isRTL={isRTL} />
 
                                 {/* v14.08 — بانر الدفع بثلاث حالات (بلاغ ناصر) — انظر SellerPaymentBanner */}
                                 <SellerPaymentBanner order={order} isRTL={isRTL} darkMode={darkMode} />

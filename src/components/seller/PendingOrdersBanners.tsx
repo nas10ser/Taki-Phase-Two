@@ -2,7 +2,7 @@
  * PendingOrdersBanners — بانرا الطلبات التي تنتظر التاجر (v12.69 · خرجا في v16.60)
  * ═══════════════════════════════════════════════════════════════════════════
  * البرتقاليّ للطلبات الجديدة بانتظار تأكيد الاستلام، والأزرق المخضرّ للطلبات
- * المؤكَّدة بانتظار «إتمام الحجز» بعد تسليمها للمشتري — يبقى ظاهراً حتى
+ * المؤكَّدة بانتظار إغلاقها بكود المشتري عند تسليمها — يبقى ظاهراً حتى
  * الإتمام فلا ينسى التاجر إغلاق الطلب. وكلاهما يقفز إلى تبويب الطلبات.
  *
  * 🪤 وخروجُهما من `SellerDashboard.tsx` لم يكن تجميلاً: الملفُّ كان **عند
@@ -13,24 +13,24 @@
  * 🔴 وموضعُهما **فوق بطاقة الاشتراك** (أمرُ ناصر، v16.60): ما ينتظر فعلاً
  *    من التاجر يسبق ما يُخبره عن حسابه. وكانا تحتها منذ v12.69.
  *
- * 🪤 وصياغةُ العدد هنا يدويّةٌ ثلاثيّة (واحد · اثنان · جمع) **كما كانت
- *    حرفاً بحرف** — لم تُمسّ في النقل عمداً، فالنقلُ لا يغيّر نصّاً ظاهراً.
- *    وهي ناقصةٌ لما فوق العشرة («١١ طلبات جديدة» والصوابُ «١١ طلباً
- *    جديداً»)، وعلاجُها صيغةُ `arPlural` — وذاك تغييرُ نصٍّ ظاهرٍ يُطلب وحده.
+ * 🔴 v17.58 — والعددُ من **كلّ** طلباته القائمة لا من أوّل صفحةٍ في القائمة: كان من عنده أكثرُ من عشرين يرى «20»،
+ *    ولا يُقال له إن طلباً أقدمَ منها ما زال ينتظر تأكيدَه. وصيغةُ العدد من `arPlural` (كانت «11 طلبات جديدة»).
  */
 import React from 'react';
+import { arCount, CONFIRMED_ORDERS, NEW_ORDERS } from '../../utils/arPlural';
 
 interface Props {
-    /** طلباتُ هذا التاجر كما تراها اللوحة. */
-    orders: Array<{ status?: string }>;
+    /** ما في الذاكرة من طلبات صاحب الحساب، بائعاً ومشترياً: وفيها كلُّ قائم (`bookingRepository.getByUser`). */
+    orders: Array<{ status?: string; deal?: { storeId?: string } }>;
+    storeId?: string;
     isRTL: boolean;
     /** يفتح تبويبَ الطلبات (يضبط العرضَ والمسار ويصعد لأعلى الصفحة). */
     onGoToOrders: () => void;
 }
 
-const PendingOrdersBanners: React.FC<Props> = ({ orders, isRTL, onGoToOrders }) => {
-    const pendingCount = orders.filter(b => b.status === 'pending').length;
-    const ackCount = orders.filter(b => b.status === 'acknowledged').length;
+const PendingOrdersBanners: React.FC<Props> = ({ orders, storeId, isRTL, onGoToOrders }) => {
+    const count = (status: string) => orders.filter(b => b.status === status && b.deal?.storeId === storeId).length;
+    const pendingCount = count('pending'), ackCount = count('acknowledged');
     if (pendingCount === 0 && ackCount === 0) return null;
 
     const bannerStyle = (bg: string, shadow: string): React.CSSProperties => ({
@@ -67,7 +67,7 @@ const PendingOrdersBanners: React.FC<Props> = ({ orders, isRTL, onGoToOrders }) 
                 'pending',
                 'linear-gradient(135deg, #f59e0b, #ef4444)', '0 6px 18px rgba(239, 68, 68, 0.35)', '🔔',
                 isRTL
-                    ? `لديك ${pendingCount} ${pendingCount === 1 ? 'طلب جديد' : pendingCount === 2 ? 'طلبان جديدان' : 'طلبات جديدة'} بانتظار تأكيدك`
+                    ? `لديك ${arCount(pendingCount, NEW_ORDERS)} بانتظار تأكيدك`
                     : `${pendingCount} new ${pendingCount === 1 ? 'order' : 'orders'} waiting for your confirmation`,
                 isRTL ? 'اضغط لفتح قائمة الطلبات وتأكيد الاستلام' : 'Tap to open the orders list and confirm receipt',
             )}
@@ -75,9 +75,9 @@ const PendingOrdersBanners: React.FC<Props> = ({ orders, isRTL, onGoToOrders }) 
                 'ack',
                 'linear-gradient(135deg, #0d9488, #0369a1)', '0 6px 18px rgba(13, 148, 136, 0.35)', '📦',
                 isRTL
-                    ? `لديك ${ackCount} ${ackCount === 1 ? 'طلب مؤكد' : ackCount === 2 ? 'طلبان مؤكدان' : 'طلبات مؤكدة'} بانتظار الإتمام`
+                    ? `لديك ${arCount(ackCount, CONFIRMED_ORDERS)} بانتظار الإتمام`
                     : `${ackCount} confirmed ${ackCount === 1 ? 'order' : 'orders'} awaiting completion`,
-                isRTL ? 'بعد تسليم الطلب للمشتري اضغط «إتمام الحجز» حتى يُغلق الطلب' : 'After handing over, tap “Complete booking” to close the order',
+                isRTL ? 'عند التسليم امسح كود المشتري أو اكتبه ليُغلق الطلب' : 'At handover, scan the buyer’s code or type it to close the order',
             )}
         </>
     );

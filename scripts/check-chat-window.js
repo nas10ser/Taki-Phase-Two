@@ -92,7 +92,7 @@ const sd = strip(R('src/pages/SellerDashboard.tsx'));
 //    بلا أن يتغيّر سلوكٌ واحد. مرساةٌ بالاسم الحرفيّ تُفشل البناءَ على
 //    إعادة تسميةٍ سليمة، فتُدرَّب العينُ على تجاهل صراخها.
 const idxOf = (re) => { const m = re.exec(sd); return m ? m.index : -1; };
-const pastIdx = idxOf(/\[\.\.\.\w*[Pp]astOrders\]/);
+const pastIdx = idxOf(/\b\w*[Pp]astOrders\]?\.(?:map|sort)/);
 const activeIdx = idxOf(/\b\w*[Aa]ctiveOrders\.map/);
 check('محادثةُ الطلب تظهر في سجلّ التاجر أيضاً',
     pastIdx > 0 && activeIdx > pastIdx

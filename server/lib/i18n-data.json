@@ -4772,8 +4772,8 @@
     "en": "\n⏳ *Your order stays held until {0}\\.*\nPlease collect it from the store before then\\. If that time passes without pickup, your booking is canceled automatically and the product goes back on sale — with no obligation on you\\.\n{1}\nBy confirming you agree to this — do you confirm?"
   },
   "q1118_booking_duration_disclaimer": {
-    "ar": "\n⏳ *مدة الحجز {0} فقط\\.*\nيُرجى استلام طلبك من المتجر خلال {1} من تأكيد الحجز\\. وعند انتهاء المهلة دون استلام، يُلغى حجزك تلقائياً ويعود المنتج للبيع — دون أي التزام عليك\\.\n{2}\nبتأكيدك أنت موافق على ذلك — هل تؤكّد؟",
-    "en": "\n⏳ *The booking lasts only {0}\\.*\nPlease pick up your order from the store within {1} of confirming the booking\\. If the window ends without pickup, your booking is canceled automatically and the product goes back on sale — with no obligation on you\\.\n{2}\nBy confirming you agree to this — do you confirm?"
+    "ar": "\n⏳ *مدة الحجز {0}\\.*\nيُرجى استلام طلبك من المتجر خلال {1} من تأكيد الحجز\\. وعند انتهاء المهلة دون استلام، يُلغى حجزك تلقائياً ويعود المنتج للبيع — دون أي التزام عليك\\.\n{2}\nبتأكيدك أنت موافق على ذلك — هل تؤكّد؟",
+    "en": "\n⏳ *The booking lasts {0}\\.*\nPlease pick up your order from the store within {1} of confirming the booking\\. If the window ends without pickup, your booking is canceled automatically and the product goes back on sale — with no obligation on you\\.\n{2}\nBy confirming you agree to this — do you confirm?"
   },
   "q1147_booking_success": {
     "ar": "🎉 *تم الحجز بنجاح\\!*\n{0}\n🛍 {1}\n🏪 {2}\n📦 الكمية: *{3}*\n⏱ الاستلام: *{4}*\n\n📋 *باركود حجزك:*\n\n        🔖  `{5}`\n\n{0}\n⏰ صالح حتى: {6}\n{7}\n💡 _أظهر هذا الباركود للبائع عند الاستلام_",

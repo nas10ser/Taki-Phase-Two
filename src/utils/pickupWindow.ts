@@ -12,6 +12,8 @@
 import { arCount, enCount, DAYS, HOURS } from './arPlural';
 
 export const HOUR_MS = 3_600_000;
+/** أطولُ ما ينتظره `setTimeout` (24.8 يوماً): ما فوقه يُطلقه المتصفّحُ فوراً. */
+export const LONGEST_TIMER = 2 ** 31 - 1;
 const RIYADH_MS = 3 * HOUR_MS;
 
 /**
@@ -27,6 +29,10 @@ export const windowLabel = (hours: number, isRTL: boolean, gen = false): string 
     if (days < 2) return say(hours, false);
     return rest ? `${say(days, true)}${isRTL ? ' و' : ' and '}${say(rest, false)}` : say(days, true);
 };
+
+/** موعدٌ بقي عليه أقلُّ من أقصر مهلةٍ لا يسري، فتعود الطلباتُ الجديدة إلى المدّة المعتادة: هكذا تقرؤه القاعدة. */
+export const liveMoment = (until: number | null, minHours: number, now: number = Date.now()): number | null =>
+    (until !== null && until >= now + minHours * HOUR_MS ? until : null);
 
 /** «2027-01-02» و«16:30» بتوقيت السعودية ⇒ لحظتُهما، أو `null` لِما لا يُقرأ. */
 export const riyadhMoment = (date: string, time: string): number | null => {

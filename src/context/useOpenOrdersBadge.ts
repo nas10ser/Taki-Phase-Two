@@ -39,10 +39,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { bookingRepository } from '../repositories/bookingRepository';
 import { openOrders } from './ratingPrompts';
+import { LONGEST_TIMER } from '../utils/pickupWindow';
 import { retryWhenSeen } from '../utils/retryWhenSeen';
 
 const RETRY_FIRST = 4_000, RETRY_MAX = 60_000;
-const LONGEST_TIMER = 2 ** 31 - 1;      // وما فوقه يُطلق المؤقّتَ فوراً
 /** جوابُ الخادم: لمن، وكم، وما رأيناه قائماً منذ سؤاله. */
 interface Answer { who: string; n: number; seen: Set<string> }
 

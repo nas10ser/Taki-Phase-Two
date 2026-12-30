@@ -271,16 +271,18 @@ const CASES = {
         return String(opening) === '2,2' && joined === 2 && shaky >= 1 && shaky <= 4 ? '' : JSON.stringify({ opening, joined, shaky });
     }],
     slide: ['وطلبٌ قديمٌ مفتوحٌ خرج من نافذة آخر مئتين بطلبٍ جديد يبقى معدوداً', async (o) => {
-        const w = await start(o, [...done(199), order('A', { age: 9000 })]), before = w.app.storeOpenOrders, N = order('N', { status: 'pending', age: -5 });
+        // v17.58 — وصار القائمُ الأقدمُ يُقرأ مع النافذة (خمسمئة)، فلا يغيب إلا ما وراءهما معاً
+        const w = await start(o, [...Array.from({ length: 700 }, (_, i) => order(`Q${i}`, { age: 10 + i })), order('A', { age: 9000 })]), before = w.app.storeOpenOrders, N = order('N', { status: 'pending', age: -5 });
         w.tables.bookings.unshift(N); await w.live('bookings', 'INSERT', { ...N }); await w.wait(1000); const came = w.app.storeOpenOrders;
         await w.app.refreshBookings(); await w.wait(500); const got = [before, came, w.app.storeOpenOrders, w.app.bookings.some((b) => b.barcode === 'A')].join(); w.ui.close();
-        return first(got, '1,2,2,false');
+        return first(got, '701,702,702,false');
     }],
     both: ['وما أُغلق في الغيبة لا يُطرح من عدٍّ خلا منه أصلاً: طلبٌ آخرُ ينتظر يبقى معدوداً', async (o) => {
-        const w = await start(o, [order('A'), ...done(199), order('Z', { age: 9000 })]), before = w.app.storeOpenOrders, seen = [];
+        // `Z` وراء ما يُحمَّل (الأحدثُ مئتين والقائمُ الأقدمُ خمسمئة — v17.58): يعرفه عدُّ الخادم وحده
+        const w = await start(o, [order('A'), ...Array.from({ length: 700 }, (_, i) => order(`Q${i}`, { age: 10 + i })), order('Z', { age: 9000 })]), before = w.app.storeOpenOrders, seen = [];
         await w.away(); w.sever(); shut(w, 'A'); await w.wait(40_000); const late = w.hold('bookings/read'); await w.back(); await w.wait(1500); seen.push(w.app.storeOpenOrders); await late();
         for (let i = 0; i < 40; i++) { await w.wait(200); seen.push(w.app.storeOpenOrders); } w.ui.close();
-        return first(`${before} ⇐ أقلُّها ${Math.min(...seen)} ⇐ ${seen.pop()}`, '2 ⇐ أقلُّها 1 ⇐ 1');
+        return first(`${before} ⇐ أقلُّها ${Math.min(...seen)} ⇐ ${seen.pop()}`, '702 ⇐ أقلُّها 701 ⇐ 701');
     }],
     strangers: ['وحذفُ طلبٍ ليس لي يصل كلَّ متّصل: لا يُسأل الخادمُ عنه. وحذفُ طلبي يُسمع', async (o) => {
         const w = await start(o, [order('A')]), n = w.asks.length; for (let i = 0; i < 5; i++) await w.live('bookings', 'DELETE', null, { barcode: `X${i}` }); await w.wait(3000);
@@ -486,7 +488,7 @@ const BREAKS = [
     ['وتتكدّس كلَّ نصف دقيقة', LIVE, 'if (waiting?.length > STALE_SENDS) waiting.length = 0;', '', ['piled'], ['background']],
     ['ويبقى موعدُ ما قبل الإلغاء', APP, ', expiryTime: updated.expiry_time ?? b.expiryTime,', ',', ['ended'], ['background']],
     ['ولا تُعرف لحظةُ الاكتمال', APP, 'completedAt: updated.completed_at ? Date.parse(updated.completed_at) : b.completedAt }', 'completedAt: b.completedAt }', ['ended'], ['background']],
-    ['والقراءةُ المتعذّرة تُفرّغ المحادثة', REPO, "if (error) throw error;\n        return (data || []).map(mapMessage);", "if (error) return [];\n        return (data || []).map(mapMessage);", ['thread'], ['search']],
+    ['والقراءةُ المتعذّرة تُفرّغ المحادثة', REPO, "if (error) throw error;\n        return (data || []).map(mapMessage).reverse();", "if (error) return [];\n        return (data || []).map(mapMessage).reverse();", ['thread'], ['search']],
     ['ورسالةُ الانقطاع لا تُقرأ', THREAD, '        if (!missed) return;', '        return;', ['thread'], ['search']],
     ['والمخفيّةُ والمغلقةُ تُقرآن', THREAD, "if (!chatOpen || document.visibilityState !== 'visible') return;", 'if (!chatOpen) return;', ['thread'], ['search']],
     ['ومحادثةٌ أُغلقت تُقرأ مع كلّ عودة', THREAD, "if (!chatOpen || document.visibilityState !== 'visible') return;", "if (document.visibilityState !== 'visible') return;", ['thread'], ['search']],

@@ -98,6 +98,14 @@ export const DAYS: ArForms = {
     one: 'يوم واحد', two: 'يومان', twoGen: 'يومين', few: 'أيام', many: 'يوماً',
 };
 
+export const MONTHS: ArForms = {
+    one: 'شهر واحد', two: 'شهران', twoGen: 'شهرين', few: 'أشهر', many: 'شهراً',
+};
+
+export const YEARS: ArForms = {
+    one: 'سنة واحدة', two: 'سنتان', twoGen: 'سنتين', few: 'سنوات', many: 'سنة',
+};
+
 export const SECONDS: ArForms = {
     one: 'ثانية واحدة', two: 'ثانيتان', twoGen: 'ثانيتين', few: 'ثوانٍ', many: 'ثانية',
 };
@@ -161,6 +169,14 @@ export const NOTICES: ArForms = {
 // فوراً («٢٧ طلب» والصوابُ «٢٧ طلباً»). فالصيغةُ موضعُها هنا، نسخةً واحدة.
 export const ORDERS: ArForms = {
     one: 'طلب واحد', two: 'طلبان', twoGen: 'طلبين', few: 'طلبات', many: 'طلباً',
+};
+
+export const NEW_ORDERS: ArForms = {
+    one: 'طلب جديد واحد', two: 'طلبان جديدان', twoGen: 'طلبين جديدين', few: 'طلبات جديدة', many: 'طلباً جديداً',
+};
+
+export const CONFIRMED_ORDERS: ArForms = {
+    one: 'طلب مؤكد واحد', two: 'طلبان مؤكدان', twoGen: 'طلبين مؤكدين', few: 'طلبات مؤكدة', many: 'طلباً مؤكداً',
 };
 
 /** «٣ رسائل» / «رسالة واحدة» — يطابق `taki_ar_messages()` في القاعدة. */

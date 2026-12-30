@@ -24,7 +24,7 @@ export const HoldNotice: React.FC<{ hold: StoreHold; delivery: boolean; isRTL: b
             <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.7 }}>
                 {delivery ? (isRTL ? (
                     <>
-                        <B>طلب توصيل — مهلته {windowLabel(hold.delivery, true)}.</B>{' '}
+                        <B>طلب توصيل — {hold.known ? `مهلته ${windowLabel(hold.delivery, true)}` : 'مهلته يحددها المتجر، وتظهر على طلبك فور تأكيده'}.</B>{' '}
                         يجهّز المتجر طلبك ويرسله إلى عنوانك المحفوظ. تابع حالته من «حجوزاتي»،
                         وتأكّد أن جوالك متاح ليصل إليك المندوب.{' '}
                         <B>وتتوقّف المهلة تماماً بمجرّد أن ينطلق المندوب</B>،
@@ -32,11 +32,24 @@ export const HoldNotice: React.FC<{ hold: StoreHold; delivery: boolean; isRTL: b
                     </>
                 ) : (
                     <>
-                        <B>Delivery order — held for {windowLabel(hold.delivery, false)}.</B>{' '}
+                        <B>Delivery order — {hold.known ? `held for ${windowLabel(hold.delivery, false)}` : 'the store sets how long it is held, and the time shows on your order once you confirm'}.</B>{' '}
                         The store prepares it and sends it to your saved address. Track it in “My bookings”,
                         and keep your phone reachable for the courier.{' '}
                         <B>The clock stops the moment the courier departs</B>,
                         and a card-paid order is never auto-cancelled.
+                    </>
+                )) : !hold.known ? (isRTL ? (
+                    // لم تصل مهلةُ هذا المتجر بعد، أو تعذّرت: لا يُوعد المشتري بمهلة المنصّة وقد اختار المتجرُ غيرَها
+                    <>
+                        <B>المتجر يحدد مدة حجز طلبك.</B>{' '}
+                        ويظهر موعدها على طلبك فور تأكيده. وعند مروره دون استلام، يُلغى حجزك تلقائياً
+                        ويعود المنتج للبيع — دون أي التزام عليك.
+                    </>
+                ) : (
+                    <>
+                        <B>The store sets how long your order is held.</B>{' '}
+                        The exact time shows on your order as soon as you confirm. If it passes without pickup, the booking
+                        is cancelled automatically and the item is released back for sale — at no obligation to you.
                     </>
                 )) : until ? (isRTL ? (
                     <>
@@ -58,7 +71,7 @@ export const HoldNotice: React.FC<{ hold: StoreHold; delivery: boolean; isRTL: b
                     </>
                 ) : (
                     <>
-                        <B>Your booking is valid for {windowLabel(hold.pickup, false)} only.</B>{' '}
+                        <B>Your booking is valid for {windowLabel(hold.pickup, false)}.</B>{' '}
                         Please collect your order from the store within <B>{windowLabel(hold.pickup, false)}</B> of
                         confirming. If the window passes without pickup, the booking is cancelled automatically and the
                         item is released back for sale — at no obligation to you.

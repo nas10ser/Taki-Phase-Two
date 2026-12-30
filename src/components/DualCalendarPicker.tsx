@@ -134,6 +134,7 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
 
     // ── Selected date (stored as Gregorian Date object) ──
     const [selectedGreg, setSelectedGreg] = useState<Date | null>(null);
+    const [months, setMonths] = useState(false);
 
     // ── Calendar mode toggle ──
     const [mode, setMode] = useState<'hijri' | 'gregorian'>('hijri');
@@ -144,6 +145,7 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
     // Re-sync from props every time picker opens - so clearing parent state resets calendar
     useEffect(() => {
         if (!isOpen) return;
+        setMonths(false);
         if (currentGregorian) {
             const [y, m, day] = currentGregorian.split('-').map(Number);
             const d = new Date(y, m - 1, day);      // يومُ الجهاز كخلايا التقويم: `new Date('2027-01-02')` منتصفُ ليل غرينتش
@@ -229,6 +231,28 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
             return { y, m };
         });
     };
+
+    // v17.58 — «اختر الشهر»: أشهرُ السنة في شبكة، والسهمان للسنين
+    const viewYear = mode === 'hijri' ? viewH.y : viewGreg.y;
+    const viewMonth = mode === 'hijri' ? viewH.m : viewGreg.m + 1;
+    const monthTitle = (isRTL ? (mode === 'hijri' ? HIJRI_MONTHS[viewMonth - 1].ar : GR_MONTHS_AR[viewMonth - 1]) : (mode === 'hijri' ? HIJRI_MONTHS[viewMonth - 1].en : GR_MONTHS_EN[viewMonth - 1]))
+        + ` ${viewYear}${mode === 'hijri' ? hijriMark(isRTL) : ''}`;
+    // 🪤 و`.dcal-nav-btn` باتّجاه ltr: في سطرٍ عربيّ يقلب المتصفّحُ السهمَ فيشير «السابق» إلى التالي
+    const turn = (delta: number) => {
+        if (months) return mode === 'hijri' ? setViewH((v) => ({ ...v, y: v.y + delta })) : setViewGreg((v) => ({ ...v, y: v.y + delta }));
+        return mode === 'hijri' ? changeHijriMonth(delta) : changeGregMonth(delta);
+    };
+    const openMonth = (m: number) => {
+        if (mode === 'hijri') setViewH({ y: viewH.y, m }); else setViewGreg({ y: viewGreg.y, m: m - 1 });
+        setMonths(false);
+    };
+    /** ترتيبُ شهرِ يومٍ في التقويم المعروض، للحكم هل في الشهر يومٌ يُختار. */
+    const monthOf = (ymd?: string): number | null => {
+        if (!ymd) return null;
+        const [y, m, d] = ymd.split('-').map(Number), h = mode === 'hijri' ? gregorianToHijri(new Date(y, m - 1, d)) : { y, m };
+        return h.y * 12 + h.m;
+    };
+    const firstMonth = monthOf(minDate), lastMonth = monthOf(maxDate);
 
     const handleToday = () => {
         const h = gregorianToHijri(today);
@@ -339,6 +363,7 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
                     cursor: pointer; display: flex;
                     align-items: center; justify-content: center;
                     transition: background 0.15s;
+                    direction: ltr;
                 }
                 .dcal-nav-btn:hover { background: rgba(80, 80, 95, 0.22); }
                 .dcal-mode-btn {
@@ -396,7 +421,7 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
                         </div>
 
                         {/* v12.50 — نطاق الموسم المسموح. «لا ماضي» وحدها (minDate) ليست موسماً (v17.57) */}
-                        {(rangeNote || maxDate) && (
+                        {(rangeNote ?? maxDate) && (
                             <div style={{
                                 marginBottom: 10, padding: '6px 10px', borderRadius: 10,
                                 background: 'rgba(255,255,255,0.14)', border: '1px solid rgba(255,255,255,0.25)',
@@ -443,17 +468,20 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
                             justifyContent: 'space-between',
                             marginBottom: 14,
                         }}>
-                            <button className="dcal-nav-btn" aria-label={isRTL ? 'الشهر السابق' : 'Previous month'} onClick={() => mode === 'hijri' ? changeHijriMonth(-1) : changeGregMonth(-1)}>
+                            <button type="button" className="dcal-nav-btn" aria-label={months ? (isRTL ? 'السنة السابقة' : 'Previous year') : (isRTL ? 'الشهر السابق' : 'Previous month')} onClick={() => turn(-1)}>
                                 {isRTL ? '›' : '‹'}
                             </button>
 
-                            <div style={{ textAlign: 'center' }}>
-                                {mode === 'hijri' ? (
+                            <button type="button" aria-expanded={months} aria-label={isRTL ? `${monthTitle}، اختر الشهر والسنة` : `${monthTitle}, pick the month and year`} onClick={() => setMonths((v) => !v)}
+                                style={{ textAlign: 'center', background: 'transparent', border: 'none', cursor: 'pointer', padding: '4px 10px', minHeight: 44, borderRadius: 12, fontFamily: 'inherit' }}>
+                                {months ? (
+                                    <div style={{ fontWeight: 900, fontSize: '1.1rem', color: 'var(--text-primary)' }}>{viewYear}{mode === 'hijri' ? hijriMark(isRTL) : ''} ▴</div>
+                                ) : mode === 'hijri' ? (
                                     <>
                                         <div style={{ fontWeight: 900, fontSize: '1rem', color: 'var(--text-primary)' }}>
                                             {isRTL ? HIJRI_MONTHS[viewH.m-1].ar : HIJRI_MONTHS[viewH.m-1].en}
                                             {' '}{viewH.y}
-                                            <span style={{ fontSize: '0.75rem', opacity: 0.6, fontWeight: 800 }}> {hijriMark(isRTL).trim()}</span>
+                                            <span style={{ fontSize: '0.75rem', opacity: 0.6, fontWeight: 800 }}> {hijriMark(isRTL).trim()}</span> ▾
                                         </div>
                                         {/* Corresponding Gregorian range */}
                                         {hijriDays.length > 0 && (
@@ -474,7 +502,7 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
                                     <>
                                         <div style={{ fontWeight: 900, fontSize: '1rem', color: 'var(--text-primary)' }}>
                                             {isRTL ? GR_MONTHS_AR[viewGreg.m] : GR_MONTHS_EN[viewGreg.m]}
-                                            {' '}{viewGreg.y}
+                                            {' '}{viewGreg.y} ▾
                                         </div>
                                         {/* Corresponding Hijri range */}
                                         {gregorianDays.length > 0 && (
@@ -492,16 +520,34 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
                                         )}
                                     </>
                                 )}
-                            </div>
+                            </button>
 
-                            <button className="dcal-nav-btn" aria-label={isRTL ? 'الشهر التالي' : 'Next month'} onClick={() => mode === 'hijri' ? changeHijriMonth(1) : changeGregMonth(1)}>
+                            <button type="button" className="dcal-nav-btn" aria-label={months ? (isRTL ? 'السنة التالية' : 'Next year') : (isRTL ? 'الشهر التالي' : 'Next month')} onClick={() => turn(1)}>
                                 {isRTL ? '‹' : '›'}
                             </button>
                         </div>
 
+                        {months && (
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8, marginBottom: 8 }}>
+                                {HIJRI_MONTHS.map(({ id, ar, en }) => {
+                                    const at = viewYear * 12 + id, off = (firstMonth !== null && at < firstMonth) || (lastMonth !== null && at > lastMonth), here = id === viewMonth && !off;
+                                    return (
+                                        <button key={id} type="button" disabled={off} onClick={() => openMonth(id)} aria-current={here ? 'date' : undefined}
+                                            style={{
+                                                minHeight: 48, padding: '6px 4px', borderRadius: 12, cursor: off ? 'default' : 'pointer', fontFamily: 'inherit', fontSize: '0.8rem', fontWeight: 800,
+                                                border: `1px solid ${here ? 'var(--primary)' : 'var(--border-color, #e2e8f0)'}`, background: here ? 'rgba(80, 80, 95, 0.12)' : 'transparent',
+                                                color: 'var(--text-primary)', opacity: off ? 0.35 : 1,
+                                            }}>
+                                            {mode === 'hijri' ? (isRTL ? ar : en) : (isRTL ? GR_MONTHS_AR : GR_MONTHS_EN)[id - 1]}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+
                         {/* Weekday Headers */}
                         <div style={{
-                            display: 'grid', gridTemplateColumns: 'repeat(7,1fr)',
+                            display: months ? 'none' : 'grid', gridTemplateColumns: 'repeat(7,1fr)',
                             gap: 2, marginBottom: 6,
                         }}>
                             {weekDays.map((d, i) => (
@@ -517,7 +563,7 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
                         </div>
 
                         {/* ── HIJRI MODE GRID ── */}
-                        {mode === 'hijri' && (
+                        {!months && mode === 'hijri' && (
                             <div style={{
                                 display: 'grid',
                                 gridTemplateColumns: 'repeat(7,1fr)',
@@ -569,7 +615,7 @@ const DualCalendarPicker: React.FC<DualCalendarPickerProps> = ({
                         )}
 
                         {/* ── GREGORIAN MODE GRID ── */}
-                        {mode === 'gregorian' && (
+                        {!months && mode === 'gregorian' && (
                             <div style={{
                                 display: 'grid',
                                 gridTemplateColumns: 'repeat(7,1fr)',

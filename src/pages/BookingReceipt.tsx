@@ -7,6 +7,7 @@ import BottomNav from '../components/BottomNav';
 import { CATEGORIES, geoName, getCity, getRegion } from '../data/mock';
 import { toHijri } from '../utils/helpers';
 import { telHref } from '../utils/telHref';
+import { momentLabel } from '../utils/pickupWindow';
 
 /**
  * Universal Booking Receipt — /booking/:barcode
@@ -178,6 +179,10 @@ const BookingReceipt: React.FC = () => {
         return { greg, hijri: toHijri(iso) };
     };
     const booked = fmtDateTime(data.booked_at);
+    // v17.58 — لطلبٍ قائمٍ يُستلم من المتجر ولم يُدفع: المدفوعُ توقّفت مهلتُه، والتوصيلُ لا ينتظر حضورَه.
+    const ends = Number(data.expiry_time);
+    const held = !data.paid_at && data.fulfillment !== 'delivery' && ['pending', 'acknowledged'].includes(data.status) && ends > Date.now()
+        ? momentLabel(ends, isRTL) : '';
     const completed = fmtDateTime(data.completed_at);
 
     const row = (label: string, value: React.ReactNode) => (
@@ -283,6 +288,7 @@ const BookingReceipt: React.FC = () => {
                     t('رسوم التوصيل', 'Delivery fee'),
                     <span>{Number(data.delivery_fee)} {t('ر.س', 'SAR')}</span>)}
                 {booked && row(t('وقت الحجز', 'Booked at'), <span>{booked.greg}{booked.hijri ? ` — ${booked.hijri}` : ''}</span>)}
+                {held && row(t('محجوز حتى', 'Held until'), <b>{held}</b>)}
                 {done && completed && row(t('وقت الاستلام', 'Completed at'), <span>{completed.greg}{completed.hijri ? ` — ${completed.hijri}` : ''}</span>)}
                 {(data.viewer_is_seller || data.viewer_is_admin) && data.buyer_name && row(t('العميل', 'Customer'), data.buyer_name)}
                 {(data.viewer_is_seller || data.viewer_is_admin) && data.buyer_phone && row(t('جوال العميل', 'Customer phone'), <a href={telHref(data.buyer_phone)} style={{ color: GREEN, textDecoration: 'none' }}>{data.buyer_phone}</a>)}

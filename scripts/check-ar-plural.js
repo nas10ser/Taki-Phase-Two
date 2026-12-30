@@ -195,6 +195,9 @@ const { walk } = require('./lib/walk');
 /** شاشاتُ المهلة: تُفحص بالنمط الصارم — لا رقمَ مهلةٍ نصّاً ولو كان صحيحاً. */
 const HAND_MADE = [
     'src/components/admin/BookingHoldsCard.tsx',
+    'src/components/admin/HoldSpanField.tsx',
+    'src/utils/holdSpan.ts',
+    'src/components/seller/OrderFulfillmentStrip.tsx',
     'src/components/seller/HoldHoursCard.tsx',
     'src/components/seller/PickupWindowCard.tsx',
     'src/components/HoldNotice.tsx',

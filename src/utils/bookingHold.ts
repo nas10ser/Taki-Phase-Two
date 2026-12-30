@@ -16,6 +16,7 @@
 // وما دون الواحد، فـ«٠٫٥ ساعات» و«٢٫٥ ساعات» كانتا تُكتبان جمعَ قلّة —
 // ومهلة الحجز تقبل كسوراً فوق أرضيّتها (١٫٥). `arCount` تعامل الكسر معاملة المفرد.
 import { arCount, HOURS, MINUTES, DAYS, enCount } from './arPlural';
+import { spanLabel } from './holdSpan';
 import { HOUR_MS, windowLabel } from './pickupWindow';
 
 const arHours = (n: number): string => arCount(n, HOURS);
@@ -35,10 +36,13 @@ export const holdLabelGen = (n: number, isRTL: boolean): string =>
  * 🪤 «بين» ظرفٌ يُضاف إلى ما بعده ⇒ مجرورٌ (`holdLabelGen`): «بين ساعتين» لا
  *    «بين ساعتان». وكان مكتوباً في موضعين من البطاقة ثمّ صُحِّح في أحدهما —
  *    فصار دالّةً واحدة، واختبارُها على المثنّى (حيث تفترق الصيغتان).
+ * وسقفٌ وضعه المديرُ تاريخاً يصل ساعاتٍ وكسوراً: فوق شهرٍ يُقال بالأيّام التامّة («182 يوماً» لا «و4.25 ساعة»).
  */
-export const holdRangeLabel = (lo: number, hi: number, isRTL: boolean): string =>
-    isRTL ? `بين ${windowLabel(lo, true, true)} و${windowLabel(hi, true, true)}`
-          : `between ${windowLabel(lo, false)} and ${windowLabel(hi, false)}`;
+export const holdRangeLabel = (lo: number, hi: number, isRTL: boolean): string => {
+    const top = hi > 720 ? Math.floor(hi / 24) * 24 : hi;
+    return isRTL ? `بين ${windowLabel(lo, true, true)} و${spanLabel(top, true, true)}`
+                 : `between ${windowLabel(lo, false)} and ${spanLabel(top, false)}`;
+};
 
 /**
  * v17.26 — خطوةُ مهلة الحجز: **ربعُ ساعة**، في بطاقة المدير وبطاقة التاجر معاً.

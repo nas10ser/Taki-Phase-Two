@@ -9,6 +9,11 @@ on:
       old:
         description: إيداعُ النسخة القديمة التي يجب أن يكشفها القياس
         default: 36417eb498fcecc68a517f38b568e3d8bd60010b
+      runner:
+        description: صورةُ جهاز أبل (إن لم يجد GitHub جهازاً لإحداها فالأخرى)
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-26, xcode-27]
 
 permissions:
   contents: read
@@ -57,11 +62,14 @@ jobs:
 
   touch:
     needs: web
-    runs-on: macos-15
+    # 🪤 صورةُ جهازٍ لا جهازَ متاحاً لها يُلغى عملُها بعد ربع ساعة (وقع لـmacos-15 مرّتين، ولـmacos-26 قبلها): تُختار عند التشغيل
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 45
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
+      - name: أداةُ بناء أبل لصورة ١٥ (ما عداها بأداته)
+        if: (inputs.runner || 'macos-15') == 'macos-15'
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer" >> "${GITHUB_ENV}"
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4

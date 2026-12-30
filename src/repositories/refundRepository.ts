@@ -99,6 +99,8 @@ export interface StorePoliciesResult {
     /** الموعدُ الساري (مللي ثانية)، والمحفوظُ ولو مضى — لشاشة التاجر. */
     holdPickupUntil?: number;
     holdPickupUntilSaved?: number;
+    /** `false`: الموعدُ الساري موعدُ المنصّة لا موعدُ المتجر (v17.58). */
+    holdPickupUntilOwn?: boolean;
     /** وأقلُّه — v15.50. الأرضيّةُ إعدادٌ يضبطه المدير، فلا رقمَ في الشاشة. */
     holdMinHours?: number;
 }
@@ -194,6 +196,7 @@ export const refundRepository = {
                 holdPickupUsual: n(d.hold_pickup_usual),
                 holdPickupUntil: n(d.hold_pickup_until),
                 holdPickupUntilSaved: n(d.hold_pickup_until_saved),
+                holdPickupUntilOwn: n(d.hold_pickup_until_saved) != null && n(d.hold_pickup_until_saved)! >= (n(d.hold_pickup_until) ?? 0),
             };
         } catch { return { ok: false }; }
     },

@@ -770,14 +770,6 @@ function create(deps) {
         await sendList(from, { header: tr(scope === 'previous' ? 'wa_bk_previous' : 'wa_bk_current'), body: tr('wa_bk_pick'), button: tr('wa_menu_btn'), sections: [{ rows }] });
     }
     function bkVal(s, bc) { return (s.temp.bkCache || {})[bc] || null; }
-    // عدّاد نصي (س:د:ث) — واتساب بلا أزرار حية، فيُعاد حسابه عند كل فتح للبطاقة. v12.22
-    function fmtLeft(ms) {
-        let d = ms - Date.now(); if (d <= 0) return null;
-        const h = Math.floor(d / 3600000); d -= h * 3600000;
-        const m = Math.floor(d / 60000); const sec = Math.floor((d - m * 60000) / 1000);
-        const p = n => String(n).padStart(2, '0');
-        return `${p(h)}:${p(m)}:${p(sec)}`;
-    }
     // سطر الحالة/العدّاد على بطاقة الحجز: نشط → «صالح حتى» + المتبقّي؛ منتهٍ →
     // سبب واضح بدل «صالح حتى» مضلِّل على حجز مكتمل/ملغي. v12.22
     // v14.10 — توأم `holdRunning` في bot.js، ومرآةٌ لقاعدة `expire_due_bookings`:
@@ -800,7 +792,7 @@ function create(deps) {
             extra += '\n' + (b.paid ? tr('hold_paid_no_deadline') : tr('hold_paused_preparing'));
         } else if (active && ms && ms > Date.now()) {
             extra += tr('wa_bk_valid', fmtDate(new Date(ms)));
-            const left = fmtLeft(ms);
+            const left = HOLDS.leftLabel(ms, I18N.lang());
             if (left) extra += tr('wa_bk_left', left);
         } else if (b.status === 'completed') extra += tr('wa_bk_done_completed');
         else if (b.status === 'cancelled') extra += tr('wa_bk_done_cancelled');
@@ -810,15 +802,15 @@ function create(deps) {
     async function bookingDetail(from, s, bc) {
         // v12.22: تحديث إجباري من القاعدة — البطاقة المخبّأة كانت تعرض حالة قديمة
         // (مثلاً التاجر أتمّ الحجز للتو) وعدّاداً لحجز منتهٍ.
-        const all = await rpc('bot_get_my_bookings', aid(from, { p_scope: 'all' })) || [];
-        s.temp.bkCache = s.temp.bkCache || {};
-        all.forEach(x => { s.temp.bkCache[x.barcode] = x; });
-        let b = bkVal(s, bc);
-        // v14.31 — القائمة مسقوفة بـ٢٠ صفّاً، فطلبٌ أقدم لم يكن يُوجَد أبداً.
-        // نسأل القاعدة عن هذا الباركود وحده قبل أن ننفي وجوده.
+        const all = await rpc('bot_get_my_bookings', aid(from, { p_scope: 'all' }));
+        s.temp.bkCache = s.temp.bkCache || {}; const was = bkVal(s, bc);
+        (all || []).forEach(x => { s.temp.bkCache[x.barcode] = x; });
+        // v14.31 — القائمة مسقوفة بـ٢٠ صفّاً: طلبٌ أقدم يُسأل عنه وحدَه، ولا يُعرض من الذاكرة إلا إن تعذّر الخادم (v17.58).
+        // 🪤 وجوابُ الباركود يسمّي لحظةَ الحجز `sort_at`: بلا نقلها يُفتح «استلمت» قبيل آخر المهلة لا بعد أيّامٍ من الحجز.
+        let b = all ? all.find((x) => x.barcode === bc) || null : was;
         if (!b) {
             const one = await rpc('bot_lookup_booking', aid(from, { p_code: bc }));
-            if (one && one.success && one.booking) { b = one.booking; s.temp.bkCache[b.barcode] = b; }
+            if (one && one.success && one.booking) b = s.temp.bkCache[bc] = { ...was, hold_running: undefined, dlv_dispatched: undefined, ...one.booking, booked_at_ms: Number(one.booking.sort_at) }; else if (!one) b = was;
         }
         if (!b) return sendButtons(from, { body: tr('wa_session_ended'), buttons: [{ id: 'wa:bookings', title: tr('menu_bookings_buyer') }] });
         // v12.81 — الدفع المباشر لحساب التاجر: فحص خفيف (خلف بوابة السر) هل
@@ -1372,15 +1364,14 @@ function create(deps) {
     function soVal(s, bc) { return (s.temp.soCache || {})[bc] || null; }
     async function sellerOrderDetail(from, s, bc) {
         // v12.22: تحديث إجباري من القاعدة — نفس علاج بطاقة المشتري (حالة قديمة/عدّاد ميت).
-        const all = await rpc('bot_get_seller_bookings', aid(from, { p_scope: 'all' })) || [];
-        s.temp.soCache = s.temp.soCache || {};
-        all.forEach(x => { s.temp.soCache[x.barcode] = x; });
-        let b = soVal(s, bc);
-        // v14.31 — سقف القائمة ٣٠ صفّاً. طلبُ التاجر الحادي والثلاثون كان يُقابَل
-        // بـ«انتهت الجلسة» وهو قائمٌ في القاعدة. نسأل عنه وحده قبل النفي.
+        const all = await rpc('bot_get_seller_bookings', aid(from, { p_scope: 'all' }));
+        s.temp.soCache = s.temp.soCache || {}; const was = soVal(s, bc);
+        (all || []).forEach(x => { s.temp.soCache[x.barcode] = x; });
+        // v14.31 — سقف القائمة ٣٠ صفّاً: طلبٌ أقدم يُسأل عنه وحدَه، ولا يُعرض من الذاكرة إلا إن تعذّر الخادم (v17.58).
+        let b = all ? all.find((x) => x.barcode === bc) || null : was;
         if (!b) {
             const one = await rpc('bot_lookup_booking', aid(from, { p_code: bc }));
-            if (one && one.success && one.booking) { b = one.booking; s.temp.soCache[b.barcode] = b; }
+            if (one && one.success && one.booking) b = s.temp.soCache[bc] = one.booking; else if (!one) b = was;
         }
         if (!b) return sendButtons(from, { body: tr('wa_session_ended'), buttons: [{ id: 'wa:s:orders', title: tr('menu_seller_bookings') }] });
         // v14.35 — طريقة الدفع وحالة السداد (طلب ناصر ٧). الدالة تُرجعهما منذ
@@ -1567,7 +1558,7 @@ function create(deps) {
         s.step = 'idle';
         const r = await rpc('bot_verify_booking', aid(from, { p_barcode: String(code).toUpperCase() }));
         if (!r || !r.success) return sendButtons(from, { body: tr('wa_verify_notfound'), buttons: [{ id: 'wa:s:verify', title: tr('menu_verify_booking') }, menuBtn()] });
-        s.temp.soCache = s.temp.soCache || {}; s.temp.soCache[r.barcode] = { barcode: r.barcode, deal_name: r.deal_name, user_name: r.user_name, user_phone: r.user_phone, quantity: r.quantity, status: r.status, notes: r.notes, prep_time: '' };
+        // 🪤 ولا تُحفظ نسخةٌ ناقصة: جوابُ التحقّق بلا طريقة الدفع، فكانت التفاصيلُ تقول «اقبض المبلغ» لطلبٍ مدفوع (v17.58)
         await sendButtons(from, { body: tr('wa_verify_res', r.barcode, r.deal_name, r.user_name || '—', r.user_phone || '—', r.quantity, statusLabel(r.status)), buttons: [
             ...(r.status === 'pending' || r.status === 'acknowledged' ? [{ id: `wa:done:${r.barcode}`, title: tr('wa_complete') }] : []),
             { id: `wa:so1:${r.barcode}`, title: tr('wa_order_details') }, menuBtn(),

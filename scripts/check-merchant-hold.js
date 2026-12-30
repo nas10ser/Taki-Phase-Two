@@ -165,7 +165,15 @@ for (const k of ['pickup_hours', 'delivery_hours', 'in_progress_hours', 'max_pic
 // 🪤 الوحدةُ ليست واحدة: «قبل الختم بلا كود» بالدقائق. لو ورثت «ساعة» لضبط
 //    المديرُ ١٠ وقصد دقائق فكُتبت ساعات — خطأٌ لا يظهر إلا على طلبٍ حقيقيّ.
 check('ولكلّ حقلٍ وحدتُه (دقيقة للختم، ساعة لغيره)',
-    /unit: 'min'/.test(adm) && /unit: 'h'/.test(adm) && /'ساعة' : 'دقيقة'/.test(adm));
+    /key: 'selfClose', [^\n]*unit: 'min'/.test(adm) && (adm.match(/unit: 'h'/g) || []).length >= 6
+        && /d\.unit === 'min' \? <span[^>]*>دقيقة<\/span>/.test(strip(R('src/components/admin/HoldSpanField.tsx'))));
+// v17.58 — مئةُ سنةٍ حارسٌ على خطأ الكتابة، وهو واحدٌ حيث يُقاس: القاعدة والموقع والبوت
+const limits = [
+    (/taki_hold_limit\(\)[\s\S]*?SELECT (\d+)::numeric/.exec(R('supabase/migrations/v17_58_open_holds.sql')) || [])[1],
+    (/const LONGEST_HOLD = ([\d_]+)/.exec(R('src/context/platformSettings.ts')) || [])[1],
+    (/n > 0 && n <= ([\d_]+) \? n : d/.exec(R('server/lib/holds.js')) || [])[1],
+].map((x) => String(x).replace(/_/g, ''));
+check('وحدُّ المئة سنة واحدٌ في القاعدة والموقع والبوت', limits.every((x) => x === '876000'), limits.join(' · '));
 check('ولا يُرسم حقلٌ قبل وصول قيمته', /AdmSkeleton/.test(adm) && /AdmError/.test(adm));
 check('ولم تبقَ البطاقةُ في AdminTools', !/saveHolds/.test(strip(R('src/pages/admin/AdminTools.tsx'))));
 

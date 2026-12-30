@@ -34,7 +34,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const gate = () => { let open; const p = new Promise((r) => { open = r; }); return { p, open }; };
 
 /** يحمّل الخطّافَ الحقيقيّ بكسراتٍ اختياريّة، ويُعيد عالَماً يُقاس. */
-const world = ({ mutations = [], maxBranches = 3, saveOk = true, confirmAnswer = true, holdSave = false } = {}) => {
+const world = ({ mutations = [], maxBranches = 3, saveOk = true, confirmAnswer = true, holdSave = false, deletes = true } = {}) => {
     const log = [];
     const MR = makeReact();
     const saveGate = holdSave ? gate() : null;
@@ -58,7 +58,7 @@ const world = ({ mutations = [], maxBranches = 3, saveOk = true, confirmAnswer =
             if (saveGate) await saveGate.p;
             return saveOk;
         },
-        deleteDeal: async (id) => { log.push(`delete:${id}`); },
+        deleteDeal: async (id) => { log.push(`delete:${id}`); return deletes; },
         customAlert: async (m) => { log.push(`alert:${String(m).split('\n')[0]}`); },
         customConfirm: async (m) => { log.push(`confirm:${String(m).slice(0, 18)}`); return confirmAnswer; },
     };
@@ -146,6 +146,11 @@ const scenarios = {
         await w.render().handleDeleteDeal('d1');
         return w;
     },
+    async delFails(opts) {
+        const w = world({ ...opts, deletes: false });
+        await w.render().handleDeleteDeal('d1');
+        return w;
+    },
     async delNo(opts) {
         const w = world({ ...opts, confirmAnswer: false });
         await w.render().handleDeleteDeal('d1');
@@ -208,6 +213,8 @@ const verify = async (mutations = []) => {
 
     w = await run('del');
     need('⑥ الحذفُ بعد «موافق» ثمّ رسالةُ نجاح', w.log.includes('delete:d1') && w.log.some((l) => l.startsWith('alert:🗑️')), w.log.join(' | '));
+    w = await run('delFails');
+    need('⑥ وحذفٌ لم يصل لا يُقال عنه «حُذف»', w.log.includes('delete:d1') && !w.log.some((l) => l.startsWith('alert:🗑️')), w.log.join(' | '));
     w = await run('delNo');
     need('⑥ و«إلغاء» لا يحذف', !w.log.includes('delete:d1'), w.log.join(' | '));
 
@@ -234,7 +241,8 @@ const BREAKS = [
         mutations: [{ anchor: 'const prepared = await prepareDealForActivation(deal, { restoreQuantity: false });', to: 'const prepared = deal;' }] },
     { name: 'الإيقافُ ينقل إلى «النشطة»', expect: '④',
         mutations: [{ anchor: "setViewTab(isCurrentlyPaused ? 'active' : 'past');", to: "setViewTab('active');" }] },
-    { name: 'الحذفُ بلا انتظار «موافق»', expect: '⑥', mutations: [{ anchor: '        if (confirmed) {\n            await deleteDeal(dealId);', to: '        if (true) {\n            await deleteDeal(dealId);' }] },
+    { name: 'الحذفُ بلا انتظار «موافق»', expect: '⑥', mutations: [{ anchor: 'if (await askDealDelete(dealId, isRTL, customConfirm) && ', to: 'if ((await askDealDelete(dealId, isRTL, customConfirm), true) && ' }] },
+    { name: '«حُذف» ولم يُحذف', expect: '⑥', mutations: [{ anchor: 'customConfirm) && await deleteDeal(dealId))', to: 'customConfirm) && (await deleteDeal(dealId), true))' }] },
     { name: 'حارسُ الضغطة الثانية في «تجديد»', expect: '⑦',
         mutations: [{ anchor: "        if (busyDealId) return;\n        const confirmed = await customConfirm(isRTL ? 'هل تريد تجديد", to: "        const confirmed = await customConfirm(isRTL ? 'هل تريد تجديد" }] },
     { name: 'الانشغالُ لا يُرفع', expect: '⑦', mutations: [{ anchor: '            setViewTab(\'active\');\n        } finally {\n            setBusyDealId(null);', to: '            setViewTab(\'active\');\n        } finally {\n            void 0;' }] },

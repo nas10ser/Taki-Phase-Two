@@ -448,7 +448,8 @@ fail() {
   esac
   exit 1
 }
-funded() { case "$BALANCE" in *[1-9]*) ;; *) SAVED=empty; fail 'الرصيدُ صفر. اشحنه من portal.authentica.sa ثمّ أعد الأمر نفسَه.' ;; esac; }
+# رصيدٌ لم يصلنا رقمُه ليس صفراً: يمضي، والإرسالُ يقول ما عنده
+funded() { case "$BALANCE" in '' | *[1-9]*) ;; *) SAVED=empty; fail 'الرصيدُ صفر. اشحنه من portal.authentica.sa ثمّ أعد الأمر نفسَه.' ;; esac; }
 latin() { sed 's/٠/0/g; s/١/1/g; s/٢/2/g; s/٣/3/g; s/٤/4/g; s/٥/5/g; s/٦/6/g; s/٧/7/g; s/٨/8/g; s/٩/9/g' | tr -cd "$1"; }
 
 if [ "$MODE" = status ]; then
@@ -473,7 +474,7 @@ say '② مفتاحُ Authentica'
 NOW=$(told now); SAVED=$(told key); STATE=$SAVED; BALANCE=$(told balance)
 case "$STATE" in
   works)
-    say "   ✅ محفوظٌ ويعمل · الرصيد ${BALANCE}"
+    say "   ✅ محفوظٌ ويعمل${BALANCE:+ · الرصيد ${BALANCE}}"
     say '   لإبقائه اضغط Enter. ولتبديله اكتب 1 ثمّ اضغط Enter:'
     read -r a <&4 || a=''
     [ "$(printf %s "$a" | latin 0-9)" = 1 ] && STATE=ask
@@ -499,7 +500,7 @@ while [ "$STATE" != works ]; do
   [ ${#KEY} -ge 20 ] && [ ${#KEY} -le 300 ] || { say '   ⚠️ هذا ليس مفتاحاً كاملاً. انسخه من جديد.'; KEY=''; continue; }
   if server key; then
     STATE=works; SAVED=works; BALANCE=$(told balance); NOW=off
-    say "   الرصيد: ${BALANCE}"
+    [ -z "$BALANCE" ] || say "   الرصيد: ${BALANCE}"
   elif [ "$(told key)" != rejected ]; then
     fail
   fi

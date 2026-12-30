@@ -14,6 +14,7 @@
  *   w.hold(tag, true)   الجوابُ كُتب لحظةَ السؤال وتأخّر وصولُه (بلا `true`: السؤالُ نفسُه تأخّر)
  *   w.hold(tag)   يحجز جوابَ سؤالٍ واحد: `favorites/read` · `users/read` · `rpc/اسم` — ويعيد دالّةَ إطلاقه
  *   w.auth(e, s)  حدثُ المصادقة، و`person(id, type)` جلستُه
+ *   flaky(جدول، فعل، مرشّحات)   سؤالٌ بعينه ينقطع دون غيره
  *   rpc: { اسم: (a, w, who) => … }   وما ترميه دالّةٌ منها رفضٌ من الخادم
  *   w.live('bookings', 'UPDATE', row)   ما يبثّه الخادمُ لمن اشترك فيه · `w.sever()` ثم `w.rejoin()` انقطاعُ البثّ وعودةُ المكتبة وحدها
  *   w.away() · w.back()   خرج من التطبيق ثم عاد إليه · w.cut()   سقط المقبسُ والصفحةُ مخفيّة: لا يُوصل غيرُه حتى يُترك الساقط
@@ -73,15 +74,21 @@ const openApp = async (o = {}) => {
         return w.net === 'down' || (o.lost || []).includes(tag) ? LOST : then || answer(who);
     };
     const from = (name) => {
-        const tests = [], q = {}; let verb = 'read', body = null, one = false, cap = 0;
+        const tests = [], by = [], did = [], q = {}; let verb = 'read', body = null, one = false, cap = 0, long = false;
         for (const k of ['order', 'is', 'or', 'not', 'range', 'overlaps', 'contains', 'abortSignal', 'gt', 'lt', 'gte', 'lte', 'filter', 'ilike', 'match']) q[k] = () => q;
+        // الطلباتُ ورسائلُها تُرتَّب وتُقصّ وتُرشَّح كما على الخادم: نافذتُها هي ما يُختبر
+        if (name === 'bookings' || name === 'booking_messages') {
+            q.order = (c, x) => { by.push([c, x?.ascending === false ? -1 : 1]); return q; };
+            q.lte = (c, v) => { did.push('lte'); tests.push((r) => r[c] <= v); return q; }; q.lt = (c, v) => { did.push('lt'); tests.push((r) => r[c] < v); return q; };
+            q.or = (s) => { const any = s.split(',').map((x) => x.split('.eq.')); if (any.every((x) => x.length === 2)) tests.push((r) => any.some(([c, v]) => String(r[c]) === v)); return q; };
+        }
         q.select = (c, x) => { if (x?.head && verb === 'read') verb = 'count'; return q; };       // العدُّ وحده: `bookings/count`
         const doing = (v) => (b) => { verb = v; body = v === 'update' ? b : [].concat(b); return q; };
         Object.assign(q, {
             limit: (n) => { cap = n; return q; }, single: () => { one = true; return q; }, maybeSingle: () => { one = true; return q; },
-            eq: (c, v) => { tests.push((r) => r[c] === v); return q; }, neq: (c, v) => { tests.push((r) => r[c] !== v); return q; }, in: (c, list) => { tests.push((r) => list.includes(r[c])); return q; },
+            eq: (c, v) => { tests.push((r) => r[c] === v); return q; }, neq: (c, v) => { tests.push((r) => r[c] !== v); return q; }, in: (c, list) => { long = long || list.join(',').length > 7800; tests.push((r) => list.includes(r[c])); return q; },      // `.in()` في سطر العنوان، وله حدّ
             insert: doing('insert'), upsert: doing('upsert'), update: doing('update'), delete: () => { verb = 'delete'; return q; },
-            then: (ok, no) => ask(`${name}/${verb}`, (who) => {
+            then: (ok, no) => (long ? Promise.resolve({ data: null, error: { code: '414', message: 'Request-URI Too Large' } }) : o.flaky?.(name, verb, did) ? Promise.resolve(LOST) : ask(`${name}/${verb}`, (who) => {
                 const rows = (w.tables[name] ||= []), hit = rows.filter((r) => tests.every((t) => t(r)) && (name !== 'favorites' || r.user_id === who) && (name !== 'bookings' || r.user_id === who || r.store_id === who));
                 if (verb === 'insert' || verb === 'upsert') {
                     if (name === 'favorites') {
@@ -95,9 +102,10 @@ const openApp = async (o = {}) => {
                 if (verb === 'delete') w.tables[name] = rows.filter((r) => !hit.includes(r));
                 let out = hit.map((r) => ({ ...r }));
                 if (name === 'deals') out.sort((a, b) => b.created_at - a.created_at);
+                if (by.length) out.sort((a, b) => { for (const [c, way] of by) if (a[c] !== b[c]) return (a[c] < b[c] ? -1 : 1) * way; return 0; });
                 if (cap) out = out.slice(0, cap);
                 return { data: one ? out[0] ?? null : out, error: null, count: out.length };
-            }).then(ok, no),
+            })).then(ok, no),
         });
         return q;
     };

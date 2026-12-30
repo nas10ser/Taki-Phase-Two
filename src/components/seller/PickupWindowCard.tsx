@@ -19,9 +19,9 @@ import { useApp } from '../../context/AppContext';
 import { refundRepository } from '../../repositories/refundRepository';
 import { holdRangeLabel, holdStepReason, HOLD_HOUR_STEP, onHoldStep, parseHoldHours } from '../../utils/bookingHold';
 import {
-    dayLabel, hijriLabel, HOUR_MS, lastPickupMoment, momentLabel, riyadhMoment, riyadhParts, windowLabel,
+    dayLabel, hijriLabel, HOUR_MS, lastPickupMoment, liveMoment, momentLabel, riyadhMoment, riyadhParts, windowLabel,
 } from '../../utils/pickupWindow';
-import { arCount, DAYS, enCount } from '../../utils/arPlural';
+import { spanName } from '../../utils/holdSpan';
 import { lazyBoundary } from '../../utils/lazyBoundary';
 import { useNowTick } from '../../utils/useNowTick';
 import { holdCard, saveButton } from './holdCard';
@@ -34,6 +34,8 @@ interface Draft { mode: Mode; hours: string; days: string; date: string; time: s
 interface Wish { hours: number | null; until: number | null }
 interface Known extends Wish {
     min: number; max: number;
+    /** أبعدُ موعدٍ يُختار، كما كان لحظةَ القراءة: سقفٌ بتاريخٍ لا يتقدّم مع الساعة والبطاقةُ مفتوحة. */
+    last: number;
     /** المدّةُ التي تسري بلا موعد: ما حُفظ بعد حدَّي المدير، أو مهلةُ تاكي. */
     usual: number;
     /** موعدٌ حُفظ ومضى. */
@@ -43,9 +45,8 @@ interface Known extends Wish {
 }
 
 const QUICK_HOURS = [1, 2, 4, 8, 12, 24];
-const QUICK_DAYS = [1, 2, 3, 7, 14];
-/** سقفٌ يبلغ شهراً يُسمّى به زرُّه. */
-const MONTH_DAYS = 28;
+/** إلى سنة، ويُعرض منها ما دون السقف؛ والسقفُ نفسُه زرٌّ في آخرها. */
+const QUICK_DAYS = [1, 2, 3, 7, 14, 30, 60, 90, 180, 365];
 const DAY_STEP = 0.5;
 
 const wholeDays = (h: number): boolean => h % 24 === 0 || (h > 48 && h % 12 === 0);
@@ -61,7 +62,7 @@ const same = (a: Draft, b: Draft): boolean => JSON.stringify(a) === JSON.stringi
 export const PickupWindowCard: React.FC = () => {
     const { user, language, platformSettings, customAlert } = useApp();
     const isRTL = language === 'ar';
-    const usualTaki = platformSettings.bookingHolds.pickupHours;
+    const taki = platformSettings.bookingHolds, usualTaki = taki.pickupHours;
     const uid = user?.id;
     const [known, setKnown] = useState<Known | null>(null);
     const [draft, setDraft] = useState<Draft | null>(null);
@@ -77,9 +78,10 @@ export const PickupWindowCard: React.FC = () => {
         // اختيارَ التاجر بلا أن يقصد (v14.71)، وزرٌّ معطَّلٌ بلا سببٍ طريقٌ مسدود (v15.47).
         const max = r.holdPickupMax ?? r.holdMaxHours;
         if (!r.ok || r.holdMinHours == null || max == null) { setFailed(true); return; }
-        const until = r.holdPickupUntil ?? null;
+        // من لم يختر يسري عليه موعدُ المنصّة إن وُجد: يُقال له، ولا يُفتح كأنه اختاره
+        const until = r.holdPickupUntilOwn === false ? null : r.holdPickupUntil ?? null;
         const k: Known = {
-            hours: r.holdPickupCustom ?? null, until, min: r.holdMinHours, max, dates: r.holdPickupMax != null,
+            hours: r.holdPickupCustom ?? null, until, min: r.holdMinHours, max, last: lastPickupMoment(Date.now(), max), dates: r.holdPickupMax != null,
             passed: until === null ? r.holdPickupUntilSaved ?? null : null, usual: r.holdPickupUsual ?? r.holdPickupHours ?? r.holdMinHours,
         };
         setFailed(false); setKnown(k);
@@ -115,11 +117,16 @@ export const PickupWindowCard: React.FC = () => {
 
     const now = Date.now();
     const range = holdRangeLabel(known.min, known.max, isRTL);
-    const last = lastPickupMoment(now, known.max);
     const first = now + known.min * HOUR_MS;
+    // سقفٌ وضعه المديرُ تاريخاً: لا موعدَ بعده، ومدّةٌ تتجاوزه تنتهي عنده
+    const capAt = liveMoment(taki.capUntil, taki.minHours, now), last = capAt ?? known.last;
+    const cut = capAt !== null && known.hours !== null && now + known.hours * HOUR_MS > capAt;
     // موعدٌ بقي عليه أقلُّ من الأرضيّة لا يسري: هكذا يقرؤه الخادم
     const live = known.until !== null && known.until >= first ? known.until : null;
-    const { usual } = known;
+    const usual = cut && known.usual > 48 ? Math.floor(known.usual / 24) * 24 : known.usual;
+    const takiUntil = liveMoment(taki.pickupUntil, taki.minHours, now);
+    const takiWindow = takiUntil === null ? windowLabel(usualTaki, isRTL) : `${isRTL ? 'حتى' : 'until'} ${momentLabel(takiUntil, isRTL)}`;
+    const followsDate = known.hours === null && takiUntil !== null;
 
     /** ما يُطلب حفظُه، أو جملةٌ تقول ما ينقص. */
     const wish = (d: Draft): Wish | string => {
@@ -185,13 +192,12 @@ export const PickupWindowCard: React.FC = () => {
         put(inDays ? { days: String(to) } : { hours: String(to) });
     };
 
-    const daysName = (n: number): string => (n === 7 ? (isRTL ? 'أسبوع' : 'One week') : n === 14 ? (isRTL ? 'أسبوعان' : 'Two weeks')
-        : isRTL ? arCount(n, DAYS) : enCount(n, 'day', 'days'));
     const topDays = Math.floor(known.max / 24);
     const quick: Array<{ value: string; text: string }> = inDays
-        ? [...QUICK_DAYS.filter((n) => n * 24 >= known.min && n < topDays).map((n) => ({ value: String(n), text: daysName(n) })),
-            ...(topDays > 0 ? [{ value: String(topDays), text: topDays >= MONTH_DAYS && topDays <= 31 ? (isRTL ? 'شهر' : 'One month') : daysName(topDays) }] : [])]
-        : [{ value: '', text: isRTL ? `مهلة تاكي (${windowLabel(usualTaki, true)})` : `TAKI default (${windowLabel(usualTaki, false)})` },
+        // وزرّان باسمٍ واحد لا يُعرضان معاً: ثلاثون يوماً وسقفُ واحدٍ وثلاثين كلاهما «شهر»
+        ? [...QUICK_DAYS.filter((n) => n * 24 >= known.min && n < topDays && spanName(n, isRTL) !== spanName(topDays, isRTL)), ...(topDays > 0 ? [topDays] : [])]
+            .map((n) => ({ value: String(n), text: spanName(n, isRTL) }))
+        : [{ value: '', text: isRTL ? `مهلة تاكي (${takiWindow})` : `TAKI default (${takiWindow})` },
             ...QUICK_HOURS.filter((n) => n >= known.min && n <= known.max).map((n) => ({ value: String(n), text: windowLabel(n, isRTL) }))];
 
     const pill = (on: boolean): React.CSSProperties => ({
@@ -203,7 +209,8 @@ export const PickupWindowCard: React.FC = () => {
         ? [['hours', 'بالساعات'], ['days', 'بالأيام'], ['until', 'بتاريخ ووقت']]
         : [['hours', 'Hours'], ['days', 'Days'], ['until', 'Date and time']];
     const day = riyadhMoment(draft.date, '12:00');
-    const upTo = typeof asked === 'string' ? null : asked.until ?? now + (asked.hours === null ? usualTaki : Math.max(known.min, Math.min(known.max, asked.hours))) * HOUR_MS;
+    const upTo = typeof asked === 'string' ? null : asked.until ?? (asked.hours === null ? takiUntil ?? now + usualTaki * HOUR_MS
+        : Math.min(capAt ?? Infinity, now + Math.max(known.min, capAt === null ? Math.min(known.max, asked.hours) : asked.hours) * HOUR_MS));
 
     return (
         <div style={holdCard.box}>
@@ -281,7 +288,7 @@ export const PickupWindowCard: React.FC = () => {
                         <button type="button" onClick={() => step(-1)} aria-label={isRTL ? 'أقل' : 'Less'} style={{ ...pill(false), width: 48, fontSize: '1.1rem' }}>−</button>
                         <input id="taki-pickup-count" style={{ ...holdCard.input, flex: 1, minWidth: 0, textAlign: 'center' }} value={typed} inputMode="decimal"
                             onChange={(e) => put(inDays ? { days: e.target.value } : { hours: e.target.value })}
-                            placeholder={inDays ? '' : (isRTL ? `فارغ = ${windowLabel(usualTaki, true)}` : `empty = ${windowLabel(usualTaki, false)}`)} />
+                            placeholder={inDays ? '' : (isRTL ? `فارغ = ${takiUntil === null ? takiWindow : 'مهلة تاكي'}` : `empty = ${takiUntil === null ? takiWindow : 'TAKI default'}`)} />
                         <button type="button" onClick={() => step(1)} aria-label={isRTL ? 'أكثر' : 'More'} style={{ ...pill(false), width: 48, fontSize: '1.1rem' }}>+</button>
                     </div>
                 </>
@@ -299,23 +306,23 @@ export const PickupWindowCard: React.FC = () => {
             {draft.mode === 'until' && (
                 <div style={holdCard.hint}>
                     {isRTL
-                        ? `كل طلب استلام جديد يبقى محجوزاً حتى هذا الموعد. وإن بقي عليه أقل من ${windowLabel(known.min, true, true)} أو مضى، تعود مهلة الطلبات الجديدة إلى ${windowLabel(usual, true, true)}.`
-                        : `Every new pickup order stays held until that time. Once less than ${windowLabel(known.min, false)} remains, or it has passed, new orders go back to ${windowLabel(usual, false)}.`}
+                        ? `كل طلب استلام جديد يبقى محجوزاً حتى هذا الموعد. وإن بقي عليه أقل من ${windowLabel(known.min, true, true)} أو مضى، تعود مهلة الطلبات الجديدة إلى ${followsDate ? 'مهلة تاكي' : windowLabel(usual, true, true)}.`
+                        : `Every new pickup order stays held until that time. Once less than ${windowLabel(known.min, false)} remains, or it has passed, new orders go back to ${followsDate ? 'the TAKI default' : windowLabel(usual, false)}.`}
                 </div>
             )}
             {known.passed !== null && draft.mode !== 'until' && (
                 <div style={holdCard.hint}>
                     {known.passed > now
-                        ? (isRTL ? `اقترب الموعد الذي حدّدته (${momentLabel(known.passed, true)})، فعادت مهلة الطلبات الجديدة إلى ${windowLabel(usual, true, true)}.`
-                            : `The time you had set (${momentLabel(known.passed, false)}) is close, so new orders are back to ${windowLabel(usual, false)}.`)
+                        ? (isRTL ? `اقترب الموعد الذي حدّدته (${momentLabel(known.passed, true)})، فعادت مهلة الطلبات الجديدة إلى ${followsDate ? 'مهلة تاكي' : windowLabel(usual, true, true)}.`
+                            : `The time you had set (${momentLabel(known.passed, false)}) is close, so new orders are back to ${followsDate ? 'the TAKI default' : windowLabel(usual, false)}.`)
                         : (isRTL ? `انتهى الموعد الذي حدّدته من قبل (${momentLabel(known.passed, true)}).` : `The time you had set (${momentLabel(known.passed, false)}) has passed.`)}
                 </div>
             )}
 
             <div style={holdCard.hint}>
                 {isRTL
-                    ? `مهلة الاستلام ${range}. والمعمول به الآن: ${live !== null ? `حتى ${momentLabel(live, true)}` : windowLabel(usual, true)}.`
-                    : `The pickup window is ${range}. In effect now: ${live !== null ? `until ${momentLabel(live, false)}` : windowLabel(usual, false)}.`}
+                    ? `مهلة الاستلام ${range}. والمعمول به الآن: ${live !== null ? `حتى ${momentLabel(live, true)}` : followsDate ? takiWindow : cut ? `حتى ${momentLabel(capAt, true)}` : windowLabel(usual, true)}.`
+                    : `The pickup window is ${range}. In effect now: ${live !== null ? `until ${momentLabel(live, false)}` : followsDate ? takiWindow : cut ? `until ${momentLabel(capAt, false)}` : windowLabel(usual, false)}.`}
             </div>
             <div style={holdCard.hint}>
                 {isRTL

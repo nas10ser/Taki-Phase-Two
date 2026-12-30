@@ -14,7 +14,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { refundRepository } from '../../repositories/refundRepository';
 import {
-    holdLabel, holdRangeLabel, parseHoldHours, HOLD_HOUR_STEP, onHoldStep, holdStepReason,
+    holdRangeLabel, parseHoldHours, HOLD_HOUR_STEP, onHoldStep, holdStepReason,
 } from '../../utils/bookingHold';
 import { windowLabel } from '../../utils/pickupWindow';
 import { holdCard, saveButton } from './holdCard';
@@ -139,7 +139,7 @@ export const HoldHoursCard: React.FC = () => {
                 <span style={holdCard.label}>{isRTL ? 'التوصيل (ساعات)' : 'Delivery (hours)'}</span>
                 <input style={holdCard.input} value={typed} inputMode="decimal"
                     onChange={(e) => setTyped(e.target.value)}
-                    placeholder={isRTL ? `فارغ = ${holdLabel(platform, true)}` : `empty = ${holdLabel(platform, false)}`} />
+                    placeholder={isRTL ? `فارغ = ${windowLabel(platform, true)}` : `empty = ${windowLabel(platform, false)}`} />
             </label>
 
             {saved && (

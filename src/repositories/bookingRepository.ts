@@ -26,6 +26,13 @@ export interface BookingMessage {
  * تحميلاً ينمو بلا حد مع نجاح التاجر.
  */
 export const BOOKINGS_WINDOW = 200;
+/**
+ * v17.58 — ومن امتلأت نافذتُه تُقرأ معها طلباتُه **القائمةُ** الأقدم: مهلةُ أشهرٍ تترك طلباً ينتظر خلف مئتين أحدث منه، وكان
+ * التأكيدُ والإلغاءُ وكتابةُ رمزه لا تفعل شيئاً ولا تقول، ومحادثتُه «لا رسائل»، ونغمتُه تسكت.
+ */
+const OLDER_OPEN = 500;
+/** أحدثُ ما يُعرض من محادثة. */
+const MESSAGES_WINDOW = 200;
 
 /** حجم صفحة قوائم الطلبات المُرقَّمة. */
 export const BOOKINGS_PAGE_SIZE = 20;
@@ -224,13 +231,26 @@ export const bookingRepository = {
         try {
             // Fetch bookings where user is buyer (user_id) OR seller (store_id),
             // so the same call hydrates both sides of the transaction.
-            const { data, error } = await supabase
+            const mine = () => supabase
                 .from('bookings')
                 .select('*')
-                .or(`user_id.eq.${userId},store_id.eq.${userId}`)
+                .or(`user_id.eq.${userId},store_id.eq.${userId}`);
+            const { data: newest, error } = await mine()
                 .order('created_at', { ascending: false })
                 .limit(BOOKINGS_WINDOW);
-            if (data && !error) {
+            if (newest && !error) {
+                let data = newest;
+                if (newest.length >= BOOKINGS_WINDOW) {
+                    // `lte` ثمّ إسقاطُ المكرَّر: طلبان في اللحظة نفسِها عند الحدّ لا يضيع أحدُهما
+                    const older = await mine()
+                        .in('status', ['pending', 'acknowledged'])
+                        .lte('created_at', newest[newest.length - 1].created_at)
+                        .order('created_at', { ascending: false })
+                        .limit(OLDER_OPEN);
+                    if (older.error) throw older.error;
+                    const got = new Set(newest.map(b => b.barcode));
+                    data = newest.concat((older.data || []).filter(b => !got.has(b.barcode)));
+                }
                 // Resolve the deal object WITHOUT re-fetching the entire deals
                 // (+ ratings) tables. Before v10.71 this called
                 // dealRepository.getAll() — two extra heavy Tokyo round-trips
@@ -242,14 +262,11 @@ export const bookingRepository = {
                 const missingIds = Array.from(
                     new Set(data.map(b => b.deal_id).filter(id => id && !haveIds.has(id)))
                 );
-                if (missingIds.length > 0) {
-                    const { data: dealRows } = await supabase
-                        .from('deals')
-                        .select('*')
-                        .in('id', missingIds);
-                    if (Array.isArray(dealRows)) {
-                        deals = deals.concat(dealRows.map(dealRepository.mapRowToDeal));
-                    }
+                // مئةٌ مئة كما في `dealRepository.getByIds`: `.in()` تذهب في سطر العنوان وله حدّ طول، وصاحبُ مئات الطلبات
+                // القائمة كانت تُردّ قائمتُه كلُّها فتُعرض طلباتُه بلا أسماء
+                const parts = Array.from({ length: Math.ceil(missingIds.length / 100) }, (_, i) => missingIds.slice(i * 100, i * 100 + 100));
+                for (const { data: dealRows } of await Promise.all(parts.map(ids => supabase.from('deals').select('*').in('id', ids)))) {
+                    if (Array.isArray(dealRows)) deals = deals.concat(dealRows.map(dealRepository.mapRowToDeal));
                 }
                 const remoteBookings: Booking[] = data.map(b => ({
                     barcode: b.barcode,
@@ -300,6 +317,7 @@ export const bookingRepository = {
     },
 
     getByBarcode: async (barcode: string): Promise<Booking | undefined> => {
+        if (!/^[\w-]{1,64}$/.test(barcode)) return undefined;       // يصل من رابطٍ أيضاً، والفاصلةُ في المرشّح شرطٌ آخر
         try {
             const { data, error } = await supabase.from('bookings').select('*').or(`barcode.eq.${barcode},backup_code.eq.${barcode}`).single();
             if (data && !error) {
@@ -495,11 +513,11 @@ export const bookingRepository = {
             .from('booking_messages')
             .select('*')
             .eq('barcode', barcode)
-            .order('created_at', { ascending: true })
-            .limit(200);   // v13.29 — المحادثة محدودة بقاعدة العمل (٣+٣)؛ السقف حارس
+            .order('created_at', { ascending: false })   // 🔴 v17.58 — الأحدثُ: كانت تُقرأ **أقدمُ** مئتين، فمن طالت محادثتُه لا يرى جوابَ صاحبه
+            .limit(MESSAGES_WINDOW);
         // 🪤 «تعذّرت» لا «لا رسائل»: كانت المحادثةُ المفتوحة تُفرَّغ أمام صاحبها حين يعود إلى التطبيق قبل شبكته.
         if (error) throw error;
-        return (data || []).map(mapMessage);
+        return (data || []).map(mapMessage).reverse();
     },
 
     sendMessage: async (barcode: string, body: string, attachmentPath?: string | null): Promise<BookingMessage> => {

@@ -131,7 +131,7 @@ const audit = (read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8')) => wal
  */
 const ON_PURPOSE = {
     'src/services/registerReader/certificate.ts': [123, 'كلماتُ الشهادة كما تُطبع عليها: يُبحث عنها في الصورة ولا تُعرض'],
-    'src/utils/arPlural.ts': [105, 'جداولُ الجمع العربيّ — والإنجليزيُّ له `enCount`'],
+    'src/utils/arPlural.ts': [125, 'جداولُ الجمع العربيّ — والإنجليزيُّ له `enCount`'],
     'src/repositories/operationsRepository.ts': [28, 'شاشاتُ الإدارة وحدها'],
     'src/repositories/outageCreditRepository.ts': [16, 'شاشاتُ الإدارة وحدها'],
     'src/utils/invoice.ts': [18, 'الفاتورةُ الضريبيّة لاشتراك تاكي — مستندٌ عربيٌّ بنظامه'],

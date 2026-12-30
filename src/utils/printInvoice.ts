@@ -48,6 +48,8 @@ export interface InvoiceData {
     /** v14.06 — الكود الاحتياطي (يُدخله التاجر يدوياً إن تعذّر المسح) */
     backupCode?: string;
     createdAt?: number;
+    /** v17.58 — موعدُ الاستلام: لطلبٍ قائمٍ يُستلم من المتجر ولم يُدفع (والمدفوعُ توقّفت مهلتُه). */
+    heldUntil?: number;
     quantity: number | string;
     buyerName?: string;
     /** v14.06 — جوال المشتري (يظهر لصاحب الحجز وتاجره — كلاهما يعرفه أصلاً) */
@@ -199,6 +201,8 @@ export const buildBookingInvoice = (order: any, isRTL: boolean): InvoiceData => 
         barcode: order?.barcode,
         backupCode: order?.backupCode,
         createdAt: order?.bookedAt,
+        heldUntil: fulfillment === 'pickup' && !order?.paidAt && ['pending', 'acknowledged'].includes(order?.status) && Number(order?.expiryTime) > Date.now()
+            ? Number(order.expiryTime) : undefined,
         quantity: order?.bookedQuantity,
         buyerName: order?.userName,
         buyerPhone: order?.userPhone,
@@ -248,11 +252,12 @@ export const buildHtml = (d: InvoiceData): string => {
     // v14.06 — أرقام لاتينية في التاريخ: بقية الفاتورة (الأسعار، الكمية،
     // الباركود) لاتينية، وكان التاريخ وحده بأرقام هندية فيبدو مستنداً آخر —
     // ونسخة البوت PDF تستعمل نفس التنسيق حرفياً فلا يختلف المستندان.
-    const dateStr = d.createdAt
-        ? new Date(d.createdAt).toLocaleString(rtl ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US', {
+    const when = (ms?: number) => (ms
+        ? new Date(ms).toLocaleString(rtl ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-US', {
             year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
         })
-        : '';
+        : '');
+    const dateStr = when(d.createdAt), heldStr = when(d.heldUntil);
     // v14.06 — كان `${d.prepTime} دقيقة` يطبع «30min دقيقة» لأن القيمة المخزّنة
     // تحمل اللاحقة أصلاً (`20min`). نُجرّد الرقم ثم نضيف الوحدة مرة واحدة.
     const prepMinutes = String(d.prepTime ?? '').replace(/[^\d]/g, '');
@@ -382,6 +387,7 @@ export const buildHtml = (d: InvoiceData): string => {
     <div class="row"><span class="k">${L('رقم الطلب', 'Order #')}</span><span class="v">${esc(d.barcode)}</span></div>
     ${d.backupCode && d.backupCode !== d.barcode ? `<div class="row"><span class="k">${L('كود احتياطي', 'Backup code')}</span><span class="v">${esc(d.backupCode)}</span></div>` : ''}
     ${dateStr ? `<div class="row"><span class="k">${L('التاريخ', 'Date')}</span><span class="v">${esc(dateStr)}</span></div>` : ''}
+    ${heldStr ? `<div class="row"><span class="k">${L('محجوز حتى', 'Held until')}</span><span class="v">${esc(heldStr)}</span></div>` : ''}
     ${d.buyerName ? `<div class="row"><span class="k">${L('المشتري', 'Buyer')}</span><span class="v">${esc(d.buyerName)}${d.buyerPhone ? ` — ${esc(d.buyerPhone)}` : ''}</span></div>` : ''}
     <div class="row"><span class="k">${L('الكمية', 'Qty')}</span><span class="v">${esc(String(d.quantity))}</span></div>
     ${Number(d.unitPrice) > 0 ? `<div class="row"><span class="k">${L('سعر القطعة', 'Unit price')}</span><span class="v">${fmtSAR(Number(d.unitPrice))} ${L('ر.س', 'SAR')}</span></div>` : ''}

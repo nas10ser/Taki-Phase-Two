@@ -51,7 +51,8 @@ export interface PlatformSettings {
      *  🪤 وحقلٌ داخل `booking_holds` لا مفتاحٌ جديد: المفتاحُ الجديد يحتاج
      *  ثلاثةَ مواضع (فرعٌ · جلبٌ · قائمةُ سماح RLS) ونسيانُ الثالث يُعيد
      *  `SELECT` بصفر صفوفٍ لا بخطأ (v14.92 · v15.25). */
-    bookingHolds: { pickupHours: number; deliveryHours: number; selfCloseMinutes: number };
+    /** `pickupUntil`: موعدٌ يبقى إليه كلُّ طلب استلام ما لم يختر المتجرُ مهلته، ويسري ما بقي عليه `minHours` فأكثر (v17.58). */
+    bookingHolds: { pickupHours: number; deliveryHours: number; selfCloseMinutes: number; pickupUntil: number | null; capUntil: number | null; minHours: number };
     /** v14.17 — نسبة ضريبة **طلبات التجار** من مصدرها الوحيد
      *  (`platform_settings.merchant_vat`). لا تُثبَّت في الكود: كانت مثبّتة
      *  في الموقع ومقروءة من القاعدة في البوتين، فاختلف الرقمان. */
@@ -162,6 +163,8 @@ export const invalidatePlatformSettings = (): void => {
  * 🪤 وتُقرأ بـ`parseFloat` لا `Number()`: `Number(null)` صفرٌ صالح — فنسبة
  *    ضريبةٍ `null` كانت ستصير **٠٪** بدل الافتراضي ١٥٪ (خطأٌ يصمت).
  */
+/** مئةُ سنةٍ بالساعات، كما في `taki_hold_limit()`: حدُّ الحساب لا حدُّ المدير (v17.58). */
+const LONGEST_HOLD = 876_000;
 const num = (x: any, d: number, lo: number, hi: number, exclusiveLo = false): number => {
     const n = typeof x === 'number' ? x : parseFloat(String(x ?? ''));
     if (!Number.isFinite(n) || n > hi) return d;
@@ -191,7 +194,7 @@ export const defaultPlatformSettings = (seasonalTheme = ''): PlatformSettings =>
     sponsorLayout: DEFAULT_SPONSOR_LAYOUT,
     bannerSeconds: 2,
     chatAfterCloseHours: 72,
-    bookingHolds: { pickupHours: 2, deliveryHours: 6, selfCloseMinutes: 10 },
+    bookingHolds: { pickupHours: 2, deliveryHours: 6, selfCloseMinutes: 10, pickupUntil: null, capUntil: null, minHours: 1 },
     merchantVatRate: 15,
     chatLimits: { perBooking: 0, perHour: 120 },
     verification: { mode: 'off', slaHours: 24, vacation: false, showBadge: false },
@@ -242,11 +245,15 @@ export const applyPlatformSetting = (
             // v14.10 — مهلة الحجز: استلام · توصيل. الرقم الوحيد في المنصّة كلها،
             // تقرؤه الواجهة والقاعدة والبوتان من هنا، ويسري تغييره بلا نشر.
             return prev => ({ ...prev, bookingHolds: {
-                pickupHours: num((value || {}).pickup_hours, 2, 0, 8760, true),
-                deliveryHours: num((value || {}).delivery_hours, 6, 0, 8760, true),
+                // v17.58 — وما دون «أقلّ ما يختاره التاجر» يُطبَّق ذلك الأقلُّ مكانَه، كما تفعل القاعدة: يُقال ما يسري
+                pickupHours: Math.max(num((value || {}).min_hold_hours, 1, 0, LONGEST_HOLD, true), num((value || {}).pickup_hours, 2, 0, LONGEST_HOLD, true)),
+                deliveryHours: Math.max(num((value || {}).min_hold_hours, 1, 0, LONGEST_HOLD, true), num((value || {}).delivery_hours, 6, 0, LONGEST_HOLD, true)),
                 // v15.42 — صفرٌ مقبولٌ هنا (يُعطّل المهلة عمداً)، فـ`exclusiveLo`
                 // مُطفأة — عكسَ الساعات حيث صفرٌ مهلةٌ منتهيةٌ قبل أن تبدأ.
                 selfCloseMinutes: num((value || {}).self_close_minutes, 10, 0, 1440),
+                pickupUntil: Number((value || {}).pickup_until) || null,
+                capUntil: Number((value || {}).max_pickup_until) || null,
+                minHours: num((value || {}).min_hold_hours, 1, 0, LONGEST_HOLD, true),
             } });
         case 'merchant_vat':
             // v14.17 — نسبة ضريبة طلبات التجار. للعرض فقط (حاسبة التاجر)؛

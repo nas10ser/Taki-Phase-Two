@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useHistory, useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { useBookingBrowse } from '../hooks/useBookingBrowse';
+import { useLinkedOrder } from '../hooks/useLinkedOrder';
+import { HOUR_MS, momentLabel } from '../utils/pickupWindow';
 import OrderSearchInput, { emptyOrdersLabel } from '../components/OrderSearchInput';
 import InfiniteScrollSentinel from '../components/InfiniteScrollSentinel';
 import BottomNav from '../components/BottomNav';
@@ -152,6 +154,10 @@ const OrderStages: React.FC<{ booking: any; isRTL: boolean; snap?: DlvSnap | nul
     );
 };
 
+/** طلبُ استلامٍ لم يُدفع ومهلتُه يومان فأكثر: موعدُه هو ما يهمّ صاحبَه بعد التأكيد، لا «التجهيز الآن». */
+const longHeld = (b: any): boolean => !b.paidAt && b.fulfillment !== 'delivery'
+    && Number(b.expiryTime) - Number(b.bookedAt) >= 48 * HOUR_MS && Number(b.expiryTime) > Date.now();
+
 const Bookings: React.FC = () => {
     const { bookings, language, cancelBooking, user, customAlert, customConfirm, refreshBookings, isAuthReady, storeProfiles } = useApp();
     const history = useHistory();
@@ -164,7 +170,6 @@ const Bookings: React.FC = () => {
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [expandedId, setExpandedId] = useState<string | null>(null);
-    const [highlightedBarcode, setHighlightedBarcode] = useState<string | null>(null);
     // Buyer → merchant report (mirrors the seller's "🚩 إبلاغ" on order
     // cards). ReportDialog + reportRepository persist it to the DB; the
     // v10.79 trigger stamps it as a complaint against this store.
@@ -311,12 +316,21 @@ const Bookings: React.FC = () => {
     const branchPhones = useBranchPhones(
         useMemo(() => (bookings || []).map((b: any) => b?.locationId), [bookings]));
 
-    const filteredActive = useMemo(() => sortBookings(activeRows),
+    // من جاء من إشعار طلبٍ يراه مفتوحاً أوّلَ قائمته، ولو كان في صفحةٍ لم تُحمَّل.
+    const { glow: highlightedBarcode, withLinked } = useLinkedOrder({
+        search: location.search, enabled: true, ready: !activeLoading && !pastLoading,
+        loaded: (activeLoading ? [] : activeRows).concat(pastLoading ? [] : pastRows), known: bookings, mine: b => b.userId === user?.id, anchor: code => `booking-${code}`,
+        consume: () => history.replace('/bookings'), found: b => { setSearchTerm(''); setExpandedId(b.barcode); },
+        lost: () => customAlert(isRTL ? 'لم نجد هذا الطلب الآن. ابحث عنه برقمه في حجوزاتك.' : 'We could not find this order right now. Search for it by its number in your bookings.'),
+    });
+    const sortedActive = useMemo(() => sortBookings(activeRows),
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [activeRows, sortOrder]);
-    const filteredPast = useMemo(() => sortBookings(pastRows),
+    const sortedPast = useMemo(() => sortBookings(pastRows),
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [pastRows, sortOrder]);
+    const filteredActive: any[] = searchTerm.trim() ? sortedActive : withLinked(sortedActive, true);
+    const filteredPast: any[] = searchTerm.trim() ? sortedPast : withLinked(sortedPast, false);
 
     /**
      * v14.08 (بلاغ ناصر ٧) — مرحلة «بدأ التوصيل» في شريط المراحل.
@@ -377,32 +391,9 @@ const Bookings: React.FC = () => {
         if (autoExpandedRef.current) return;
         if (filteredActive.length === 1 && !expandedId) {
             autoExpandedRef.current = true;
-            setExpandedId(filteredActive[0].barcode);
+            setExpandedId(cur => cur ?? filteredActive[0].barcode);      // وما فُتح من إشعارٍ في الرسمة نفسها يبقى
         }
     }, [filteredActive, expandedId]);
-
-    // When the user lands here from a booking notification (e.g. "✅ تم الحجز بنجاح"
-    // or "💬 رسالة جديدة"), the URL carries ?barcode=XXX. Auto-expand that
-    // booking, scroll it into view, and pulse a highlight so the chat thread
-    // is immediately visible — no manual searching through the list.
-    useEffect(() => {
-        const params = new URLSearchParams(location.search);
-        const target = params.get('barcode');
-        if (!target) return;
-        if (!bookings.some(b => b.barcode === target && b.userId === user?.id)) return;
-        setExpandedId(target);
-        setHighlightedBarcode(target);
-        requestAnimationFrame(() => {
-            const el = document.getElementById(`booking-${target}`);
-            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        });
-        setTimeout(() => setHighlightedBarcode(null), 3500);
-        // v12.69 — استهلاك رابط الإشعار مرة واحدة (سبب «يفتح لي الطلب
-        // الخطأ»): كان ?barcode يبقى في العنوان، وكل تحديث لحظي للحجوزات
-        // يعيد تشغيل هذا التأثير فيفتح ويمرر للطلب القديم ويخطف نقرة
-        // المستخدم على الطلب الآخر. الآن يُزال فور استخدامه فتُحترم النقرات.
-        history.replace('/bookings');
-    }, [location.search, bookings, user?.id]);
 
     const copyCode = (code: string) => {
         navigator.clipboard.writeText(code);
@@ -712,7 +703,9 @@ const Bookings: React.FC = () => {
                                                                     ? (isRTL ? '📍 وصل المندوب إلى عنوانك.' : '📍 The courier has arrived at your address.')
                                                                     : st === 'on_the_way'
                                                                         ? (isRTL ? '🚚 طلبك في الطريق إليك الآن.' : '🚚 Your order is on the way.')
-                                                                        : (isRTL ? '📦 التاجر استلم طلبك وهو قيد التجهيز الآن.' : '📦 The seller received your order and is preparing it now.');
+                                                                        : longHeld(booking)      // «قيد التجهيز الآن» شهرين لا تُصدَّق
+                                                                            ? (isRTL ? `📦 أكّد المتجر طلبك، وهو محجوز لك حتى ${momentLabel(booking.expiryTime, true)}.` : `📦 The store confirmed your order. It is held for you until ${momentLabel(booking.expiryTime, false)}.`)
+                                                                            : (isRTL ? '📦 التاجر استلم طلبك وهو قيد التجهيز الآن.' : '📦 The seller received your order and is preparing it now.');
                                                             } else {
                                                                 fallback = isRTL ? '⏳ بانتظار التاجر يؤكد استلام طلبك…' : '⏳ Waiting for the seller to acknowledge your order…';
                                                             }

@@ -107,7 +107,7 @@ interface AppContextType {
     addDeal: (deal: Deal) => Promise<boolean>;   // 🔴 v15.85 — كانت void فكان البانر الأخضر يظهر مع الرفض
     /** عرضٌ قائم: يُحفظ ما اختلف عن `was`، وحالُه لا تتغيّر إلّا إن طُلبت في `status`. */
     updateDeal: (deal: Deal, was: Deal, status?: 'active' | 'paused', tried?: Deal) => Promise<boolean>;
-    deleteDeal: (id: string) => Promise<void>;
+    /** `false` = لم يُحذف، وقيل السبب. */ deleteDeal: (id: string) => Promise<boolean>;
     user: any;
     logout: () => Promise<void>;
     deleteAccount: () => Promise<void>;
@@ -381,7 +381,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setBookings(prev => {
             const had = new Map(prev.map(b => [b.barcode, b])), got = new Set(fresh.map(b => b.barcode));
             return [
-                ...prev.filter(b => newer(b.barcode) && !got.has(b.barcode)),
+                ...prev.filter(b => (newer(b.barcode) || b.lookedUp) && !got.has(b.barcode)),
                 ...fresh.filter(b => !(newer(b.barcode) && bookingNews.current.get(b.barcode)?.gone)).map((b: any) => {
                     const held = had.get(b.barcode);
                     return { ...b, messages: held?.messages, status: held && newer(b.barcode) ? reconcileStatus(held.status, b.status) : b.status };
@@ -1737,7 +1737,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         try {
             await dealRepository.remove(id);
             heardOf([{ id }]);
-            setDeals(prev => prev.filter(d => d.id !== id));   // وقائمةٌ وصلت أثناء الحذف جاءت به
+            setDeals(prev => prev.filter(d => d.id !== id)); return true;   // وقائمةٌ وصلت أثناء الحذف جاءت به
         } catch (error: any) {
             console.error('Failed to delete deal from database:', error);
             // Restore the deal locally since server failed
@@ -1745,7 +1745,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 setDeals(prev => mergeDealPages(prev, [removedDeal!]));
             }
             // 🔴 v15.85 — كان «فشل حذف العرض من السيرفر: <نصٌّ إنجليزيّ خام>».
-            customAlert(saveErrorMessage(error, language === 'ar'));
+            customAlert(saveErrorMessage(error, language === 'ar')); return false;
         }
     }, [customAlert, language]);
 
@@ -2099,11 +2099,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const cancelBooking = useCallback(async (barcode: string): Promise<boolean> => {
         const target = bookings.find(b => b.barcode === barcode);
-        if (!target || target.status === 'cancelled' || target.status === 'completed') return false;
+        if (target && (target.status === 'cancelled' || target.status === 'completed')) return false;   // وما ليس في الذاكرة يُسأل عنه الخادم
         if (bookingsInFlightRef.current.has(barcode)) return false;
 
         bookingsInFlightRef.current.add(barcode);
-        const previousStatus = target.status;
+        const previousStatus = target?.status;
         // Optimistic update — feels instant.
         setBookings(prev => prev.map(b => b.barcode === barcode ? { ...b, status: 'cancelled' } : b));
 
@@ -2113,7 +2113,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             // على status→cancelled). كتابة العميل السابقة (updateQuantity بقيمة مطلقة
             // من قراءة قديمة) كانت تُضخّم المخزون تحت التزامن (استرجاع مزدوج) —
             // أُزيلت. هنا تحديث محلي تفاؤلي فقط، وRealtime يجلب الرقم الحقيقي فوراً.
-            if (target.deal && target.deal.quantity !== 'unlimited') {
+            if (target?.deal && target.deal.quantity !== 'unlimited') {
                 const currentDeal = dealsRef.current.find(d => d.id === target.deal.id);
                 if (currentDeal && currentDeal.quantity !== 'unlimited') {
                     const restored = (currentDeal.quantity as number) + (target.bookedQuantity || 1);
@@ -2124,7 +2124,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             // RPC rejected the transition (already completed, RLS, etc.).
             // Roll the local row back so the UI matches the DB instead of
             // showing a status that doesn't exist server-side.
-            setBookings(prev => prev.map(b => b.barcode === barcode ? { ...b, status: previousStatus } : b));
+            setBookings(prev => prev.map(b => b.barcode === barcode ? { ...b, status: previousStatus ?? b.status } : b));
             customAlert(refusalText(e, language === 'ar', ['لم يُلغَ الطلب.', 'The order was not cancelled.']));
             return false;
         } finally {
@@ -2135,11 +2135,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const completeBooking = useCallback(async (barcode: string): Promise<boolean> => {
         const target = bookings.find(b => b.barcode === barcode);
-        if (!target || target.status === 'completed' || target.status === 'cancelled') return false;
+        if (target && (target.status === 'completed' || target.status === 'cancelled')) return false;
         if (bookingsInFlightRef.current.has(barcode)) return false;
 
         bookingsInFlightRef.current.add(barcode);
-        const previousStatus = target.status;
+        const previousStatus = target?.status;
         setBookings(prev => prev.map(b => b.barcode === barcode ? { ...b, status: 'completed' } : b));
 
         try {
@@ -2151,7 +2151,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             // and on the next realtime sync the row reverted to acknowledged
             // because DB never accepted the change. Roll back + tell the
             // user so they can retry.
-            setBookings(prev => prev.map(b => b.barcode === barcode ? { ...b, status: previousStatus } : b));
+            setBookings(prev => prev.map(b => b.barcode === barcode ? { ...b, status: previousStatus ?? b.status } : b));
             customAlert(refusalText(e, language === 'ar', ['لم يُسجَّل التسليم.', 'The handover was not recorded.']));
             return false;
         } finally {
@@ -2162,21 +2162,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const acknowledgeBooking = useCallback(async (barcode: string, merchantNote?: string): Promise<boolean> => {
         const target = bookings.find(b => b.barcode === barcode);
-        if (!target || target.status !== 'pending') return false;
+        if (target && target.status !== 'pending') return false;
         if (bookingsInFlightRef.current.has(barcode)) return false;
 
         bookingsInFlightRef.current.add(barcode);
-        const previousStatus = target.status;
-        const previousNote = target.merchantNote;
+        const previousStatus = target?.status;
+        const previousNote = target?.merchantNote;
         setBookings(prev => prev.map(b => b.barcode === barcode
-            ? { ...b, status: 'acknowledged' as const, merchantNote: merchantNote || b.merchantNote }
+            ? { ...b, status: 'acknowledged' as const, acknowledgedAt: b.acknowledgedAt ?? Date.now(), merchantNote: merchantNote || b.merchantNote }
             : b));
 
         try {
             await bookingRepository.updateStatus(barcode, 'acknowledged', merchantNote);
         } catch (e: any) {
             setBookings(prev => prev.map(b => b.barcode === barcode
-                ? { ...b, status: previousStatus, merchantNote: previousNote }
+                ? { ...b, status: previousStatus ?? b.status, acknowledgedAt: target?.acknowledgedAt, merchantNote: previousNote }
                 : b));
             customAlert(refusalText(e, language === 'ar', ['لم يُؤكَّد استلام الطلب.', 'The order was not confirmed.']));
             return false;
@@ -2200,8 +2200,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // ── Booking messages thread (buyer ↔ seller, 3+3 cap) ──
     const fetchBookingMessages = useCallback(async (barcode: string) => {
         try {
-            const messages = await bookingRepository.getMessages(barcode);
-            setBookings(prev => prev.map(b => b.barcode === barcode ? { ...b, messages } : b)); return true;
+            const missing = bookingReads.current.shown > 0 && !bookingsNow.current.some(b => b.barcode === barcode), [messages, old] = await Promise.all([bookingRepository.getMessages(barcode), missing ? bookingRepository.getByBarcode(barcode) : undefined]);
+            const ours = old && [old.userId, old.deal?.storeId].includes(userIdRef.current);      // طلبٌ مضى وخرج من النافذة: محادثتُه تُقرأ، ويبقى معها
+            setBookings(prev => prev.some(b => b.barcode === barcode) ? prev.map(b => b.barcode === barcode ? { ...b, messages } : b) : ours ? [...prev, { ...old, messages, lookedUp: true }] : prev); return true;
         } catch (e: any) {
             console.warn('fetchBookingMessages failed:', e?.message || e); return false;
         }
@@ -2405,7 +2406,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                         const known = prev.find(b => b.barcode === updated.barcode);
                         if (known) {
                             return prev.map(b => b.barcode === updated.barcode
-                                ? { ...b, status: reconcileStatusRef.current(b.status, updated.status), notes: updated.notes || b.notes, expiryTime: updated.expiry_time ?? b.expiryTime, completedAt: updated.completed_at ? Date.parse(updated.completed_at) : b.completedAt }
+                                ? { ...b, status: reconcileStatusRef.current(b.status, updated.status), notes: updated.notes || b.notes, expiryTime: updated.expiry_time ?? b.expiryTime, acknowledgedAt: updated.acknowledged_at ? Date.parse(updated.acknowledged_at) : b.acknowledgedAt, completedAt: updated.completed_at ? Date.parse(updated.completed_at) : b.completedAt }
                                 : b);
                         }
                         return prev;

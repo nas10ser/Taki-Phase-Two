@@ -43,7 +43,7 @@ const saneMinutes = (x, d) => {
 //    الأرضيّةَ (١) — رقمان مختلفان لنفس المتجر بين البوت والقاعدة.
 const sane = (x, d) => {
     const n = typeof x === 'number' ? x : parseFloat(String(x == null ? '' : x));
-    return Number.isFinite(n) && n > 0 && n <= 8760 ? n : d;
+    return Number.isFinite(n) && n > 0 && n <= 876000 ? n : d;      // مئةُ سنة، كما في `taki_hold_limit()`
 };
 
 /** أرقام المهلة الحالية — تُعيد آخر قيمة معروفة عند أي فشل عابر. */
@@ -54,14 +54,17 @@ async function get() {
     try {
         const { data } = await _client
             .from('platform_settings').select('value').eq('key', 'booking_holds').maybeSingle();
-        const v = data && data.value ? data.value : {};
+        const v = data && data.value ? data.value : {}, min = sane(v.min_hold_hours, 1);
         _cache = {
-            pickup:   sane(v.pickup_hours, FALLBACK.pickup),
-            delivery: sane(v.delivery_hours, FALLBACK.delivery),
+            // v17.58 — وما دون «أقلّ ما يختاره التاجر» يُطبَّق ذلك الأقلُّ مكانَه، كما تفعل القاعدة
+            pickup:   Math.max(min, sane(v.pickup_hours, FALLBACK.pickup)),
+            delivery: Math.max(min, sane(v.delivery_hours, FALLBACK.delivery)),
             safety:   sane(v.in_progress_hours, FALLBACK.safety),
             // 🪤 بمدى خاصّ: صفرٌ قيمةٌ صالحة تعني «بلا مهلة»، و`sane` ترفض ما
             //    دون ربع الساعة — فهي لا تصلح للدقائق.
             selfClose: saneMinutes(v.self_close_minutes, FALLBACK.selfClose),
+            // v17.58 — موعدُ المنصّة لمن لم يختر، ما بقي عليه أقصرُ مهلةٍ فأكثر
+            until: Number(v.pickup_until) >= now + min * 3600000 ? Number(v.pickup_until) : null,
         };
     } catch { /* أبقِ آخر قيمة معروفة */ }
     return _cache;
@@ -91,8 +94,8 @@ async function forStore(storeId) {
     const hit = _storeCache.get(id);
     if (hit && now - hit.at < TTL_MS) return hit.v;
     try {
-        const { data } = await _client.rpc('store_policies', { p_store_id: id });
-        const d = data || {};
+        const { data: d, error } = await _client.rpc('store_policies', { p_store_id: id });
+        if (error || !d) return base;      // لا جوابَ عن المتجر: ما تقوله المنصّة بموعدها، ولا يُحفظ دقيقة
         const v = {
             ...base,
             pickup:   sane(d.hold_pickup_hours,   base.pickup),
@@ -131,6 +134,16 @@ function momentLabel(ms, lang, now = Date.now()) {
     const day = say({ weekday: 'long', day: 'numeric', month: 'long', ...year }, ms);
     const time = say({ hour: 'numeric', minute: '2-digit', hour12: true }, ms);
     return ar ? `${day.replace('،', '')}، الساعة ${time}` : `${day} at ${time}`;
+}
+
+/** ما بقي: «30 يوماً و04:12:33» من يومين فأكثر، ودونهما «05:12:33» كما كان. (كانت في كلّ بوتٍ نسخةٌ تكتب «744:00:00».) */
+function leftLabel(ms, lang, now = Date.now()) {
+    const all = Math.floor((ms - now) / 1000);
+    if (!(ms > now)) return null;
+    const p = (n) => String(n).padStart(2, '0');
+    const days = all >= 2 * 86400 ? Math.floor(all / 86400) : 0, rest = all - days * 86400;
+    const clock = `${p(Math.floor(rest / 3600))}:${p(Math.floor(rest / 60) % 60)}:${p(rest % 60)}`;
+    return days ? `${label(days * 24, lang)}${lang === 'en' ? ' and ' : ' و'}${clock}` : clock;
 }
 
 /**
@@ -211,4 +224,4 @@ function receiptErrKey(error) {
     })[String(error || '')] || 'b_confirm_receipt_failed';
 }
 
-module.exports = { init, get, forStore, label, labelGen, windowLabel, momentLabel, isAcknowledged, selfCloseOpensAt, selfCloseState, waitLabel, receiptErrKey, FALLBACK };
+module.exports = { init, get, forStore, label, labelGen, windowLabel, momentLabel, leftLabel, isAcknowledged, selfCloseOpensAt, selfCloseState, waitLabel, receiptErrKey, FALLBACK };

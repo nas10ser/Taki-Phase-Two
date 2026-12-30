@@ -86,7 +86,7 @@ const About: React.FC = () => {
                     <><strong>للتاجر</strong>: ينشئ حساب متجر، يُحدّد فروعه ونشاطه، يضيف عروضه بأسعار ومدد يختارها، يستقبل الحجوزات ويُؤكّدها، ويتواصل مع المشترين عبر شات الحجز.</>,
                     <>لمزيد من التفاصيل، راجع <a href="/faq" className="text-emerald-600 font-bold underline">صفحة الأسئلة الشائعة</a>.</>,
                 ] : [
-                    <><strong>For buyers</strong>: create a free account, browse offers around your location, book what suits you in a single tap, then visit the store within the offer window to collect your offer.</>,
+                    <><strong>For buyers</strong>: create a free account, browse offers around your location, book what suits you in a single tap, then visit the store within the pickup window to collect your offer.</>,
                     <><strong>For merchants</strong>: create a store account, set up your branches and activity, publish offers with prices and timeframes you choose, accept bookings, and communicate with buyers through the booking chat.</>,
                     <>For more detail, see the <a href="/faq" className="text-emerald-600 font-bold underline">Frequently Asked Questions</a>.</>,
                 ]} />

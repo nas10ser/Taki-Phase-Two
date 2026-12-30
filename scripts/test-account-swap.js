@@ -186,7 +186,7 @@ suite('السياقُ الحقيقيّ: تبدّلُ الحساب والجواب
     ['ولغةٌ اختارها بيده يُرجعها وصولُ صفّه', APP, 'if (!langPicked.current && (row', 'if ((row', ['picked'], ['own', 'absent']],
     ['و«لا توجد حجوزات» والدخولُ لم يكتمل', BROWSE, 'setLoading(enabled); return; }', 'setLoading(false); return; }', ['opening'], []],
     ['المحذوفُ من جهازٍ آخر يعود', APP, '                            heardOf([mapped]);\n', '', ['erased'], ['live']],
-    ['والمحذوفُ هنا كذلك', APP, 'setDeals(prev => prev.filter(d => d.id !== id));   // وقائمةٌ', '// وقائمةٌ', ['erased'], ['live']],
+    ['والمحذوفُ هنا كذلك', APP, 'setDeals(prev => prev.filter(d => d.id !== id)); return true;   // وقائمةٌ', 'return true;   // وقائمةٌ', ['erased'], ['live']],
     ['ذاكرةُ الدقيقة تمحو ما وصل حيّاً', APP, 'invalidateRatings(dealId);', '', ['live'], ['saved']],
     ['وجوابٌ سُئل قبل الكتابة يُخزَّن', RATED, 'const old = ids.filter(id => writtenSince(id, asked));', 'const old: string[] = [];', ['saved'], ['live']],
     ['وما أُسقط لا يُسأل عنه ثانيةً', RATED, 'if (old.length && turn < 3) await', 'if (turn > 9) await', ['first'], ['live']],
