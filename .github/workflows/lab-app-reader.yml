@@ -4,7 +4,7 @@ name: lab-app-reader
 on:
   push:
     branches: [claude/ios-touch-lab]
-    paths: ['.github/workflows/lab-app-reader.yml', 'touchprobe/reader*', 'touchprobe/inject-reader.js']
+    paths: ['.github/workflows/lab-app-reader.yml', 'touchprobe/reader*', 'touchprobe/inject-reader.js', 'touchprobe/probe.js', 'ios/PrintUITests/TouchFeelTests.m']
 
 permissions:
   contents: read
@@ -84,6 +84,14 @@ jobs:
           grep -c 'ios-smoke-probe.js' "${PUB}/index.html"
           ls "${PUB}"/models/ocr/*/ | grep -c 'worker.min.js\|tesseract-core-simd-lstm\|arabic_lite\|digits.bin'
           node touchprobe/inject-reader.js "${PUB}"
+          # مسبارُ اللمس في رأس الصفحة: يكتب ما وصلها من الإصبع، ويختار المدينةَ قبل أن تُسأل
+          cp touchprobe/probe.js "${PUB}/touch-probe.js"
+          node -e '
+            const fs = require("fs"), f = process.argv[1], s = fs.readFileSync(f, "utf8");
+            if (!/<head[^>]*>/i.test(s)) process.exit(1);
+            fs.writeFileSync(f, s.replace(/<head[^>]*>/i, (m) => m + "<script src=\"/touch-probe.js\"></script>"));
+          ' "${PUB}/index.html"
+          grep -c 'touch-probe.js' "${PUB}/index.html"
 
       - name: اختيارُ آيفون بنتوء وتشغيلُه
         id: sim
@@ -172,5 +180,23 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: اللمسُ داخل التطبيق
+        env:
+          PHONE: ${{ steps.sim.outputs.udid }}
+        run: |
+          set -uo pipefail
+          xcrun simctl terminate "${PHONE}" net.takisa.app 2>/dev/null || true
+          sudo mdutil -a -i off > /dev/null 2>&1 || true
+          xcodebuild build-for-testing -project ios/PrintUITests/PrintUITests.xcodeproj -scheme PrintUITests -destination "id=${PHONE}" -derivedDataPath "${RUNNER_TEMP}/dd-touch" > "${RUNNER_TEMP}/touch-build.log" 2>&1 || { tail -30 "${RUNNER_TEMP}/touch-build.log"; exit 1; }
+          for _ in $(seq 1 30); do L=$(sysctl -n vm.loadavg | awk '{print int($2)}'); [ "${L}" -lt 5 ] && break; sleep 10; done; echo "حِملُ الجهاز قبل القياس: ${L}"
+          TEST_RUNNER_TAKI_APP=net.takisa.app xcodebuild test-without-building -project ios/PrintUITests/PrintUITests.xcodeproj -scheme PrintUITests \
+            -only-testing:PrintUITests/TouchFeelTests -destination "id=${PHONE}" -derivedDataPath "${RUNNER_TEMP}/dd-touch" \
+            -resultBundlePath "${RUNNER_TEMP}/smoke/touch.xcresult" > "${RUNNER_TEMP}/smoke/touch.log" 2>&1
+          rc=$?
+          grep "TAKI_UI" "${RUNNER_TEMP}/smoke/touch.log" | awk '!seen[$0]++' | while IFS= read -r line; do echo "::notice title=touch-app::${line}"; done
+          [ "${rc}" -eq 0 ] || { grep -E "error:|\*\* " "${RUNNER_TEMP}/smoke/touch.log" | cut -c1-300 | head -12; }
+          exit "${rc}"
+
       - name: الحكم
+        if: always()
         run: grep -q '"ok":true' "${RUNNER_TEMP}/smoke/reader.txt" || { echo "::error title=reader::لم يقرأ الورقةَ داخل التطبيق"; exit 1; }

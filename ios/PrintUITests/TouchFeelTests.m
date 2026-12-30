@@ -10,7 +10,8 @@ typedef struct { double dx, dy, ms, hold; } Move;
 typedef struct { NSInteger n, ended, moved, circle, refresh, y; BOOL ok; } Seen;
 
 @interface TouchFeelTests : XCTestCase
-@property (nonatomic) XCUIApplication *safari;
+@property (nonatomic) XCUIApplication *safari;   // أو التطبيقُ نفسُه: `TAKI_APP`
+@property (nonatomic) NSString *app, *way;
 @end
 
 @implementation TouchFeelTests
@@ -55,6 +56,7 @@ static void gather(id<XCUIElementSnapshot> node, NSMutableArray<NSString *> *see
 /// والمهلةُ طويلة: إعادةُ الفتح تبدأ التحميلَ من أوّله، فمهلةٌ أقصرُ من إقلاع الصفحة على محاكٍ بطيءٍ لا تراها أبداً.
 - (BOOL)open:(NSString *)address until:(XCUIElement *)strip {
     [self.safari launch];
+    if (self.app) return [strip waitForExistenceWithTimeout:150] || ([self tellScreen], NO);
     for (NSInteger k = 1; k <= 3; k++) {
         if (@available(iOS 16.4, *)) [self.safari openURL:[NSURL URLWithString:address]]; else [self.safari activate];
         if ([strip waitForExistenceWithTimeout:45]) return YES;
@@ -73,6 +75,7 @@ static void gather(id<XCUIElementSnapshot> node, NSMutableArray<NSString *> *see
     NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"n=(\\d+) e=(\\d+) moved=(\\d+) circle=(\\d+) refresh=(\\d+) y=(-?\\d+)" options:0 error:nil];
     NSString *t = e.label; NSTextCheckingResult *m = [re firstMatchInString:t options:0 range:NSMakeRange(0, t.length)];
     if (!m) return s;
+    NSRange at = [t rangeOfString:@"way="]; self.way = at.location == NSNotFound ? @"" : [t substringFromIndex:NSMaxRange(at)];
     NSInteger v[6]; for (NSUInteger i = 0; i < 6; i++) v[i] = [t substringWithRange:[m rangeAtIndex:i + 1]].integerValue;
     return (Seen){ v[0], v[1], v[2], v[3], v[4], v[5], YES };
 }
@@ -86,7 +89,8 @@ static void gather(id<XCUIElementSnapshot> node, NSMutableArray<NSString *> *see
 - (void)testStripAndPull {
     self.continueAfterFailure = YES;
     BOOL old = [NSProcessInfo.processInfo.environment[@"TAKI_OLD"] isEqualToString:@"1"];
-    self.safari = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.mobilesafari"];
+    self.app = NSProcessInfo.processInfo.environment[@"TAKI_APP"];
+    self.safari = [[XCUIApplication alloc] initWithBundleIdentifier:self.app ?: @"com.apple.mobilesafari"];
     XCUIElement *strip = [self labelled:@"TAKI_STRIP"];
     BOOL there = [self open:NSProcessInfo.processInfo.environment[@"TAKI_URL"] ?: @"http://127.0.0.1:8080/" until:strip];
     [NSThread sleepForTimeInterval:4];
@@ -120,6 +124,7 @@ static void gather(id<XCUIElementSnapshot> node, NSMutableArray<NSString *> *see
         BOOL ok = a.ok && b.ok && b.n > a.n && (all[k].strip < 0 || b.moved >= all[k].strip) && again == all[k].refresh;
         note([NSString stringWithFormat:@"%@ %@ %@: الشريط=%ld · الدائرة=%ld · تحديث=%ld · الصفحة=%ld%@", ok ? @"✓" : @"✗", old ? @"القديمة" : @"الجديدة", all[k].name,
               (long)b.moved, (long)b.circle, (long)again, (long)b.y, b.n > a.n ? @"" : @" · اللمسةُ لم تصل"]);
+        if (all[k].strip < 0 && self.way.length) note([NSString stringWithFormat:@"   المسار %@", self.way]);
         [self keep:[NSString stringWithFormat:@"%@-%lu", old ? @"old" : @"new", (unsigned long)k + 1]];
         if (!ok) { bad++; if (k < 2) tool++; }
         if (all[k].refresh) [NSThread sleepForTimeInterval:4];
