@@ -41,8 +41,8 @@ static void note(NSString *s) { printf("TAKI_UI %s\n", s.UTF8String); fflush(std
 
 /// سفاري في محاكٍ جديد يفتح شاشاتِ ترحيبٍ فوق الصفحة: تُتجاوز بأزرارها هي.
 - (void)passFirstScreens {
-    for (NSString *t in @[@"Continue", @"Get Started", @"Not Now", @"Skip", @"Done"]) {
-        XCUIElement *b = self.safari.buttons[t];
+    for (NSString *t in @[@"Continue", @"Get Started", @"Not Now", @"Skip", @"Done", @"dismiss popup"]) {
+        XCUIElement *b = [self.safari descendantsMatchingType:XCUIElementTypeAny][t].firstMatch;
         if (b.exists && b.hittable) { note([NSString stringWithFormat:@"شاشةُ ترحيب: «%@»", t]); [b tap]; [NSThread sleepForTimeInterval:1]; }
     }
 }
@@ -65,14 +65,15 @@ static void gather(id<XCUIElementSnapshot> node, NSMutableArray<NSString *> *see
 }
 
 /// الاختبارُ يفتح الصفحةَ بنفسه، ويعيد إن لم تظهر: `simctl openurl` انتهت مهلتُه على جهازٍ مشغولٍ فلم تُفتح أصلاً.
+/// والمهلةُ طويلة: إعادةُ الفتح تبدأ التحميلَ من أوّله، فمهلةٌ أقصرُ من إقلاع الصفحة على محاكٍ بطيءٍ لا تراها أبداً.
 - (BOOL)open:(NSString *)address until:(XCUIElement *)strip {
-    for (NSInteger k = 1; k <= 4; k++) {
+    for (NSInteger k = 1; k <= 3; k++) {
         if (@available(iOS 16.4, *)) [self.safari openURL:[NSURL URLWithString:address]]; else [self.safari activate];
-        if ([strip waitForExistenceWithTimeout:25]) return YES;
+        if ([strip waitForExistenceWithTimeout:45]) return YES;
+        [self passFirstScreens];
+        if ([strip waitForExistenceWithTimeout:90]) return YES;
         note([NSString stringWithFormat:@"المحاولة %ld: لم يظهر الشريطُ بعد", (long)k]);
         [self tellScreen];
-        [self passFirstScreens];
-        if ([strip waitForExistenceWithTimeout:10]) return YES;
     }
     return NO;
 }

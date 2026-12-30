@@ -9,17 +9,26 @@
  */
 (function () {
     'use strict';
+    var told = {}, tell = function (what) { if (told[what]) return; told[what] = 1; try { new Image().src = '/touch-log?' + encodeURIComponent(what); } catch (e) { /* لا يُسقط القياس */ } };
+    window.addEventListener('error', function (e) { tell('خطأ: ' + (e.message || (e.target && (e.target.src || e.target.href)) || '؟')); }, true);
+    window.addEventListener('unhandledrejection', function (e) { tell('وعدٌ مرفوض: ' + String((e.reason && e.reason.message) || e.reason)); });
+    document.addEventListener('DOMContentLoaded', function () { tell('قُرئت الصفحة'); });
+    window.addEventListener('load', function () { tell('اكتملت ملفّاتُها'); });
     // زائرٌ سبق أن اختار مدينته: نافذةُ «وين مدينتك؟» تغطّي الشريطَ عن الإصبع (وأوّلُ فتحةٍ تمسح الذاكرة: `INIT_KEY` في index.tsx)
     try { localStorage.setItem('taki_initialized_v8', 'true'); localStorage.setItem('taki_home_city', '{"regionId":"riyadh","cityId":"riyadh_city"}'); } catch (e) { /* تصفّحٌ خاصّ */ }
     var s = { n: 0, moved: 0, circle: 0, refresh: 0, from: 0, busy: false }, strip = null, mark, board;
+    var asked = 0;
     var look = function () {
         if (strip && strip.isConnected) return strip;
+        // البحثُ يمرّ على كلّ عنصرٍ بأنماطه: مرّتين في الثانية لا مع كلّ إطار، فالمحاكي بطيء
+        if (Date.now() - asked < 500) return null;
+        asked = Date.now();
         var all = document.querySelectorAll('body *');
         for (var i = 0; i < all.length; i++) {
             var e = all[i];
             if (e.scrollWidth <= e.clientWidth + 60 || e.clientHeight > 150 || e.clientHeight < 20 || !/auto|scroll/.test(getComputedStyle(e).overflowX)) continue;
             var top = e.getBoundingClientRect().top;
-            if (top > 40 && top < innerHeight - 180) { strip = e; return e; }
+            if (top > 40 && top < innerHeight - 180) { strip = e; tell('ظهر الشريط'); return e; }
         }
         return null;
     };
