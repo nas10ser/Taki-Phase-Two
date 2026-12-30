@@ -47,14 +47,34 @@ static void note(NSString *s) { printf("TAKI_UI %s\n", s.UTF8String); fflush(std
     }
 }
 
+static void gather(id<XCUIElementSnapshot> node, NSMutableArray<NSString *> *seen) {
+    if (seen.count >= 40) return;
+    NSString *t = node.label.length ? node.label : ([node.value isKindOfClass:NSString.class] ? node.value : @"");
+    if (t.length > 60) t = [t substringToIndex:60];
+    if (t.length && ![seen containsObject:t]) [seen addObject:t];
+    for (id<XCUIElementSnapshot> child in node.children) gather(child, seen);
+}
+
 /// ما على الشاشة حين لا يظهر الشريط: الصورةُ في الحزمة، وهذا في السجلّ.
+/// لقطةٌ واحدةٌ ثابتة: السؤالُ عن كلّ عنصرٍ برقمه يُسقط الاختبارَ إن تغيّرت الشاشةُ بين سؤالين.
 - (void)tellScreen {
+    NSError *e = nil; id<XCUIElementSnapshot> root = [self.safari snapshotWithError:&e];
     NSMutableArray<NSString *> *seen = [NSMutableArray array];
-    for (XCUIElement *e in [self.safari descendantsMatchingType:XCUIElementTypeAny].allElementsBoundByIndex) {
-        if (seen.count >= 30) break;
-        NSString *t = e.label; if (t.length && ![seen containsObject:t]) [seen addObject:t.length > 60 ? [t substringToIndex:60] : t];
+    if (root) gather(root, seen);
+    note([NSString stringWithFormat:@"على الشاشة: %@", root ? [seen componentsJoinedByString:@" | "] : e.localizedDescription]);
+}
+
+/// الاختبارُ يفتح الصفحةَ بنفسه، ويعيد إن لم تظهر: `simctl openurl` انتهت مهلتُه على جهازٍ مشغولٍ فلم تُفتح أصلاً.
+- (BOOL)open:(NSString *)address until:(XCUIElement *)strip {
+    for (NSInteger k = 1; k <= 4; k++) {
+        if (@available(iOS 16.4, *)) [self.safari openURL:[NSURL URLWithString:address]]; else [self.safari activate];
+        if ([strip waitForExistenceWithTimeout:25]) return YES;
+        note([NSString stringWithFormat:@"المحاولة %ld: لم يظهر الشريطُ بعد", (long)k]);
+        [self tellScreen];
+        [self passFirstScreens];
+        if ([strip waitForExistenceWithTimeout:10]) return YES;
     }
-    note([NSString stringWithFormat:@"على الشاشة: %@", [seen componentsJoinedByString:@" | "]]);
+    return NO;
 }
 
 - (Seen)read {
@@ -95,11 +115,8 @@ static void note(NSString *s) { printf("TAKI_UI %s\n", s.UTF8String); fflush(std
     self.continueAfterFailure = YES;
     BOOL old = [NSProcessInfo.processInfo.environment[@"TAKI_OLD"] isEqualToString:@"1"];
     self.safari = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.apple.mobilesafari"];
-    [self.safari activate];
     XCUIElement *strip = [self labelled:@"TAKI_STRIP"];
-    BOOL there = [strip waitForExistenceWithTimeout:25];
-    if (!there) { [self passFirstScreens]; there = [strip waitForExistenceWithTimeout:70]; }
-    if (!there) [self tellScreen];
+    BOOL there = [self open:NSProcessInfo.processInfo.environment[@"TAKI_URL"] ?: @"http://127.0.0.1:8080/" until:strip];
     [NSThread sleepForTimeInterval:4];
     [self keep:old ? @"old-0-open" : @"new-0-open"];
     XCTAssertTrue(there, @"لم يظهر شريطُ التصنيفات");
