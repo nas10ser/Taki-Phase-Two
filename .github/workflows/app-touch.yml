@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: app-touch-${{ github.ref }}
+  group: app-touch-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
   cancel-in-progress: true
 
 jobs:
