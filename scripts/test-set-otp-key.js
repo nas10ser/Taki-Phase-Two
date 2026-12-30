@@ -509,6 +509,8 @@ const BREAKS = [
 
 server.listen(0, '127.0.0.1', async () => {
     const missing = ['bash', ...TOOLS].filter((t) => !which(t));
+    // 🪤 نصفُ الأمر يعمل على خادم لينكس بأدواته: غيابُ واحدةٍ على جهاز أبل يُقال ولا يُسقط بناءَ التطبيق هناك (أسقطه ٣٠ ديسمبر). وعلى لينكس، حيث تعمل البوّابة، يُسقط.
+    if (missing.length && process.platform !== 'linux') { console.log(`⏭ أمرُ رمز جوّال التاجر لم يُشغَّل: ينقص هذا الجهازَ ${missing.join(' · ')}. تشغّله بوّابةُ الجودة على لينكس.`); process.exit(0); }
     if (missing.length || !SCRIPT.startsWith('#!/bin/bash\n')) { console.error(`❌ أدواتٌ ناقصة: ${missing.join(' ')}`); process.exit(1); }
     if (which('cmp') && which('diff')) check('بديلا `cmp` و`diff` كالأصل', ownLikeReal());
     const only = process.argv[2];
