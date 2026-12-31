@@ -34,6 +34,8 @@ const say = (...list) => list.filter(([, ok]) => !ok).map(([name]) => name).join
 const tell = (names, seen) => names && `${names} — ${seen}`;
 const sent = (s) => JSON.stringify(s.calls.map((c) => c.slice(1)));
 const latin = (t) => !/[\u0600-\u06FF]/.test(t);
+/** الموعدُ في سطرٍ وحدَه، فلا مسافةَ بعده في النصّ المقروء: تُوضع كي يُقرأ ما يليه مباشرةً. */
+const spaced = (t) => t.replace(/\)\.(?=\S)/g, '). ');
 
 const inSeason = (o, server = {}, more = {}) => card(o, makeServer({ now: NOW, season: SEASON, ...server }), { camp: CAMP, props: { inSeason: true }, ...more });
 
@@ -51,7 +53,7 @@ const buyer = (o, policies) => {
         const { useStoreHold } = load(HOOK);
         w.ui = mountScreen(() => { const [, again] = React.useState(0); w.again = async () => { again((n) => n + 1); await w.ui.settle(); }; w.said = useStoreHold('S1', tag); return null; }); await w.ui.settle(); return w.said;
     };
-    w.sheet = (tag, isRTL = true, delivery = false) => { const ui = mountScreen(load(NOTICE).HoldNotice, { hold: w.said, delivery, isRTL, seasonId: tag }), t = ui.lines().join(' ').replace(/\s+/g, ' '); ui.close(); return t; };
+    w.sheet = (tag, isRTL = true, delivery = false) => { const ui = mountScreen(load(NOTICE).HoldNotice, { hold: w.said, delivery, isRTL, seasonId: tag }), t = spaced(ui.lines().join(' ').replace(/\s+/g, ' ')); ui.close(); return t; };
     return w;
 };
 const POL = (over) => ({ hold_pickup_hours: 720, hold_delivery_hours: 6, hold_pickup_usual: 720, hold_min_hours: 1, hold_max_hours: 72, hold_pickup_max: 744, hold_pickup_until: null, hold_pickup_until_saved: null, ...over });
@@ -163,9 +165,9 @@ const CASES = {
         const setup = mountScreen(cards(SETUP).SellerSetupCards, { userId: 'S1', isRTL: true, onAlert() {}, workingHours: null, hoursSaving: false, onSaveHours() {}, locked: false, inSeason: true }); await setup.settle(); const reached = setup.text().includes('وصل true'); setup.close();
         return tell(say(['عرضٌ بلا وسم', a === false], ['موسوم', b === true], ['لموسمٍ آخر', c === false], ['زرُّ الموسم موجود', !!toggle && before === false], ['وبضغطه', d === true], ['ويُقال تحته', text.includes('ولا يبقى حجز الاستلام عليه بعد آخر يوم في الموسم') && text.includes('«عروض رمضان»')], ['والبطاقاتُ تمرّره', reached]), `${a} ${b} ${c} ${before} ${d} ${reached}`);
     }],
-    capped: ['المشتري: عرضُ رمضان ومهلةُ المتجر شهر ⇐ يُنبَّه إلى التاريخ وأنه آخرُ يومٍ في الموسم، بالميلاديّ والهجريّ', async (o) => {
+    capped: ['المشتري: عرضُ رمضان ومهلةُ المتجر شهر ⇐ يُنبَّه إلى آخر موعدٍ لاستلامه، بالميلاديّ والهجريّ', async (o) => {
         const w = buyer(o, TAGGED()), h = await w.open('ramadan'), ar = w.sheet('ramadan'), en = w.sheet('ramadan', false);
-        return tell(say(['الموعد', h.pickupUntil === ENDS && h.seasonLastDay && h.pickup === 249], ['عربيّ', ar.includes(`آخر موعد لاستلام طلبك ${MOMENT} (15 رمضان 1448 هـ)، وهو آخر يوم في موسم رمضان.`) && ar.includes('يُلغى حجزك تلقائياً') && !ar.includes('30')], ['إنجليزيّ', en.includes('Collect your order by Monday, February 22 at 11:59 PM (Ramadan 15, 1448 AH) — the last day of the Ramadan season.') && latin(en)]), `${JSON.stringify(h)} ${ar} ${en}`);
+        return tell(say(['الموعد', h.pickupUntil === ENDS && h.seasonLastDay && h.pickup === 249], ['عربيّ', ar.includes(`آخر موعد لاستلام طلبك ${MOMENT} (15 رمضان 1448 هـ). يُرجى`) && ar.includes('يُلغى حجزك تلقائياً') && !ar.includes('30')], ['إنجليزيّ', en.includes('Collect your order by Monday, February 22 at 11:59 PM (Ramadan 15, 1448 AH). If that') && latin(en)]), `${JSON.stringify(h)} ${ar} ${en}`);
     }],
     others: ['وعرضٌ بلا موسم، أو لموسمٍ آخر، في المتجر نفسِه: شهرٌ كما كان. والتوصيلُ بمهلته', async (o) => {
         const w = buyer(o, TAGGED()), a = await w.open(undefined), t = w.sheet(undefined); w.ui.close(); const b = await w.open('eid'), u = w.sheet('eid'); w.ui.close(); await w.open('ramadan'); const car = w.sheet('ramadan', true, true);
@@ -174,8 +176,8 @@ const CASES = {
     chosen: ['ومهلةٌ اختارها المتجرُ لعروض الموسم: ساعاتٌ بلا تنبيه، وموعدٌ قبل آخر يومٍ موعداً، وموعدٌ في آخر يومٍ مع التنبيه', async (o) => {
         const see = async (over) => { const w = buyer(o, TAGGED(over)), h = await w.open('ramadan'), t = w.sheet('ramadan'); w.ui.close(); return [h, t]; };
         const [h, a] = await see({ hold_season_hours: 3 }), [, b] = await see({ hold_season_until: at('2027-02-20T18:00') }), [l, c] = await see({ hold_season_until: at(`${LAST}T18:00`) }), [m, d] = await see({ hold_season_hours: 230, hold_season_custom: 230 });
-        return tell(say(['ثلاثُ ساعات', h.pickup === 3 && h.pickupUntil === null && a.includes('مدة الحجز 3 ساعات.')], ['موعدٌ قبله', b.includes('يبقى طلبك محجوزاً حتى السبت 20 فبراير، الساعة 6:00 م.') && !b.includes('رمضان')], ['موعدٌ فيه', l.seasonLastDay && c.includes('الاثنين 22 فبراير، الساعة 6:00 م (15 رمضان 1448 هـ)، وهو آخر يوم في موسم رمضان.')],
-            ['ومدّةٌ تبلغ آخرَ يوم', m.pickup === 230 && m.seasonLastDay && d.includes('آخر موعد لاستلام طلبك الاثنين 22 فبراير، الساعة 4:20 ص (15 رمضان 1448 هـ)، وهو آخر يوم في موسم رمضان.')]), `${a} / ${b} / ${c} / ${d}`);
+        return tell(say(['ثلاثُ ساعات', h.pickup === 3 && h.pickupUntil === null && a.includes('مدة الحجز 3 ساعات.')], ['موعدٌ قبله', b.includes('يبقى طلبك محجوزاً حتى السبت 20 فبراير، الساعة 6:00 م.') && !b.includes('رمضان')], ['موعدٌ فيه', l.seasonLastDay && c.includes('آخر موعد لاستلام طلبك الاثنين 22 فبراير، الساعة 6:00 م (15 رمضان 1448 هـ). يُرجى')],
+            ['ومدّةٌ تبلغ آخرَ يوم', m.pickup === 230 && m.seasonLastDay && d.includes('آخر موعد لاستلام طلبك الاثنين 22 فبراير، الساعة 4:20 ص (15 رمضان 1448 هـ). يُرجى')]), `${a} / ${b} / ${c} / ${d}`);
     }],
     slides: ['والصفحةُ مفتوحة: مدّةٌ تبلغ آخرَ الموسم بمرور الوقت تصير تاريخاً، وبعد آخر لحظةٍ مهلةُ المتجر — بلا نداء', async (o) => {
         const w = buyer(o, TAGGED({ hold_season_hours: 216, hold_season_custom: 216 })), a = await w.open('ramadan'); await w.clock.run(9.6 * HOUR); await w.ui.settle(); const b = w.said; await w.clock.run(0.1 * HOUR); await w.ui.settle(); const c = w.said, full = w.now() + 216 * HOUR; await w.clock.run(2 * DAY); await w.again(); const e = w.said; await w.clock.run(8 * DAY); await w.ui.settle(); const d = w.said;
@@ -188,7 +190,7 @@ const CASES = {
     ahead: ['وجهازٌ ساعتُه متقدّمةٌ ثلاثَ ساعاتٍ في آخر ليلة: آخرُ الموسم لا «30 يوماً»، ومتأخّرةٌ: ينتهي بساعة الخادم', async (o) => {
         const see = async (off, real) => { const w = buyer(o, TAGGED({ hold_season_now: real })); await w.clock.run(real + off - NOW); const h = await w.open('ramadan'), t = w.sheet('ramadan'); return { w, h, t }; };
         const a = await see(3 * HOUR, ENDS - 2.5 * HOUR), b = await see(-3 * HOUR, ENDS - 2.5 * HOUR); await b.w.clock.run(2.6 * HOUR); await b.w.ui.settle(); const c = b.w.said;
-        return tell(say(['متقدّمة', a.h.pickupUntil === ENDS && a.t.includes('وهو آخر يوم في موسم رمضان.')], ['متأخّرة', b.h.pickupUntil === ENDS && c.pickupUntil === null && c.pickup === 720]), JSON.stringify([a.h, b.h, c]));
+        return tell(say(['متقدّمة', a.h.pickupUntil === ENDS && a.t.includes(`آخر موعد لاستلام طلبك ${MOMENT}`)], ['متأخّرة', b.h.pickupUntil === ENDS && c.pickupUntil === null && c.pickup === 720]), JSON.stringify([a.h, b.h, c]));
     }],
     falls: ['ومضى موعدُ الموسم والصفحةُ مفتوحة: مدّتُه التي اختارها، ومن لم يختر فموعدُ بقيّة عروضه — كما يفعل الخادم', async (o) => {
         const own = at('2027-02-13T10:00'), store = at('2027-02-18T18:00'), see = async (hours) => { const w = buyer(o, TAGGED({ hold_pickup_until: store, hold_season_until: own, hold_season_until_saved: own, hold_season_custom: hours, hold_season_hours: hours ?? 720 })), a = await w.open('ramadan'); await w.clock.run(19 * HOUR); await w.ui.settle(); return [a.pickupUntil, w.said]; };
@@ -209,15 +211,25 @@ const CASES = {
         const see = async (tag) => {
             const w = await openApp({ session: person('B', 'buyer'), page: DEAL, param: 'D1', whole: true, patched: o.patched, stubs: { 'hooks/useFocusTrap': none('useFocusTrap'), 'hooks/useEscClose': none('useEscClose'), 'hooks/useBackClose': none('useBackClose') },
                 tables: { deals: [row({ id: 'D1', store_id: 'S1', season_id: tag })], users: [shop], sellers_public: [shop] }, rpc: { store_policies: () => TAGGED({ hold_season_ends: ends }) } });
-            await w.wait(3000); const b = w.ui.buttons('احجز الآن')[0]; if (!b) throw new Error(`لا زرَّ حجز — ${w.text().slice(0, 160)}`); b.props.onClick({ preventDefault() {}, stopPropagation() {} }); await w.wait(800); const t = w.text(); w.ui.close(); return t;
+            await w.wait(3000); const b = w.ui.buttons('احجز الآن')[0]; if (!b) throw new Error(`لا زرَّ حجز — ${w.text().slice(0, 160)}`); b.props.onClick({ preventDefault() {}, stopPropagation() {} }); await w.wait(800); const t = spaced(w.text()); w.ui.close(); return t;
         };
         const a = await see('ramadan'), b = await see(null);
-        return tell(say(['رمضان', a.includes('آخر موعد لاستلام طلبك الثلاثاء 5 يناير 2027، الساعة 11:59 م') && a.includes('وهو آخر يوم في موسم رمضان') && !a.includes('مدة الحجز 30 يوماً')], ['وبلا موسم', b.includes('مدة الحجز 30 يوماً') && !b.includes('آخر يوم في موسم')]), `${OPENED} ${a.slice(-420)}`);
+        return tell(say(['رمضان', a.includes('آخر موعد لاستلام طلبك الثلاثاء 5 يناير 2027، الساعة 11:59 م (27 رجب 1448 هـ). يُرجى') && !a.includes('مدة الحجز 30 يوماً')], ['وبلا موسم', b.includes('مدة الحجز 30 يوماً') && !b.includes('آخر موعد لاستلام')]), `${OPENED} ${a.slice(-420)}`);
     }],
     bot: ['والبوتُ يقول للمشتري ما يقوله الموقع، ولعرضٍ بلا موسمٍ مهلةَ المتجر', async (o) => {
         const a = await bot(o, 'ramadan', TAGGED()), b = await bot(o, null, TAGGED()), c = await bot(o, 'eid', TAGGED()), d = await bot(o, 'ramadan', TAGGED({ hold_season_hours: 3 })), e = await bot(o, 'ramadan', TAGGED({ hold_season_until: at('2027-02-20T18:00') })), f = await bot(o, 'ramadan', POL()), g = await bot(o, 'ramadan', TAGGED(), ENDS + 1000), i = await bot(o, 'ramadan', TAGGED({ hold_season_hours: 230 }));
-        return tell(say(['رمضان', a.h.until === ENDS && a.ar === `${MOMENT} (15 رمضان 1448 هـ)، وهو آخر يوم في موسم رمضان` && a.en === 'Monday, February 22 at 11:59 PM (Ramadan 15, 1448 AH), the last day of the Ramadan season'], ['بلا موسم', b.h.until === null && b.ar === '30 يوماً'], ['موسمٌ آخر', c.ar === '30 يوماً'], ['ثلاثُ ساعات', d.h.until === null && d.ar === '3 ساعات'], ['موعدٌ قبله', e.ar === 'السبت 20 فبراير، الساعة 6:00 م'], ['ومدّةٌ تبلغ آخرَ يوم', i.ar === 'الاثنين 22 فبراير، الساعة 4:20 ص (15 رمضان 1448 هـ)، وهو آخر يوم في موسم رمضان'],
+        return tell(say(['رمضان', a.h.until === ENDS && a.ar === `${MOMENT} (15 رمضان 1448 هـ)` && a.en === 'Monday, February 22 at 11:59 PM (Ramadan 15, 1448 AH)'], ['بلا موسم', b.h.until === null && b.ar === '30 يوماً'], ['موسمٌ آخر', c.ar === '30 يوماً'], ['ثلاثُ ساعات', d.h.until === null && d.ar === '3 ساعات'], ['موعدٌ قبله', e.ar === 'السبت 20 فبراير، الساعة 6:00 م'], ['ومدّةٌ تبلغ آخرَ يوم', i.ar === 'الاثنين 22 فبراير، الساعة 4:20 ص (15 رمضان 1448 هـ)'],
             ['خادمٌ قديم', f.ar === '30 يوماً' && !f.asked.includes('deals:D1')], ['وانتهى', g.ar === '30 يوماً' && !g.asked.includes('deals:D1')]), [a, b, c, d, e, f, g, i].map((x) => x.ar).join(' / '));
+    }],
+    unsaid: ['ولا يُقال للمشتري إنه آخرُ يومٍ في الموسم — كلُّ موسم، في الموقع والبوت، بالعربيّة والإنجليزيّة (أمرُ ناصر)', async (o) => {
+        const bad = [], ids = makeLoader({})('src/data/seasons.ts').SEASONS.map((s) => s.id), SAID = /آخر يوم|موسم|last day|season/i;
+        const AR = `${MOMENT} (15 رمضان 1448 هـ)`, EN = 'Monday, February 22 at 11:59 PM (Ramadan 15, 1448 AH)';
+        for (const id of ids) {
+            const P = TAGGED({ hold_season_id: id }), w = buyer(o, P); await w.open(id); const ar = w.sheet(id), en = w.sheet(id, false), b = await bot(o, id, P);
+            const miss = say(['عربيّ', ar.includes(`آخر موعد لاستلام طلبك ${AR}. يُرجى`)], ['إنجليزيّ', en.includes(`Collect your order by ${EN}. If that`)], ['بوتٌ عربيّ', b.ar === AR], ['بوتٌ إنجليزيّ', b.en === EN], ['والجملةُ لا تُقال', ![ar, en, b.ar, b.en].some((t) => SAID.test(t))]);
+            if (miss) bad.push(`${id}: ${miss} — ${ar} / ${en} / ${b.ar} / ${b.en}`);
+        }
+        return ids.length < 7 ? `المواسم ${ids.length}` : bad.join('\n');
     }],
     lost: ['ووسمٌ لم يُقرأ: يُقال أقربُ الموعدين، ولا يُنسب إلى الموسم', async (o) => {
         const a = await bot(o, undefined, TAGGED()), b = await bot(o, undefined, TAGGED({ hold_pickup_hours: 3, hold_season_hours: 48 }));
@@ -285,6 +297,11 @@ const BREAKS = [
     ['وما دون أقصر مهلةٍ من الموسم يسقط إلى مدّة المتجر', HOOK, 'const fills = season ? season.ends', 'const fills = season && season.ends - now > HOUR_MS ? season.ends', ['minutes'], ['capped']],
     ['والحملةُ تتبدّل ولا تُقرأ', HOOK, ', camp?.seasonId, camp?.publicTo].join()', '].join()', ['ended'], ['capped']],
     ['والتنبيهُ لا يُكتب', NOTICE, 'const season = hold.seasonLastDay && !delivery ?', 'const season = false ?', ['capped', 'chosen', 'sheet'], ['others']],
+    ['والجملةُ التي حذفها ناصر تعود', NOTICE, '({hijriLabel(until, true)}).', '({hijriLabel(until, true)})، وهو آخر يوم في موسم {season.ar}.', ['unsaid', 'capped', 'sheet'], ['others']],
+    ['وبالإنجليزيّة', NOTICE, '({hijriLabel(until, false)}).', '({hijriLabel(until, false)}) — the last day of the {season.en} season.', ['unsaid', 'capped'], ['others', 'sheet']],
+    ['وإلى البوت', HOLDS, '` (${hijriLabel(h.until, lang)})`', "` (${hijriLabel(h.until, lang)})${lang === 'en' ? ', the last day of the season' : '، وهو آخر يوم في الموسم'}`", ['unsaid', 'bot'], ['twin', 'capped']],
+    ['ويُحذف معها التاريخُ الهجريّ', NOTICE, ' ({hijriLabel(until, true)}).', '.', ['unsaid', 'capped', 'sheet'], ['others']],
+    ['ومن البوت', HOLDS, '(h.seasonLast ? ` (${hijriLabel(h.until, lang)})` : \'\')', "''", ['unsaid', 'bot'], ['twin', 'capped']],
     ['والتوصيلُ يُنبَّه بالموسم', NOTICE, '{delivery ? (isRTL ? (', '{delivery && !hold.seasonLastDay ? (isRTL ? (', ['others'], ['capped']],
     ['وصفحةُ العرض لا تمرّر الموسم', DEAL, 'useStoreHold((deal as any)?.storeId, deal?.seasonId)', 'useStoreHold((deal as any)?.storeId)', ['sheet'], ['capped']],
     ['ولا ورقةُ الحجز', DEAL, ' seasonId={deal.seasonId} />', ' />', ['sheet'], ['capped']],
@@ -295,7 +312,7 @@ const BREAKS = [
     ['ووسمٌ لم يُقرأ كأنه بلا موسم', HOLDS, 'let tag, asked = false;', 'let tag, asked = true;', ['lost'], ['bot']],
     ['والهجريُّ بتقويمٍ آخر', HOLDS, '-u-ca-islamic-umalqura-nu-latn', '-u-ca-islamic-civil-nu-latn', ['twin'], ['lost']],
     ['وتيليجرام يسأل عن المتجر', TG, 'const HH = await HOLDS.forDeal(d);', 'const HH = await HOLDS.forStore(d.store_id);', ['twin'], ['bot']],
-    ['وواتساب لا يقول آخرَ يوم', WA, "tr('wa_hold_until', HOLDS.untilLabel(HH, hLang))", "tr('wa_hold_until', HOLDS.momentLabel(HH.until, hLang))", ['twin'], ['bot']],
+    ['وواتساب لا يقول الهجريّ', WA, "tr('wa_hold_until', HOLDS.untilLabel(HH, hLang))", "tr('wa_hold_until', HOLDS.momentLabel(HH.until, hLang))", ['twin'], ['bot']],
     ['القاعدة: التوصيلُ يُقصّ', SQL, "CASE WHEN v_kind <> 'delivery' THEN public.taki_season_hold(NEW.store_id, NEW.deal_id, NEW.booked_at) END,", 'public.taki_season_hold(NEW.store_id, NEW.deal_id, NEW.booked_at),', ['sql'], ['bot']],
     ['وعيدٌ ثانٍ يرث الأوّل', SQL, ' AND (c.begins > sp.hold_season_last) IS NOT TRUE', '', ['sql'], ['bot']],
     ['والموعدُ البعيد يُقبل فيها', SQL, 'v_last := LEAST(v_last, to_timestamp(w.ends / 1000.0));', '', ['sql'], ['bot']],

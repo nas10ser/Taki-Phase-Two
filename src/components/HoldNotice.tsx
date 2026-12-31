@@ -4,8 +4,9 @@
  * خرج من `DealDetails` حين صار للمهلة ثلاثُ صور: ساعاتٌ، وأيّامٌ، وموعدٌ بتاريخٍ ووقت. وما يُقال هنا وعدٌ يكتبه
  * مشغّلُ القاعدة على الطلب بعد لحظة (`useStoreHold` يقرؤه من الدالّة نفسها).
  * 🪤 «خلال» تجرّ: كانت «خلال ساعتان» في الجملة الثانية.
- * v17.61 (أمرُ ناصر) — وعرضُ الموسم الذي يبقى حجزُه إلى آخر يومٍ فيه يُنبَّه مشتريه: التاريخُ بالميلاديّ والهجريّ، وأنه آخرُ
- *    يوم. ومن قرأ «شهراً» وحدَه كان يأتي بعد الموسم فيجد طلبَه أُلغي.
+ * v17.61 (أمرُ ناصر) — وعرضُ الموسم الذي يبقى حجزُه إلى آخر يومٍ فيه يُنبَّه مشتريه إلى التاريخ بالميلاديّ والهجريّ. ومن قرأ
+ *    «شهراً» وحدَه كان يأتي بعد الموسم فيجد طلبَه أُلغي.
+ * v17.62 (أمرُه) — ولا يُقال للمشتري إنه آخرُ يومٍ في موسم كذا: آخرُ موعدٍ لاستلام طلبه وحده، في كلّ المواسم.
  */
 import React from 'react';
 import type { StoreHold } from '../hooks/useStoreHold';
@@ -58,7 +59,7 @@ export const HoldNotice: React.FC<{ hold: StoreHold; delivery: boolean; isRTL: b
                 )) : until && season ? (isRTL ? (
                     <>
                         <span style={{ display: 'block', fontSize: '0.92rem', fontWeight: 900 }}>
-                            آخر موعد لاستلام طلبك {momentLabel(until, true)} ({hijriLabel(until, true)})، وهو آخر يوم في موسم {season.ar}.
+                            آخر موعد لاستلام طلبك {momentLabel(until, true)} ({hijriLabel(until, true)}).
                         </span>
                         يُرجى استلامه من المتجر قبل هذا الموعد. وعند مروره دون استلام، يُلغى حجزك تلقائياً
                         ويعود المنتج للبيع — دون أي التزام عليك.
@@ -66,7 +67,7 @@ export const HoldNotice: React.FC<{ hold: StoreHold; delivery: boolean; isRTL: b
                 ) : (
                     <>
                         <span style={{ display: 'block', fontSize: '0.92rem', fontWeight: 900 }}>
-                            Collect your order by {momentLabel(until, false)} ({hijriLabel(until, false)}) — the last day of the {season.en} season.
+                            Collect your order by {momentLabel(until, false)} ({hijriLabel(until, false)}).
                         </span>
                         If that time passes without pickup, the booking is cancelled automatically and the item is
                         released back for sale — at no obligation to you.

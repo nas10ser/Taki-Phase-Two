@@ -18,7 +18,6 @@
  */
 
 const { arCount, enCount, FORMS } = require('../../shared/arPlural');
-const { NAMES: SEASONS } = require('./season');
 
 // الافتراضات تطابق `taki_booking_hold_hours` على القاعدة حرفياً، كي لا يَعِد
 // البوت برقم لا تُطبّقه القاعدة لو تعذّرت القراءة لحظةً.
@@ -136,7 +135,7 @@ async function forDeal(deal) {
     }
     const day = (ms) => Math.floor((ms + 3 * 3600000) / 86400000), last = day(end) === day(s.ends);      // يومُ الرياض
     // ومدّةٌ تبلغ آخرَ يومٍ في الموسم تُقال بموعدها، كما في الموقع
-    return { ...h, until: s.until || last ? end : null, pickup: (end - now) / 3600000, seasonLast: last ? s.id : null };
+    return { ...h, until: s.until || last ? end : null, pickup: (end - now) / 3600000, seasonLast: last };
 }
 
 // 🔴 v15.50 — والعددُ من `arPlural` وحده: كانت هنا نسخةٌ رابعةٌ له تُنتج «1.5 ساعات».
@@ -171,13 +170,11 @@ function momentLabel(ms, lang, now = Date.now()) {
 const hijriLabel = (ms, lang) => new Intl.DateTimeFormat(`${lang === 'en' ? 'en-US' : 'ar-SA'}-u-ca-islamic-umalqura-nu-latn`,
     { timeZone: 'Asia/Riyadh', day: 'numeric', month: 'long', year: 'numeric' }).format(ms);
 
-/** الموعدُ كما يُقال للمشتري قبل التأكيد، ومعه أنه آخرُ يومٍ في الموسم إن كان كذلك. */
-function untilLabel(h, lang) {
-    const at = momentLabel(h.until, lang), n = h.seasonLast && SEASONS[h.seasonLast];
-    if (!n) return at;
-    return lang === 'en' ? `${at} (${hijriLabel(h.until, lang)}), the last day of the ${n.en} season`
-        : `${at} (${hijriLabel(h.until, lang)})، وهو آخر يوم في موسم ${n.ar}`;
-}
+/**
+ * الموعدُ كما يُقال للمشتري قبل التأكيد. وآخرُ يومٍ في الموسم يُقال بالهجريّ أيضاً، ولا يُقال إنه آخرُ يومٍ فيه
+ * (v17.62، أمرُ ناصر).
+ */
+const untilLabel = (h, lang) => momentLabel(h.until, lang) + (h.seasonLast ? ` (${hijriLabel(h.until, lang)})` : '');
 
 /** ما بقي: «30 يوماً و04:12:33» من يومين فأكثر، ودونهما «05:12:33» كما كان. (كانت في كلّ بوتٍ نسخةٌ تكتب «744:00:00».) */
 function leftLabel(ms, lang, now = Date.now()) {
